@@ -133,11 +133,26 @@ extension ContractFixtureTests {
 
     // Diagnostics (DG.1): the report and receipt are the real types (DG.5); the id lists stay a mirror.
 
+    /// The report's top-level fields, every one required (both `diagnostics.request` fixtures carry them all).
+    static let reportFields: Set<String> = [
+        "reportId", "createdAt", "note", "environment", "account", "outbox", "performance", "events", "network", "failures", "crashes",
+    ]
+
     struct DiagnosticsIds: Decodable {
         let routes: [String]
         let screens: [String]
         let sheets: [String]
         let controls: [String]
         let failures: [String]
+    }
+
+    /// Every mounted `/v2` route (BE.doorlist): a backend test holds the fixture equal to the router.
+    struct DoorList: Decodable {
+        let doors: [Door]
+
+        struct Door: Decodable {
+            let method: String
+            let path: String
+        }
     }
 }

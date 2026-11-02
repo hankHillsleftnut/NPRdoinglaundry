@@ -99,16 +99,12 @@ struct ContractFixtureTests {
         "waitlist.request": request(Backend.WaitlistBody.self, required: [], optional: ["reason"]),
         "public-waitlist.request": request(PublicWaitlist.self, required: ["email", "name", "website"], optional: ["reason"]),
         "redeem.request": request(Backend.InviteCodeBody.self, required: ["code"]),
-        "diagnostics.request": request(
-            Platform.Diagnostics.Report.self,
-            required: ["reportId", "createdAt", "note", "environment", "account", "outbox", "performance", "events", "network", "failures", "crashes"]
-        ),
-        "diagnostics.request.minimal": request(
-            Platform.Diagnostics.Report.self,
-            required: ["reportId", "createdAt", "note", "environment", "account", "outbox", "performance", "events", "network", "failures", "crashes"]
-        ),
+        "diagnostics.request": request(Platform.Diagnostics.Report.self, required: reportFields),
+        "diagnostics.request.minimal": request(Platform.Diagnostics.Report.self, required: reportFields),
         // The closed id lists the report may carry, shared with the backend (DG.1, DG.4).
         "diagnostics.ids": request(DiagnosticsIds.self, required: ["routes", "screens", "sheets", "controls", "failures"]),
+        // Every mounted `/v2` route, method and template (BE.doorlist); the backend holds it equal to its router.
+        "doors": request(DoorList.self, required: ["doors"]),
     ]
 
     // MARK: - Contracts 01 and 03: the four doors the app learned in FR.doors

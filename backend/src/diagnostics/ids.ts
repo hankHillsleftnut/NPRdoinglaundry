@@ -13,11 +13,15 @@
 
 /**
  * Every `/v2` route the app can call, as templates (`:param` for every dynamic
- * segment): the routes contracts 00-03 define. A test reads the contracts and
- * fails when a route is added there and not here.
+ * segment): the routes contracts 00-07 define that have a door or an app
+ * caller today. A test reads all eight contracts and fails when a route is
+ * named there and is neither here nor on its explicit not-yet-built list
+ * (tests/diagnostics.test.ts), so a new door updates this list, the fixture
+ * and the app's `Diagnostics.Route` together (DG.ids-00; plan §2).
  */
 export const V2_ROUTE_TEMPLATES = [
   '/v2/access',
+  '/v2/account',
   '/v2/auth/apple',
   '/v2/auth/google',
   '/v2/auth/refresh',
