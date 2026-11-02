@@ -1,0 +1,34 @@
+{
+  "_": "P.flake: the one list of known test issues (plan-integration.md §11.2). t1Areas is THE definition of a T1 test; KnownIssuesTests.swift, backend/tests/known-issues.test.ts and pipeline/tools/flake.py all read it. A T1 issue is only ever tagged: the test keeps running and a failure stays red. Read from the repo by #filePath; never copied into the app bundle.",
+  "t1Areas": [
+    { "repo": "app", "glob": "RetrospectTests/Platform/Store/**" },
+    { "repo": "app", "glob": "RetrospectTests/Platform/Session/**" },
+    { "repo": "app", "glob": "RetrospectTests/Platform/Backend/**" },
+    { "repo": "backend", "glob": "tests/sessions-*.test.ts" },
+    { "repo": "backend", "glob": "tests/account-*.test.ts" },
+    { "repo": "backend", "glob": "tests/entries*.test.ts" },
+    { "repo": "backend", "glob": "tests/onboarding-doors.test.ts" },
+    { "repo": "backend", "glob": "tests/diagnostics.test.ts" },
+    { "repo": "backend", "glob": "tests/corrections-*.test.ts" },
+    { "repo": "backend", "glob": "tests/conversation-*.test.ts" },
+    { "repo": "brain", "glob": "tests/corrections-*.test.ts" },
+    { "repo": "brain", "glob": "tests/forget-*.test.ts" },
+    { "repo": "brain", "glob": "tests/user*.test.ts" },
+    { "repo": "brain", "glob": "tests/migrations.test.ts" },
+    { "names": "(?i)outbox|double.?send|second.?tap|idempot|session|deletion|forget" }
+  ],
+  "openFixBites": ["FR.b2.struggle"],
+  "issues": [
+    {
+      "test": "every core key is one the answers door knows (struggle is pending the attach phase)",
+      "file": "RetrospectTests/Features/FirstRun/QuestionsModelTests.swift",
+      "repo": "app",
+      "area": "features",
+      "tier": "other",
+      "action": "tag",
+      "fixBite": "FR.b2.struggle",
+      "since": "2026-10-27",
+      "evidence": []
+    }
+  ]
+}
