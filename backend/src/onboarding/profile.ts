@@ -18,7 +18,9 @@ import { z } from 'zod';
  * Contract 01 §1's QuestionKey, without `unknown`, in the order the questions
  * are asked (the profile's order). Held equal to
  * docs/team/contracts/fixtures/01/question.keys.json by
- * tests/contract-01-onboarding-fixtures.test.ts; the app reads that fixture.
+ * tests/contract-01-onboarding-fixtures.test.ts. Until FR.b2.struggle moves the
+ * app's QuestionKeysTests to that fixture, it regex-reads this declaration, so
+ * keep it one array literal of single-quoted keys.
  */
 export const QUESTION_KEYS = [
   'name.place', 'year.from.now', 'care.most', 'on.your.mind', 'struggle', 'working.on', 'keep.meaning', 'high.low',

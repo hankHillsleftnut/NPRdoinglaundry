@@ -23,7 +23,7 @@ import { GIVEN, QUESTION_KEYS, answerFingerprint, type Given, type ProfileAnswer
 
 export const ANSWER_TYPE = 'onboarding_answer';
 export const PROFILE_TYPE = 'onboarding_profile';
-/** How many of a person's answer rows the profile reads (newest first); 12 keys answered a few times each fit well under it. */
+/** How many of a person's answer rows the profile reads (newest first); 13 keys answered a few times each fit well under it. */
 export const ANSWER_READ_LIMIT = 500;
 
 export interface StoredAnswer extends ProfileAnswer {
