@@ -9,10 +9,12 @@ import Testing
 /// (a) every sample file (name starting `Sample`, under a `/Sample/` folder, or `JournalScenario.swift`)
 ///     opens with `#if DEBUG` as its first line after the header comment and the imports, and has
 ///     nothing but imports outside it;
-/// (b) release code (outside `#if DEBUG`) in any other file names no `Sample…` type unless that type is
-///     itself declared in release code (`SampleInvite`, `SampleSignInTap`: the invite screen's own, not
-///     sample data). The sandbox (`*+Launcher.swift`, `Sandbox/`, the lab) and `Features/Flow/Sample*`
-///     are debug-only already and are not scanned.
+/// (b) release code (outside `#if DEBUG`) in any other file names no `Sample…` or `…Scenario` type
+///     (the scenario enums ATT.1 moved under `#if DEBUG` with their sample files: `JournalScenario`,
+///     `Flows.FirstEpisodeScenario`, `Flows.PlaybackScenario`, `SignInScenario`…) unless that type is
+///     itself declared in release code (`SampleInvite`, `SampleSignInTap`, `InviteScenario`: the invite
+///     screen's own, not sample data). The sandbox (`*+Launcher.swift`, `Sandbox/`, the lab) and
+///     `Features/Flow/Sample*` are debug-only already and are not scanned.
 @Suite(.timeLimit(.minutes(1)))
 struct ReleaseSurfaceTests {
     typealias Scan = ReleaseRouteTableTests
@@ -44,9 +46,11 @@ struct ReleaseSurfaceTests {
         firstCodeLine(text) == "#if DEBUG" && Fence.isWhollyDebug(text)
     }
 
-    /// Every `Sample…` identifier the release code of `text` uses, with its line (1-based).
+    /// Every `Sample…` or `…Scenario` identifier the release code of `text` uses, with its line (1-based).
+    /// A qualified use (`Flows.PlaybackScenario`) yields the type's own name, which is what `declaredTypes`
+    /// (nested) collects.
     static func sampleNames(inRelease text: String) -> [(name: String, line: Int)] {
-        guard let regex = try? NSRegularExpression(pattern: #"(?<!\w)Sample[A-Z]\w*"#) else { return [] }
+        guard let regex = try? NSRegularExpression(pattern: #"(?<!\w)(?:Sample[A-Z]\w*|[A-Z]\w*Scenario)(?!\w)"#) else { return [] }
         var found: [(String, Int)] = []
         for (offset, line) in Fence.releaseCode(text).split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             let line = String(line)
@@ -83,6 +87,27 @@ struct ReleaseSurfaceTests {
         #expect(uses.isEmpty, "release code names a sample type (a Release build would not compile, or would ship it):\n\(uses.joined(separator: "\n"))")
     }
 
+    @Test("a debug-only scenario enum named in release code is seen, nested or not; a release-declared one is not sample data")
+    func scenarioNamesAreSeen() {
+        // the enums ATT.1 moved under #if DEBUG: top-level and nested (qualified) uses, with their lines
+        let names = Self.sampleNames(inRelease: "let j = JournalScenario.full\nlet e = Flows.FirstEpisodeScenario.becomesReady\n#if DEBUG\nlet d = SignInScenario.ready\n#endif\nlet p: Flows.PlaybackScenario = .briefPaused")
+        #expect(names.map(\.name) == ["JournalScenario", "FirstEpisodeScenario", "PlaybackScenario"])
+        #expect(names.map(\.line) == [1, 2, 6])
+        // `scenario` the word, a lowercase start, or a longer identifier is not a scenario type
+        #expect(Self.sampleNames(inRelease: "let scenario = s; ScenarioPicker(); let k = journalScenario; MyScenarioKind.a").isEmpty)
+        // the real tree: the invite screen's own InviteScenario is declared in release code (not sample
+        // data), while the moved enums are declared only inside #if DEBUG, nested or not
+        let files = Scan.swiftFiles(in: Scan.appRoot)
+        let shipped = files.filter { !Self.isExemptFromNaming($0.path) }
+            .reduce(into: Set<String>()) { $0.formUnion(Scan.declaredTypes(in: Fence.releaseCode($1.text), nested: true)) }
+        #expect(shipped.contains("InviteScenario") && shipped.contains("SampleSignInTap"))
+        let sampleDeclared = files.filter { Self.isSampleFile($0.path) }
+            .reduce(into: Set<String>()) { $0.formUnion(Scan.declaredTypes(in: $1.text, nested: true)) }
+        for name in ["JournalScenario", "FirstEpisodeScenario", "PlaybackScenario", "SignInScenario", "FirstRunScenario", "GettingReadyScenario", "PrivacyScenario"] {
+            #expect(sampleDeclared.contains(name) && !shipped.contains(name), "\(name) should be declared by a sample file, inside #if DEBUG only")
+        }
+    }
+
     @Test("the surface check itself works")
     func surfaceCheckWorks() {
         // (a) the guard must be the first code line, and the whole file inside it
@@ -98,6 +123,7 @@ struct ReleaseSurfaceTests {
         let names = Self.sampleNames(inRelease: "let a = 1\nlet f = SampleFlow(unsent: 0) // SampleComment\nlet s = \"SampleString\"\n#if DEBUG\nlet g = SampleOther()\n#endif\nlet t = SampleTranscript.tease")
         #expect(names.map(\.name) == ["SampleFlow", "SampleTranscript"])
         #expect(names.map(\.line) == [2, 7])
+        #expect(Self.sampleNames(inRelease: "let j = JournalScenario.full").map(\.name) == ["JournalScenario"])
         // HealthKit's and CoreMedia's `…Sample…` names, and `Sample` alone, are not sample types
         #expect(Self.sampleNames(inRelease: "HKSampleQuery(sampleType: t); CMSampleBufferCreate(); toSampleBuffer(); let s: Sample").isEmpty)
         // files and exemptions
