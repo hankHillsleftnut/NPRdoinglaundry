@@ -133,6 +133,7 @@ extension Platform.Diagnostics {
     /// `Backend.PathTemplate` is the subset the app calls so far.
     enum Route: String, CaseIterable, Codable, Sendable {
         case access = "/v2/access"
+        case account = "/v2/account"
         case authApple = "/v2/auth/apple"
         case authGoogle = "/v2/auth/google"
         case authRefresh = "/v2/auth/refresh"
@@ -226,8 +227,8 @@ extension Platform.Diagnostics {
             case .invitesMine: .invitesMine
             // Not a `/v2` route, so a report never names it: the client records nothing for it.
             case .invitePreview: .invitesCheck
-            // Not in the backend's closed route list: the client records nothing for it (`Backend.unrecordedPaths`).
-            case .account: .authSignout
+            // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
+            case .account: .account
             case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: firstRun(path)
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID:
                 preconditionFailure("not a gate door: \(path.rawValue)")
