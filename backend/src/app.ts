@@ -253,10 +253,11 @@ export function createApp(deps: AppDeps): express.Express {
       onboarding: deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient),
       // The composed profile goes to the brain the way an entry does (above): the
       // agent's /ingest/run, one row, after the response, never writing its status.
+      // Started once per person, by complete (BE.ingest-on-complete).
       startIngest: deps.startIngest ?? ((userId, rawContentId) => {
         setImmediate(() => {
           void handOffToAgent(
-            (args) => deps.agent.post('/ingest/run', { userId: args.userId, rawContentIds: args.rawContentIds, daysBack: 1, notes: 'Triggered by retrospect-api POST /v2/onboarding/answers' }, { timeoutMs: 10_000, retry: 'none' }),
+            (args) => deps.agent.post('/ingest/run', { userId: args.userId, rawContentIds: args.rawContentIds, daysBack: 1, notes: 'Triggered by retrospect-api POST /v2/onboarding/complete' }, { timeoutMs: 10_000, retry: 'none' }),
             { userId, rawContentIds: [rawContentId] },
           );
         });

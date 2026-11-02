@@ -50,7 +50,7 @@ type QuestionKey =
   | "year.from.now"     // best possible self
   | "care.most"         // values
   | "on.your.mind"      // what's taking up your head
-  // "struggle" is PENDING (founder, 26 Oct): "what's one thing you're really struggling with these days that could be really important?", asked after on.your.mind. App sample only today; it joins this list when the attach phase adds it to the door (QUESTION_KEYS, after on.your.mind, and QUESTION_LINES) and the app's endpoint enum, in that order
+  | "struggle"          // "what's one thing you're really struggling with these days that could be really important?" (founder, 26 Oct; accepted by the door since BE.struggle)
   | "working.on"        // what you're working on, and how it's going
   | "keep.meaning"      // the change you keep meaning to make
   | "high.low"          // a high point and a low point
@@ -195,9 +195,9 @@ The app decides the first screen from what it already has (PL1.9); one door help
 { "questionKey": "name.place", "text": "sam, in london.", "given": "voice", "clientEntryId": "b1f0c6a2-4c1e-4a57-9d34-0f8f6f2e1a01", "createdAt": "2026-10-21T13:02:11.410Z" }
 ```
 → `201 { "answer": Answer }`; a repeat with the same key → `200` with the same answer; the same key with a different body → `409 idempotency_mismatch`.
-- Validation: `questionKey` one of §1's list (not `unknown`; an unknown key is `invalid_request`); `text` 0–8,000 characters after trimming (`""` only with `given: "skipped"`); `createdAt` not more than 5 minutes ahead, not older than 30 days.
+- Validation: `questionKey` one of §1's list (not `unknown`; an unknown key is `invalid_request`); `text` 0–8,000 characters after trimming (`""` only with `given: "skipped"`); `createdAt` not more than 5 minutes ahead, not older than 90 days (today the age is checked on every send, a repeat of a stored answer included; refusing only a new row is a follow-up).
 - Answering the same question again makes a new answer; the recap shows the latest per key; the brain reads both (like entries).
-- Stored as one `raw_content` row per answer (`content_type 'onboarding_answer'`, `trust_class own_words`); handed to ingest like an entry (BE2.2a, BE2.2b).
+- Stored as one `raw_content` row per answer (`content_type 'onboarding_answer'`, stored `completed`, never ingested on its own) and re-composed into one `onboarding_profile` row (the latest answer per key, as question line + answer; BE2.2b.min). Nothing is ingested while answering: `complete` stores the profile, then moves `approved → member`, and the one call that moved the person hands the newest profile row to ingest (BE.ingest-on-complete). Older profile rows are marked `completed` as newer ones are composed (whichever order two compositions land in, only the newest stays `pending`; a composition is keyed and stamped by every latest answer it saw, skipped ones included, so skipping an answer makes a newer row that supersedes the one still carrying the skipped words), so the brain never waits on them. When every latest answer is skipped there is no profile to compose: no row is stored, any profile still pending from earlier words is marked `completed`, and `complete` hands nothing to ingest.
 
 `GET /v2/onboarding/answers` → `200 { "answers": Answer[], "count": 9 }`: the latest answer per `questionKey`, in the order given; skipped ones are left out of `answers` and `count`. Feeds ON-13's setup recap ("what you told retro while setting up · 9 answers") and resuming onboarding after a relaunch (the first key with no answer).
 
@@ -378,7 +378,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 4. **The paid gate.** Lean: no door refuses reading; new episodes and briefs stop when the free period ends, with a new `subscription_required` (402) on `POST /v2/episodes/jobs` (kind weekly, later) and brief generation. First run itself is never gated.
 5. **Push timing.** Lean: ask on ON-10 while waiting, with Apple's prompt only after the person taps "tell me"; the ask promises what the founder decided (every note is written for you, never a generic ping). The notes themselves are contract 07's.
 6. **Goals in onboarding.** Lean: not in first run; the candidates appear later as Goals' question cards (contract 04).
-7. **Which questions** (the v2 set in `docs/second-brain/brief-onboarding-questions.md`, 8 core + 2 fallbacks; the founder added a 9th, `struggle`, on 26 Oct: app sample only until the attach phase) and **one model-written follow-up per answer** (lean: no follow-ups in the first build; they add a model call and a wait to every answer).
+7. **Which questions** (the v2 set in `docs/second-brain/brief-onboarding-questions.md`, 8 core + 2 fallbacks; the founder added a 9th, `struggle`, on 26 Oct: accepted by the door since BE.struggle; the app asks it live from FR.b2.struggle) and **one model-written follow-up per answer** (lean: no follow-ups in the first build; they add a model call and a wait to every answer).
 8. **Inviter's name before sign-in** (§2.1). Lean: yes, only for a live code, exactly like the link page.
 9. **The ticket's number** (`serial`). Lean: the invite's place in the order invites were made, printed "no. 0412". Alternatives: your member number (only known after the tear), or no number.
 10. **Who a founder invite is "from".** Lean: your first name, since you send it personally. Review invites (App Review) print "an invitation" with no name.
@@ -388,7 +388,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 `fixtures/01/` (invented, obviously fake content; responses are full envelopes, requests are bodies):
 - invite: `invite.preview.live.json`, `invite.preview.notlive.json`, `invite.check.request.json`, `invite.check.usable.json`, `invite.check.yours.json`, `invite.check.alreadyin.json`, `invite.redeem.request.json`, `invite.redeem.response.json`
 - launch: `onboarding.complete.response.json`
-- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`
+- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`, `question.keys.json` (the accepted `QuestionKey` list in the asking order; the backend test holds it equal to `QUESTION_KEYS`, the app reads it)
 - goals: `goals.candidates.json`, `goals.candidates.empty.json`
 - sources: `sources.list.json`, `sources.list.minimal.json`, `source.connect.account.json`, `source.connect.ondevice.request.json`, `source.connect.ondevice.response.json`
 - knows-you: `knows-you.little.json`, `knows-you.better.json`, `knows-you.well.json`
