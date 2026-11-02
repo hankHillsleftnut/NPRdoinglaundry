@@ -320,7 +320,6 @@ const NOT_YET_BUILT = [
   '/v2/goals/ended',
   '/v2/goals/questions/:id',
   // 05-you.md
-  '/v2/you',
   '/v2/you/claims/:kind/:id/verdict',
   '/v2/you/map',
   '/v2/you/nodes/:kind/:id',
@@ -328,7 +327,6 @@ const NOT_YET_BUILT = [
   '/v2/you/questions',
   '/v2/you/questions/:id',
   '/v2/you/search',
-  '/v2/you/sources',
   '/v2/you/sources/:kind/:id',
   '/v2/you/understanding',
   // 06-settings.md
@@ -365,7 +363,8 @@ test('the route list plus the not-yet-built list is every /v2 route contracts 00
   const named = new Set<string>();
   for (const file of CONTRACT_FILES) {
     const text = readFileSync(join(CONTRACTS, file), 'utf8');
-    for (const m of text.matchAll(/\/v2\/[A-Za-z0-9/:_.-]*[A-Za-z0-9]/g)) named.add(m[0]);
+    // `/v2/you/…` in a contract is a prefix, not a route: a match followed by an ellipsis is skipped whole.
+    for (const m of text.matchAll(/\/v2\/[A-Za-z0-9/:_.-]*[A-Za-z0-9](\/?…)?/g)) if (!m[0].includes('…')) named.add(m[0]);
   }
   named.delete('/v2/auth'); // the router's mount point, not a route
   const listed = new Set<string>(V2_ROUTE_TEMPLATES);
