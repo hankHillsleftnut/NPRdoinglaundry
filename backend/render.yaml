@@ -9,7 +9,8 @@ services:
     plan: starter
     # The service lives in backend/ of a monorepo. Render runs buildCommand/startCommand relative to rootDir and
     # defaults to the repo root when it is omitted (render.com/docs/monorepo-support), where there is no
-    # package.json, so npm ci would fail. Commits that touch only files outside backend/ do not deploy the API.
+    # package.json, so npm ci would fail. With rootDir set, Render deploys the API only for commits that touch
+    # files under backend/; commits that change nothing there are skipped.
     rootDir: backend
     # BE.autodeploy (founder's call 2 Nov): every commit on the linked branch (main) deploys the code, without
     # waiting on GitHub checks: branch protection keeps red PRs off main. Migrations and keys stay manual:
