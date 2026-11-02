@@ -42,8 +42,14 @@ test('the answer and complete response fixtures are the doors\' output shapes', 
 
 test('every question key has a line for the profile; the key list is contract 01 §1 without unknown', () => {
   assert.deepEqual([...QUESTION_KEYS].sort(), Object.keys(QUESTION_LINES).sort());
-  assert.equal(QUESTION_KEYS.length, 12);
+  assert.equal(QUESTION_KEYS.length, 13);
   assert.ok(!(QUESTION_KEYS as readonly string[]).includes('unknown'));
+});
+
+test('the key list is the fixture, in order', () => {
+  // BE.struggle: fixtures/01/question.keys.json is the one list the app's QuestionKeysTests reads (FR.b2.struggle).
+  assert.deepEqual(read('question.keys.json').keys, [...QUESTION_KEYS]);
+  assert.equal(QUESTION_KEYS[QUESTION_KEYS.indexOf('on.your.mind') + 1], 'struggle', 'struggle is asked right after on.your.mind');
 });
 
 test('the doors\' invalid_request, unauthenticated, invite_required and idempotency_mismatch answers are the fixtures', async () => {

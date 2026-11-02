@@ -278,6 +278,21 @@ test('the profile is the latest answer per key, in the questions\' order, each a
   }
 });
 
+test('BE.struggle: a struggle answer is 201 and sits in the profile between on.your.mind and working.on', async () => {
+  const h = await harness();
+  try {
+    const u = await person();
+    assert.equal((await answer(h, u, { questionKey: 'working.on', text: 'the app.', createdAt: '2026-10-21T13:06:00.000Z' })).status, 201);
+    assert.equal((await answer(h, u, { questionKey: 'on.your.mind', text: 'money.', createdAt: '2026-10-21T13:04:00.000Z' })).status, 201);
+    const r = await answer(h, u, { questionKey: 'struggle', text: 'sleep.', createdAt: '2026-10-21T13:05:00.000Z' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await rows(u)).answers.filter((x) => (x.metadata as { questionKey?: string }).questionKey === 'struggle').length, 1);
+    assert.equal(await newestProfile(u), [block('on.your.mind', 'money.'), block('struggle', 'sleep.'), block('working.on', 'the app.')].join('\n\n'));
+  } finally {
+    await h.close();
+  }
+});
+
 test('two people\'s profiles never mix: each is composed from their own rows only', async () => {
   const h = await harness();
   try {
