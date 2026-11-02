@@ -376,6 +376,16 @@ test('the route list plus the not-yet-built list is every /v2 route contracts 00
   }
 });
 
+test('no contract 00-03 names an episode jobs door and the closed list has none', () => {
+  // CT.03-first: first-episode status comes from `GET /v2/podcasts` `upcoming`; the jobs doors move to a later door.
+  const CONTRACTS = join(__dirname, '..', '..', 'docs', 'team', 'contracts');
+  for (const file of CONTRACT_FILES.slice(0, 4)) {
+    const text = readFileSync(join(CONTRACTS, file), 'utf8');
+    assert.doesNotMatch(text, /\/v2\/episodes\/jobs/, `${file} names an episode jobs door`);
+  }
+  for (const route of V2_ROUTE_TEMPLATES) assert.ok(!route.startsWith('/v2/episodes/jobs'), `${route} is on the closed list`);
+});
+
 /** A backend whose next uploads fail, to prove the order of the writes. */
 function failingUploads(n: number) {
   const mem = memoryDiagnostics();

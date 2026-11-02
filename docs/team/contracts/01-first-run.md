@@ -245,15 +245,7 @@ At most 5; `reasoning` is renamed `because`; `cost` and `dropped` are never pass
 
 ## 6. Getting ready and the first episode (ON-10, ON-11, ON-13)
 
-`POST /v2/episodes/jobs` — `Idempotency-Key`, bucket `expensive`, counted against the spend cap (BE2.5b)
-```json
-{ "kind": "first" }
-```
-→ `202 { "job": Job }`. While a `first` job for this person is queued or running, another call returns that job (one first episode per person, never two). After a `ready` first job, a new call returns the ready job (`200`).
-
-`GET /v2/episodes/jobs/first` → `200 { "job": Job | null }`: the person's first-episode job, for the launch resolver and relaunches (bucket `read`).
-
-`GET /v2/episodes/jobs/:id` → `200 { "job": Job }`, bucket `read`. The app polls every 3 s while ON-10 is on screen (10 s after a minute; stops at `ready`, `quiet` or `failed`), and stops when the screen leaves; the "episode ready" push covers the rest (§7).
+There is no job door in Beta 1 (CT.03-first): ON-10 reads the first episode's state from `GET /v2/podcasts` `upcoming` (contract 03 §2 and §7: `making` while the first episode is being made, `quietWeek` when it ended quiet, `none` before anything started). The app polls it every 3 s while ON-10 is on screen (10 s after a minute; stops when `upcoming` leaves `making` or the library's `hero` is the first episode), and stops when the screen leaves; the "episode ready" push covers the rest (§7). The later jobs door (create with `Idempotency-Key`, bucket `expensive`, spend cap; one first episode per person, never two) keeps its shapes and fixtures in contract 03 §7.
 
 How the door gets there: while the agent's onboarding stage is `reading` or `understanding`, the job's step is `reading`, and the door nudges `POST /onboarding/advance` without waiting (fire and forget, behind BEA.5's lock). Once the runner starts, `step` follows the job's stage (BE2.5a). `readiness.facts` is never passed to the app.
 
@@ -317,8 +309,8 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | `POST /v2/onboarding/goals` | `spend_limited`, `upstream_timeout`, `upstream_unavailable`, `rate_limited` |
 | `GET /v2/sources`, `POST /v2/sources/:id/connect` | `not_found`, `upstream_unavailable`, `invalid_request`, `idempotency_mismatch` |
 | `GET /v2/knows-you` | `upstream_unavailable` |
-| `POST /v2/episodes/jobs` | `spend_limited`, `upstream_unavailable`, `rate_limited`, `idempotency_mismatch` |
-| `GET /v2/episodes/jobs/first`, `/:id` | `not_found` (another person's job), `upstream_unavailable` |
+| the later jobs door (create) | `spend_limited`, `upstream_unavailable`, `rate_limited`, `idempotency_mismatch` (not in Beta 1) |
+| the later jobs door (status) | `not_found` (another person's job), `upstream_unavailable` (not in Beta 1) |
 | `GET /v2/episodes/:id` | `not_found`, `upstream_unavailable` |
 | `POST /v2/devices`, `DELETE /v2/devices/:token` | `invalid_request` |
 | `GET /v2/entitlement` | none of its own: with `refresh=true` and RevenueCat down, it answers from the mirror (fail closed) and logs `entitlement.refresh.failed` |
@@ -335,10 +327,10 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | redeem | BE0.12: 5/10 min/user and IP | `Idempotency-Key` + per-redeemer | no | no |
 | onboarding/complete | write | by state | no | no |
 | answers (POST) | write | `clientEntryId` | no | no (ingest handed off) |
-| answers (GET), knows-you, sources (GET), jobs (GET), episode (GET), entitlement (GET) | read | read | no | readiness / summary only |
+| answers (GET), knows-you, sources (GET), podcasts (GET, `upcoming`), episode (GET), entitlement (GET) | read | read | no | readiness / summary only |
 | goals | expensive | no (saves nothing) | yes | yes (one model call) |
 | sources connect | write | key | no | no |
-| episodes/jobs (POST) | expensive | one queued or running per person | yes | yes (the whole episode) |
+| the later jobs door (create) | expensive | one queued or running per person | yes | yes (the whole episode) — not in Beta 1 |
 | devices | write | by `(token, environment)` | no | no |
 
 ---
@@ -375,7 +367,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 1. **The "magic moments" step.** Lean: leave the legacy `interpret` call out of first run. If you want one "moment" line on ON-10 or ON-11, BE2.1 adds the door and the getting-ready card gains one line.
 2. **Knows-you thresholds.** Lean: `little` until 1 source or 3 answers; `better` from there; `well` at 3+ sources and 7+ answers. The words are on the meter; the numbers are yours.
 3. **A quiet first episode.** When there isn't enough to say anything true yet, ON-10 ends in `quiet`. Lean copy: "i don't have enough to make it true yet. keep talking; it all goes in." and ON-11 is skipped (straight to the paywall without the paused player, or to ON-13: lean ON-13, no paywall until there's something to hear).
-4. **The paid gate.** Lean: no door refuses reading; new episodes and briefs stop when the free period ends, with a new `subscription_required` (402) on `POST /v2/episodes/jobs` (kind weekly, later) and brief generation. First run itself is never gated.
+4. **The paid gate.** Lean: no door refuses reading; new episodes and briefs stop when the free period ends, with a new `subscription_required` (402) on the later jobs door (kind weekly, later) and brief generation. First run itself is never gated.
 5. **Push timing.** Lean: ask on ON-10 while waiting, with Apple's prompt only after the person taps "tell me"; the ask promises what the founder decided (every note is written for you, never a generic ping). The notes themselves are contract 07's.
 6. **Goals in onboarding.** Lean: not in first run; the candidates appear later as Goals' question cards (contract 04).
 7. **Which questions** (the v2 set in `docs/second-brain/brief-onboarding-questions.md`, 8 core + 2 fallbacks; the founder added a 9th, `struggle`, on 26 Oct: accepted by the door since BE.struggle; the app asks it live from FR.b2.struggle) and **one model-written follow-up per answer** (lean: no follow-ups in the first build; they add a model call and a wait to every answer).
