@@ -7,7 +7,9 @@ services:
     env: node
     region: oregon
     plan: starter
-    autoDeploy: false
+    # Code only (BE.autodeploy, founder's call 2 Nov): a merge to main deploys. Migrations and keys stay manual;
+    # buildCommand/startCommand run none (package.json build/start: tsc + copy, node dist/index.js).
+    autoDeploy: true
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /health
