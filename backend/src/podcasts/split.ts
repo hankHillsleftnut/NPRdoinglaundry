@@ -64,8 +64,8 @@ export function sentences(paragraph: string): string[] {
   return sentenceSpans(paragraph).map((s) => s.text);
 }
 
-/** A line break as the script may carry it (CRLF, CR or LF), normalised to one for the paragraph split. */
-const BREAK = '(?:\\r\\n|\\r|\\n)';
+/** A line break as the script may carry it (CRLF, LF, or a lone CR), one break each: a CRLF is never read as CR then LF. */
+const BREAK = '(?:\\r\\n|\\n|\\r(?!\\n))';
 const PARAGRAPH_GAP = new RegExp(`${BREAK}[ \\t]*${BREAK}`, 'g');
 
 /**

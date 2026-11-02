@@ -253,6 +253,11 @@ test('an episode with stored timings returns startSeconds on every line, in orde
   assert.ok(e.lines.every((l, i) => l.index === i && l.chapterIndex === -1 && l.register === 'craft' && l.claimId === undefined));
   assert.equal(e.timing, 'estimated', 'the measured flag is another bite');
   assert.deepEqual([e.chapters, e.claims], [[], []]);
+  // A field the brain adds later beside `v` and `words` (a script hash, a model id) does not null the timings: `v: 1` is the version signal.
+  const added = await insertEpisode(p.id, { metadata: { timings: { ...timingsFor(SCRIPT, 1.25), scriptHash: 'abc', model: 'eleven_v3' } } });
+  assert.deepEqual((await episode(p.auth, added)).lines.map((l) => l.startSeconds), [0, 2.5, 12.5, 18.75], 'unknown keys are stripped, not refused');
+  // Only the timings leave the row's metadata: the select names that one path, never the whole column.
+  assert.equal(EPISODE_DETAIL_COLUMNS.split(',').filter((c) => c.includes('metadata')).join(), 'timings:metadata->timings');
 });
 
 test('no timings or a malformed timings value returns lines without startSeconds', async () => {
@@ -434,6 +439,9 @@ test('split: spans carry each line\'s offset in the original script, through col
   assert.deepEqual(spans.map((s) => s.at), [2, 8, 14, 25, 36]);
   assert.deepEqual(scriptLineSpans(''), []);
   assert.deepEqual(scriptLineSpans('\n\n  \n'), []);
+  // One CRLF mid-sentence is one line break, never a paragraph gap (CR then LF).
+  assert.deepEqual(scriptLineSpans('First\r\nsecond. Third.'), [{ text: 'First second.', at: 0 }, { text: 'Third.', at: 15 }]);
+  assert.deepEqual(scriptLineSpans('First\rsecond.\r\rThird.'), [{ text: 'First second.', at: 0 }, { text: 'Third.', at: 15 }], 'a lone CR still breaks and pairs');
   const spaced = 'ab   cd.  ef  gh.';
   assert.deepEqual(scriptLineSpans(spaced), [{ text: 'ab cd.', at: 0 }, { text: 'ef gh.', at: 10 }]);
 });

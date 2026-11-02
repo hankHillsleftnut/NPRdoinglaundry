@@ -36,11 +36,13 @@ export interface EpisodeRow {
 /**
  * Where each word of the script starts, as the brain stores it in
  * `metadata.timings` (BR.timings): `[charStart into script, seconds into the audio]`.
+ * Unknown keys are stripped, not refused: `v: 1` is the breaking-change signal,
+ * so the brain can add fields beside `words` without nulling every episode's timings.
  */
 export const Timings = z.object({
   v: z.literal(1),
   words: z.array(z.tuple([z.number().int().min(0), z.number().min(0)])),
-}).strict();
+});
 export type Timings = z.infer<typeof Timings>;
 
 /** One ready episode as the player reads it (BE3.x.ep): the library row plus the words. */
@@ -75,8 +77,8 @@ export type PodcastDbClient = BriefDbClient;
 
 export const EPISODE_COLUMNS = 'id,title,generation_type,episode_number,duration_seconds,created_at,covers_period_start,covers_period_end,audio_path,audio_url';
 
-/** The player's columns: the library's plus the script, description and metadata (never the outline or the embedding). */
-export const EPISODE_DETAIL_COLUMNS = `${EPISODE_COLUMNS},description,script,metadata`;
+/** The player's columns: the library's plus the script, description and only the word timings out of `metadata` (never the rest of it, the outline or the embedding). */
+export const EPISODE_DETAIL_COLUMNS = `${EPISODE_COLUMNS},description,script,timings:metadata->timings`;
 
 /** The brain's private episode audio bucket (BEA.7). */
 export const PODCAST_AUDIO_BUCKET = 'podcast-audio';
@@ -138,11 +140,9 @@ function toRow(raw: Record<string, unknown>): EpisodeRow {
   };
 }
 
-/** `metadata.timings` when it is exactly the stored shape; anything else (absent, null, malformed) is null, quietly. */
+/** The selected `metadata->timings` when it is the stored shape; anything else (absent, null, malformed) is null, quietly. */
 function timingsOf(raw: Record<string, unknown>): Timings | null {
-  const metadata = raw.metadata;
-  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
-  const parsed = Timings.safeParse((metadata as Record<string, unknown>).timings);
+  const parsed = Timings.safeParse(raw.timings);
   return parsed.success ? parsed.data : null;
 }
 

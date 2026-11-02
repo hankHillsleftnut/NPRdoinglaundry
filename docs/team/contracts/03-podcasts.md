@@ -99,7 +99,7 @@ type Line = {
   index: number;
   text: string;                       // one spoken sentence, exactly as voiced
   chapterIndex: number;               // -1 when there are no chapters
-  startSeconds?: number;              // present when timing is "measured"; absent → the app follows by chapter only, or not at all
+  startSeconds?: number;              // present when the brain stored word timings for the script (any `timing`, BE.episode-times) or timing is "measured"; absent → the app follows by chapter only, or not at all
   register: "stated" | "asked" | "craft";   // craft = a sentence that makes no claim about the person (writer's "craft" id)
   claimId?: string;                   // the claim this sentence belongs to (absent on craft)
 };
