@@ -311,12 +311,14 @@ test('two compositions landing out of order: the one that saw more answers is th
   const at = '2026-10-21T13:00:00.000Z';
   const a = await onboarding.saveAnswer({ userId: u, clientEntryId: newId(), questionKey: 'name.place', given: 'typed', text: 'answer a', createdAtIso: at, appVersion: null });
   const onlyA = composeProfile(await onboarding.latestAnswers(u));
+  // B arrives strictly later (stamps are millisecond ISO): two arrivals in one millisecond tie, and a tie keeps both pending.
+  await new Promise((resolve) => setTimeout(resolve, 5));
   const b = await onboarding.saveAnswer({ userId: u, clientEntryId: newId(), questionKey: 'care.most', given: 'typed', text: 'answer b', createdAtIso: at, appVersion: null });
   assert.equal(a.outcome, 'created');
   assert.equal(b.outcome, 'created');
   const both = composeProfile(await onboarding.latestAnswers(u));
   const save = (p: typeof both) => onboarding.saveProfile({
-    userId: u, text: p.text, key: profileKey(p.answerIds, p.text), answers: p.answerIds.length, createdAtIso: p.newestArrival!, nowIso: new Date(T0).toISOString(),
+    userId: u, text: p.text, key: profileKey(p.seenIds, p.text), answers: p.answerIds.length, createdAtIso: p.newestArrival!, nowIso: new Date(T0).toISOString(),
   });
   // B's request writes first; A's partial profile lands last.
   await save(both);
@@ -326,6 +328,33 @@ test('two compositions landing out of order: the one that saw more answers is th
   assert.equal(await newestProfile(u), both.text);
   assert.deepEqual(r.profiles.map((p) => [p.content === both.text, p.processing_status]), [[false, 'completed'], [true, 'pending']],
     'the older composition is marked completed even though it landed last: only the newest stays pending');
+});
+
+for (const skip of [1, 0]) test(`two answers, then answer ${skip + 1} skipped: only the profile without the skipped words stays pending, and complete hands it over`, async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    const keys = QUESTION_KEYS.slice(0, 2);
+    for (const [i, questionKey] of keys.entries()) {
+      assert.equal((await answer(h, u, { questionKey, text: `answer ${i}`, createdAt: new Date(T0 - (2 - i) * 60_000).toISOString() })).status, 201);
+    }
+    assert.equal((await answer(h, u, { questionKey: keys[skip]!, text: '', given: 'skipped', createdAt: new Date(T0).toISOString() })).status, 201);
+    const kept = block(keys[1 - skip]!, `answer ${1 - skip}`);
+    let r = await rows(u);
+    const pending = r.profiles.filter((p) => p.processing_status === 'pending');
+    assert.deepEqual(pending.map((p) => p.content), [kept], 'the row still carrying the skipped words is not left pending');
+    assert.equal(await newestProfile(u), kept, 'the newest profile is the one without the skipped words');
+
+    const res = await h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    assert.equal(res.status, 200);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(ingested.slice(before), [pending[0]!.id]);
+    r = await rows(u);
+    assert.deepEqual(r.profiles.filter((p) => p.processing_status === 'pending').map((p) => p.id), [pending[0]!.id]);
+  } finally {
+    await h.close();
+  }
 });
 
 test('words then every answer skipped: the earlier profile is retired, complete starts no ingest', async () => {

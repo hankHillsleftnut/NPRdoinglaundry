@@ -65,7 +65,7 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
       return null;
     }
     return deps.onboarding.saveProfile({
-      userId, text: profile.text, key: profileKey(profile.answerIds, profile.text), answers: profile.answerIds.length,
+      userId, text: profile.text, key: profileKey(profile.seenIds, profile.text), answers: profile.answerIds.length,
       createdAtIso: profile.newestArrival ?? new Date(now).toISOString(), nowIso: new Date(now).toISOString(),
     });
   }
