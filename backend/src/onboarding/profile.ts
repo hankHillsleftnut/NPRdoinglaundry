@@ -49,8 +49,12 @@ export type Given = (typeof GIVEN)[number];
 
 /** 0–8,000 UTF-16 code units after trimming (contract 01 §4; zod counts UTF-16 as Swift does). */
 export const MAX_ANSWER_UNITS = 8_000;
-/** A createdAt older than this is refused (contract 01 §4). */
-export const MAX_ANSWER_AGE_MS = 30 * 24 * 60 * 60_000;
+/**
+ * A createdAt older than this is refused (contract 01 §4). 90 days: a phone
+ * that held an unsent answer through an outbox or invite wait is not refused
+ * for good (the outbox treats a 400 as dead).
+ */
+export const MAX_ANSWER_AGE_MS = 90 * 24 * 60 * 60_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Postgres text can't hold NUL: the client's mistake, not a server error. */
