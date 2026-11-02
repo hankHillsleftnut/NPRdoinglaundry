@@ -6,7 +6,7 @@ import type { OnboardingDbClient, OnboardingFilter, OnboardingQueryResult, Onboa
  * insertRawContent under it), answered by real SQL on PGlite:
  *   from().insert().select().single()
  *   from().select().eq()...order().limit() / .maybeSingle()
- *   from().update().eq()...select().maybeSingle()
+ *   from().update().eq()/.lt()...select().maybeSingle(), or awaited as is (no RETURNING)
  * Every `eq` is a WHERE clause, so a dropped `eq('user_id')` shows up as
  * another person's rows and a dropped `eq('access', 'approved')` as a staff
  * person made a member, never as a passing test. Anything else throws.
@@ -52,14 +52,19 @@ export function pgliteOnboarding(db: PGlite): OnboardingDbClient {
     const keys = Object.keys(values);
     const params: unknown[] = keys.map((k) => param(values[k]));
     const where: string[] = [];
+    const sets = () => keys.map((k, i) => `${ident(k)} = $${i + 1}`).join(', ');
     const self: OnboardingUpdate = {
       eq(c, v) { params.push(param(v)); where.push(`${ident(c)} = $${params.length}`); return self; },
+      lt(c, v) { params.push(param(v)); where.push(`${ident(c)} < $${params.length}`); return self; },
+      then(onFulfilled, onRejected) {
+        if (where.length === 0) throw new Error('pglite-onboarding: an update without a filter');
+        return run(`UPDATE ${ident(table)} SET ${sets()} WHERE ${where.join(' AND ')}`, params, false).then(onFulfilled, onRejected);
+      },
       select(cols) {
         return {
           maybeSingle() {
             if (where.length === 0) throw new Error('pglite-onboarding: an update without a filter');
-            const sets = keys.map((k, i) => `${ident(k)} = $${i + 1}`).join(', ');
-            return run(`UPDATE ${ident(table)} SET ${sets} WHERE ${where.join(' AND ')} RETURNING ${columns(cols)}`, params, true);
+            return run(`UPDATE ${ident(table)} SET ${sets()} WHERE ${where.join(' AND ')} RETURNING ${columns(cols)}`, params, true);
           },
         };
       },

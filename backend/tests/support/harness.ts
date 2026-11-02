@@ -26,6 +26,8 @@ export type AgentRoutes = Record<string, (body: unknown, url: URL) => AgentReply
 
 export interface Harness {
   url: string;
+  /** The Express app itself, for tests that read its mounts (the door list). */
+  app: ReturnType<typeof createApp>;
   /** Adds the user if needed and returns an access token for them, issued at the harness clock (valid 30 days). */
   asUser(id: string): string;
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{
@@ -138,6 +140,7 @@ export async function startHarness(opts: {
 
   return {
     url,
+    app,
     asUser(id) {
       if (!users.has(id)) users.set(id, { id, appleUserId: `apple-${id}` });
       const user = users.get(id)!;

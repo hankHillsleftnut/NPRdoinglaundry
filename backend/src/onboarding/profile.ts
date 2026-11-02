@@ -14,17 +14,25 @@ import { z } from 'zod';
  * would leave the first episode seeing one answer.
  */
 
-/** Contract 01 §1's QuestionKey, without `unknown`, in the order the questions are asked (the profile's order). */
+/**
+ * Contract 01 §1's QuestionKey, without `unknown`, in the order the questions
+ * are asked (the profile's order). Held equal to
+ * docs/team/contracts/fixtures/01/question.keys.json by
+ * tests/contract-01-onboarding-fixtures.test.ts. Until FR.b2.struggle moves the
+ * app's QuestionKeysTests to that fixture, it regex-reads this declaration, so
+ * keep it one array literal of single-quoted keys.
+ */
 export const QUESTION_KEYS = [
-  'name.place', 'year.from.now', 'care.most', 'on.your.mind', 'working.on', 'keep.meaning', 'high.low', 'people',
-  'how.straight', 'yesterday', 'reading.watching', 'this.week',
+  'name.place', 'year.from.now', 'care.most', 'on.your.mind', 'struggle', 'working.on', 'keep.meaning', 'high.low',
+  'people', 'how.straight', 'yesterday', 'reading.watching', 'this.week',
 ] as const;
 export type QuestionKey = (typeof QUESTION_KEYS)[number];
 
 /**
  * The line each question is asked with, for the profile only: the app owns the
- * copy it shows and never sends it. The 8 core lines are the app's
- * (Platform/Flows/FirstRun.swift, P02.min); `this.week` is ON-10's
+ * copy it shows and never sends it. The 9 core lines are the app's
+ * (Platform/Flows/FirstRun.swift, P02.min; `struggle` added by the founder on
+ * 26 Oct, BE.struggle); `this.week` is ON-10's
  * (docs/team/flows/first-run/views.md); the rest are
  * docs/second-brain/brief-onboarding-questions.md's, lower-cased the same way.
  */
@@ -33,6 +41,7 @@ export const QUESTION_LINES: Readonly<Record<QuestionKey, string>> = {
   'year.from.now': 'picture a year from now, and everything has gone as well as it realistically could. what does your life look like?',
   'care.most': "what do you care about most: the things you'd protect even if they cost you?",
   'on.your.mind': "what's been taking up most of your head lately?",
+  struggle: "what's one thing you're really struggling with these days that could be really important?",
   'working.on': 'what are you working on right now, and how is it actually going?',
   'keep.meaning': "what's one thing you keep meaning to change, and what's gotten in the way so far?",
   'high.low': 'a high point and a low point from the last few months?',
@@ -49,8 +58,15 @@ export type Given = (typeof GIVEN)[number];
 
 /** 0–8,000 UTF-16 code units after trimming (contract 01 §4; zod counts UTF-16 as Swift does). */
 export const MAX_ANSWER_UNITS = 8_000;
-/** A createdAt older than this is refused (contract 01 §4). */
-export const MAX_ANSWER_AGE_MS = 30 * 24 * 60 * 60_000;
+/**
+ * A createdAt older than this is refused (contract 01 §4). 90 days: a phone
+ * that held an unsent answer through an outbox or invite wait is not refused
+ * for good (the outbox treats a 400 as dead). doors.ts checks it before the
+ * idempotent replay lookup, so a repeat of a stored answer sent past the limit
+ * is refused too; moving the check into saveAnswer (refuse only on insert) is a
+ * follow-up outside this bite.
+ */
+export const MAX_ANSWER_AGE_MS = 90 * 24 * 60 * 60_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Postgres text can't hold NUL: the client's mistake, not a server error. */
@@ -123,11 +139,14 @@ function fairCap(lengths: readonly number[], room: number): number {
  * and their answer, as two lines; blocks apart by a blank line; fitted to
  * PROFILE_BUDGET_UNITS (a clipped answer ends in "…"). `latest` must already be
  * the latest answer per key (the store's job); a skipped or empty answer is
- * left out. Empty text when nothing has words. `newestArrival` is the latest
- * arrival among the answers used: the profile row is stamped with it, so of two
- * profiles composed at once, the one that saw more answers reads as newest.
+ * left out. Empty text when nothing has words. `seenIds` is every latest answer
+ * the composition saw, skipped ones included (the profile key), and
+ * `newestArrival` is the latest arrival among them: the profile row is stamped
+ * with it, so of two profiles composed at once the one that saw more answers
+ * reads as newest, and skipping an answer makes a new, newer row that
+ * supersedes the one still carrying the skipped words.
  */
-export function composeProfile(latest: readonly ProfileAnswer[]): { text: string; answerIds: string[]; newestArrival: string | null } {
+export function composeProfile(latest: readonly ProfileAnswer[]): { text: string; answerIds: string[]; seenIds: string[]; newestArrival: string | null } {
   const byKey = new Map(latest.map((a) => [a.questionKey, a]));
   const used: { key: QuestionKey; text: string; a: ProfileAnswer }[] = [];
   for (const key of QUESTION_KEYS) {
@@ -142,8 +161,9 @@ export function composeProfile(latest: readonly ProfileAnswer[]): { text: string
     const text = u.text.length <= cap ? u.text : `${clipUnits(u.text, Math.max(0, cap - CLIPPED.length))}${CLIPPED}`;
     return `${QUESTION_LINES[u.key]}\n${text}`;
   });
-  const arrivals = used.map((u) => u.a.arrivedAt).filter((t): t is string => typeof t === 'string').sort();
-  return { text: blocks.join('\n\n'), answerIds: used.map((u) => u.a.id), newestArrival: arrivals[arrivals.length - 1] ?? null };
+  const seen = QUESTION_KEYS.flatMap((key) => { const a = byKey.get(key); return a ? [a] : []; });
+  const arrivals = seen.map((a) => a.arrivedAt).filter((t): t is string => typeof t === 'string').sort();
+  return { text: blocks.join('\n\n'), answerIds: used.map((u) => u.a.id), seenIds: seen.map((a) => a.id), newestArrival: arrivals[arrivals.length - 1] ?? null };
 }
 
 /**
