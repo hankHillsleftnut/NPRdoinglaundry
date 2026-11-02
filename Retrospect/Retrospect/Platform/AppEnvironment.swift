@@ -58,28 +58,31 @@ extension Platform {
         /// thing that gives `Session.Manager` a credential.
         let signIn: Session.SignInCoordinator
 
-        /// The outbox, once the person's store is open (sign-in, PL1.5 / PL2.3);
-        /// nil before. The scene-phase and background-task bridges drain it.
-        private(set) var outbox: Store.Outbox?
-        /// The same outbox, readable from the session manager's sign-out check (the manager is built first).
+        /// Everything built for the signed-in person on their store (ATT.3); nil while signed out. Opened with
+        /// the store and closed before it is erased or kept, so the next person never sees the last one's.
+        private(set) var person: PersonStack?
+        /// The outbox, readable from the session manager's sign-out check (the manager is built first).
         private let unsentSource: Box<Store.Outbox?>
         /// Whose store the per-person stack is open on; nil when none is. Asking again for that person does nothing.
         private var openUserID: String?
-        private var repository: Platform.Repositories.Journal?
         /// Whose rows were left on the phone when their session ended on its own; erased the moment a different person signs in.
         private var keptUserID: String?
 
-        /// The signed-in person's journal data (PL3.1a); nil while signed out. Set with the store
-        /// and dropped before it is erased, so the next person never sees the last one's entries.
-        private(set) var journalData: LiveJournalData?
-        /// Where the player gets a brief's audio file (PL3.1b); erased with the store.
-        private(set) var mediaSource: Platform.Media.Source?
-        /// The one player (PLP.1a): plays today's brief from `mediaSource`; unloaded and dropped with the store.
-        private(set) var playback: Platform.Media.LivePlayback?
-        /// The person's small flags ("you're in" seen, INVITE-FLAGS); built and dropped with the stack.
-        private(set) var personFlags: Store.PersonFlags?
-        /// The first run's live seam (FR.b1.data): answers through the outbox; stopped and dropped with the stack.
-        private(set) var firstRun: LiveFirstRunData?
+        // The person's objects, as the screens read them (nil while signed out). Each is the stack's own:
+        // `person` is observed, so a view reading one follows the stack opening and closing.
+
+        /// The outbox, once the person's store is open (sign-in, PL1.5 / PL2.3). The scene-phase and background-task bridges drain it.
+        var outbox: Store.Outbox? { person?.outbox }
+        /// The signed-in person's journal data (PL3.1a).
+        var journalData: LiveJournalData? { person?.journalData }
+        /// Where the player gets a brief's audio file (PL3.1b).
+        var mediaSource: Platform.Media.Source? { person?.mediaSource }
+        /// The one player (PLP.1a): plays today's brief from `mediaSource`.
+        var playback: Platform.Media.LivePlayback? { person?.playback }
+        /// The person's small flags ("you're in" seen, INVITE-FLAGS).
+        var personFlags: Store.PersonFlags? { person?.personFlags }
+        /// The first run's live seam (FR.b1.data): answers through the outbox.
+        var firstRun: LiveFirstRunData? { person?.firstRun }
 
         /// True once the backend has said this version is too old (PL1.6); never false again.
         var updateRequired: Bool {
@@ -332,21 +335,12 @@ extension Platform {
             let leftOver = keptUserID
             keptUserID = erasing ? nil : closing ?? keptUserID
             openUserID = nil
-            await personFlags?.close() // first: a late "begin" can't land in a store being erased or kept
-            personFlags = nil
-            firstRun?.stop()
-            firstRun = nil
-            journalData?.stop()
-            journalData = nil
-            await repository?.close()
-            repository = nil
-            await outbox?.stop()
-            outbox = nil
+            // Dropped before it stops: from here nothing of the last person is reachable through the environment;
+            // the stack stops its objects in order and waits (the outbox's send in flight) before the store goes.
+            let person = person
+            self.person = nil
+            await person?.close()
             unsentSource.value = nil
-            playback?.unload()
-            playback = nil
-            await mediaSource?.erase()
-            mediaSource = nil
             await diagnostics.detach(erasingDatabase: erasing)
             if erasing, closing == nil, let kept = leftOver {
                 await eraseStore(of: kept) // Log Out after the stack already stopped: the kept words go now
@@ -413,56 +407,21 @@ extension Platform {
             return await (try? outbox.unsentCount()) ?? 1
         }
 
-        /// The per-person stack on their store: the outbox (started, so what was left unsent goes out)
-        /// and the journal's live data on it.
+        /// The per-person stack on their store (`PersonStack.open`), and its outbox where the sign-out check reads it.
         private func openJournal(on database: Store.LocalDatabase, for userID: String) {
-            let outbox = Store.Outbox(
-                database: database, sender: Store.ClientSender(client: client), reachability: reachability, log: log
+            let person = PersonStack.open(
+                database: database, userID: userID,
+                using: PersonStack.Dependencies(client: client, session: session, reachability: reachability, log: log)
             )
-            self.outbox = outbox
-            personFlags = Store.PersonFlags(database: database)
-            unsentSource.value = outbox
-            let repository = Platform.Repositories.Journal(database: database, client: client)
-            self.repository = repository
-            journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability)
-            let firstRun = LiveFirstRunData(outbox: outbox, session: session, userID: userID)
-            self.firstRun = firstRun
-            Task { await firstRun.open() }
-            let reachability = reachability
-            let source = Platform.Media.Source(
-                isOnline: { await reachability.isOnline },
-                refetch: { try await repository.refreshBrief().brief }
-            )
-            mediaSource = source
-            playback = Platform.Media.LivePlayback(
-                engine: Platform.Media.AVPlayerEngine(), session: Platform.Media.SystemAudioSession(),
-                resolve: { item, rate in try await Self.audioFile(for: item, rate: rate, repository: repository, source: source) },
-                log: log
-            )
-            Task { await outbox.start() }
+            self.person = person
+            unsentSource.value = person.outbox
         }
 
-        /// The file the player plays for a brief: the day's brief as the store has it (or the server's, when the
-        /// store has another), through the media source's download rules. Only briefs play so far.
+        /// The file the player plays for a brief; the stack's (`PersonStack.audioFile`).
         nonisolated static func audioFile(
             for item: Flows.PlaybackItem, rate: Double, repository: Platform.Repositories.Journal, source: Platform.Media.Source
         ) async throws -> URL {
-            guard item.kind == .brief else { throw Platform.Media.Source.Failure.unavailable }
-            var brief = await repository.cachedBrief()?.brief
-            if brief?.id != item.id {
-                do {
-                    brief = try await repository.refreshBrief().brief
-                } catch let failure as Backend.Failure where failure.kind == .offline {
-                    // no connection and not the brief on the phone: say offline (a tap later retries), not "can't play"
-                    throw Platform.Media.Source.Failure.offline
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    brief = nil
-                }
-            }
-            guard let brief, brief.id == item.id else { throw Platform.Media.Source.Failure.unavailable }
-            return try await source.playableFile(for: brief, rate: rate)
+            try await PersonStack.audioFile(for: item, rate: rate, repository: repository, source: source)
         }
 
         /// Once, when the app's first scene is up: records the launch and
