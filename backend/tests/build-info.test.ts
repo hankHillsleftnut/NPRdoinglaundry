@@ -26,9 +26,15 @@ function withStamp(contents: string | null, run: (path: string) => void) {
 }
 
 test('RENDER_GIT_COMMIT is the commit; the file still says when it was built', () => {
-  withStamp(JSON.stringify({ commit: 'a'.repeat(40), builtAt: AT }), (path) => {
+  withStamp(JSON.stringify({ commit: SHA, builtAt: AT }), (path) => {
     assert.deepEqual(readBuildInfo({ RENDER_GIT_COMMIT: SHA }, path), { commit: SHA, builtAt: AT });
     assert.deepEqual(readBuildInfo({ RENDER_GIT_COMMIT: ` ${SHA.toUpperCase()} ` }, path), { commit: SHA, builtAt: AT }, 'trimmed and lowercased');
+  });
+  withStamp(JSON.stringify({ commit: SHA.slice(0, 7), builtAt: AT }), (path) => {
+    assert.deepEqual(readBuildInfo({ RENDER_GIT_COMMIT: SHA }, path), { commit: SHA, builtAt: AT }, 'a short file SHA of the same commit still pairs');
+  });
+  withStamp(JSON.stringify({ commit: 'a'.repeat(40), builtAt: AT }), (path) => {
+    assert.deepEqual(readBuildInfo({ RENDER_GIT_COMMIT: SHA }, path), { commit: SHA, builtAt: 'unknown' }, 'a file stamped for another commit does not lend its time');
   });
 });
 
@@ -55,5 +61,5 @@ test('only a hex SHA and a UTC instant pass; anything else is unknown', () => {
   for (const bad of ['', '7522a1', 'g'.repeat(40), 'a'.repeat(41), 'main', 'sk-live-abcdef0123', undefined, null, 42]) assert.equal(commitOf(bad), 'unknown', JSON.stringify(bad));
   assert.equal(builtAtOf(AT), AT);
   assert.equal(builtAtOf('2026-10-21T07:40:00Z'), '2026-10-21T07:40:00Z');
-  for (const bad of ['', '2026-10-21', '2026-10-21T07:40:00+02:00', '2026-13-41T07:40:00.000Z', 'yesterday', undefined, 42]) assert.equal(builtAtOf(bad), 'unknown', JSON.stringify(bad));
+  for (const bad of ['', '2026-10-21', '2026-10-21T07:40:00+02:00', '2026-13-41T07:40:00.000Z', '2026-02-30T07:40:00.000Z', 'yesterday', undefined, 42]) assert.equal(builtAtOf(bad), 'unknown', JSON.stringify(bad));
 });

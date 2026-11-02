@@ -8,7 +8,7 @@ import { join } from 'node:path';
  * `commit` comes from `RENDER_GIT_COMMIT` (Render sets it on every deploy),
  * else from `dist/build-info.json` (scripts/write-build-info.cjs writes it
  * during `npm run build`), else `unknown`. `builtAt` comes from that file only,
- * else `unknown`. Both are checked to a shape: a value that is not a hex SHA or
+ * and only when the file's commit is the one reported, else `unknown`. Both are checked to a shape: a value that is not a hex SHA or
  * an ISO instant is `unknown` rather than something the page would have to
  * trust. Nothing here is a secret, and nothing is read from the request.
  */
@@ -38,7 +38,10 @@ export function commitOf(value: unknown): string {
 export function builtAtOf(value: unknown): string {
   if (typeof value !== 'string') return 'unknown';
   const v = value.trim();
-  return INSTANT.test(v) && !Number.isNaN(Date.parse(v)) ? v : 'unknown';
+  if (!INSTANT.test(v)) return 'unknown';
+  // Date.parse normalises an impossible day (2026-02-30 → 03-02), so the day must survive the round trip.
+  const t = Date.parse(v);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v.slice(0, 10) ? v : 'unknown';
 }
 
 /** The stamp file, if there is one that reads; never throws. */
@@ -58,8 +61,9 @@ function readStampFile(path: string): Partial<Record<keyof BuildInfo, unknown>> 
 export function readBuildInfo(env: NodeJS.ProcessEnv = process.env, path: string = defaultBuildInfoPath()): BuildInfo {
   const stamp = readStampFile(path);
   const fromEnv = commitOf(env.RENDER_GIT_COMMIT);
-  return {
-    commit: fromEnv !== 'unknown' ? fromEnv : commitOf(stamp.commit),
-    builtAt: builtAtOf(stamp.builtAt),
-  };
+  const fromFile = commitOf(stamp.commit);
+  const commit = fromEnv !== 'unknown' ? fromEnv : fromFile;
+  // The file's time belongs to the file's commit; don't pair it with a different one (a stale local dist/).
+  const sameBuild = fromFile === 'unknown' || fromFile.startsWith(commit) || commit.startsWith(fromFile);
+  return { commit, builtAt: sameBuild ? builtAtOf(stamp.builtAt) : 'unknown' };
 }
