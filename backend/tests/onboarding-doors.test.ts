@@ -233,12 +233,23 @@ test('validation: skipped carries no words, words need a given, the key and give
   }
 });
 
-test('createdAt: older than 30 days is refused; more than 5 minutes ahead is stored as now', async () => {
+test('createdAt: older than 90 days is refused; up to 90 days is stored as given; more than 5 minutes ahead is stored as now', async () => {
   const h = await harness();
   try {
     const u = await person();
-    const old = await answer(h, u, { createdAt: new Date(T0 - 31 * 24 * 3_600_000).toISOString() });
+    const day = 24 * 3_600_000;
+    // A phone that held an answer for a month (an outbox wait, an invite wait) is not refused for good.
+    const thirtyOne = new Date(T0 - 31 * day).toISOString();
+    const late = await answer(h, u, { createdAt: thirtyOne });
+    assert.equal(late.status, 201);
+    assert.equal(data(late.body).answer.createdAt, thirtyOne, 'kept as given, not clamped');
+    const eightyNine = new Date(T0 - 89 * day).toISOString();
+    const older = await answer(h, u, { createdAt: eightyNine });
+    assert.equal(older.status, 201);
+    assert.equal(data(older.body).answer.createdAt, eightyNine);
+    const old = await answer(h, u, { createdAt: new Date(T0 - 91 * day).toISOString() });
     assert.equal(old.status, 400);
+    assert.equal(code(old.body), 'invalid_request');
     const ahead = await answer(h, u, { createdAt: new Date(T0 + 60 * 60_000).toISOString() });
     assert.equal(ahead.status, 201);
     assert.equal(data(ahead.body).answer.createdAt, new Date(T0).toISOString());
