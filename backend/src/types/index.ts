@@ -451,7 +451,7 @@ export interface DbPodcastEpisode {
   audio_url: string | null;
   duration_seconds: number | null;
   mood: string | null;
-  generation_type: 'weekly' | 'on_demand' | 'milestone';
+  generation_type: 'weekly' | 'on_demand' | 'milestone' | 'first';
   status: 'generating' | 'ready' | 'failed';
   insight_ids: string[];
   goal_ids: string[];

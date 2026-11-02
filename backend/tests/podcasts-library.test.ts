@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { before } from 'node:test';
-import { freshDatabase, type PGlite } from './support/database.js';
+import { applyMigration, freshDatabase, type PGlite } from './support/database.js';
 import { createAgentBriefTables, createAgentPodcastColumns } from './support/agent-tables.js';
 import { pgliteQuery } from './support/pglite-query.js';
 import { doorSuite } from './support/door-suite.js';
@@ -263,6 +263,37 @@ test('an unknown generation type is kind unknown and counted in the log; the log
   assert.equal(lines[0]!.events, 2, 'items listed, hero included');
   assert.equal(lines[0]!.nulledFields, 1, 'one unknown kind');
   assert.ok(!h.logLines.join('\n').includes(SECRET) && !h.logLines.join('\n').includes('milestone'), 'never a title in the log');
+});
+
+test('a first episode is stored and comes out as kind "first"', async () => {
+  // BE.first-kind: migration 029 lets the row in (the CHECK allowed only weekly / on_demand / milestone),
+  // and the map names it `first` (contract 03 §1), as hero and as an item. Nothing is counted unknown.
+  const p = await person();
+  const first = await insertEpisode(p.id, { created: '2027-01-02T16:00:00.000Z', type: 'first', number: 1, title: 'your first episode' });
+  const weekly = await insertEpisode(p.id, { created: '2027-01-09T16:00:00.000Z', type: 'weekly', number: 2 });
+  const before = h.logLines.length;
+  const lib = await library(p.auth);
+  assert.equal(lib.hero?.id, weekly);
+  assert.equal(lib.hero?.kind, 'weekly');
+  assert.equal(lib.items.length, 1);
+  assert.ok(lib.items[0]?.kind === 'episode', 'the first episode is listed as an episode');
+  assert.equal(lib.items[0].episode.id, first);
+  assert.equal(lib.items[0].episode.kind, 'first');
+  assert.equal(lib.items[0].episode.number, 1);
+  // Newest first: when the first episode is the newest ready one, it is the hero with the same kind.
+  const q = await person();
+  const only = await insertEpisode(q.id, { created: '2027-01-02T16:00:00.000Z', type: 'first', number: 1 });
+  const solo = await library(q.auth);
+  assert.equal(solo.hero?.id, only);
+  assert.equal(solo.hero?.kind, 'first');
+  const lines = h.logLines.slice(before).map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.door === 'podcasts.library');
+  assert.equal(lines.length, 2);
+  for (const line of lines) assert.equal(line.nulledFields ?? 0, 0, 'first is a contract kind, never unknown');
+  // Migration 029 is idempotent: applied again on a database that has it, the rows stay and `first` still goes in.
+  await applyMigration(db, '029_episode_kind_first.sql');
+  await insertEpisode(q.id, { created: '2027-01-03T16:00:00.000Z', type: 'first', number: 2 });
+  assert.equal((await library(q.auth)).items.length, 1);
+  await assert.rejects(insertEpisode(q.id, { created: '2027-01-04T16:00:00.000Z', type: 'other' }), /generation_type_check/, 'the CHECK is still there');
 });
 
 test('listBeforeCreated returns the rows list returns for a plain account, and list is unchanged', async () => {
