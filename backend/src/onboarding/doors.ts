@@ -13,14 +13,18 @@ import type { OnboardingStore, StoredAnswer } from './store.js';
  *   POST /v2/onboarding/complete  approved -> member, idempotent
  * Neither calls the brain while answering. A new answer re-composes the
  * person's profile (their latest answer per key, as question line + answer)
- * into one `onboarding_profile` row, and THAT row is handed to ingest after
- * the response; the answer row itself is never ingested (store.ts). Nothing
- * here is open to waitlisted people. The log line carries the door, the user,
- * the status and the time: never the words, never a question's line.
+ * into one `onboarding_profile` row, so the newest row is current whenever
+ * complete arrives. Nothing is handed to ingest per answer: the brain makes
+ * nothing until the person is a member anyway (brain #144), so one ingest
+ * per person is started by `complete`, of the newest profile row, by the
+ * one call that moved them approved -> member (BE.ingest-on-complete). The
+ * answer row itself is never ingested (store.ts). Nothing here is open to
+ * waitlisted people. The log line carries the door, the user, the status and
+ * the time: never the words, never a question's line.
  */
 export interface OnboardingDoorDeps {
   onboarding: OnboardingStore;
-  /** Starts the brain's read of one stored row, after the response; never throws into the door. */
+  /** Starts the brain's read of one stored row (the newest profile, from complete), after the response; never throws into the door. */
   startIngest: (userId: string, rawContentId: string) => void;
 }
 
@@ -47,12 +51,27 @@ export function toAnswer(a: StoredAnswer): Answer {
 }
 
 export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: OnboardingDoorDeps): void {
+  /**
+   * Composes the caller's profile from their latest answers and stores it once
+   * per composition (the key is the answer ids + text, so the same profile is
+   * the same row). Null when there is no profile text (every answer skipped).
+   */
+  async function storeProfile(userId: string, now: number): Promise<{ id: string; created: boolean } | null> {
+    const profile = composeProfile(await deps.onboarding.latestAnswers(userId));
+    if (profile.text === '') return null;
+    return deps.onboarding.saveProfile({
+      userId, text: profile.text, key: profileKey(profile.answerIds, profile.text), answers: profile.answerIds.length,
+      createdAtIso: profile.newestArrival ?? new Date(now).toISOString(), nowIso: new Date(now).toISOString(),
+    });
+  }
+
   // One answer. Once per clientEntryId: the header must be the body's id
   // (lower-cased both sides), the fingerprint is key + given + text (never
   // createdAt), a replay answers with the stored row. Then the profile is
   // composed from the caller's rows only and stored once per composition; a
   // replay composes too, so an answer whose profile write failed last time
-  // gets it now (and an unchanged profile is never stored twice).
+  // gets it now (and an unchanged profile is never stored twice). No ingest
+  // here: complete starts the one ingest.
   router.post('/onboarding/answers', door({
     name: 'onboarding.answers.create',
     bucket: 'write',
@@ -71,14 +90,7 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
       });
       if (saved.outcome === 'mismatch') throw new DoorError('idempotency_mismatch');
 
-      const profile = composeProfile(await deps.onboarding.latestAnswers(ctx.userId));
-      if (profile.text !== '') {
-        const stored = await deps.onboarding.saveProfile({
-          userId: ctx.userId, text: profile.text, key: profileKey(profile.answerIds, profile.text), answers: profile.answerIds.length,
-          createdAtIso: profile.newestArrival ?? new Date(ctx.now).toISOString(), nowIso: new Date(ctx.now).toISOString(),
-        });
-        if (stored.created) deps.startIngest(ctx.userId, stored.id);
-      }
+      await storeProfile(ctx.userId, ctx.now);
       return { created: saved.outcome === 'created', answer: saved.answer, skewed };
     },
     map: (r) => ({ answer: toAnswer(r.answer) }),
@@ -90,17 +102,26 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
   // The end of first run. One guarded UPDATE (only `approved` moves), so a
   // retry, or two at once, answer the same; member and staff stay as they are.
   // A waitlisted person never gets here (the gate answers invite_required).
+  // The one call that moved the person hands their newest profile row to
+  // ingest (the composition is idempotent: an unchanged profile is the row
+  // already stored, so this is a hand-off, not a second row). A retry, a
+  // second call, or a member or staff caller starts none; so does a person
+  // with no profile text (every answer skipped).
   router.post('/onboarding/complete', door({
     name: 'onboarding.complete',
     bucket: 'write',
     request: Empty,
     call: async (ctx) => {
-      const state = await deps.onboarding.complete(ctx.userId);
-      if (state === null) throw new DoorError('unauthenticated');
+      const done = await deps.onboarding.complete(ctx.userId);
+      if (done === null) throw new DoorError('unauthenticated');
       // The database moved under the gate (a staff pause or a reset): its answer wins.
-      if (state === 'waitlisted') throw new DoorError('invite_required');
-      if (state === 'suspended') throw new DoorError('suspended');
-      return state;
+      if (done.state === 'waitlisted') throw new DoorError('invite_required');
+      if (done.state === 'suspended') throw new DoorError('suspended');
+      if (done.moved) {
+        const stored = await storeProfile(ctx.userId, ctx.now);
+        if (stored) deps.startIngest(ctx.userId, stored.id);
+      }
+      return done.state;
     },
     map: (state): CompleteResponse => ({ access: { state } }),
   }));

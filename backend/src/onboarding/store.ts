@@ -49,8 +49,12 @@ export interface OnboardingStore {
    * concurrent writes land in.
    */
   saveProfile(input: { userId: string; text: string; key: string; answers: number; createdAtIso: string; nowIso: string }): Promise<{ id: string; created: boolean }>;
-  /** approved -> member (guarded); any other state unchanged. The state now, or null when there is no such person. */
-  complete(userId: string): Promise<AccessState | null>;
+  /**
+   * approved -> member (guarded); any other state unchanged. The state now, or
+   * null when there is no such person. `moved` is true only for the call whose
+   * guarded UPDATE matched: the one that ended this person's first run.
+   */
+  complete(userId: string): Promise<{ state: AccessState; moved: boolean } | null>;
 }
 
 /** The supabase-js builder slice the store uses (tests answer it from PGlite: tests/support/pglite-onboarding.ts). */
@@ -163,13 +167,13 @@ export function supabaseOnboardingStore(db: OnboardingDbClient): OnboardingStore
     async complete(userId) {
       const moved = await db.from('users').update({ access: 'member' }).eq('id', userId).eq('access', 'approved').select('access').maybeSingle();
       if (moved.error) failed('onboarding complete', moved);
-      if (moved.data) return 'member';
+      if (moved.data) return { state: 'member', moved: true };
       const now = await db.from('users').select('access').eq('id', userId).maybeSingle();
       if (now.error) failed('onboarding complete read', now);
       if (now.data === null || now.data === undefined) return null;
       const state = record(now.data).access;
       if (typeof state !== 'string' || !(ACCESS_STATES as readonly string[]).includes(state)) throw new Error('onboarding complete: unknown access state');
-      return state as AccessState;
+      return { state: state as AccessState, moved: false };
     },
   };
 }

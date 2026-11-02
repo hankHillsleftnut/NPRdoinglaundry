@@ -51,7 +51,7 @@ test('the doors\' invalid_request, unauthenticated, invite_required and idempote
     saveAnswer: async () => ({ outcome: 'mismatch' }),
     latestAnswers: async () => [],
     saveProfile: async () => ({ id: 'never', created: false }),
-    complete: async () => 'member',
+    complete: async () => ({ state: 'member', moved: false }),
   };
   const h = await startHarness({ now: T0, onboarding: store });
   try {

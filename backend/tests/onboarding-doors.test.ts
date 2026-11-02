@@ -15,7 +15,7 @@ import { doorSuite } from './support/door-suite.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { userLookupWith, type UserRowsClient } from '../src/middleware/auth.js';
 import { supabaseOnboardingStore, type OnboardingStore } from '../src/onboarding/store.js';
-import { PROFILE_BUDGET_UNITS, QUESTION_LINES, answerFingerprint, composeProfile, profileKey } from '../src/onboarding/profile.js';
+import { PROFILE_BUDGET_UNITS, QUESTION_KEYS, QUESTION_LINES, answerFingerprint, composeProfile, profileKey } from '../src/onboarding/profile.js';
 import { requestHash } from '../src/services/content-insert.js';
 import { deriveDedupKey } from '../src/services/dedup-key.js';
 
@@ -116,7 +116,7 @@ const block = (key: keyof typeof QUESTION_LINES, text: string) => `${QUESTION_LI
 const code = (body: unknown) => (body as { error?: { code?: string } }).error?.code;
 const data = (body: unknown) => (body as { data: { answer: { id: string; text: string; createdAt: string } } }).data;
 
-test('a new answer: 201 with the answer; one answer row (completed, own words, never ingested), one profile row handed to ingest', async () => {
+test('a new answer: 201 with the answer; one answer row (completed, own words), one profile row (pending); nothing ingested yet', async () => {
   const h = await harness();
   try {
     const u = await person();
@@ -134,7 +134,7 @@ test('a new answer: 201 with the answer; one answer row (completed, own words, n
     assert.equal(r.profiles[0]!.content, block('name.place', 'sam, in london.'));
     assert.equal(r.profiles[0]!.processing_status, 'pending');
     assert.equal(r.profiles[0]!.authorship, 'self');
-    assert.deepEqual(ingested.slice(before), [r.profiles[0]!.id], 'only the profile goes to the brain');
+    assert.deepEqual(ingested.slice(before), [], 'nothing goes to the brain until complete');
   } finally {
     await h.close();
   }
@@ -371,6 +371,66 @@ test('no log line holds the words or a question\'s line', async () => {
       assert.ok(!line.includes(QUESTION_LINES['keep.meaning']), 'no question line');
       assert.ok(!line.includes('keep.meaning'), 'not even the key');
     }
+  } finally {
+    await h.close();
+  }
+});
+
+test('nine answers start no ingest; complete starts one, of the newest profile row; a second complete starts none', async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    const keys = QUESTION_KEYS.slice(0, 9);
+    for (const [i, questionKey] of keys.entries()) {
+      const res = await answer(h, u, { questionKey, text: `answer ${i}`, createdAt: new Date(T0 - (9 - i) * 60_000).toISOString() });
+      assert.equal(res.status, 201);
+    }
+    let r = await rows(u);
+    assert.equal(r.answers.length, 9, 'every answer row is stored');
+    assert.equal(r.profiles.length, 9, 'the profile is re-composed per answer, so it is current when complete arrives');
+    assert.deepEqual(ingested.slice(before), [], 'answering starts no ingest');
+
+    const send = () => h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    const first = await send();
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    r = await rows(u);
+    assert.equal(r.profiles.length, 9, 'complete stores no new profile row: the newest is already composed');
+    const newest = (await db.query<{ id: string }>(
+      `SELECT id FROM raw_content WHERE user_id = $1 AND content_type = 'onboarding_profile' ORDER BY created_at DESC LIMIT 1`, [u],
+    )).rows[0]!.id;
+    assert.deepEqual(ingested.slice(before), [newest], 'complete starts exactly one ingest, of the newest profile row');
+    assert.equal(await newestProfile(u), keys.map((k, i) => block(k, `answer ${i}`)).join('\n\n'));
+
+    const again = await send();
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.body, first.body);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(ingested.slice(before), [newest], 'a second complete starts none');
+    assert.equal((await rows(u)).profiles.length, 9);
+  } finally {
+    await h.close();
+  }
+});
+
+test('complete with nothing but skipped answers starts none', async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    for (const questionKey of QUESTION_KEYS.slice(0, 3)) {
+      assert.equal((await answer(h, u, { questionKey, text: '', given: 'skipped' })).status, 201);
+    }
+    const res = await h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    const r = await rows(u);
+    assert.equal(r.answers.length, 3);
+    assert.equal(r.profiles.length, 0, 'no profile text, no profile row');
+    assert.deepEqual(ingested.slice(before), []);
   } finally {
     await h.close();
   }
