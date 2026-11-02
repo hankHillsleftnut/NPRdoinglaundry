@@ -9,15 +9,17 @@
 --
 -- What it does: widens the CHECK by one value, nothing else. No column is
 -- added or changed, no row is rewritten, the default ('weekly') stays. Dropping
--- and re-adding a CHECK takes a brief lock on a small table; the re-add is
--- NOT VALID so existing rows are never re-scanned (every existing value is in
--- the new list anyway). Idempotent: on a database where the constraint already
--- lists 'first', it is dropped and re-added as the same thing.
+-- and re-adding a CHECK takes a brief lock on a small table. Idempotent: on a
+-- database where the constraint already lists 'first', it is dropped and
+-- re-added as the same thing.
 --
 -- The constraint's name is the Postgres default for an inline CHECK
 -- (podcast_episodes_generation_type_check). If production ever named it
--- otherwise, the DO block finds every CHECK on this column by its definition
+-- otherwise, the DO block finds the single-column CHECK on generation_type by
+-- its column (never a CHECK that merely mentions the column alongside others)
 -- and drops it, so the re-add below is the only CHECK on generation_type.
+-- Supabase applies a migration as one transaction, so the drop and the re-add
+-- can never land apart; a hand-run copy must be wrapped in BEGIN/COMMIT.
 -- Files only: never applied to production by an agent.
 -- ============================================================================
 
@@ -34,8 +36,10 @@ BEGIN
           AND rel.relname = 'podcast_episodes'
           AND con.contype = 'c'
           AND (con.conname = 'podcast_episodes_generation_type_check'
-               OR pg_get_constraintdef(con.oid) LIKE '%generation_type%')
+               OR con.conkey = ARRAY[(SELECT a.attnum FROM pg_attribute a
+                                      WHERE a.attrelid = rel.oid AND a.attname = 'generation_type')]::int2[])
     LOOP
+        RAISE NOTICE 'dropping CHECK % on podcast_episodes', c.conname;
         EXECUTE format('ALTER TABLE public.podcast_episodes DROP CONSTRAINT IF EXISTS %I', c.conname);
     END LOOP;
 END $$;
@@ -44,8 +48,8 @@ ALTER TABLE public.podcast_episodes
     ADD CONSTRAINT podcast_episodes_generation_type_check
     CHECK (generation_type IN ('weekly', 'on_demand', 'milestone', 'first')) NOT VALID;
 
--- Every existing value is in the list, so validating is a read-only scan that
--- lets the planner trust the constraint; it takes only a SHARE UPDATE EXCLUSIVE
--- lock (writes keep going).
+-- Every existing value is in the list. Run as one transaction (how Supabase
+-- applies a migration), the ADD's ACCESS EXCLUSIVE lock is still held here,
+-- so this scan runs under it; the table is small, so the pause is brief.
 ALTER TABLE public.podcast_episodes
     VALIDATE CONSTRAINT podcast_episodes_generation_type_check;
