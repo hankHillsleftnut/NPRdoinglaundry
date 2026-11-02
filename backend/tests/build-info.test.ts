@@ -38,6 +38,15 @@ test('RENDER_GIT_COMMIT is the commit; the file still says when it was built', (
   });
 });
 
+test('a file with no commit cannot vouch for the commit the variable names', () => {
+  for (const noCommit of [{ builtAt: AT }, { commit: 'unknown', builtAt: AT }, { commit: 'main', builtAt: AT }]) {
+    withStamp(JSON.stringify(noCommit), (path) => {
+      assert.deepEqual(readBuildInfo({ RENDER_GIT_COMMIT: SHA }, path), { commit: SHA, builtAt: 'unknown' }, JSON.stringify(noCommit));
+      assert.deepEqual(readBuildInfo({}, path), { commit: 'unknown', builtAt: AT }, 'without the variable the file is all there is, so its time stands');
+    });
+  }
+});
+
 test('without the variable the build-time file is the commit', () => {
   withStamp(JSON.stringify({ commit: SHA, builtAt: AT }), (path) => {
     assert.deepEqual(readBuildInfo({}, path), { commit: SHA, builtAt: AT });

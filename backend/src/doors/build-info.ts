@@ -64,6 +64,8 @@ export function readBuildInfo(env: NodeJS.ProcessEnv = process.env, path: string
   const fromFile = commitOf(stamp.commit);
   const commit = fromEnv !== 'unknown' ? fromEnv : fromFile;
   // The file's time belongs to the file's commit; don't pair it with a different one (a stale local dist/).
-  const sameBuild = fromFile === 'unknown' || fromFile.startsWith(commit) || commit.startsWith(fromFile);
+  // A file with no commit can't vouch for a commit the env named, so its time is only used when the env named none.
+  const sameBuild =
+    fromFile === 'unknown' ? fromEnv === 'unknown' : fromFile.startsWith(commit) || commit.startsWith(fromFile);
   return { commit, builtAt: sameBuild ? builtAtOf(stamp.builtAt) : 'unknown' };
 }
