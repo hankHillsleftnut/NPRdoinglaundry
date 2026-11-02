@@ -5,6 +5,7 @@
 //
 import Foundation
 
+#if DEBUG
 enum JournalScenario: String, CaseIterable, Sendable {
     /// Six entries today, all sent and acknowledged; the brief ready; one guess; three days in the drawer.
     case full
@@ -75,3 +76,4 @@ enum JournalScenario: String, CaseIterable, Sendable {
         }
     }
 }
+#endif
