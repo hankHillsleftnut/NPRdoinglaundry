@@ -197,7 +197,7 @@ The app decides the first screen from what it already has (PL1.9); one door help
 → `201 { "answer": Answer }`; a repeat with the same key → `200` with the same answer; the same key with a different body → `409 idempotency_mismatch`.
 - Validation: `questionKey` one of §1's list (not `unknown`; an unknown key is `invalid_request`); `text` 0–8,000 characters after trimming (`""` only with `given: "skipped"`); `createdAt` not more than 5 minutes ahead, not older than 30 days.
 - Answering the same question again makes a new answer; the recap shows the latest per key; the brain reads both (like entries).
-- Stored as one `raw_content` row per answer (`content_type 'onboarding_answer'`, `trust_class own_words`); handed to ingest like an entry (BE2.2a, BE2.2b).
+- Stored as one `raw_content` row per answer (`content_type 'onboarding_answer'`, stored `completed`, never ingested on its own) and re-composed into one `onboarding_profile` row (the latest answer per key, as question line + answer; BE2.2b.min). Nothing is ingested while answering: `complete` stores the profile, then moves `approved → member`, and the one call that moved the person hands the newest profile row to ingest (BE.ingest-on-complete). Older profile rows are marked `completed` as newer ones are composed, so the brain never waits on them.
 
 `GET /v2/onboarding/answers` → `200 { "answers": Answer[], "count": 9 }`: the latest answer per `questionKey`, in the order given; skipped ones are left out of `answers` and `count`. Feeds ON-13's setup recap ("what you told retro while setting up · 9 answers") and resuming onboarding after a relaunch (the first key with no answer).
 

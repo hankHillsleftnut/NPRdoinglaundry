@@ -390,6 +390,8 @@ test('nine answers start no ingest; complete starts one, of the newest profile r
     assert.equal(r.answers.length, 9, 'every answer row is stored');
     assert.equal(r.profiles.length, 9, 'the profile is re-composed per answer, so it is current when complete arrives');
     assert.deepEqual(ingested.slice(before), [], 'answering starts no ingest');
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), [...Array<string>(8).fill('completed'), 'pending'],
+      'only the newest profile row is pending: the brain counts a pending row as unread and would wait on the older ones');
 
     const send = () => h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
     const first = await send();
@@ -403,6 +405,8 @@ test('nine answers start no ingest; complete starts one, of the newest profile r
     )).rows[0]!.id;
     assert.deepEqual(ingested.slice(before), [newest], 'complete starts exactly one ingest, of the newest profile row');
     assert.equal(await newestProfile(u), keys.map((k, i) => block(k, `answer ${i}`)).join('\n\n'));
+    assert.deepEqual(r.profiles.filter((p) => p.processing_status === 'pending').map((p) => p.id), [newest],
+      'after complete, the one row handed off is the only pending profile row');
 
     const again = await send();
     assert.equal(again.status, 200);
@@ -410,6 +414,40 @@ test('nine answers start no ingest; complete starts one, of the newest profile r
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(ingested.slice(before), [newest], 'a second complete starts none');
     assert.equal((await rows(u)).profiles.length, 9);
+  } finally {
+    await h.close();
+  }
+});
+
+test('the profile is stored before approved -> member: a failed store leaves the person approved, and the retry hands the profile over', async () => {
+  let failStores = false;
+  const flaky: OnboardingStore = {
+    ...onboarding,
+    saveProfile: (input) => (failStores ? Promise.reject(new Error('profile store down')) : onboarding.saveProfile(input)),
+  };
+  const h = await harness(flaky);
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    assert.equal((await answer(h, u, { questionKey: 'name.place', text: 'sam, in london.' })).status, 201);
+    const send = () => h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+
+    failStores = true;
+    const first = await send();
+    assert.equal(first.status, 500);
+    await new Promise((resolve) => setImmediate(resolve));
+    const access = (await db.query<{ access: string }>('SELECT access FROM users WHERE id = $1', [u])).rows[0]!.access;
+    assert.equal(access, 'approved', 'nothing moved: the flip comes after the profile is stored');
+    assert.deepEqual(ingested.slice(before), [], 'nothing handed over');
+
+    failStores = false;
+    const retry = await send();
+    assert.equal(retry.status, 200);
+    assert.deepEqual(retry.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    const r = await rows(u);
+    assert.equal(r.profiles.length, 1);
+    assert.deepEqual(ingested.slice(before), [r.profiles[0]!.id], 'the retry is the call that moved them, and it hands the profile over');
   } finally {
     await h.close();
   }

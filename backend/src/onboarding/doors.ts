@@ -99,28 +99,29 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
     logCounts: (r) => (r.skewed && r.created ? { clockSkew: 1 } : {}),
   }));
 
-  // The end of first run. One guarded UPDATE (only `approved` moves), so a
-  // retry, or two at once, answer the same; member and staff stay as they are.
-  // A waitlisted person never gets here (the gate answers invite_required).
-  // The one call that moved the person hands their newest profile row to
-  // ingest (the composition is idempotent: an unchanged profile is the row
-  // already stored, so this is a hand-off, not a second row). A retry, a
-  // second call, or a member or staff caller starts none; so does a person
-  // with no profile text (every answer skipped).
+  // The end of first run. The profile is composed and stored first (idempotent:
+  // an unchanged profile is the row already stored), then one guarded UPDATE
+  // (only `approved` moves), so a retry, or two at once, answer the same;
+  // member and staff stay as they are. A waitlisted person never gets here
+  // (the gate answers invite_required). Profile before flip: if the store
+  // fails, the person is still approved and the retry does both again; the
+  // other order would flip first, fail, and leave a member whose retry sees
+  // nothing to move and never hands the profile over. The one call that moved
+  // the person hands their newest profile row to ingest. A retry, a second
+  // call, or a member or staff caller starts none; so does a person with no
+  // profile text (every answer skipped).
   router.post('/onboarding/complete', door({
     name: 'onboarding.complete',
     bucket: 'write',
     request: Empty,
     call: async (ctx) => {
+      const stored = await storeProfile(ctx.userId, ctx.now);
       const done = await deps.onboarding.complete(ctx.userId);
       if (done === null) throw new DoorError('unauthenticated');
       // The database moved under the gate (a staff pause or a reset): its answer wins.
       if (done.state === 'waitlisted') throw new DoorError('invite_required');
       if (done.state === 'suspended') throw new DoorError('suspended');
-      if (done.moved) {
-        const stored = await storeProfile(ctx.userId, ctx.now);
-        if (stored) deps.startIngest(ctx.userId, stored.id);
-      }
+      if (done.moved && stored) deps.startIngest(ctx.userId, stored.id);
       return done.state;
     },
     map: (state): CompleteResponse => ({ access: { state } }),
