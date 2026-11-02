@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import express, { Router } from 'express';
-import { listV2Doors, type Door } from '../src/doors/doorlist.js';
+import { captures, listV2Doors, listV2DoorsInMountOrder, type Door } from '../src/doors/doorlist.js';
 import { startHarness } from './support/harness.js';
 
 const FIXTURE = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '00', 'doors.json');
@@ -81,4 +81,46 @@ test('a mount with a parameter is refused, never guessed', () => {
   inner.get('/x', (_req, res) => res.end());
   app.use('/v2/:tenant', inner);
   assert.throws(() => listV2Doors(app), /mount with parameters/);
+});
+
+test('no door is shadowed by an earlier :param door of the same method', async () => {
+  assert.ok(captures('/v2/entries/:id', '/v2/entries/today'));
+  assert.ok(!captures('/v2/entries/:id', '/v2/entries/today/x'));
+  assert.ok(!captures('/v2/entries/:id', '/v2/entries/:other'));
+  const h = await startHarness();
+  try {
+    const doors = listV2DoorsInMountOrder(h.app);
+    assert.deepEqual([...doors].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)).map((d) => d.path), listV2Doors(h.app).map((d) => d.path), 'the same doors, in mount order');
+    doors.forEach((later, j) =>
+      doors.slice(0, j).forEach((earlier) => {
+        if (earlier.method === later.method && earlier.path !== later.path) {
+          assert.ok(!captures(earlier.path, later.path), `${earlier.method} ${earlier.path} is mounted before ${later.path} and swallows it`);
+        }
+      }),
+    );
+  } finally {
+    await h.close();
+  }
+});
+
+test('an array path is every door it names; a sub-app, a regexp path or an unnamed method is refused', () => {
+  const app = express();
+  app.get(['/v2/one', '/v2/two'], (_req, res) => res.end());
+  assert.deepEqual(listV2Doors(app), [
+    { method: 'GET', path: '/v2/one' },
+    { method: 'GET', path: '/v2/two' },
+  ]);
+  const sub = express();
+  sub.use('/v2/beta', express());
+  assert.throws(() => listV2Doors(sub), /sub-app mounted/);
+  const legacy = express();
+  legacy.use('/beta', express()); // not under /v2: not the list's business
+  legacy.all('/old', (_req, res) => res.end());
+  assert.deepEqual(listV2Doors(legacy), []);
+  const all = express();
+  all.all('/v2/anything', (_req, res) => res.end());
+  assert.throws(() => listV2Doors(all), /methods the list can't name/);
+  const rx = express();
+  rx.get(/^\/v2\/rx$/, (_req, res) => res.end());
+  assert.throws(() => listV2Doors(rx), /can't name|unexpected mount/);
 });
