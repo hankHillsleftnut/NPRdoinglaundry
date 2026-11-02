@@ -195,7 +195,7 @@ The app decides the first screen from what it already has (PL1.9); one door help
 { "questionKey": "name.place", "text": "sam, in london.", "given": "voice", "clientEntryId": "b1f0c6a2-4c1e-4a57-9d34-0f8f6f2e1a01", "createdAt": "2026-10-21T13:02:11.410Z" }
 ```
 → `201 { "answer": Answer }`; a repeat with the same key → `200` with the same answer; the same key with a different body → `409 idempotency_mismatch`.
-- Validation: `questionKey` one of §1's list (not `unknown`; an unknown key is `invalid_request`); `text` 0–8,000 characters after trimming (`""` only with `given: "skipped"`); `createdAt` not more than 5 minutes ahead, not older than 90 days.
+- Validation: `questionKey` one of §1's list (not `unknown`; an unknown key is `invalid_request`); `text` 0–8,000 characters after trimming (`""` only with `given: "skipped"`); `createdAt` not more than 5 minutes ahead, not older than 90 days (today the age is checked on every send, a repeat of a stored answer included; refusing only a new row is a follow-up).
 - Answering the same question again makes a new answer; the recap shows the latest per key; the brain reads both (like entries).
 - Stored as one `raw_content` row per answer (`content_type 'onboarding_answer'`, `trust_class own_words`); handed to ingest like an entry (BE2.2a, BE2.2b).
 

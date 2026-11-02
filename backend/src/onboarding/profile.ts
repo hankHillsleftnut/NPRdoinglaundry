@@ -52,7 +52,10 @@ export const MAX_ANSWER_UNITS = 8_000;
 /**
  * A createdAt older than this is refused (contract 01 §4). 90 days: a phone
  * that held an unsent answer through an outbox or invite wait is not refused
- * for good (the outbox treats a 400 as dead).
+ * for good (the outbox treats a 400 as dead). doors.ts checks it before the
+ * idempotent replay lookup, so a repeat of a stored answer sent past the limit
+ * is refused too; moving the check into saveAnswer (refuse only on insert) is a
+ * follow-up outside this bite.
  */
 export const MAX_ANSWER_AGE_MS = 90 * 24 * 60 * 60_000;
 
