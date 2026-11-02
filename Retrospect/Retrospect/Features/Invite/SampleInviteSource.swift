@@ -6,6 +6,7 @@
 import AuthenticationServices
 import Foundation
 
+#if DEBUG
 @MainActor
 final class SampleInviteSource: InviteSource, SignInCoordinating {
     struct Script {
@@ -149,3 +150,4 @@ extension InviteModel {
         return model
     }
 }
+#endif

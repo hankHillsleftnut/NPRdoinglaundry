@@ -7,6 +7,7 @@
 //
 import Foundation
 
+#if DEBUG
 enum SampleTranscript {
     /// The id of the episode these lines belong to (`SamplePlayback.tease`).
     static let teaseID = "sample-tease"
@@ -23,3 +24,4 @@ enum SampleTranscript {
         .init(id: 4, text: "Next Sunday I'll have a whole week to go on.", startSeconds: 8.5),
     ])
 }
+#endif
