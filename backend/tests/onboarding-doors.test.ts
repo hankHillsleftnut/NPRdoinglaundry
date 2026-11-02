@@ -321,8 +321,44 @@ test('two compositions landing out of order: the one that saw more answers is th
   // B's request writes first; A's partial profile lands last.
   await save(both);
   await save(onlyA);
-  assert.equal((await rows(u)).profiles.length, 2);
+  const r = await rows(u);
+  assert.equal(r.profiles.length, 2);
   assert.equal(await newestProfile(u), both.text);
+  assert.deepEqual(r.profiles.map((p) => [p.content === both.text, p.processing_status]), [[false, 'completed'], [true, 'pending']],
+    'the older composition is marked completed even though it landed last: only the newest stays pending');
+});
+
+test('words then every answer skipped: the earlier profile is retired, complete starts no ingest', async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    const keys = QUESTION_KEYS.slice(0, 2);
+    for (const [i, questionKey] of keys.entries()) {
+      assert.equal((await answer(h, u, { questionKey, text: `answer ${i}`, createdAt: new Date(T0 - (2 - i) * 60_000).toISOString() })).status, 201);
+    }
+    let r = await rows(u);
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), ['completed', 'pending']);
+    for (const questionKey of keys) {
+      assert.equal((await answer(h, u, { questionKey, text: '', given: 'skipped', createdAt: new Date(T0).toISOString() })).status, 201);
+    }
+    r = await rows(u);
+    // Skipping the first question re-composed a profile of the second answer alone (row 3); skipping the second left no words: no row 4.
+    assert.equal(r.profiles.length, 3, 'no words, no new profile row');
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), ['completed', 'completed', 'completed'],
+      'the profile from the earlier words is retired: the brain must not wait on words the person took back');
+
+    const res = await h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    r = await rows(u);
+    assert.equal(r.answers.length, 4);
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), ['completed', 'completed', 'completed']);
+    assert.deepEqual(ingested.slice(before), [], 'nothing to hand over');
+  } finally {
+    await h.close();
+  }
 });
 
 test('a profile that failed to store is made on the retry, once', async () => {

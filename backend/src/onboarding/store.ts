@@ -59,6 +59,12 @@ export interface OnboardingStore {
    */
   saveProfile(input: { userId: string; text: string; key: string; answers: number; createdAtIso: string; nowIso: string }): Promise<{ id: string; created: boolean }>;
   /**
+   * Marks every pending profile row of the person `completed`: the person's
+   * words were taken back (every latest answer is now skipped), so there is no
+   * profile to compose and nothing the brain should wait on.
+   */
+  retireProfiles(userId: string, nowIso: string): Promise<void>;
+  /**
    * approved -> member (guarded); any other state unchanged. The state now, or
    * null when there is no such person. `moved` is true only for the call whose
    * guarded UPDATE matched: the one that ended this person's first run.
@@ -172,14 +178,29 @@ export function supabaseOnboardingStore(db: OnboardingDbClient): OnboardingStore
         authorship: 'self',
       }, { userId, contentType: PROFILE_TYPE, content: text, idempotencyKey: `profile:${key}` });
       // Older compositions are done with: the brain must not wait on them.
-      // Strictly older by stamp, so of two written at once the newer stays
-      // pending whichever lands last (never both marked). A replay runs it
-      // too: a crash between the insert and this is caught up on the retry.
+      // Everything pending that is strictly older (by stamp) than the newest
+      // pending row is marked, whichever order two writes land in: when the
+      // older composition lands last, it is the one marked, not left beside
+      // the newer. Strictly older, so the newest is never marked itself. A
+      // replay runs it too: a crash between the insert and this is caught up
+      // on the retry.
+      const newest = await db.from(TABLE).select('created_at')
+        .eq('user_id', userId).eq('content_type', PROFILE_TYPE).eq('processing_status', 'pending')
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (newest.error) failed('onboarding profile newest', newest);
+      const keep = newest.data ? iso(record(newest.data).created_at) : createdAtIso;
       const superseded = await db.from(TABLE)
         .update({ processing_status: 'completed', processed_at: nowIso })
-        .eq('user_id', userId).eq('content_type', PROFILE_TYPE).eq('processing_status', 'pending').lt('created_at', createdAtIso);
+        .eq('user_id', userId).eq('content_type', PROFILE_TYPE).eq('processing_status', 'pending').lt('created_at', keep);
       if (superseded.error) failed('onboarding profile supersede', superseded);
       return { id: outcome.id, created: outcome.kind === 'inserted' };
+    },
+
+    async retireProfiles(userId, nowIso) {
+      const retired = await db.from(TABLE)
+        .update({ processing_status: 'completed', processed_at: nowIso })
+        .eq('user_id', userId).eq('content_type', PROFILE_TYPE).eq('processing_status', 'pending');
+      if (retired.error) failed('onboarding profile retire', retired);
     },
 
     async complete(userId) {

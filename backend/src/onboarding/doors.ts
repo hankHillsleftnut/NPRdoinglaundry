@@ -54,11 +54,16 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
   /**
    * Composes the caller's profile from their latest answers and stores it once
    * per composition (the key is the answer ids + text, so the same profile is
-   * the same row). Null when there is no profile text (every answer skipped).
+   * the same row). Null when there is no profile text (every answer skipped);
+   * then any profile still pending from earlier words is retired (marked
+   * completed), so the brain is not left waiting on words the person took back.
    */
   async function storeProfile(userId: string, now: number): Promise<{ id: string; created: boolean } | null> {
     const profile = composeProfile(await deps.onboarding.latestAnswers(userId));
-    if (profile.text === '') return null;
+    if (profile.text === '') {
+      await deps.onboarding.retireProfiles(userId, new Date(now).toISOString());
+      return null;
+    }
     return deps.onboarding.saveProfile({
       userId, text: profile.text, key: profileKey(profile.answerIds, profile.text), answers: profile.answerIds.length,
       createdAtIso: profile.newestArrival ?? new Date(now).toISOString(), nowIso: new Date(now).toISOString(),
