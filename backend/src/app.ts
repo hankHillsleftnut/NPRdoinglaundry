@@ -21,6 +21,7 @@ import type { AgentDoorClient } from './doors/agent.js';
 import { createDoorKit, type DoorFactory } from './doors/door.js';
 import { createMetaRouter } from './doors/meta.js';
 import { environmentOf, type AppVersions } from './doors/versions.js';
+import { readBuildInfo, type BuildInfo } from './doors/build-info.js';
 import { v2ErrorHandler } from './doors/errors.js';
 import { MemoryLimiter, type Limiter } from './doors/limits.js';
 import { createV2Router, MAX_REPORT_BYTES, type V2RouterDeps } from './doors/router.js';
@@ -84,6 +85,8 @@ export interface AppDeps {
   startIngest?: (userId: string, rawContentId: string) => void;
   /** The version floor, the newest version and the environment (BE0.10); from config by default. */
   versions?: AppVersions;
+  /** Which commit runs and when it was built (BE.meta-sha); RENDER_GIT_COMMIT or dist/build-info.json by default. */
+  build?: BuildInfo;
   /**
    * Keeps Apple's refresh token at sign-in (BE0.5); from config by default,
    * which is none while APPLE_REVOKE_ENABLED is off. Tests pass one with a fake Apple.
@@ -193,7 +196,8 @@ export function createApp(deps: AppDeps): express.Express {
     versions,
   });
   // GET /v2/meta (BE0.10): public, before the /v2 auth, and never behind the version floor.
-  app.use('/v2/meta', createMetaRouter({ versions, limiter, now: deps.now, log: deps.log ?? log }));
+  const build = deps.build ?? readBuildInfo();
+  app.use('/v2/meta', createMetaRouter({ versions, build, limiter, now: deps.now, log: deps.log ?? log }));
   const v2Auth = makeAuthMiddleware(deps.users, { envelope: true, now: deps.now });
   // BE0.5: undefined while APPLE_REVOKE_ENABLED is off; with it on and a key or
   // TOKEN_ENCRYPTION_KEY missing, this throws and the server does not start.

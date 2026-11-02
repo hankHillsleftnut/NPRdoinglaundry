@@ -18,18 +18,37 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, name), 
 const USER = '11111111-1111-4111-8111-111111111111';
 const STAGING: AppVersions = { minVersion: '1.0 (40)', latestVersion: '1.1 (55)', requireVersion: false, environment: 'staging' };
 const code = (body: unknown) => (body as { error?: { code?: string } }).error?.code;
+/** The fixture's stamp (BE.meta-sha): what a deployed server would read from RENDER_GIT_COMMIT and dist/build-info.json. */
+const BUILD = { commit: '7522a1583f0a4c2d9e6b1a7c8d3e5f4a2b1c0d9e', builtAt: '2026-10-21T07:40:00.000Z' };
 
 test('meta is public and equals the contract fixture, whatever version asks', async () => {
-  const h = await startHarness({ versions: STAGING, now: Date.parse('2026-10-21T08:00:04.200Z') });
+  const h = await startHarness({ versions: STAGING, build: BUILD, now: Date.parse('2026-10-21T08:00:04.200Z') });
   try {
     const res = await h.request('GET', '/v2/meta');
     assert.equal(res.status, 200);
     assert.deepEqual(res.body, fixture('meta.json'));
+    const data = (res.body as { data: Record<string, unknown> }).data;
+    assert.equal(data.commit, BUILD.commit, 'the running commit is the stamp (BE.meta-sha)');
+    assert.equal(data.builtAt, BUILD.builtAt);
     assert.equal(res.headers.get('cache-control'), 'no-store');
     const old = await h.request('GET', '/v2/meta', undefined, { 'X-App-Version': '1.0 (1)' });
     assert.equal(old.status, 200, 'an old build must be able to ask how old it is');
     assert.equal(h.agentCalls.length, 0);
     assert.ok(h.logLines.some((l) => l.includes('"door":"meta"')), 'logged as a door, with no user');
+  } finally {
+    await h.close();
+  }
+});
+
+test('a server that cannot tell its commit says unknown, never nothing (BE.meta-sha)', async () => {
+  const h = await startHarness({ versions: STAGING, build: { commit: 'unknown', builtAt: 'unknown' } });
+  try {
+    const res = await h.request('GET', '/v2/meta');
+    assert.equal(res.status, 200);
+    const data = (res.body as { data: Record<string, unknown> }).data;
+    assert.equal(data.commit, 'unknown');
+    assert.equal(data.builtAt, 'unknown');
+    assert.deepEqual(Object.keys(data).sort(), ['builtAt', 'commit', 'environment', 'latestVersion', 'minVersion', 'serverTime'], 'no extra field, nothing from the environment leaks');
   } finally {
     await h.close();
   }

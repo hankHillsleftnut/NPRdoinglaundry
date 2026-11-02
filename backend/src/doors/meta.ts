@@ -3,6 +3,7 @@ import { DoorError, sendError } from './errors.js';
 import type { Limiter } from './limits.js';
 import type { DoorLogLine } from '../utils/log.js';
 import type { AppVersions } from './versions.js';
+import type { BuildInfo } from './build-info.js';
 
 /**
  * `GET /v2/meta` (public; contract 00 §5): the version floor, the newest
@@ -10,9 +11,12 @@ import type { AppVersions } from './versions.js';
  * which server it's on and an old build can be sent to update before it
  * signs in. No token, no user, no database; limited per address. This door
  * never answers update_required: it is how an old app learns that it is one.
+ * It also says which commit is running and when it was built (BE.meta-sha), so
+ * a deploy is proven by the stamp, not guessed.
  */
 export interface MetaRouteDeps {
   versions: AppVersions;
+  build: BuildInfo;
   limiter: Limiter;
   now: () => number;
   log: { door(line: DoorLogLine): void };
@@ -23,6 +27,10 @@ export interface MetaResponse {
   latestVersion: string;
   serverTime: string;
   environment: AppVersions['environment'];
+  /** The running git SHA, or `unknown`. */
+  commit: string;
+  /** When it was built (UTC ISO), or `unknown`. */
+  builtAt: string;
 }
 
 export function createMetaRouter(deps: MetaRouteDeps): Router {
@@ -40,6 +48,8 @@ export function createMetaRouter(deps: MetaRouteDeps): Router {
       latestVersion: deps.versions.latestVersion,
       serverTime: new Date(started).toISOString(),
       environment: deps.versions.environment,
+      commit: deps.build.commit,
+      builtAt: deps.build.builtAt,
     };
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ success: true, data });
