@@ -10,12 +10,13 @@ struct ScriptedBackendTests {
     /// 2026-10-21 14:00 UTC: the fixtures' day.
     private let now = Date(timeIntervalSince1970: 1_792_591_200)
 
+    /// The contract fixtures are enveloped (`{"success": true, "data": {...}}`), as the server answers.
     private func todayFromFixture() throws -> Backend.Endpoints.EntriesToday.Today {
-        try Backend.Coding.decoder.decode(Backend.Endpoints.EntriesToday.Today.self, from: Fixtures.data("02", "entries.today"))
+        try Backend.Coding.decoder.decode(Backend.Envelope<Backend.Endpoints.EntriesToday.Today>.self, from: Fixtures.data("02", "entries.today")).data
     }
 
     private func createdFromFixture() throws -> Backend.Endpoints.CreateEntry.Created {
-        try Backend.Coding.decoder.decode(Backend.Endpoints.CreateEntry.Created.self, from: Fixtures.data("02", "entry.create.response"))
+        try Backend.Coding.decoder.decode(Backend.Envelope<Backend.Endpoints.CreateEntry.Created>.self, from: Fixtures.data("02", "entry.create.response")).data
     }
 
     private func entryRow(id: String) throws -> Store.OutboxRow {

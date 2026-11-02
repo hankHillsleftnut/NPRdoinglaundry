@@ -11,13 +11,13 @@ extension Platform.Repositories {
     /// The journal's reads (PL3.1a: today). The store comes first; the server refreshes it.
     actor Journal {
         private let database: Store.LocalDatabase
-        private let client: Backend.Client
+        private let client: any Backend.Sending
         private let now: @Sendable () -> Date
         private let timeZone: @Sendable () -> TimeZone
 
         init(
             database: Store.LocalDatabase,
-            client: Backend.Client,
+            client: any Backend.Sending,
             now: @escaping @Sendable () -> Date = { Date() },
             timeZone: @escaping @Sendable () -> TimeZone = { .current }
         ) {
