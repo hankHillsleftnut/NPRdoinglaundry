@@ -64,7 +64,8 @@ export type BriefSummary = z.infer<typeof BriefSummaryOut>;
 export type LibraryItem = z.infer<typeof LibraryItemOut>;
 export type Library = z.infer<typeof LibraryOut>;
 
-const KINDS: Record<string, EpisodeSummary['kind']> = { weekly: 'weekly', on_demand: 'onDemand' };
+/** generation_type → the contract's kind (03 §1). `milestone` has no contract name, so it reads unknown. */
+const KINDS: Record<string, EpisodeSummary['kind']> = { weekly: 'weekly', on_demand: 'onDemand', first: 'first' };
 
 /** The contract's `EpisodeSummary`; `unknown` says the generation type had no contract name (counted in the log). */
 export function episodeSummary(row: EpisodeRow): { summary: EpisodeSummary; unknown: boolean } {

@@ -245,6 +245,19 @@ test('another person\'s id answers exactly what a missing id answers: not_found,
   assert.deepEqual(signed, [], 'another person\'s audio is never signed');
 });
 
+test('a first episode is stored and comes out as kind "first"', async () => {
+  // BE.first-kind: migration 029 lets the row in; the episode door names it `first` (contract 03 §1).
+  const p = await person();
+  const id = await insertEpisode(p.id, { type: 'first' });
+  const e = await episode(p.auth, id);
+  assert.equal(e.kind, 'first');
+  assert.equal(e.number, 3);
+  assert.equal(e.hasAudio, true);
+  // `milestone` is not in the contract and stays unknown.
+  const milestone = await insertEpisode(p.id, { type: 'milestone' });
+  assert.equal((await episode(p.auth, milestone)).kind, 'unknown');
+});
+
 test('generating and failed episodes are not_found, even to their owner', async () => {
   const p = await person();
   for (const status of ['generating', 'failed']) {
