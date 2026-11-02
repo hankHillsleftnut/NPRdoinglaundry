@@ -18,7 +18,6 @@ const OLD_CLIENT_OK = new Set(['Platform/Bridges.swift']);
 const NETWORK_OK = (rel) => rel.startsWith('Platform/Backend/') || rel === 'Platform/Media/MediaSource.swift';
 const PATHS_WRITTEN_HERE = new Set([
   'Platform/Backend/Endpoint.swift',
-  'Platform/Diagnostics/Diagnostics.swift',
   'Platform/Diagnostics/DiagnosticsIds.generated.swift',
 ]);
 // A path on its own ("/v2/x") or at the end of a written-out address ("https://host/auth/signin").

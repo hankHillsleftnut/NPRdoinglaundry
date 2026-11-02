@@ -27,6 +27,8 @@ enum ApprovedRouteGroups {
 
     /// In group order; `RouteTableSplitTests` holds every folder to one group.
     static var darkFolders: [String] {
-        all.flatMap(\.darkFolders)
+        // a closure, not `\.darkFolders`: a key path to a static member on `any ApprovedRouteGroup.Type`
+        // crashes SILGen (CI run 41523111313)
+        all.flatMap { $0.darkFolders }
     }
 }

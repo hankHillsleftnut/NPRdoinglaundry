@@ -1,4 +1,4 @@
-// written by P.gen-ids; do not edit
+// written by P.gen-ids; do not edit (until P.gen-ids lands, door bites add their ids here by hand)
 //
 // The closed id lists a report may name (`Platform.Diagnostics`): screens, sheets, controls and routes.
 // They mirror the backend's `fixtures/00/diagnostics.ids.json`; a test holds them equal. A door bite adds

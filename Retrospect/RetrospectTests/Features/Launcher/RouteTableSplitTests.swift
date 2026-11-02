@@ -32,7 +32,10 @@ struct RouteTableSplitTests {
         let groups = ApprovedRouteGroups.all
         for folder in ApprovedRouteGroups.darkFolders {
             let owners = groups.filter { $0.darkFolders.contains(folder) }
-            #expect(owners.count == 1, "\(folder) is owned by \(owners.map(\.name))")
+            // `{ $0.name }`, not `\.name`: a key path to a static member on `any ApprovedRouteGroup.Type`
+            // crashes SILGen (CI run 41523111313).
+            let ownerNames = owners.map { $0.name }
+            #expect(owners.count == 1, "\(folder) is owned by \(ownerNames)")
             for owner in owners {
                 let file = Self.launcherTests.appendingPathComponent("RouteTable/\(String(describing: owner)).swift")
                 #expect(FileManager.default.fileExists(atPath: file.path), "\(owner.name) has no RouteTable/<Group>Routes.swift: \(file.path)")
@@ -45,23 +48,25 @@ struct RouteTableSplitTests {
     @Test("ReleaseRouteTableTests holds no route or folder literal of its own")
     func releaseRouteTableHasNoLiterals() throws {
         let text = try Self.text(of: Self.launcherTests.appendingPathComponent("ReleaseRouteTableTests.swift"))
-        #expect(!text.contains("Set<String> = ["), "ReleaseRouteTableTests still pins a route set literal")
+        // the old declaration form only: `var names: Set<String> = []` inside a helper is fine
+        #expect(text.range(of: #"static let \w+: Set<String> = \["#, options: .regularExpression) == nil, "ReleaseRouteTableTests still pins a route set literal")
         for folder in ApprovedRouteGroups.darkFolders {
             #expect(!text.contains("\"\(folder)\""), "ReleaseRouteTableTests still names \(folder)")
         }
     }
 
-    @Test("the union of the group files equals the tables pinned before the split")
-    func unionEqualsOldLiterals() {
-        #expect(ApprovedRouteGroups.approvedRoot == Self.oldRoot)
-        #expect(ApprovedRouteGroups.approvedLaunch == Self.oldLaunch)
-        #expect(ApprovedRouteGroups.approvedFlow == Self.oldFlow)
-        #expect(ApprovedRouteGroups.darkFolders == Self.oldDarkFolders)
+    @Test("nothing pinned before the split was lost: the union of the group files covers the old tables")
+    func unionCoversOldLiterals() {
+        // Wiring only adds routes and empties dark folders, so a wire bite never has to edit this file.
+        #expect(Self.oldRoot.isSubset(of: ApprovedRouteGroups.approvedRoot))
+        #expect(Self.oldLaunch.isSubset(of: ApprovedRouteGroups.approvedLaunch))
+        #expect(Self.oldFlow.isSubset(of: ApprovedRouteGroups.approvedFlow))
+        #expect(Set(ApprovedRouteGroups.darkFolders).isSubset(of: Set(Self.oldDarkFolders)))
         // and the suite the fence reads sees the same
-        #expect(ReleaseRouteTableTests.approvedRoot == Self.oldRoot)
-        #expect(ReleaseRouteTableTests.approvedLaunch == Self.oldLaunch)
-        #expect(ReleaseRouteTableTests.approvedFlow == Self.oldFlow)
-        #expect(ReleaseRouteTableTests.darkFolders == Self.oldDarkFolders)
+        #expect(ReleaseRouteTableTests.approvedRoot == ApprovedRouteGroups.approvedRoot)
+        #expect(ReleaseRouteTableTests.approvedLaunch == ApprovedRouteGroups.approvedLaunch)
+        #expect(ReleaseRouteTableTests.approvedFlow == ApprovedRouteGroups.approvedFlow)
+        #expect(ReleaseRouteTableTests.darkFolders == ApprovedRouteGroups.darkFolders)
     }
 
     @Test("Diagnostics.swift declares no /v2 route case: the id lists live in DiagnosticsIds.generated.swift")
