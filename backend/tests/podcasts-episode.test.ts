@@ -18,7 +18,7 @@ import { supabaseBriefStore } from '../src/briefs/store.js';
 import { supabaseSignAudio, SIGNED_AUDIO_TTL_SECONDS, type SignAudio, type SigningClient } from '../src/briefs/audio.js';
 import { EPISODE_DETAIL_COLUMNS, inOwnFolder, PODCAST_AUDIO_BUCKET, supabasePodcastStore, type PodcastDbClient, type PodcastStore } from '../src/podcasts/store.js';
 import { EpisodeByIdOut, legacyLines, type Episode } from '../src/podcasts/episode-map.js';
-import { scriptLines, sentences } from '../src/podcasts/split.js';
+import { scriptLineSpans, scriptLines, sentences } from '../src/podcasts/split.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -43,14 +43,15 @@ const signAudio: SignAudio = (path, nowMs) => {
 const selects: string[] = [];
 let podcasts: PodcastStore;
 
-type Ep = { id?: string; title?: string; status?: string; script?: string; description?: string | null; audio?: string | null; audioUrl?: string | null; type?: string; seconds?: number | null };
+type Ep = { id?: string; title?: string; status?: string; script?: string; description?: string | null; audio?: string | null; audioUrl?: string | null; type?: string; seconds?: number | null; metadata?: unknown };
 async function insertEpisode(userId: string, e: Ep = {}): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO podcast_episodes (id, user_id, title, description, script, outline, generation_type, status, episode_number, duration_seconds, created_at, covers_period_start, covers_period_end, audio_path, audio_url)
-     VALUES (COALESCE($1::uuid, uuid_generate_v4()), $2, $3, $4, $5, $6, $7, $8, 3, $9, '2027-01-14T16:00:02.114Z', '2027-01-01T00:00:00Z', '2027-01-14T00:00:00Z', $10, $11) RETURNING id`,
+    `INSERT INTO podcast_episodes (id, user_id, title, description, script, outline, generation_type, status, episode_number, duration_seconds, created_at, covers_period_start, covers_period_end, audio_path, audio_url, metadata)
+     VALUES (COALESCE($1::uuid, uuid_generate_v4()), $2, $3, $4, $5, $6, $7, $8, 3, $9, '2027-01-14T16:00:02.114Z', '2027-01-01T00:00:00Z', '2027-01-14T00:00:00Z', $10, $11, $12) RETURNING id`,
     [e.id ?? null, userId, e.title ?? 'the slow week', e.description === undefined ? 'a week about slowing down.' : e.description,
       e.script ?? SCRIPT, JSON.stringify({ plan: SECRET }), e.type ?? 'weekly', e.status ?? 'ready',
-      e.seconds === undefined ? 240 : e.seconds, e.audio === undefined ? `podcasts/${userId}/episode.mp3` : e.audio, e.audioUrl ?? null],
+      e.seconds === undefined ? 240 : e.seconds, e.audio === undefined ? `podcasts/${userId}/episode.mp3` : e.audio, e.audioUrl ?? null,
+      JSON.stringify(e.metadata === undefined ? { word_count: 18 } : e.metadata)],
   );
   return rows[0]!.id;
 }
@@ -232,6 +233,58 @@ test('an empty script gives no lines and the description in their place', async 
   assert.equal(e.description, 'a week about slowing down.');
 });
 
+// ── BE.episode-times: line start times from the brain's stored word timings ──
+
+/** The brain's `metadata.timings` for a script: every word's char offset, `perWord` seconds apart. */
+function timingsFor(script: string, perWord: number): { v: 1; words: Array<[number, number]> } {
+  const words: Array<[number, number]> = [];
+  let i = 0;
+  for (const m of script.matchAll(/\S+/g)) words.push([m.index, i++ * perWord]);
+  return { v: 1, words };
+}
+
+test('an episode with stored timings returns startSeconds on every line, in order', async () => {
+  const p = await person();
+  // SCRIPT's lines begin at words 0, 2, 10 and 15 (see SCRIPT_LINES); 1.25 s a word.
+  const id = await insertEpisode(p.id, { metadata: { word_count: 18, timings: timingsFor(SCRIPT, 1.25) } });
+  const e = await episode(p.auth, id);
+  assert.deepEqual(e.lines.map((l) => l.text), SCRIPT_LINES, 'the same lines as before');
+  assert.deepEqual(e.lines.map((l) => l.startSeconds), [0, 2.5, 12.5, 18.75]);
+  assert.ok(e.lines.every((l, i) => l.index === i && l.chapterIndex === -1 && l.register === 'craft' && l.claimId === undefined));
+  assert.equal(e.timing, 'estimated', 'the measured flag is another bite');
+  assert.deepEqual([e.chapters, e.claims], [[], []]);
+});
+
+test('no timings or a malformed timings value returns lines without startSeconds', async () => {
+  const p = await person();
+  const malformed: unknown[] = [
+    { word_count: 18 },
+    { timings: null },
+    { timings: 'soon' },
+    { timings: { v: 2, words: [[0, 0]] } },
+    { timings: { v: 1 } },
+    { timings: { v: 1, words: 'none' } },
+    { timings: { v: 1, words: [[0, 0], ['two', 1]] } },
+    { timings: { v: 1, words: [[0, -1]] } },
+    { timings: { v: 1, words: [[0]] } },
+    { timings: { v: 1, words: [[0, 0, 0]] } },
+    // Well formed but unusable: a line with no word at or after its offset, or times that go backwards (all or nothing).
+    { timings: { v: 1, words: [[0, 0]] } },
+    { timings: { v: 1, words: timingsFor(SCRIPT, 1).words.map(([at, s]): [number, number] => [at, at === 53 ? 0.5 : s]) } },
+    { timings: { v: 1, words: [] } },
+  ];
+  const before = h.logLines.length;
+  for (const metadata of malformed) {
+    const id = await insertEpisode(p.id, { metadata });
+    const e = await episode(p.auth, id);
+    assert.deepEqual(e.lines.map((l) => l.text), SCRIPT_LINES, JSON.stringify(metadata));
+    assert.ok(e.lines.every((l) => !('startSeconds' in l)), JSON.stringify(metadata));
+  }
+  const noMetadata = await insertEpisode(p.id, { metadata: null });
+  assert.ok((await episode(p.auth, noMetadata)).lines.every((l) => !('startSeconds' in l)));
+  assert.ok(!h.logLines.slice(before).join('\n').includes('timings'), 'a malformed value is never logged');
+});
+
 test('another person\'s id answers exactly what a missing id answers: not_found, nothing signed', async () => {
   const p = await person();
   const theirs = await insertEpisode(OTHER);
@@ -371,6 +424,35 @@ test('split: closing quotes and brackets stay with their sentence; ellipses end 
   assert.deepEqual(sentences('You wrote "enough." Then you stopped.'), ['You wrote "enough."', 'Then you stopped.']);
   assert.deepEqual(sentences('(A quiet week.) And then... Monday.'), ['(A quiet week.)', 'And then...', 'Monday.']);
   assert.deepEqual(sentences('Really?! Yes.'), ['Really?!', 'Yes.']);
+});
+
+test('split: spans carry each line\'s offset in the original script, through collapsed whitespace and CRLF', () => {
+  const script = '  One.  Two!\r\nStill two? Three.\r\n\r\n\tFour\n\n';
+  const spans = scriptLineSpans(script);
+  assert.deepEqual(spans.map((s) => s.text), scriptLines(script));
+  assert.deepEqual(spans.map((s) => script.slice(s.at, s.at + s.text.length)), ['One.', 'Two!', 'Still two?', 'Three.', 'Four'], 'every offset points at its own first word');
+  assert.deepEqual(spans.map((s) => s.at), [2, 8, 14, 25, 36]);
+  assert.deepEqual(scriptLineSpans(''), []);
+  assert.deepEqual(scriptLineSpans('\n\n  \n'), []);
+  const spaced = 'ab   cd.  ef  gh.';
+  assert.deepEqual(scriptLineSpans(spaced), [{ text: 'ab cd.', at: 0 }, { text: 'ef gh.', at: 10 }]);
+});
+
+test('lines with timings: the first word at or after each offset, two decimals, all or nothing', () => {
+  const script = 'one. two.\n\nthree.';
+  const lines = legacyLines(script, { v: 1, words: [[0, 0.004], [5, 1.2349], [11, 7.995]] });
+  assert.deepEqual(lines.map((l) => l.startSeconds), [0, 1.23, 8]);
+  assert.deepEqual(lines.map((l) => l.text), ['one.', 'two.', 'three.']);
+  // A word inside the line (never before it) still lights the line; order of the stored words does not matter.
+  assert.deepEqual(legacyLines(script, { v: 1, words: [[12, 9], [6, 2], [1, 1]] }).map((l) => l.startSeconds), [1, 2, 9]);
+  // A line whose first word lies beyond the next line's start is unmatched: no line gets a time.
+  assert.ok(legacyLines(script, { v: 1, words: [[0, 0], [11, 7]] }).every((l) => !('startSeconds' in l)));
+  // Times going backwards: none.
+  assert.ok(legacyLines(script, { v: 1, words: [[0, 2], [5, 1], [11, 7]] }).every((l) => !('startSeconds' in l)));
+  // Equal times are not backwards.
+  assert.deepEqual(legacyLines(script, { v: 1, words: [[0, 2], [5, 2], [11, 2]] }).map((l) => l.startSeconds), [2, 2, 2]);
+  assert.deepEqual(legacyLines(script, null), legacyLines(script));
+  assert.deepEqual(legacyLines('', { v: 1, words: [[0, 0]] }), []);
 });
 
 test('lines keep the order and index of the script', () => {

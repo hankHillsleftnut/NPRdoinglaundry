@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { createdKey, pageBeforeCreated, type BriefDbClient, type CreatedBefore } from '../briefs/store.js';
 import { supabaseSignAudio, type SignAudio, type SigningClient } from '../briefs/audio.js';
 import type { SignedLink } from '../briefs/map.js';
@@ -8,8 +9,9 @@ import type { SignedLink } from '../briefs/map.js';
  * directly with named columns, so the podcasts tab keeps working when the
  * brain is down. Only `ready` rows, only the person's own.
  *
- * The column list is closed on purpose: never the script, the outline, the
- * description or the embedding (the legacy route ships all four).
+ * The column list is closed on purpose: never the outline or the embedding
+ * (the legacy route ships both); the player reads the script, the description
+ * and the metadata's word timings, nothing else of the metadata.
  * Errors carry the database code only: a message can carry row values.
  */
 
@@ -31,12 +33,24 @@ export interface EpisodeRow {
   hasAudio: boolean;
 }
 
+/**
+ * Where each word of the script starts, as the brain stores it in
+ * `metadata.timings` (BR.timings): `[charStart into script, seconds into the audio]`.
+ */
+export const Timings = z.object({
+  v: z.literal(1),
+  words: z.array(z.tuple([z.number().int().min(0), z.number().min(0)])),
+}).strict();
+export type Timings = z.infer<typeof Timings>;
+
 /** One ready episode as the player reads it (BE3.x.ep): the library row plus the words. */
 export interface EpisodeDetailRow extends EpisodeRow {
   /** The spoken script; read only to build `lines`, never logged. */
   script: string;
   /** The agent's one-line description; shown only when there are no lines. */
   description: string | null;
+  /** The brain's word timings for `script`; null when none were stored or the value is not the known shape (never logged). */
+  timings: Timings | null;
 }
 
 /** An episode with its private audio link (null: no audio, or storage refused). */
@@ -61,8 +75,8 @@ export type PodcastDbClient = BriefDbClient;
 
 export const EPISODE_COLUMNS = 'id,title,generation_type,episode_number,duration_seconds,created_at,covers_period_start,covers_period_end,audio_path,audio_url';
 
-/** The player's columns: the library's plus the script and description (never the outline or the embedding). */
-export const EPISODE_DETAIL_COLUMNS = `${EPISODE_COLUMNS},description,script`;
+/** The player's columns: the library's plus the script, description and metadata (never the outline or the embedding). */
+export const EPISODE_DETAIL_COLUMNS = `${EPISODE_COLUMNS},description,script,metadata`;
 
 /** The brain's private episode audio bucket (BEA.7). */
 export const PODCAST_AUDIO_BUCKET = 'podcast-audio';
@@ -124,11 +138,20 @@ function toRow(raw: Record<string, unknown>): EpisodeRow {
   };
 }
 
+/** `metadata.timings` when it is exactly the stored shape; anything else (absent, null, malformed) is null, quietly. */
+function timingsOf(raw: Record<string, unknown>): Timings | null {
+  const metadata = raw.metadata;
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const parsed = Timings.safeParse((metadata as Record<string, unknown>).timings);
+  return parsed.success ? parsed.data : null;
+}
+
 function toDetail(raw: Record<string, unknown>): EpisodeDetailRow {
   return {
     ...toRow(raw),
     script: typeof raw.script === 'string' ? raw.script : '',
     description: typeof raw.description === 'string' && raw.description.trim() ? raw.description.trim() : null,
+    timings: timingsOf(raw),
   };
 }
 
