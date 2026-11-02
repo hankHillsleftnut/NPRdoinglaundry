@@ -7,10 +7,13 @@ services:
     env: node
     region: oregon
     plan: starter
-    # Code only (BE.autodeploy, founder's call 2 Nov): a merge to main deploys. Migrations and keys stay manual;
-    # buildCommand/startCommand run none (package.json build/start: tsc + copy, node dist/index.js).
+    # BE.autodeploy (founder's call 2 Nov): every commit on the linked branch (main) deploys the code, without
+    # waiting on GitHub checks: branch protection keeps red PRs off main. Migrations and keys stay manual:
+    # buildCommand/startCommand run the build and the server only (tsc + copy, node dist/index.js), never a
+    # migration, so a PR that needs one merges only AFTER it is applied to prod.
+    # npm ci, like CI's api job: the lockfile is the dependency set, and drift fails the build instead of resolving anew.
     autoDeploy: true
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /health
     envVars:
