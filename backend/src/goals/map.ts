@@ -51,9 +51,12 @@ const TITLE = z.string().min(1).max(200);
 const DESCRIPTION = z.string().max(2000);
 const IdTitle = z.object({ id: z.string().uuid(), title: TITLE }).strict();
 
+// The honesty pairings (§0.3-§0.4, §1-§3) live in the output schemas too, so a
+// door that forgets `filterLine` or `cardState` fails its own output check
+// instead of shipping a misleading card.
 export const RetroLineOut = z.object({
   kind: z.enum(LINE_KINDS),
-  text: z.string().min(1),
+  text: z.string().min(1).refine((t) => t === t.toLowerCase() && assertNoVerdict(t), 'a line is lowercase and carries no verdict word (§0.3)'),
   sources: z.array(SourceRefOut),
 }).strict();
 
@@ -66,7 +69,14 @@ export const GoalCardOut = z.object({
   state: z.enum(CARD_STATES),
   line: RetroLineOut.optional(),
   computedAt: z.string().datetime(),
-}).strict();
+}).strict().superRefine((c, ctx) => {
+  const want: CardState = c.did.state === 'tooEarly' ? 'tooEarly' : c.said.count === 0 && c.did.count === 0 ? 'nothingYet' : 'compared';
+  if (c.state !== want) ctx.addIssue({ code: 'custom', path: ['state'], message: `said/did make this card ${want} (§0.4)` });
+  if (c.line?.kind === 'tooEarly' && c.state !== 'tooEarly') ctx.addIssue({ code: 'custom', path: ['line'], message: 'a tooEarly line only on a tooEarly card' });
+  if (c.line?.kind === 'doesMoreThanSays' && !(c.did.state === 'counted' && doesMoreThanSays(c.said.count, c.did.count))) {
+    ctx.addIssue({ code: 'custom', path: ['line'], message: 'doesMoreThanSays only when did >= 3 and did >= 2 x said' });
+  }
+});
 
 export const GoalOut = z.object({
   id: z.string().uuid(),
@@ -78,16 +88,25 @@ export const GoalOut = z.object({
   endedAt: z.string().datetime().optional(),
   mergedInto: IdTitle.optional(),
   card: GoalCardOut.optional(),
-}).strict();
+}).strict().superRefine((g, ctx) => {
+  const ended = g.status !== 'active' && g.status !== 'unknown';
+  if (g.status === 'active' && !g.card) ctx.addIssue({ code: 'custom', path: ['card'], message: 'an active goal has a card (§1)' });
+  if (ended && g.card) ctx.addIssue({ code: 'custom', path: ['card'], message: 'an ended goal has no card (§3)' });
+  if (ended && !g.endedAt) ctx.addIssue({ code: 'custom', path: ['endedAt'], message: 'an ended goal says when (§1)' });
+  if ((g.status === 'merged') !== Boolean(g.mergedInto)) ctx.addIssue({ code: 'custom', path: ['mergedInto'], message: 'mergedInto only, and always, on merged (§1)' });
+});
 
 export const GoalQuestionOut = z.object({
   id: z.string().uuid(),
   kind: z.enum(QUESTION_KINDS),
-  question: z.string().min(1).endsWith('?'),
+  question: z.string().min(1).endsWith('?').refine(assertNoVerdict, 'a question carries no verdict word (§0.3)'),
   quote: z.object({ text: z.string().min(1), writtenOn: DAY, entryId: z.string().uuid() }).strict().optional(),
   goal: IdTitle.optional(),
   answers: z.tuple([z.literal('yes'), z.literal('notQuite')]),
-}).strict();
+}).strict().superRefine((q, ctx) => {
+  if (q.kind === 'isThisAGoal' && !q.quote) ctx.addIssue({ code: 'custom', path: ['quote'], message: 'isThisAGoal quotes your exact words (§1)' });
+  if (q.kind === 'stillOnIt' && !q.goal) ctx.addIssue({ code: 'custom', path: ['goal'], message: 'stillOnIt names the goal it asks about (§1)' });
+});
 
 export const DidItemOut = z.object({
   id: z.string().uuid(),
@@ -148,11 +167,11 @@ export type RetroLine = z.infer<typeof RetroLineOut>;
 /** An out-param the doors log: how many things the contract couldn't name. */
 export interface Counter { count: number }
 
-const BRAIN_STATUS: Record<string, GoalStatus> = { active: 'active', quit: 'off', expired: 'faded', merged: 'merged', achieved: 'done' };
+const BRAIN_STATUS = new Map<string, GoalStatus>([['active', 'active'], ['quit', 'off'], ['expired', 'faded'], ['merged', 'merged'], ['achieved', 'done']]);
 
-/** The brain's `goals.status` as the contract names it; anything else is `unknown`, counted, never shown raw. */
+/** The brain's `goals.status` as the contract names it; anything else (a prototype key too) is `unknown`, counted, never shown raw. */
 export function mapStatus(brainStatus: string, unknown?: Counter): GoalStatus {
-  const s = BRAIN_STATUS[brainStatus];
+  const s = BRAIN_STATUS.get(brainStatus);
   if (s) return s;
   if (unknown) unknown.count += 1;
   return 'unknown';
@@ -212,13 +231,16 @@ export function assertNoVerdict(text: string): boolean {
   return !VERDICT_WORDS.some((w) => t.includes(w));
 }
 
+/** The kinds a card may show (§0.5): `unknown` stays in the output enum for decoders, never passes the door. */
+export const EARNED_LINE_KINDS = ['tooEarly', 'doesMoreThanSays', 'pattern'] as const satisfies readonly LineKind[];
+
 /**
  * A line the card may show, or null when it must not: a kind outside the
- * closed list, or a verdict word in the text. Dropped lines are counted,
- * never rewritten.
+ * three earned kinds (`unknown` included), or a verdict word in the text.
+ * Dropped lines are counted, never rewritten.
  */
 export function filterLine(line: { kind: string; text: string; sources?: RetroLine['sources'] }, dropped?: Counter): RetroLine | null {
-  if (!(LINE_KINDS as readonly string[]).includes(line.kind) || !assertNoVerdict(line.text)) {
+  if (!(EARNED_LINE_KINDS as readonly string[]).includes(line.kind) || !assertNoVerdict(line.text)) {
     if (dropped) dropped.count += 1;
     return null;
   }

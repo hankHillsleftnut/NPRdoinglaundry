@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
 import {
-  AnswerQuestionIn, AnswerQuestionOut, CreateGoalIn, GoalDetailOut, GoalWriteOut, GoalsEndedOut, GoalsListOut, PatchGoalIn,
+  AnswerQuestionIn, AnswerQuestionOut, CreateGoalIn, GoalDetailOut, GoalWriteOut, GoalsEndedOut, GoalsListOut, PatchGoalIn, assertNoVerdict,
 } from '../src/goals/map.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '04');
@@ -77,24 +77,31 @@ for (const [file, schema] of Object.entries(REQUESTS)) {
 }
 
 test('the honesty rules hold in every fixture: no verdict word, no card that reads as zero effort', () => {
-  const texts: string[] = [];
+  const lines: string[] = [];
+  const texts: string[] = []; // every text field §0.3 covers: lines, questions, a guess's rationale
   const cards: Array<{ said: { count: number }; did: { state: string; count?: number }; state: string }> = [];
   const walk = (v: unknown): void => {
     if (Array.isArray(v)) return v.forEach(walk);
     if (!v || typeof v !== 'object') return;
     const o = v as Record<string, unknown>;
-    if (o.line && typeof o.line === 'object') texts.push(String((o.line as { text: unknown }).text));
-    if (o.card && typeof o.card === 'object') cards.push(o.card as (typeof cards)[number]);
+    if (o.line && typeof o.line === 'object') lines.push(String((o.line as { text: unknown }).text));
+    if (typeof o.question === 'string') texts.push(o.question); // GoalQuestion.question and Guess.question
+    if (typeof o.rationale === 'string') texts.push(o.rationale);
     if (o.said && o.did && o.state) cards.push(o as (typeof cards)[number]);
     Object.values(o).forEach(walk);
   };
   for (const file of Object.keys(RESPONSES)) walk(read(file));
-  assert.ok(texts.length > 0 && cards.length > 0);
-  for (const t of texts) assert.equal(t, t.toLowerCase(), `line text is not in Retro's lowercase voice: ${t}`);
+  assert.ok(lines.length > 0 && texts.length > 0 && cards.length > 0);
+  for (const t of lines) assert.equal(t, t.toLowerCase(), `line text is not in Retro's lowercase voice: ${t}`);
+  for (const t of [...lines, ...texts]) assert.ok(assertNoVerdict(t), `a field carries a verdict word (§0.3): ${t}`);
   for (const c of cards) {
-    if (c.said.count === 0 && c.did.state === 'counted' && c.did.count === 0) assert.equal(c.state, 'nothingYet');
+    const zero = c.said.count === 0 && c.did.state === 'counted' && c.did.count === 0;
+    if (zero) assert.equal(c.state, 'nothingYet');
     if (c.did.state === 'tooEarly') assert.equal(c.state, 'tooEarly');
+    if (c.state === 'compared') assert.ok(!zero && c.did.state === 'counted', `a compared card with nothing on either side: ${JSON.stringify(c)}`);
   }
+  // the walk itself guards: a verdict line or a 0/0 compared card would be caught, so the test is not vacuous
+  assert.ok(!assertNoVerdict('you are on track. 40%'));
 });
 
 test('the request fixtures say exactly one thing each', () => {
