@@ -306,16 +306,72 @@ test('the closed lists are the contract fixture exactly, so the app records from
   });
 });
 
-test('the route list is every /v2 route contracts 00-03 define, each a template', () => {
+/**
+ * Routes contracts 04-07 name that have no door and no app caller yet
+ * (DG.ids-00). Each leaves this list for V2_ROUTE_TEMPLATES, the fixture and
+ * the app's `Diagnostics.Route` in the bite that builds its door; a route
+ * named in a contract and on neither list fails the test below.
+ */
+const NOT_YET_BUILT = [
+  // 04-goals.md
+  '/v2/goals/:id',
+  '/v2/goals/:id/did/:itemId/remove',
+  '/v2/goals/checkins',
+  '/v2/goals/ended',
+  '/v2/goals/questions/:id',
+  // 05-you.md
+  '/v2/you/claims/:kind/:id/verdict',
+  '/v2/you/map',
+  '/v2/you/nodes/:kind/:id',
+  '/v2/you/portrait',
+  '/v2/you/questions',
+  '/v2/you/questions/:id',
+  '/v2/you/search',
+  '/v2/you/sources/:kind/:id',
+  '/v2/you/understanding',
+  // 06-settings.md
+  '/v2/account/data',
+  '/v2/account/export',
+  '/v2/account/export/latest',
+  '/v2/imports',
+  '/v2/imports/:id/complete',
+  '/v2/settings',
+  '/v2/settings/ambient',
+  '/v2/settings/brief',
+  '/v2/settings/learned',
+  '/v2/settings/notifications',
+  '/v2/settings/straightness',
+  '/v2/settings/voice',
+  '/v2/settings/voice/samples/:persona',
+  '/v2/sources/:id',
+  '/v2/sources/:id/connected',
+  '/v2/sources/:id/data',
+  '/v2/sources/:id/sync',
+  // 07-outside.md
+  '/v2/episodes', // 07 §5.3 names GET /v2/episodes; contract 03 serves the library at /v2/podcasts (a contract fix, not a door)
+  '/v2/notifications/:id/content',
+  '/v2/notifications/preferences',
+  '/v2/notifications/token',
+  '/v2/shares',
+  '/v2/shares/preview',
+];
+
+const CONTRACT_FILES = ['00-platform.md', '01-first-run.md', '02-journal.md', '03-podcasts.md', '04-goals.md', '05-you.md', '06-settings.md', '07-outside.md'];
+
+test('the route list plus the not-yet-built list is every /v2 route contracts 00-07 name, each a template', () => {
   const CONTRACTS = join(__dirname, '..', '..', 'docs', 'team', 'contracts');
   const named = new Set<string>();
-  for (const file of ['00-platform.md', '01-first-run.md', '02-journal.md', '03-podcasts.md']) {
+  for (const file of CONTRACT_FILES) {
     const text = readFileSync(join(CONTRACTS, file), 'utf8');
-    for (const m of text.matchAll(/\/v2\/[A-Za-z0-9/:_.-]*[A-Za-z0-9]/g)) named.add(m[0]);
+    // `/v2/you/…` in a contract is a prefix, not a route: a match followed by an ellipsis is skipped whole.
+    for (const m of text.matchAll(/\/v2\/[A-Za-z0-9/:_.-]*[A-Za-z0-9](\/?…)?/g)) if (!m[0].includes('…')) named.add(m[0]);
   }
   named.delete('/v2/auth'); // the router's mount point, not a route
-  assert.deepEqual([...V2_ROUTE_TEMPLATES].sort(), [...named].sort());
-  for (const route of V2_ROUTE_TEMPLATES) {
+  const listed = new Set<string>(V2_ROUTE_TEMPLATES);
+  for (const route of NOT_YET_BUILT) assert.ok(!listed.has(route), `${route} is built: take it off NOT_YET_BUILT`);
+  assert.deepEqual([...listed, ...NOT_YET_BUILT].sort(), [...named].sort(), 'a route named in a contract is listed or explicitly not yet built');
+  assert.ok(listed.has('/v2/account'), 'the account door is reportable (DG.ids-00)');
+  for (const route of [...V2_ROUTE_TEMPLATES, ...NOT_YET_BUILT]) {
     for (const segment of route.split('/').slice(2)) assert.match(segment, /^(:[a-z][A-Za-z]*|[a-z][a-z-]*)$/, route); // `:claimId` is camelCase
   }
 });
