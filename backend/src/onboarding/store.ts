@@ -15,7 +15,15 @@ import { GIVEN, QUESTION_KEYS, answerFingerprint, type Given, type ProfileAnswer
  *   onboarding pipeline in "reading" (agent loadOnboardingFacts counts
  *   pending/processing only).
  * - The profile is one `onboarding_profile` row per composition (explicit key
- *   from profile.ts's profileKey), left `pending` for ingest.
+ *   from profile.ts's profileKey), left `pending` for ingest. Storing a newer
+ *   profile marks the person's older pending profile rows `completed`: only
+ *   the newest is ever handed to ingest, and the brain counts a pending row as
+ *   unread (agent src/onboarding/pipeline.ts loadOnboardingFacts), so a row
+ *   left pending would hold their first episode to the 20-minute timeout.
+ *   `completed` is the one value of raw_content's CHECK (pending, processing,
+ *   completed, failed) that the brain neither waits on nor leases; its readers
+ *   of the profile (first pass, the episode) pick the newest row by created_at
+ *   and never look at the status.
  * - complete is one guarded UPDATE: only `approved` becomes `member`.
  *
  * Errors carry no row values: a database message can quote the words.
@@ -46,11 +54,22 @@ export interface OnboardingStore {
    * Stores one composed profile once per key; `created` false when it was already there.
    * `createdAtIso` stamps the row (the newest arrival among its answers), so the
    * brain's "newest profile" is the one that saw the most, whatever order two
-   * concurrent writes land in.
+   * concurrent writes land in. The person's older pending profile rows (by
+   * that stamp) are marked `completed`, so only the newest stays for ingest.
    */
   saveProfile(input: { userId: string; text: string; key: string; answers: number; createdAtIso: string; nowIso: string }): Promise<{ id: string; created: boolean }>;
-  /** approved -> member (guarded); any other state unchanged. The state now, or null when there is no such person. */
-  complete(userId: string): Promise<AccessState | null>;
+  /**
+   * Marks every pending profile row of the person `completed`: the person's
+   * words were taken back (every latest answer is now skipped), so there is no
+   * profile to compose and nothing the brain should wait on.
+   */
+  retireProfiles(userId: string, nowIso: string): Promise<void>;
+  /**
+   * approved -> member (guarded); any other state unchanged. The state now, or
+   * null when there is no such person. `moved` is true only for the call whose
+   * guarded UPDATE matched: the one that ended this person's first run.
+   */
+  complete(userId: string): Promise<{ state: AccessState; moved: boolean } | null>;
 }
 
 /** The supabase-js builder slice the store uses (tests answer it from PGlite: tests/support/pglite-onboarding.ts). */
@@ -61,8 +80,9 @@ export interface OnboardingFilter extends PromiseLike<OnboardingQueryResult> {
   limit(n: number): OnboardingFilter;
   maybeSingle(): PromiseLike<OnboardingQueryResult>;
 }
-export interface OnboardingUpdate {
+export interface OnboardingUpdate extends PromiseLike<OnboardingQueryResult> {
   eq(column: string, value: unknown): OnboardingUpdate;
+  lt(column: string, value: unknown): OnboardingUpdate;
   select(columns: string): { maybeSingle(): PromiseLike<OnboardingQueryResult> };
 }
 export interface OnboardingDbClient {
@@ -157,19 +177,42 @@ export function supabaseOnboardingStore(db: OnboardingDbClient): OnboardingStore
         metadata: { source: 'v2.onboarding.answers', answers },
         authorship: 'self',
       }, { userId, contentType: PROFILE_TYPE, content: text, idempotencyKey: `profile:${key}` });
+      // Older compositions are done with: the brain must not wait on them.
+      // Everything pending that is strictly older (by stamp) than the newest
+      // pending row is marked, whichever order two writes land in: when the
+      // older composition lands last, it is the one marked, not left beside
+      // the newer. Strictly older, so the newest is never marked itself. A
+      // replay runs it too: a crash between the insert and this is caught up
+      // on the retry.
+      const newest = await db.from(TABLE).select('created_at')
+        .eq('user_id', userId).eq('content_type', PROFILE_TYPE).eq('processing_status', 'pending')
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (newest.error) failed('onboarding profile newest', newest);
+      const keep = newest.data ? iso(record(newest.data).created_at) : createdAtIso;
+      const superseded = await db.from(TABLE)
+        .update({ processing_status: 'completed', processed_at: nowIso })
+        .eq('user_id', userId).eq('content_type', PROFILE_TYPE).eq('processing_status', 'pending').lt('created_at', keep);
+      if (superseded.error) failed('onboarding profile supersede', superseded);
       return { id: outcome.id, created: outcome.kind === 'inserted' };
+    },
+
+    async retireProfiles(userId, nowIso) {
+      const retired = await db.from(TABLE)
+        .update({ processing_status: 'completed', processed_at: nowIso })
+        .eq('user_id', userId).eq('content_type', PROFILE_TYPE).eq('processing_status', 'pending');
+      if (retired.error) failed('onboarding profile retire', retired);
     },
 
     async complete(userId) {
       const moved = await db.from('users').update({ access: 'member' }).eq('id', userId).eq('access', 'approved').select('access').maybeSingle();
       if (moved.error) failed('onboarding complete', moved);
-      if (moved.data) return 'member';
+      if (moved.data) return { state: 'member', moved: true };
       const now = await db.from('users').select('access').eq('id', userId).maybeSingle();
       if (now.error) failed('onboarding complete read', now);
       if (now.data === null || now.data === undefined) return null;
       const state = record(now.data).access;
       if (typeof state !== 'string' || !(ACCESS_STATES as readonly string[]).includes(state)) throw new Error('onboarding complete: unknown access state');
-      return state as AccessState;
+      return { state: state as AccessState, moved: false };
     },
   };
 }

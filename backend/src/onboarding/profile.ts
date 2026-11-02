@@ -139,11 +139,14 @@ function fairCap(lengths: readonly number[], room: number): number {
  * and their answer, as two lines; blocks apart by a blank line; fitted to
  * PROFILE_BUDGET_UNITS (a clipped answer ends in "…"). `latest` must already be
  * the latest answer per key (the store's job); a skipped or empty answer is
- * left out. Empty text when nothing has words. `newestArrival` is the latest
- * arrival among the answers used: the profile row is stamped with it, so of two
- * profiles composed at once, the one that saw more answers reads as newest.
+ * left out. Empty text when nothing has words. `seenIds` is every latest answer
+ * the composition saw, skipped ones included (the profile key), and
+ * `newestArrival` is the latest arrival among them: the profile row is stamped
+ * with it, so of two profiles composed at once the one that saw more answers
+ * reads as newest, and skipping an answer makes a new, newer row that
+ * supersedes the one still carrying the skipped words.
  */
-export function composeProfile(latest: readonly ProfileAnswer[]): { text: string; answerIds: string[]; newestArrival: string | null } {
+export function composeProfile(latest: readonly ProfileAnswer[]): { text: string; answerIds: string[]; seenIds: string[]; newestArrival: string | null } {
   const byKey = new Map(latest.map((a) => [a.questionKey, a]));
   const used: { key: QuestionKey; text: string; a: ProfileAnswer }[] = [];
   for (const key of QUESTION_KEYS) {
@@ -158,8 +161,9 @@ export function composeProfile(latest: readonly ProfileAnswer[]): { text: string
     const text = u.text.length <= cap ? u.text : `${clipUnits(u.text, Math.max(0, cap - CLIPPED.length))}${CLIPPED}`;
     return `${QUESTION_LINES[u.key]}\n${text}`;
   });
-  const arrivals = used.map((u) => u.a.arrivedAt).filter((t): t is string => typeof t === 'string').sort();
-  return { text: blocks.join('\n\n'), answerIds: used.map((u) => u.a.id), newestArrival: arrivals[arrivals.length - 1] ?? null };
+  const seen = QUESTION_KEYS.flatMap((key) => { const a = byKey.get(key); return a ? [a] : []; });
+  const arrivals = seen.map((a) => a.arrivedAt).filter((t): t is string => typeof t === 'string').sort();
+  return { text: blocks.join('\n\n'), answerIds: used.map((u) => u.a.id), seenIds: seen.map((a) => a.id), newestArrival: arrivals[arrivals.length - 1] ?? null };
 }
 
 /**

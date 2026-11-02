@@ -1,0 +1,118 @@
+// written by P.gen-ids; do not edit (until P.gen-ids lands, door bites add their ids here by hand)
+//
+// The closed id lists a report may name (`Platform.Diagnostics`): screens, sheets, controls and routes.
+// They mirror the backend's `fixtures/00/diagnostics.ids.json`; a test holds them equal. A door bite adds
+// its ids here (until P.gen-ids writes this file from the fixture) and never touches `Diagnostics.swift`.
+// `Route.init(_:)`, the map from `Backend.PathTemplate`, lives in `Diagnostics+RouteMapping.swift`.
+
+extension Platform.Diagnostics {
+    /// A screen the report may name: Beta 1's screens, the old ones as one id each.
+    enum Screen: String, CaseIterable, Codable, Sendable {
+        case signIn = "sign_in"
+        case inviteGate = "invite_gate"
+        case waitlist
+        case youreIn = "youre_in"
+        case updateRequired = "update_required"
+        case journal, brief, entries, entry, settings
+        case legacyOnboarding = "legacy.onboarding"
+        case legacyPodcasts = "legacy.podcasts"
+        case legacyGoals = "legacy.goals"
+        case legacyYou = "legacy.you"
+        case legacySettings = "legacy.settings"
+        /// First run's questions and its first episode (FR.doors).
+        case firstRun = "first_run"
+        case firstEpisode = "first_episode"
+    }
+
+    enum Sheet: String, CaseIterable, Codable, Sendable {
+        case player
+        case messageMenu = "message_menu"
+        case sendReport = "send_report"
+        case shareInvite = "share_invite"
+    }
+
+    /// A named control: its id, never its text.
+    enum Control: String, CaseIterable, Codable, Sendable {
+        case signInApple = "sign_in.apple"
+        case inviteRedeem = "invite.redeem"
+        case inviteJoinWaitlist = "invite.join_waitlist"
+        case youreInBegin = "youre_in.begin"
+        case updateOpenStore = "update.open_store"
+        case composerSend = "composer.send"
+        case composerMicStart = "composer.mic_start"
+        case composerMicStop = "composer.mic_stop"
+        case composerMicCancel = "composer.mic_cancel"
+        case messageRetry = "message.retry"
+        case messageMenu = "message.menu"
+        case briefPlay = "brief.play"
+        case briefPause = "brief.pause"
+        case briefSkipBack = "brief.skip_back"
+        case briefSkipForward = "brief.skip_forward"
+        case briefScrub = "brief.scrub"
+        case briefEnable = "brief.enable"
+        case guessRight = "guess.right"
+        case guessNotQuite = "guess.not_quite"
+        case drawerOpen = "drawer.open"
+        case drawerClose = "drawer.close"
+        case entriesOpenEntry = "entries.open_entry"
+        case entryBack = "entry.back"
+        case settingsOpen = "settings.open"
+        case reportOpen = "report.open"
+        case reportSend = "report.send"
+        case reportShakeSwitch = "report.shake_switch"
+        case stateTryAgain = "state.try_again"
+        case firstRunSend = "first_run.send"
+        case firstEpisodePlay = "first_episode.play"
+        case firstEpisodeContinue = "first_episode.continue"
+    }
+
+    /// Every `/v2` route a report may name, as templates: the backend's closed
+    /// list (`fixtures/00/diagnostics.ids.json`; a test holds them equal).
+    /// `Backend.PathTemplate` is the subset the app calls so far.
+    enum Route: String, CaseIterable, Codable, Sendable {
+        case access = "/v2/access"
+        case authApple = "/v2/auth/apple"
+        case authGoogle = "/v2/auth/google"
+        case authRefresh = "/v2/auth/refresh"
+        case authSignout = "/v2/auth/signout"
+        case briefs = "/v2/briefs"
+        case briefsEnabled = "/v2/briefs/enabled"
+        case briefsLatest = "/v2/briefs/latest"
+        case conversation = "/v2/conversation"
+        case conversationStream = "/v2/conversation/stream"
+        case corrections = "/v2/corrections"
+        case correctionsConfirm = "/v2/corrections/confirm"
+        case devices = "/v2/devices"
+        case devicesByToken = "/v2/devices/:token"
+        case diagnostics = "/v2/diagnostics"
+        case entitlement = "/v2/entitlement"
+        case entries = "/v2/entries"
+        case entriesById = "/v2/entries/:id"
+        case entriesByIdTook = "/v2/entries/:id/took"
+        case entriesToday = "/v2/entries/today"
+        case episodesById = "/v2/episodes/:id"
+        case episodesJobs = "/v2/episodes/jobs"
+        case episodesJobsById = "/v2/episodes/jobs/:id"
+        case episodesJobsFirst = "/v2/episodes/jobs/first"
+        case goals = "/v2/goals"
+        case guesses = "/v2/guesses"
+        case guessesById = "/v2/guesses/:id"
+        case guessesByIdWhy = "/v2/guesses/:id/why"
+        case invitesCheck = "/v2/invites/check"
+        case invitesMine = "/v2/invites/mine"
+        case invitesRedeem = "/v2/invites/redeem"
+        case knowsYou = "/v2/knows-you"
+        case meta = "/v2/meta"
+        case onboardingAnswers = "/v2/onboarding/answers"
+        case onboardingComplete = "/v2/onboarding/complete"
+        case onboardingGoals = "/v2/onboarding/goals"
+        case sources = "/v2/sources"
+        case sourcesByIdConnect = "/v2/sources/:id/connect"
+        case waitlist = "/v2/waitlist"
+        // Contract 03's doors (FR.doors).
+        case briefsById = "/v2/briefs/:id"
+        case episodesByIdClaimsByClaimId = "/v2/episodes/:id/claims/:claimId"
+        case episodesByIdFeedback = "/v2/episodes/:id/feedback"
+        case podcasts = "/v2/podcasts"
+    }
+}
