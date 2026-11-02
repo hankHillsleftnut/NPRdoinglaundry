@@ -130,6 +130,17 @@ test('filterLine: keeps the closed kinds, drops unknown kinds and verdict texts,
   assert.equal(filterLine({ kind: 'cheer', text: 'great job' }), null);
 });
 
+test('filterLine: a text that is not lowercase is dropped and counted, the same rule RetroLineOut enforces (§0.3)', () => {
+  const dropped = { count: 0 };
+  const capital = 'practice slips in weeks with Tuesday meetings.';
+  assert.equal(filterLine({ kind: 'pattern', text: capital }, dropped), null);
+  assert.equal(dropped.count, 1);
+  assert.ok(!RetroLineOut.safeParse({ kind: 'pattern', text: capital, sources: [] }).success, 'the output check refuses it too');
+  const lower = capital.toLowerCase();
+  assert.deepEqual(filterLine({ kind: 'pattern', text: lower }, dropped), { kind: 'pattern', text: lower, sources: [] });
+  assert.equal(dropped.count, 1);
+});
+
 test('filterLine: kind unknown is in the output enum for decoders but never passes the door (§0.5)', () => {
   const dropped = { count: 0 };
   assert.equal(filterLine({ kind: 'unknown', text: 'anything a model wrote.' }, dropped), null);
@@ -178,8 +189,11 @@ test('GoalOut couples card, endedAt and mergedInto to status (§1, §3)', () => 
   assert.ok(!GoalOut.safeParse({ ...off, card: compared }).success, 'ended with a card');
   assert.ok(!GoalOut.safeParse({ ...off, endedAt: undefined }).success, 'ended without endedAt');
   assert.ok(!GoalOut.safeParse({ ...off, mergedInto: { id: UUID, title: 'cello' } }).success, 'mergedInto on off');
-  assert.ok(!GoalOut.safeParse({ ...off, status: 'merged' }).success, 'merged without mergedInto');
+  // mergedInto is optional even on merged (§1 `mergedInto?`): absent when the target is gone or not the same person's
+  assert.ok(GoalOut.safeParse({ ...off, status: 'merged' }).success, 'merged without mergedInto is a legitimate shape');
   assert.ok(GoalOut.safeParse({ ...off, status: 'merged', mergedInto: { id: UUID, title: 'cello' } }).success);
+  assert.ok(!GoalOut.safeParse({ ...off, status: 'done', mergedInto: { id: UUID, title: 'cello' } }).success, 'mergedInto on done');
+  assert.ok(!GoalOut.safeParse({ ...goal, mergedInto: { id: UUID, title: 'cello' } }).success, 'mergedInto on active');
   // unknown status: the door could not name it, so nothing is required or refused beyond the shape
   assert.ok(GoalOut.safeParse({ ...goal, status: 'unknown', card: undefined }).success);
 });

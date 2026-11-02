@@ -93,7 +93,8 @@ export const GoalOut = z.object({
   if (g.status === 'active' && !g.card) ctx.addIssue({ code: 'custom', path: ['card'], message: 'an active goal has a card (§1)' });
   if (ended && g.card) ctx.addIssue({ code: 'custom', path: ['card'], message: 'an ended goal has no card (§3)' });
   if (ended && !g.endedAt) ctx.addIssue({ code: 'custom', path: ['endedAt'], message: 'an ended goal says when (§1)' });
-  if ((g.status === 'merged') !== Boolean(g.mergedInto)) ctx.addIssue({ code: 'custom', path: ['mergedInto'], message: 'mergedInto only, and always, on merged (§1)' });
+  // `mergedInto?` (§1): a merged goal may lack it when the target is gone or not the same person's (flows/goals/backend.md).
+  if (g.mergedInto && g.status !== 'merged') ctx.addIssue({ code: 'custom', path: ['mergedInto'], message: 'mergedInto only on a merged goal (§1)' });
 });
 
 export const GoalQuestionOut = z.object({
@@ -236,11 +237,12 @@ export const EARNED_LINE_KINDS = ['tooEarly', 'doesMoreThanSays', 'pattern'] as 
 
 /**
  * A line the card may show, or null when it must not: a kind outside the
- * three earned kinds (`unknown` included), or a verdict word in the text.
- * Dropped lines are counted, never rewritten.
+ * three earned kinds (`unknown` included), a verdict word in the text, or a
+ * text that is not lowercase (the same rule `RetroLineOut` enforces, so the
+ * filter and the output check agree). Dropped lines are counted, never rewritten.
  */
 export function filterLine(line: { kind: string; text: string; sources?: RetroLine['sources'] }, dropped?: Counter): RetroLine | null {
-  if (!(EARNED_LINE_KINDS as readonly string[]).includes(line.kind) || !assertNoVerdict(line.text)) {
+  if (!(EARNED_LINE_KINDS as readonly string[]).includes(line.kind) || line.text !== line.text.toLowerCase() || !assertNoVerdict(line.text)) {
     if (dropped) dropped.count += 1;
     return null;
   }
