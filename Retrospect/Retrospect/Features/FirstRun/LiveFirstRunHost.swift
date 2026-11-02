@@ -44,9 +44,10 @@ struct LiveFirstRunHost: View {
                     .accessibilityIdentifier("firstrun.questions")
             }
         case .loading:
-            // the kept answers are being read: the canvas, never the first question for a person who is past it
+            // the kept answers are being read: the canvas, never the first question for a person who is past it. The seam is
+            // opened once, by the environment with the store (`AppEnvironment.openJournal`); the host only waits on it, so a
+            // second read can never land over a newer one (an answer typed meanwhile)
             RColor.backgroundCanvas.ignoresSafeArea()
-                .task { await platform.firstRun?.open() }
         case .storeFailed:
             StoreFailedView { platform.retryOpeningStore() }
         }

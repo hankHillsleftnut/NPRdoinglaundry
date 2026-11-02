@@ -243,31 +243,75 @@ struct NewAppRoot: View {
         platform.personFlags.map { ObjectIdentifier($0) }
     }
 
+    /// What a flag write ("begin", leaving the first run) came to, decided after its awaits.
+    enum Written: Equatable {
+        /// No store open, or the store refused: the root asks for the store again.
+        case failed
+        /// The write landed in this person's store and the root may route on it.
+        case landed(Store.PersonFlags.FirstRun)
+        /// The store changed hands while the write ran (sign-out, another sign-in): the write went to the old
+        /// person's store, or nowhere, and the root must not route the new person on it. Their own task reads their flags.
+        case stale
+    }
+
+    /// "begin" on `flags` (the store open when it was pressed): seen, and the first run started, in one store. Whether
+    /// the root may route on the answer is `isCurrent()`, asked after the awaits: only the person who pressed it is routed.
+    static func begin(on flags: Store.PersonFlags?, isCurrent: @MainActor @Sendable () -> Bool) async -> Written {
+        guard let flags, await flags.markYoureInSeen(), await flags.markFirstRunStarted() else {
+            return isCurrent() ? .failed : .stale
+        }
+        let read = await flags.firstRun() ?? Store.PersonFlags.FirstRun(started: true, done: false)
+        return isCurrent() ? .landed(read) : .stale
+    }
+
+    /// Leaving the first run on `flags` (the store open when the page handed on): done. The page has nothing left
+    /// to press, so a write that failed is still `.landed` for the root to move on (and the store asked for again);
+    /// `failed` is reported through `retry`. A store that changed hands meanwhile is `.stale`, as for "begin".
+    static func finishFirstRun(
+        on flags: Store.PersonFlags?, started: Bool?, isCurrent: @MainActor @Sendable () -> Bool, retry: @MainActor () -> Void
+    ) async -> Written {
+        let done = await flags?.markFirstRunDone() == true
+        guard isCurrent() else { return .stale }
+        if !done {
+            retry()
+        }
+        return .landed(Store.PersonFlags.FirstRun(started: started ?? true, done: true))
+    }
+
     /// "begin": remembered for this person on this phone (seen, and the first run started), then the gate lets go. One
-    /// flags object for the whole call, so an account change in between can't land a write in the next person's store.
+    /// flags object for the whole call, so an account change in between can't land a write in the next person's store,
+    /// and the root's state is set only while that object is still the open store's (never for the next person).
     /// Not remembered (no store open, or a write failed): the gate stays and "begin" can be pressed again, never dropped.
     private func begin() {
+        let flags = platform.personFlags
         Task {
-            guard let flags = platform.personFlags, await flags.markYoureInSeen(), await flags.markFirstRunStarted() else {
+            switch await Self.begin(on: flags, isCurrent: { platform.personFlags === flags }) {
+            case .failed:
                 platform.retryOpeningStore() // no store open: ask for it again, so 'begin' has a way forward
-                return
+            case let .landed(read):
+                firstRun = read
+                youreInSeen = true
+                gateHeld = false
+            case .stale:
+                break
             }
-            firstRun = await flags.firstRun() ?? Store.PersonFlags.FirstRun(started: true, done: false)
-            youreInSeen = true
-            gateHeld = false
         }
     }
 
     /// The first run is over for this person on this phone: remembered, then the journal. The questions page hands on
     /// once and has nothing left to press, so the root moves on even when the flag couldn't be written (it asks for the
     /// store again): the next launch then reopens the questions with every answer kept, which hands straight on.
+    /// A store that changed hands meanwhile is left alone: the new person's flags task routes them.
     private func finishFirstRun() {
         let flags = platform.personFlags // this person's store, captured now, as "begin" does
+        let started = firstRun?.started
         Task {
-            if await flags?.markFirstRunDone() != true {
-                platform.retryOpeningStore()
+            let written = await Self.finishFirstRun(
+                on: flags, started: started, isCurrent: { platform.personFlags === flags }, retry: { platform.retryOpeningStore() }
+            )
+            if case let .landed(read) = written {
+                firstRun = read
             }
-            firstRun = Store.PersonFlags.FirstRun(started: firstRun?.started ?? true, done: true)
         }
     }
 }

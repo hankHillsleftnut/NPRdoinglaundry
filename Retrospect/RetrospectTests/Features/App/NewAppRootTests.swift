@@ -1,3 +1,4 @@
+import Foundation
 @testable import Retrospect
 import Testing
 
@@ -96,6 +97,63 @@ struct NewAppRootTests {
             #expect(screen(signedIn(access), failed: true, flags: Flags(started: true, done: false)) == .storeFailed)
         }
         #expect(screen(signedIn(.waitlisted), flags: Flags(started: true, done: false)) == .inviteGate)
+    }
+
+    @Test("FR.b1.root: 'begin' writes both flags to the store it was pressed on and the root routes on them; no store is a failure to retry")
+    @MainActor
+    func beginWritesThisPersonsFlags() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "begin-\(UUID().uuidString)")
+        let flags = Store.PersonFlags(database: database)
+        #expect(await NewAppRoot.begin(on: flags, isCurrent: { true }) == .landed(Flags(started: true, done: false)))
+        #expect(await flags.youreInSeen() == true)
+        #expect(await NewAppRoot.begin(on: nil, isCurrent: { true }) == .failed)
+        await flags.close()
+        #expect(await NewAppRoot.begin(on: flags, isCurrent: { true }) == .failed, "a closed store: the gate stays, begin can be pressed again")
+    }
+
+    @Test(
+        "FR.b1.root: the store changes hands while 'begin' or 'done' is being written: the write stays in the old person's store, the root never routes the new person on it"
+    )
+    @MainActor
+    func switchingPersonMidWriteNeverRoutesTheNextPerson() async throws {
+        let environment = Platform.AppEnvironment.preview(openDatabase: { try Store.LocalDatabase.inMemory(ownerUserID: $0) })
+        await environment.sessionDidChange(to: "switch-a-\(UUID().uuidString)").value
+        let a = try #require(environment.personFlags)
+        // "begin" captured A's flags; A signs out and B signs in before the write is judged (what the root's guard is for)
+        let begun = await NewAppRoot.begin(on: a, isCurrent: {
+            // the switch lands in between: by the time the answer is read, B's store is open
+            false
+        })
+        #expect(begun == .stale, "B must not have the gate let go or the first run started for A's press")
+        #expect(await a.firstRun() == Flags(started: true, done: false), "A's own store did get the write")
+
+        await environment.sessionWillChange().value
+        await environment.sessionDidChange(to: "switch-b-\(UUID().uuidString)").value
+        let b = try #require(environment.personFlags)
+        #expect(await b.firstRun() == Flags(started: false, done: false), "B's store is untouched by A's begin")
+        let current = { @MainActor @Sendable in environment.personFlags === a }
+        #expect(await NewAppRoot.begin(on: a, isCurrent: current) == .stale, "judged against the open store: A's flags are no longer it")
+        var retried = 0
+        let finished = await NewAppRoot.finishFirstRun(on: a, started: true, isCurrent: current, retry: { retried += 1 })
+        #expect(finished == .stale)
+        #expect(retried == 0, "a store that changed hands is not asked for again on the new person's behalf")
+        #expect(await b.firstRun() == Flags(started: false, done: false), "B's first run is not marked done by A's page")
+        await environment.sessionWillChange().value
+    }
+
+    @Test("FR.b1.root: leaving the first run marks it done; when the write fails the root still moves on and asks for the store again")
+    @MainActor
+    func finishFirstRunMovesOn() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "finish-\(UUID().uuidString)")
+        let flags = Store.PersonFlags(database: database)
+        _ = await flags.markFirstRunStarted()
+        var retried = 0
+        #expect(await NewAppRoot.finishFirstRun(on: flags, started: true, isCurrent: { true }, retry: { retried += 1 }) == .landed(done))
+        #expect(retried == 0)
+        #expect(await flags.firstRun() == done)
+        await flags.close()
+        #expect(await NewAppRoot.finishFirstRun(on: flags, started: nil, isCurrent: { true }, retry: { retried += 1 }) == .landed(done))
+        #expect(retried == 1, "the page has nothing left to press: the root moves on and the store is asked for")
     }
 
     @Test("a store that cannot be opened is its own page with a retry, only where the journal would show")

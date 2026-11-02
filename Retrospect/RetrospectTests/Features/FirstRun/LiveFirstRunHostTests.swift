@@ -39,6 +39,22 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.Content.choose(seam: environment.firstRun) == .storeFailed)
     }
 
+    @Test("the seam is opened once, by the environment with the store: the host waits on it and opens nothing, so a late second read can't land over an answer")
+    func environmentOpensTheSeamOnce() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let environment = Platform.AppEnvironment.preview(openDatabase: { _ in database })
+        await environment.sessionDidChange(to: "user-a").value
+        let seam = try #require(environment.firstRun)
+        // nothing but the environment has touched the seam, and the host's loading branch has nothing to await
+        #expect(LiveFirstRunHost.Content.choose(seam: seam) != .storeFailed)
+        try await settle { seam.isLoaded }
+        #expect(LiveFirstRunHost.Content.choose(seam: seam) == .questions)
+        #expect(await seam.answer(.namePlace, text: "sam.", given: .typed) == .saved)
+        #expect(seam.kept[.namePlace] == "sam.")
+        #expect(seam.answeredKeys == [.namePlace], "the one open read landed before the answer; nothing re-reads after it")
+        await environment.sessionWillChange().value
+    }
+
     #if DEBUG
     @Test("the host's steps are the plan's screens after 'begin', in the plan's order, restricted to the steps built live")
     func stepsFollowThePlan() {
