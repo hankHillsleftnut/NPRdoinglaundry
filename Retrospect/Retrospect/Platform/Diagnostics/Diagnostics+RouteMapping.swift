@@ -1,0 +1,62 @@
+// P.split.app: the map from a `Backend.PathTemplate` (the doors the app calls) to the report's `Route`
+// (the backend's closed list, `DiagnosticsIds.generated.swift`). A door bite adds its case here and its id
+// there; `Diagnostics.swift` is not touched.
+
+extension Platform.Diagnostics.Route {
+    init(_ path: Backend.PathTemplate) {
+        self = switch path {
+        case .meta: .meta
+        case .diagnostics: .diagnostics
+        case .entries: .entries
+        case .entriesToday, .briefsLatest, .guesses, .entryByID: Self.journal(path)
+        case .authApple: .authApple
+        case .authRefresh: .authRefresh
+        case .authSignout: .authSignout
+        case .guessByID: .guessesById
+        case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
+             .onboardingAnswers, .onboardingComplete:
+            Self.gate(path)
+        }
+    }
+
+    /// The journal's doors, kept apart so each switch stays small.
+    private static func journal(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .entriesToday: .entriesToday
+        case .briefsLatest: .briefsLatest
+        case .guesses: .guesses
+        case .entryByID: .entriesById
+        default: preconditionFailure("not a journal door: \(path.rawValue)")
+        }
+    }
+
+    /// First run's and the podcasts' doors (FR.doors), kept apart so each switch stays small.
+    private static func firstRun(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .podcasts: .podcasts
+        case .episodeByID: .episodesById
+        case .onboardingAnswers: .onboardingAnswers
+        case .onboardingComplete: .onboardingComplete
+        default: preconditionFailure("not a first-run door: \(path.rawValue)")
+        }
+    }
+
+    /// The sign-in gate's doors, kept apart so each switch stays small. A door
+    /// outside the gate never reaches here (`init` sends only these, and hands first run's on to `firstRun`).
+    private static func gate(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .access: .access
+        case .waitlist: .waitlist
+        case .invitesCheck: .invitesCheck
+        case .invitesRedeem: .invitesRedeem
+        case .invitesMine: .invitesMine
+        // Not a `/v2` route, so a report never names it: the client records nothing for it.
+        case .invitePreview: .invitesCheck
+        // Not in the backend's closed route list: the client records nothing for it (`Backend.unrecordedPaths`).
+        case .account: .authSignout
+        case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: firstRun(path)
+        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID:
+            preconditionFailure("not a gate door: \(path.rawValue)")
+        }
+    }
+}
