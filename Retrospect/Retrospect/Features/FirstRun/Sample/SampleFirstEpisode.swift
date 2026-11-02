@@ -7,6 +7,7 @@
 import Foundation
 import Observation
 
+#if DEBUG
 extension Flows {
     /// The sample first episode's starting points.
     enum FirstEpisodeScenario: String, CaseIterable, Sendable {
@@ -87,3 +88,4 @@ final class SampleFirstEpisode: Flows.FirstEpisode {
         .ready(item, title: title, durationSeconds: 302)
     }
 }
+#endif

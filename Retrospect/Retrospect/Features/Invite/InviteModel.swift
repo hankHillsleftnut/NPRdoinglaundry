@@ -460,8 +460,10 @@ final class InviteModel {
 
 // MARK: Sample scenarios
 
+#if DEBUG
 extension InviteModel {
-    /// What a scenario shows beyond its phase: the words, the tiles, the waitlist.
+    /// What a scenario shows beyond its phase: the words, the tiles, the waitlist (`InviteSetup` is
+    /// sample data, debug-only; so is this seam: the sample flow and the tests).
     func applySample(_ setup: InviteSetup) {
         notice = setup.notice
         tiles = setup.tiles
@@ -473,3 +475,4 @@ extension InviteModel {
         beginVisible = setup.phase == .youreIn
     }
 }
+#endif

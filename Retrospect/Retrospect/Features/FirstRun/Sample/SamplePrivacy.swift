@@ -6,6 +6,7 @@
 //
 import Foundation
 
+#if DEBUG
 /// The launcher's ON-5 state (`-Screen first-run -State privacy`).
 enum PrivacyScenario: String, CaseIterable {
     /// Retro reads the page (silently, ~8 s), then the page moves on; a tap moves on early.
@@ -40,3 +41,4 @@ final class SamplePrivacyReadAloud: PrivacyReadAloud {
         stopped = true
     }
 }
+#endif
