@@ -1,0 +1,88 @@
+import Foundation
+@testable import Retrospect
+import Testing
+
+/// P.split.app: the shared hot files are split so later bites don't collide. The approved route tables are
+/// the union of one file per group under `RouteTable/` (a wire bite edits only its group's file); the
+/// diagnostics id lists live in `DiagnosticsIds.generated.swift`, so a door bite never touches
+/// `Diagnostics.swift`; the launcher registry lists every group once.
+@Suite(.timeLimit(.minutes(1)))
+struct RouteTableSplitTests {
+    /// The values `ReleaseRouteTableTests` pinned as literals before the split (origin/main 7522a158).
+    static let oldRoot: Set<String> = ["blank", "locked", "PI0", "PI1-PI2", "paused", "storeFailed", "JR-1", "PX"]
+    static let oldLaunch: Set<String> = ["blank", "PI0", "PI1", "PI2", "paused", "JR-1"]
+    static let oldFlow: Set<String> = [
+        "splash", "inviteGate", "youreIn", "questions", "privacy", "connect", "gettingReady", "tease", "paywall",
+        "firstHome",
+    ]
+    static let oldDarkFolders = [
+        "Features/Shell", "Features/Entries", "Features/Podcasts", "Features/You", "Features/Settings",
+        "Features/Goals", "Features/Outside",
+    ]
+
+    /// This file's folder: `RetrospectTests/Features/Launcher`.
+    static let launcherTests = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+
+    static func text(of url: URL) throws -> String {
+        try String(contentsOf: url, encoding: .utf8)
+    }
+
+    @Test("every dark folder is owned by exactly one group, and that group has its own RouteTable file")
+    func darkFoldersHaveOneGroupFileEach() {
+        let groups = ApprovedRouteGroups.all
+        for folder in ApprovedRouteGroups.darkFolders {
+            let owners = groups.filter { $0.darkFolders.contains(folder) }
+            #expect(owners.count == 1, "\(folder) is owned by \(owners.map(\.name))")
+            for owner in owners {
+                let file = Self.launcherTests.appendingPathComponent("RouteTable/\(String(describing: owner)).swift")
+                #expect(FileManager.default.fileExists(atPath: file.path), "\(owner.name) has no RouteTable/<Group>Routes.swift: \(file.path)")
+            }
+        }
+        let files = groups.map { String(describing: $0) }
+        #expect(Set(files).count == files.count, "a group is listed twice in AllGroups.swift")
+    }
+
+    @Test("ReleaseRouteTableTests holds no route or folder literal of its own")
+    func releaseRouteTableHasNoLiterals() throws {
+        let text = try Self.text(of: Self.launcherTests.appendingPathComponent("ReleaseRouteTableTests.swift"))
+        #expect(!text.contains("Set<String> = ["), "ReleaseRouteTableTests still pins a route set literal")
+        for folder in ApprovedRouteGroups.darkFolders {
+            #expect(!text.contains("\"\(folder)\""), "ReleaseRouteTableTests still names \(folder)")
+        }
+    }
+
+    @Test("the union of the group files equals the tables pinned before the split")
+    func unionEqualsOldLiterals() {
+        #expect(ApprovedRouteGroups.approvedRoot == Self.oldRoot)
+        #expect(ApprovedRouteGroups.approvedLaunch == Self.oldLaunch)
+        #expect(ApprovedRouteGroups.approvedFlow == Self.oldFlow)
+        #expect(ApprovedRouteGroups.darkFolders == Self.oldDarkFolders)
+        // and the suite the fence reads sees the same
+        #expect(ReleaseRouteTableTests.approvedRoot == Self.oldRoot)
+        #expect(ReleaseRouteTableTests.approvedLaunch == Self.oldLaunch)
+        #expect(ReleaseRouteTableTests.approvedFlow == Self.oldFlow)
+        #expect(ReleaseRouteTableTests.darkFolders == Self.oldDarkFolders)
+    }
+
+    @Test("Diagnostics.swift declares no /v2 route case: the id lists live in DiagnosticsIds.generated.swift")
+    func diagnosticsHoldsNoRouteCases() throws {
+        let diagnostics = ReleaseRouteTableTests.appRoot.appendingPathComponent("Platform/Diagnostics")
+        let main = try Self.text(of: diagnostics.appendingPathComponent("Diagnostics.swift"))
+        let routeCase = try NSRegularExpression(pattern: #"^\s*case\s+\w+\s*=\s*"/v2/"#, options: .anchorsMatchLines)
+        #expect(routeCase.firstMatch(in: main, range: NSRange(main.startIndex..., in: main)) == nil, "Diagnostics.swift still declares a /v2 route case")
+        let generated = try Self.text(of: diagnostics.appendingPathComponent("DiagnosticsIds.generated.swift"))
+        #expect(generated.contains("written by P.gen-ids; do not edit"))
+        #expect(routeCase.numberOfMatches(in: generated, range: NSRange(generated.startIndex..., in: generated)) == Platform.Diagnostics.Route.allCases.count)
+        for name in ["Screen", "Sheet", "Control", "Route"] {
+            #expect(generated.contains("enum \(name): String, CaseIterable, Codable, Sendable"), "\(name) is not declared in DiagnosticsIds.generated.swift")
+        }
+    }
+
+    #if DEBUG
+    @Test("the launcher registry lists every group once")
+    func registryGroupsAreUnique() {
+        let ids = ScreenRegistry.groups.map { ObjectIdentifier($0) }
+        #expect(Set(ids).count == ids.count, "a group is registered twice in ScreenRegistry.groups")
+    }
+    #endif
+}

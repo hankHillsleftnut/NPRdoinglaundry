@@ -61,6 +61,7 @@ test('a path that is not a PathTemplate fails, and so does writing a real one ou
 test('the route lists may write paths, and a path in a comment is fine', () => {
   const root = app({
     'Platform/Diagnostics/Diagnostics.swift': 'case authGoogle = "/v2/auth/google"\n',
+    'Platform/Diagnostics/DiagnosticsIds.generated.swift': 'case meta = "/v2/meta"\n',
     'Features/A.swift': '// the old door was "/auth/signin"\nlet x = 1\n',
   });
   assert.deepEqual(scan(root), []);

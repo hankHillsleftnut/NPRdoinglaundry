@@ -7,7 +7,7 @@
 //      Platform/Media/MediaSource.swift for the signed audio link, which is not the backend);
 //   3. writes a string literal that looks like a backend path ("/v2/...", "/api/...", "/auth/...",
 //      "/public/...") that is not one of Backend.PathTemplate's values (the route lists in
-//      Backend/Endpoint.swift and Diagnostics/Diagnostics.swift are where paths are written).
+//      Backend/Endpoint.swift and Diagnostics/DiagnosticsIds.generated.swift are where paths are written).
 // Usage: node scripts/check-new-backend-only.mjs [appRoot]   (default Retrospect/Retrospect)
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -16,7 +16,11 @@ import { fileURLToPath } from 'node:url';
 const FOLDERS = ['Platform', 'Features', 'DesignSystemV2'];
 const OLD_CLIENT_OK = new Set(['Platform/Bridges.swift']);
 const NETWORK_OK = (rel) => rel.startsWith('Platform/Backend/') || rel === 'Platform/Media/MediaSource.swift';
-const PATHS_WRITTEN_HERE = new Set(['Platform/Backend/Endpoint.swift', 'Platform/Diagnostics/Diagnostics.swift']);
+const PATHS_WRITTEN_HERE = new Set([
+  'Platform/Backend/Endpoint.swift',
+  'Platform/Diagnostics/Diagnostics.swift',
+  'Platform/Diagnostics/DiagnosticsIds.generated.swift',
+]);
 // A path on its own ("/v2/x") or at the end of a written-out address ("https://host/auth/signin").
 const PATH_LITERAL = /"(?:https?:\/\/[^"\/\s]+)?(\/(?:v2|api|auth|public)(?:\/[^"\s]*)?)"/g;
 
