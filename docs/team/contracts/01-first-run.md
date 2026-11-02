@@ -50,7 +50,7 @@ type QuestionKey =
   | "year.from.now"     // best possible self
   | "care.most"         // values
   | "on.your.mind"      // what's taking up your head
-  // "struggle" is PENDING (founder, 26 Oct): "what's one thing you're really struggling with these days that could be really important?", asked after on.your.mind. App sample only today; it joins this list when the attach phase adds it to the door (QUESTION_KEYS, after on.your.mind, and QUESTION_LINES) and the app's endpoint enum, in that order
+  | "struggle"          // "what's one thing you're really struggling with these days that could be really important?" (founder, 26 Oct; accepted by the door since BE.struggle)
   | "working.on"        // what you're working on, and how it's going
   | "keep.meaning"      // the change you keep meaning to make
   | "high.low"          // a high point and a low point
@@ -388,7 +388,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 `fixtures/01/` (invented, obviously fake content; responses are full envelopes, requests are bodies):
 - invite: `invite.preview.live.json`, `invite.preview.notlive.json`, `invite.check.request.json`, `invite.check.usable.json`, `invite.check.yours.json`, `invite.check.alreadyin.json`, `invite.redeem.request.json`, `invite.redeem.response.json`
 - launch: `onboarding.complete.response.json`
-- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`
+- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`, `question.keys.json` (the accepted `QuestionKey` list in the asking order; the backend test holds it equal to `QUESTION_KEYS`, the app reads it)
 - goals: `goals.candidates.json`, `goals.candidates.empty.json`
 - sources: `sources.list.json`, `sources.list.minimal.json`, `source.connect.account.json`, `source.connect.ondevice.request.json`, `source.connect.ondevice.response.json`
 - knows-you: `knows-you.little.json`, `knows-you.better.json`, `knows-you.well.json`

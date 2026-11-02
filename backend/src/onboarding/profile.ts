@@ -14,17 +14,23 @@ import { z } from 'zod';
  * would leave the first episode seeing one answer.
  */
 
-/** Contract 01 §1's QuestionKey, without `unknown`, in the order the questions are asked (the profile's order). */
+/**
+ * Contract 01 §1's QuestionKey, without `unknown`, in the order the questions
+ * are asked (the profile's order). Held equal to
+ * docs/team/contracts/fixtures/01/question.keys.json by
+ * tests/contract-01-onboarding-fixtures.test.ts; the app reads that fixture.
+ */
 export const QUESTION_KEYS = [
-  'name.place', 'year.from.now', 'care.most', 'on.your.mind', 'working.on', 'keep.meaning', 'high.low', 'people',
-  'how.straight', 'yesterday', 'reading.watching', 'this.week',
+  'name.place', 'year.from.now', 'care.most', 'on.your.mind', 'struggle', 'working.on', 'keep.meaning', 'high.low',
+  'people', 'how.straight', 'yesterday', 'reading.watching', 'this.week',
 ] as const;
 export type QuestionKey = (typeof QUESTION_KEYS)[number];
 
 /**
  * The line each question is asked with, for the profile only: the app owns the
- * copy it shows and never sends it. The 8 core lines are the app's
- * (Platform/Flows/FirstRun.swift, P02.min); `this.week` is ON-10's
+ * copy it shows and never sends it. The 9 core lines are the app's
+ * (Platform/Flows/FirstRun.swift, P02.min; `struggle` added by the founder on
+ * 26 Oct, BE.struggle); `this.week` is ON-10's
  * (docs/team/flows/first-run/views.md); the rest are
  * docs/second-brain/brief-onboarding-questions.md's, lower-cased the same way.
  */
@@ -33,6 +39,7 @@ export const QUESTION_LINES: Readonly<Record<QuestionKey, string>> = {
   'year.from.now': 'picture a year from now, and everything has gone as well as it realistically could. what does your life look like?',
   'care.most': "what do you care about most: the things you'd protect even if they cost you?",
   'on.your.mind': "what's been taking up most of your head lately?",
+  struggle: "what's one thing you're really struggling with these days that could be really important?",
   'working.on': 'what are you working on right now, and how is it actually going?',
   'keep.meaning': "what's one thing you keep meaning to change, and what's gotten in the way so far?",
   'high.low': 'a high point and a low point from the last few months?',
