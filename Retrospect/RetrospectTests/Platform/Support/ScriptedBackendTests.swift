@@ -120,6 +120,49 @@ struct ScriptedBackendTests {
         task.cancel()
 
         await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(backend.sent.isEmpty, "a cancelled task never reaches the backend")
+    }
+
+    @Test("cancelling one of two gated sends on the same gate fails only that one; the other is still answered")
+    func cancellingOneGatedSendKeepsTheOther() async throws {
+        let today = try todayFromFixture()
+        let gate = Gate()
+        backend.script(Backend.Endpoints.EntriesToday.self, [.success(today), .success(today)])
+        backend.hold(Backend.Endpoints.EntriesToday.self, behind: gate)
+        let backend = backend
+
+        let stale = Task { try await backend.send(Backend.Endpoints.EntriesToday()) }
+        try await waitUntil { gate.waiting == 1 }
+        let fresh = Task { try await backend.send(Backend.Endpoints.EntriesToday()) }
+        try await waitUntil { gate.waiting == 2 }
+
+        stale.cancel()
+        await #expect(throws: CancellationError.self) { try await stale.value }
+        #expect(gate.waiting == 1, "the other waiter is untouched by the cancel")
+
+        gate.open()
+        let answer = try await fresh.value
+        #expect(answer.entries == today.entries)
+        #expect(backend.sent.count == 2)
+    }
+
+    @Test("gated sends released together are answered in the order they were sent")
+    func gatedSendsAreAnsweredInSendOrder() async throws {
+        let today = try todayFromFixture()
+        let gate = Gate()
+        backend.script(Backend.Endpoints.EntriesToday.self, [.failure(Backend.Failure(.offline)), .success(today)])
+        backend.hold(Backend.Endpoints.EntriesToday.self, behind: gate)
+        let backend = backend
+
+        let first = Task { try await backend.send(Backend.Endpoints.EntriesToday()) }
+        try await waitUntil { gate.waiting == 1 }
+        let second = Task { try await backend.send(Backend.Endpoints.EntriesToday()) }
+        try await waitUntil { gate.waiting == 2 }
+
+        gate.open()
+        await #expect(throws: Backend.Failure(.offline)) { try await first.value }
+        let answer = try await second.value
+        #expect(answer.entries == today.entries)
     }
 
     // (d) an unscripted endpoint is a failure, not a crash

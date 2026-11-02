@@ -6,8 +6,12 @@ import Foundation
 /// lets them go. The outbox-level `ScriptedSender` scripts one layer up (rows, not endpoints).
 ///
 /// Like the client, `send` throws `Backend.Failure`, or `CancellationError` when the calling task
-/// was cancelled (before answering, or while waiting on a gate). An endpoint type with nothing
-/// scripted is answered with `Backend.Failure(.internal)` naming the type, never a crash.
+/// was cancelled: before the send (then nothing is recorded, as nothing reaches the wire), while it
+/// waits on a gate, or between the gate opening and the answer. Each send takes the next answer of
+/// its type the moment it arrives, so several gated sends released together are answered in send
+/// order, and a cancelled send has used its answer up (the server did answer; nobody listened).
+/// An endpoint type with nothing scripted is answered with `Backend.Failure(.internal)` naming the
+/// type, never a crash.
 final class ScriptedBackend: Backend.Sending, @unchecked Sendable {
     private let lock = NSLock()
     /// Per endpoint type, the answers still to give, in order (`Result<E.Response, Backend.Failure>` boxed).
@@ -40,20 +44,18 @@ final class ScriptedBackend: Backend.Sending, @unchecked Sendable {
     }
 
     func send<E: Backend.Endpoint>(_ endpoint: E) async throws -> E.Response {
-        let key = ObjectIdentifier(E.self)
-        let gate: Gate? = lock.withLock {
-            recorded.append(endpoint)
-            return gates[key]
-        }
         try Task.checkCancellation()
-        if let gate {
-            try await gate.wait()
-        }
-        let next: Result<E.Response, Backend.Failure>? = lock.withLock {
-            guard var queue = scripts[key], !queue.isEmpty else { return nil }
+        let key = ObjectIdentifier(E.self)
+        let (gate, next): (Gate?, Result<E.Response, Backend.Failure>?) = lock.withLock {
+            recorded.append(endpoint)
+            guard var queue = scripts[key], !queue.isEmpty else { return (gates[key], nil) }
             let first = queue.removeFirst()
             scripts[key] = queue
-            return first as? Result<E.Response, Backend.Failure>
+            return (gates[key], first as? Result<E.Response, Backend.Failure>)
+        }
+        if let gate {
+            try await gate.wait()
+            try Task.checkCancellation()
         }
         guard let next else {
             throw Backend.Failure(.internal, message: "ScriptedBackend: nothing scripted for \(E.self)")
