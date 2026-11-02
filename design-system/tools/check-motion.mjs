@@ -1,0 +1,173 @@
+// node design-system/tools/check-motion.mjs [paths...]
+// P.motion-lint: fails (exit 1) when new-design Swift animates outside the motion tokens
+// (design-system/principles/motion-and-transitions.md, motion-system.md). Six rules:
+//   (a) .linear                                   use RMotion
+//   (b) .easeInOut / .easeIn / .easeOut           use RMotion
+//   (c) .animation(.default / withAnimation(.default
+//   (d) withAnimation with no argument, or an implicit Animation (.snappy, .spring(...)),
+//       the argument may sit on the next line: it must name an RMotion token or an identifier
+//   (e) a bare .transition(.opacity) (a pure cross-fade double-prints letters) unless the file is
+//       at its count in motion-allowlist.json; the list only shrinks: a count above OR below fails
+//   (f) UIScreen.main.bounds                      use size classes / GeometryReader / safe area
+// Scans DesignSystemV2/, Features/ and Platform/ by default (old Views/ is retired and not linted).
+// Generated/, RMotionExtras.swift and RMotionLab.swift (where the tokens live) are exempt.
+// A line opts out with `// motion-ok: <reason>` (a reason is required) or `// literal-ok: <reason>`.
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const repoRoot = resolve(new URL('../../', import.meta.url).pathname);
+const appRoot = join(repoRoot, 'Retrospect/Retrospect');
+export const defaultTargets = ['DesignSystemV2', 'Features', 'Platform'].map((d) => join(appRoot, d));
+export const allowlistPath = join(repoRoot, 'design-system/tools/motion-allowlist.json');
+const exempt = [/\/Generated\//, /\/RMotionExtras\.swift$/, /\/RMotionLab\.swift$/];
+
+const FIX_MOTION = 'use RMotion (motion-system.md)';
+const rules = [
+  [/\.linear\b/, `raw curve .linear: ${FIX_MOTION}`],
+  [/\.ease(InOut|In|Out)\b/, `raw curve .easeIn/Out: ${FIX_MOTION}`],
+  [/(withAnimation|\.animation)\(\s*\.default\b/, `default animation: ${FIX_MOTION}`],
+  [/UIScreen\.main\.bounds/, 'UIScreen.main.bounds: use size classes / GeometryReader / safe area (ios-adaptive-layout)'],
+];
+const bareOpacityRe = /\.transition\(\s*\.opacity\s*\)/g;
+const bareOpacityMsg = 'bare cross-fade .transition(.opacity): animate it with a token (.opacity.animation(RMotion...)) or use a named transition';
+
+// Strip string literal contents and // comments, line by line, keeping line numbers. Multi-line
+// """ strings span lines; a /* */ block comment is also dropped. Returns [code lines, raw lines].
+export const stripLines = (text) => {
+  const raw = text.split('\n');
+  const out = [];
+  let inMulti = false; // inside """ ... """
+  let inBlock = false; // inside /* ... */
+  for (const line of raw) {
+    let code = '';
+    let i = 0;
+    let inStr = false;
+    while (i < line.length) {
+      if (inBlock) {
+        if (line.startsWith('*/', i)) { inBlock = false; i += 2; } else i++;
+        continue;
+      }
+      if (inMulti) {
+        if (line.startsWith('"""', i)) { inMulti = false; code += '""'; i += 3; } else i++;
+        continue;
+      }
+      if (inStr) {
+        if (line[i] === '\\') { i += 2; continue; }
+        if (line[i] === '"') { inStr = false; code += '"'; }
+        i++;
+        continue;
+      }
+      if (line.startsWith('"""', i)) { inMulti = true; i += 3; continue; }
+      if (line[i] === '"') { inStr = true; code += '"'; i++; continue; }
+      if (line.startsWith('//', i)) break;
+      if (line.startsWith('/*', i)) { inBlock = true; i += 2; continue; }
+      code += line[i];
+      i++;
+    }
+    out.push(code);
+  }
+  return [out, raw];
+};
+
+const optOut = (rawLine) => {
+  const m = /\/\/.*\b(motion-ok|literal-ok):(.*)$/.exec(rawLine);
+  if (!m) return null;
+  return { reason: m[2].trim(), kind: m[1] };
+};
+
+// Problems for one file's text, and its bare cross-fade count. `file` is the repo-relative path
+// (the allowlist key; exemption is matched on it too).
+export const analyze = (file, text, allowlist) => {
+  if (exempt.some((r) => r.test('/' + file))) return { problems: [], bare: 0 };
+  const problems = [];
+  const push = (line, message, rawLine) => problems.push({ file, line, message, source: rawLine.trim() });
+  const [code, raw] = stripLines(text);
+  const skip = new Set(); // 1-based lines with a valid opt-out
+  raw.forEach((rawLine, i) => {
+    const o = optOut(rawLine);
+    if (!o) return;
+    if (o.kind === 'motion-ok' && !o.reason) push(i + 1, 'motion-ok: needs a reason', rawLine);
+    else skip.add(i + 1);
+  });
+
+  let bare = 0;
+  code.forEach((c, i) => {
+    const n = i + 1;
+    if (skip.has(n)) return;
+    for (const [re, msg] of rules) {
+      if (re.test(c)) { push(n, msg, raw[i]); break; }
+    }
+    const hits = c.match(bareOpacityRe);
+    if (hits) bare += hits.length;
+  });
+
+  // (d) withAnimation: argument may wrap to the next line. Walk the joined code.
+  const joined = code.join('\n');
+  for (const m of joined.matchAll(/\bwithAnimation\b/g)) {
+    const line = joined.slice(0, m.index).split('\n').length;
+    if (skip.has(line)) continue;
+    let j = m.index + m[0].length;
+    while (j < joined.length && /\s/.test(joined[j])) j++;
+    let bad = false;
+    if (joined[j] === '{' || j >= joined.length) bad = true; // withAnimation { ... }
+    else if (joined[j] === '(') {
+      j++;
+      while (j < joined.length && /\s/.test(joined[j])) j++;
+      if (joined[j] === '.' || joined[j] === ')') bad = true; // implicit Animation, or ()
+    }
+    if (bad && !problems.some((p) => p.line === line && p.message.startsWith('default animation'))) {
+      push(line, `withAnimation without a token: name an RMotion token or an identifier, ${FIX_MOTION}`, raw[line - 1]);
+    }
+  }
+
+  // (e) the ratcheting allowlist
+  const entry = allowlist[file];
+  const allowed = entry ? entry.opacityTransitions : 0;
+  if (bare > allowed) {
+    let seen = 0;
+    code.forEach((c, i) => {
+      if (skip.has(i + 1)) return;
+      for (const _ of c.match(bareOpacityRe) || []) {
+        seen++;
+        if (seen > allowed) push(i + 1, entry ? `${bareOpacityMsg} (allowlist allows ${allowed})` : bareOpacityMsg, raw[i]);
+      }
+    });
+  } else if (entry && bare < allowed) {
+    push(0, `tighten the allowlist: motion-allowlist.json allows ${allowed} .transition(.opacity) here, found ${bare}`, '');
+  }
+  problems.sort((x, y) => x.line - y.line);
+  return { problems, bare };
+};
+export const checkText = (file, text, allowlist) => analyze(file, text, allowlist).problems;
+
+export const scanTree = (targets, allowlist = JSON.parse(readFileSync(allowlistPath, 'utf8'))) => {
+  const files = [];
+  const walk = (p) => {
+    if (!existsSync(p)) return;
+    if (statSync(p).isDirectory()) return readdirSync(p).sort().forEach((f) => walk(join(p, f)));
+    if (p.endsWith('.swift') && !exempt.some((r) => r.test(p))) files.push(p);
+  };
+  targets.forEach(walk);
+  const problems = [];
+  const bareOpacity = {};
+  for (const abs of files) {
+    const file = relative(repoRoot, abs);
+    const found = analyze(file, readFileSync(abs, 'utf8'), allowlist);
+    problems.push(...found.problems);
+    bareOpacity[file] = found.bare;
+  }
+  // allowlist entries whose file is gone or outside the scan
+  for (const file of Object.keys(allowlist)) {
+    if (!(file in bareOpacity)) problems.push({ file, line: 0, message: 'tighten the allowlist: file not scanned (moved, deleted or outside the lint tree)', source: '' });
+  }
+  return { problems, files, bareOpacity };
+};
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const targets = process.argv.slice(2).length ? process.argv.slice(2).map((p) => resolve(p)) : defaultTargets;
+  const { problems, files } = scanTree(targets);
+  for (const p of problems) console.log(`${p.file}:${p.line}: ${p.message}${p.source ? `\n    ${p.source}` : ''}`);
+  console.log(`${files.length} files checked, ${problems.length} motion problem(s).`);
+  process.exit(problems.length ? 1 : 0);
+}
