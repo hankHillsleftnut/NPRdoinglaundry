@@ -105,13 +105,17 @@ struct PersonStackTests {
         #expect(closed.value == false, "close waits for the send in flight")
         #expect(await stack.personFlags.youreInSeen() == nil, "the flags closed before the outbox")
         #expect(await stack.firstRun.answer(.careMost, text: "my sister.", given: .typed) == .failedKept(.signedOut), "the first run stopped before the outbox")
+        #expect(stack.journalData.stopped, "the journal's data stopped before the outbox")
+        #expect(await stack.repository.closed, "the repository closed before the outbox")
         #expect(stack.playback.item?.id == "b1", "the player is unloaded only after the outbox has stopped")
+        #expect(await stack.mediaSource.erased == false, "the media source is erased only after the outbox has stopped")
 
         sender.release()
         await closing.value
 
         #expect(closed.value)
         #expect(stack.playback.item == nil && stack.playback.state == .idle, "the player is unloaded, not just dropped")
+        #expect(await stack.mediaSource.erased, "the media source is erased last: nothing is stored after it")
         #expect(await stack.outbox.stopped)
     }
 
@@ -137,14 +141,25 @@ struct PersonStackTests {
         #expect(try await database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0, "nothing queued after close")
     }
 
-    @Test("(d) AppEnvironment after sign-out has no person and every forwarded property is nil")
-    func environmentForwardsThePersonUntilSignOut() async throws {
+    /// An environment whose person's outbox sends through `sender`, with their store open and one entry held in
+    /// flight: the stack's close has to wait for it, so the test can look at the environment meanwhile.
+    private static func openWithHeldSend(
+        _ sender: HeldSender
+    ) async throws -> (Platform.AppEnvironment, Platform.PersonStack) {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
-        let environment = Platform.AppEnvironment.preview(openDatabase: { _ in database })
+        let environment = Platform.AppEnvironment.preview(openDatabase: { _ in database }, outboxSender: sender)
         #expect(environment.person == nil)
-
         await environment.sessionDidChange(to: "user-a").value
         let person = try #require(environment.person)
+        try await person.outbox.enqueueEntry(#require(Store.EntryDraft(kind: .typed, text: "private words", createdAt: Date())))
+        try await Self.settle { sender.held > 0 } // the outbox is sending; the server has not answered
+        return (environment, person)
+    }
+
+    @Test("(d) the environment forwards the person's objects while signed in and drops them the moment the session ends, before the stack's close has finished")
+    func environmentDropsThePersonBeforeTheCloseFinishes() async throws {
+        let sender = HeldSender()
+        let (environment, person) = try await Self.openWithHeldSend(sender)
         #expect(environment.outbox === person.outbox)
         #expect(environment.journalData === person.journalData)
         #expect(environment.mediaSource === person.mediaSource)
@@ -152,14 +167,54 @@ struct PersonStackTests {
         #expect(environment.personFlags === person.personFlags)
         #expect(environment.firstRun === person.firstRun)
 
-        await environment.sessionWillChange().value
+        let closed = Platform.Box(false)
+        let closing = environment.sessionWillChange()
+        let watching = Task { @MainActor in
+            await closing.value
+            closed.value = true
+        }
+        try await Self.settle { environment.person == nil }
 
-        #expect(environment.person == nil)
-        #expect(environment.outbox == nil)
+        #expect(closed.value == false, "the close still waits for the send in flight")
+        #expect(sender.held > 0, "the send in flight is still held")
+        #expect(environment.outbox == nil, "nothing of the last person is reachable while their stack closes")
         #expect(environment.journalData == nil)
         #expect(environment.mediaSource == nil)
         #expect(environment.playback == nil)
         #expect(environment.personFlags == nil)
         #expect(environment.firstRun == nil)
+
+        sender.release()
+        await watching.value
+
+        #expect(closed.value)
+        #expect(environment.person == nil)
+        #expect(await person.outbox.stopped, "the close finished once the send was answered")
+    }
+
+    @Test("(e) the player is unloaded before the person is dropped: nothing of theirs sounds while the close waits for the outbox")
+    func playerIsSilencedBeforeTheDrop() async throws {
+        let sender = HeldSender()
+        let (environment, person) = try await Self.openWithHeldSend(sender)
+        await person.playback.load(Flows.PlaybackItem(id: "b1", kind: .brief, title: "today's brief", parts: [], durationSeconds: 60))
+        #expect(person.playback.item?.id == "b1")
+
+        let closed = Platform.Box(false)
+        let closing = environment.sessionWillChange()
+        let watching = Task { @MainActor in
+            await closing.value
+            closed.value = true
+        }
+        try await Self.settle { environment.person == nil }
+
+        #expect(closed.value == false, "the close still waits for the send in flight")
+        #expect(
+            person.playback.item == nil && person.playback.state == .idle,
+            "the player is unloaded before the drop, not after the outbox: the mini players can't reach it to pause it"
+        )
+
+        sender.release()
+        await watching.value
+        #expect(closed.value)
     }
 }

@@ -49,7 +49,7 @@ final class LiveJournalData: Flows.JournalData {
     /// When the last load started; nil until the page has loaded once.
     @ObservationIgnored private var lastLoad: Date?
     /// After `stop()` nothing more is fetched or written: the next person's page never gets a late answer.
-    @ObservationIgnored private var stopped = false
+    @ObservationIgnored private(set) var stopped = false
 
     init(
         repository: Platform.Repositories.Journal,

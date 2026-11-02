@@ -43,6 +43,8 @@ extension Platform {
         private let crashReporter: Platform.Diagnostics.CrashReporter
         private let backgroundTasks: Platform.BackgroundTasks
         private let openDatabase: @Sendable (String) throws -> Store.LocalDatabase
+        /// The tests' seam for the person's outbox (`PersonStack.open(sender:)`); nil in the app, which sends through the client.
+        private let outboxSender: (any Store.OutboxSending)?
         /// Diagnostics work runs one piece after another on this chain, so
         /// foreground and background land in the order the scene changed.
         private var diagnosticsWork: Task<Void, Never>?
@@ -101,6 +103,7 @@ extension Platform {
             backgroundTasks: Platform.BackgroundTasks = .uiKit,
             openDatabase: @escaping @Sendable (String) throws -> Store.LocalDatabase = { try Store.LocalDatabase.inMemory(ownerUserID: $0) },
             unsentSource: Box<Store.Outbox?> = Box(nil),
+            outboxSender: (any Store.OutboxSending)? = nil,
             firstAuthorization: any Session.FirstAuthorizationKeeping = Session.MemoryFirstAuthorization(),
             pendingInviteCode: @escaping @Sendable () async -> String? = { nil },
             diagnostics: Platform.Diagnostics.Recorder? = nil
@@ -125,6 +128,7 @@ extension Platform {
             )
             self.backgroundTasks = backgroundTasks
             self.openDatabase = openDatabase
+            self.outboxSender = outboxSender
             // The client's recorder when the caller built one (`live`, `preview`), so requests and the rest share one.
             self.diagnostics = diagnostics ?? Platform.Diagnostics.Recorder(log: log)
             crashReporter = Platform.Diagnostics.CrashReporter(sink: self.diagnostics)
@@ -189,7 +193,8 @@ extension Platform {
         static func preview(
             log: any Platform.LogSink = Log.Recorder(),
             backgroundTasks: Platform.BackgroundTasks = .uiKit,
-            openDatabase: @escaping @Sendable (String) throws -> Store.LocalDatabase = { try Store.LocalDatabase.inMemory(ownerUserID: $0) }
+            openDatabase: @escaping @Sendable (String) throws -> Store.LocalDatabase = { try Store.LocalDatabase.inMemory(ownerUserID: $0) },
+            outboxSender: (any Store.OutboxSending)? = nil
         ) -> AppEnvironment {
             let configuration = Backend.Configuration.resolve(.local, info: [:])
             let store = Session.Store(keychain: Session.MemoryKeychain(), legacyKeychain: Session.MemoryKeychain(), defaults: UserDefaults())
@@ -217,7 +222,7 @@ extension Platform {
             return AppEnvironment(
                 configuration: configuration, log: log, session: session, client: client, reachability: reachability,
                 invites: invites, floor: floor, backgroundTasks: backgroundTasks, openDatabase: openDatabase,
-                unsentSource: unsentSource,
+                unsentSource: unsentSource, outboxSender: outboxSender,
                 pendingInviteCode: { try? await store.pendingInviteCode() },
                 diagnostics: diagnostics
             )
@@ -335,9 +340,12 @@ extension Platform {
             let leftOver = keptUserID
             keptUserID = erasing ? nil : closing ?? keptUserID
             openUserID = nil
-            // Dropped before it stops: from here nothing of the last person is reachable through the environment;
-            // the stack stops its objects in order and waits (the outbox's send in flight) before the store goes.
+            // The player is silenced before the drop: once `person` is nil the mini players can't reach it, and the
+            // stack's close waits for the outbox's send in flight before it unloads, so the last person's brief could
+            // sound with nothing to pause it. Then dropped before the rest stops: from here nothing of theirs is
+            // reachable through the environment; the stack stops its objects in order and waits before the store goes.
             let person = person
+            person?.playback.unload()
             self.person = nil
             await person?.close()
             unsentSource.value = nil
@@ -411,17 +419,11 @@ extension Platform {
         private func openJournal(on database: Store.LocalDatabase, for userID: String) {
             let person = PersonStack.open(
                 database: database, userID: userID,
-                using: PersonStack.Dependencies(client: client, session: session, reachability: reachability, log: log)
+                using: PersonStack.Dependencies(client: client, session: session, reachability: reachability, log: log),
+                sender: outboxSender
             )
             self.person = person
             unsentSource.value = person.outbox
-        }
-
-        /// The file the player plays for a brief; the stack's (`PersonStack.audioFile`).
-        nonisolated static func audioFile(
-            for item: Flows.PlaybackItem, rate: Double, repository: Platform.Repositories.Journal, source: Platform.Media.Source
-        ) async throws -> URL {
-            try await PersonStack.audioFile(for: item, rate: rate, repository: repository, source: source)
         }
 
         /// Once, when the app's first scene is up: records the launch and
