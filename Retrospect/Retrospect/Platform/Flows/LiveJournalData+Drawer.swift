@@ -19,6 +19,8 @@ extension LiveJournalData {
         guard !stopped else { return .failure(.signedOut) }
         let search = Self.cleaned(query)
         let phone = cursor == nil ? await phoneEntries(matching: search) : []
+        // the person signed out while the store was read: no request goes out for them
+        guard !stopped else { return .failure(.signedOut) }
         do {
             let listed = try await repository.listEntries(cursor: cursor, search: search)
             // the person signed out while the list was on its way: it lands nowhere
@@ -28,22 +30,33 @@ extension LiveJournalData {
             }
             return .success(Flows.Page(items: Self.deduplicated(phone + server), nextCursor: listed.nextCursor))
         } catch let failure as Backend.Failure {
+            // a list that fails while the session is torn down is a sign-out, not an offline page of the old person's rows
+            guard !stopped else { return .failure(.signedOut) }
             guard cursor == nil, failure.flowFailure.kind == .network else { return .failure(failure.flowFailure) }
             let today = await repository.cachedToday(day: repository.localDay()) ?? []
+            guard !stopped else { return .failure(.signedOut) }
             let kept = today.reversed().compactMap { Self.matching($0, search) }
             return .success(Flows.Page(items: Self.deduplicated(phone + kept), nextCursor: nil))
         } catch {
-            return .failure(Flows.Failure(.unknown))
+            return .failure(stopped ? .signedOut : Flows.Failure(.unknown))
         }
     }
 
     func entry(id: String) async -> Result<Journal.Entry, Flows.Failure> {
         guard !stopped else { return .failure(.signedOut) }
+        let result = await readEntry(id: id)
+        // every way out is checked once: a copy that was on its way when the person signed out lands nowhere
+        return stopped ? .failure(.signedOut) : result
+    }
+
+    private func readEntry(id: String) async -> Result<Journal.Entry, Flows.Failure> {
         let row = await repository.row(id: id)
+        guard !stopped else { return .failure(.signedOut) }
         if let row, row.syncState != .sent {
             return .success(Self.entry(from: row))
         }
         let today = await repository.cachedToday(day: repository.localDay())
+        guard !stopped else { return .failure(.signedOut) }
         let known = today?.first { $0.id == id || $0.serverId == id }
         if let known, known.reading == .read {
             return .success(known)
@@ -56,7 +69,7 @@ extension LiveJournalData {
             }
             return .failure(failure.flowFailure)
         } catch {
-            return .failure(Flows.Failure(.unknown))
+            return .failure(stopped ? .signedOut : Flows.Failure(.unknown))
         }
     }
 

@@ -209,6 +209,162 @@ struct LiveEntriesDataTests {
         #expect(StubProtocol.requests(on: person.session).count == asked)
     }
 
+    // MARK: (c2) sign-out in the middle of a read
+
+    /// Keeps the person's store busy until `release()`: a read of it waits, so a test can sign the person out
+    /// while the read is on its way.
+    private final class StoreHold: @unchecked Sendable {
+        private let lock = NSLock()
+        private let gate = DispatchSemaphore(value: 0)
+        private var held = false
+
+        var isHeld: Bool {
+            lock.withLock { held }
+        }
+
+        func release() {
+            gate.signal()
+        }
+
+        init(_ person: Person) {
+            let writer = person.database.writer
+            DispatchQueue.global().async { [self] in
+                try? writer.write { _ in
+                    lock.withLock { held = true }
+                    gate.wait()
+                }
+            }
+        }
+    }
+
+    private func entryRequests(_ person: Person) -> Int {
+        StubProtocol.requests(on: person.session).filter { $0.url?.path.hasPrefix("/v2/entries/0") == true }.count
+    }
+
+    @Test("a stop during the store read: the list asks the door for nothing and answers signedOut")
+    func stopDuringTheStoreReadOfTheList() async throws {
+        let person = try Person()
+        defer { person.end() }
+        serve(person)
+        try phoneRow(person, "00000000-0000-4000-8000-0000000000d4", text: "kept on this phone")
+        let hold = StoreHold(person)
+        try await waitUntil { hold.isHeld }
+
+        let read = Task { await LiveEntriesData(person.live).entries(cursor: nil, query: nil) }
+        try await Task.sleep(for: .milliseconds(50))
+        person.live.stop()
+        hold.release()
+
+        #expect(await read.value == .failure(.signedOut))
+        #expect(listRequests(person) == 0)
+    }
+
+    @Test("a stop while the list is on its way and it fails offline: signedOut, not the old person's rows")
+    func stopThenTheOfflineFallback() async throws {
+        let person = try Person()
+        defer { person.end() }
+        serve(person)
+        await person.live.load()
+        try phoneRow(person, "00000000-0000-4000-8000-0000000000d5", text: "kept on this phone")
+        let wait = DispatchSemaphore(value: 0)
+        let started = Gate()
+        StubProtocol.register(on: person.session) { _ in
+            started.release()
+            wait.wait()
+            throw URLError(.notConnectedToInternet)
+        }
+
+        let read = Task { await LiveEntriesData(person.live).entries(cursor: nil, query: nil) }
+        try await waitUntil { started.isOpen }
+        let asked = StubProtocol.requests(on: person.session).count
+        person.live.stop()
+        // the client's own retry finds the phone offline and asks the door nothing more
+        person.network.set(online: false)
+        wait.signal()
+        for _ in 0 ..< 20 {
+            person.clock.advance(by: .seconds(600))
+            wait.signal()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(await read.value == .failure(.signedOut))
+        #expect(StubProtocol.requests(on: person.session).count == asked)
+    }
+
+    @Test("a stop during the store read of one entry: nothing is asked of the door and the answer is signedOut")
+    func stopDuringTheStoreReadOfAnEntry() async throws {
+        let person = try Person()
+        defer { person.end() }
+        serve(person)
+        let hold = StoreHold(person)
+        try await waitUntil { hold.isHeld }
+
+        let read = Task { await LiveEntriesData(person.live).entry(id: "00000000-0000-4000-8000-000000000101") }
+        try await Task.sleep(for: .milliseconds(50))
+        person.live.stop()
+        hold.release()
+
+        #expect(await read.value == .failure(.signedOut))
+        #expect(entryRequests(person) == 0)
+    }
+
+    @Test("a stop while one entry is being fetched: the fetched copy lands nowhere")
+    func stopDuringTheFetchOfAnEntry() async throws {
+        let person = try Person()
+        defer { person.end() }
+        let gate = Gate()
+        StubProtocol.register(on: person.session) { request in
+            if gate.isOpen {
+                return try (HTTPURLResponse.stub(request), Fixtures.data("02", "entry"))
+            }
+            return try (HTTPURLResponse.stub(request, status: 503), Fixtures.data("00", "error.upstream_unavailable"))
+        }
+
+        let read = Task { await LiveEntriesData(person.live).entry(id: "00000000-0000-4000-8000-000000000101") }
+        try await waitUntil { person.clock.pendingSleeps == 1 }
+        person.live.stop()
+        gate.release()
+        person.clock.advance(by: .seconds(10))
+
+        #expect(await read.value == .failure(.signedOut))
+    }
+
+    @Test("retry of a failed row from another day reaches the outbox")
+    func retryReachesYesterdaysFailedRow() async throws {
+        let person = try Person()
+        defer { person.end() }
+        serve(person)
+        let id = "00000000-0000-4000-8000-0000000000d6"
+        let row = Store.EntryRow(
+            localID: id, serverID: nil, kind: .typed, text: "from yesterday", createdAt: Self.now.addingTimeInterval(-86400),
+            day: "2026-10-20", mediaPath: nil, syncState: .failed, failureCode: "invalid_request", attempts: 5, reading: nil, origin: .new
+        )
+        let payload = try Backend.Coding.encoder.encode(Backend.Endpoints.CreateEntry.Body(
+            text: "from yesterday", kind: .typed, clientEntryID: UUID(uuidString: id) ?? UUID(), createdAt: row.createdAt
+        ))
+        let item = Store.OutboxRow(
+            id: id, operation: .entryCreate, entityID: id, payload: payload, attempts: 5,
+            nextAttemptAt: Self.now, status: .dead, lastErrorCode: "invalid_request", createdAt: Self.now
+        )
+        try await person.database.writer.write {
+            try row.insert($0)
+            try item.insert($0)
+        }
+        let drawer = makeDrawer(person)
+        await drawer.load()
+        let notSent = sections(drawer).flatMap(\.rows).first { $0.clientEntryId == id }
+        #expect(notSent?.status == .notSent)
+
+        if let notSent {
+            drawer.tap(notSent)
+        }
+        // the outbox takes it back (pending again); the send itself is the outbox's, unchanged
+        try await waitUntil {
+            let status = try? person.database.writer.read { try Store.OutboxRow.fetchOne($0, key: id)?.status }
+            return status == .pending
+        }
+    }
+
     // MARK: (d) two people
 
     @Test("two people: A's unsent row never reaches B's drawer, and A's held answer lands nowhere after A stops")

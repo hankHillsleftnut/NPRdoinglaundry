@@ -402,9 +402,15 @@ final class LiveJournalData: Flows.JournalData {
     }
 
     func retry(clientEntryId: String) async {
-        guard isOnline, let id = UUID(uuidString: clientEntryId),
-              case .failed? = today.value?.first(where: { $0.clientEntryId == clientEntryId })?.delivery
-        else { return }
+        guard !stopped, isOnline, let id = UUID(uuidString: clientEntryId) else { return }
+        // today's thread first; a failed row from another day is only in the store (the drawer lists every day)
+        var failed = false
+        if case .failed? = today.value?.first(where: { $0.clientEntryId == clientEntryId })?.delivery {
+            failed = true
+        } else {
+            failed = await repository.row(id: clientEntryId)?.syncState == .failed
+        }
+        guard failed, !stopped else { return }
         try? await outbox.retry(entityID: id)
         await outbox.drain(reason: .manual)
     }
