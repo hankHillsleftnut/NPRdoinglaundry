@@ -68,6 +68,7 @@ test('sureness boundaries, answers, and dropped fields preserve take order', () 
   assert.deepEqual(mapped.response.items.map((i) => i.id), ['0', '1', '2', '3']);
   assert.equal(mapped.response.items[0]!.kind, 'answer');
   assert.equal(mapped.dropped, 3);
+  assert.equal(mapped.nulled, 0);
   assert.deepEqual(mapTook({ reading: 'waiting', items }).response, fixture('took.waiting.json'));
 });
 
@@ -102,7 +103,7 @@ test('ownership and readiness precede the one agent call; options and logs carry
   }
   assert.equal(calls.length, 1);
   const dropped = mapTook({ reading: 'read', items: [{ kind: 'unknown', id: 'unknown', text: 'private words' }] });
-  assert.deepEqual(spec.logCounts!(dropped), { events: 0, dropped: 1, nulledFields: 1 });
+  assert.deepEqual(spec.logCounts!(dropped), { events: 0, dropped: 1, nulledFields: 0 });
 });
 
 // This registration check needs no socket and proves the door lives in the entries group.
@@ -116,4 +117,55 @@ test('the entries group serves GET /entries/:id/took', () => {
   entriesGroup.mount(router, door, {} as V2RouterDeps);
   assert.ok(names.includes('entries.took'));
   assert.ok(entriesGroup.routes.includes('/v2/entries/:id/took'));
+});
+
+const authed = (h: Awaited<ReturnType<typeof startHarness>>) => ({ Authorization: `Bearer ${h.asUser(USER)}` });
+
+test('null confidence reads as just a hunch and is counted apart from dropped', () => {
+  const mapped = mapTook({ reading: 'read', items: [{ kind: 'fact', id: 'a', text: 'claim', confidence: null }, { kind: 'answer', id: 'b', text: 'claim' }, { kind: 'bogus', id: 'c', text: 'x' }] });
+  assert.deepEqual(mapped.response.items.map((i) => i.sureness), ['just a hunch', 'just a hunch']);
+  assert.equal(mapped.dropped, 1);
+  assert.equal(mapped.nulled, 2);
+});
+
+test('the store says completed but the brain answers waiting: waiting, no items', async () => {
+  const h = await startHarness({ entries: store() });
+  try {
+    h.setAgent({ [route]: () => ({ status: 200, body: { reading: 'waiting', items: [] } }) });
+    const res = await h.request('GET', path, undefined, authed(h));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { success: true, data: fixture('took.waiting.json') });
+    assert.equal(h.agentCalls.length, 1);
+  } finally { await h.close(); }
+});
+
+test('an empty or malformed brain body is a 502, never a 500', async () => {
+  for (const body of [undefined, null, {}, { reading: 'read' }, { reading: 'read', items: {} }, { reading: 'read', items: 'abc' }, []]) {
+    const h = await startHarness({ entries: store() });
+    try {
+      h.setAgent({ [route]: () => ({ status: 200, body }) });
+      const res = await h.request('GET', path, undefined, authed(h));
+      assert.equal(res.status, 502, JSON.stringify(body));
+    } finally { await h.close(); }
+  }
+});
+
+test('a malformed id is refused before the store or the brain', async () => {
+  const h = await startHarness({ entries: store() });
+  try {
+    const res = await h.request('GET', '/v2/entries/not-a-uuid/took', undefined, authed(h));
+    assert.equal(res.status, 400);
+    assert.equal(h.agentCalls.length, 0);
+  } finally { await h.close(); }
+});
+
+test('a store that has no user answers unauthenticated, with no brain call', async () => {
+  const calls: unknown[] = [];
+  const noUser: EntryStore = { ...store(), get: async () => ({ outcome: 'no_user', entry: null }) };
+  let spec!: DoorSpec<{ id: string }, ReturnType<typeof mapTook>, unknown>;
+  const door = ((s: typeof spec) => { if (s.name === 'entries.took') spec = s; return (_q: unknown, _r: unknown, next: () => void) => next(); }) as unknown as DoorFactory;
+  mountEntryDoors(Router(), door, { entries: noUser, startIngest: () => undefined });
+  const ctx = { userId: USER, timeZone: 'UTC', agent: { get: async (...a: unknown[]) => { calls.push(a); return agentBody; } } } as unknown as DoorContext;
+  await assert.rejects(() => spec.call(ctx, { id: ID }), { code: 'unauthenticated' });
+  assert.equal(calls.length, 0);
 });

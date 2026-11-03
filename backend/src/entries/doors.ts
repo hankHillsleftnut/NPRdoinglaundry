@@ -246,7 +246,7 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
       return mapTook(taken);
     },
     map: (r) => r.response,
-    logCounts: (r) => ({ events: r.response.items.length, dropped: r.dropped, nulledFields: r.dropped }),
+    logCounts: (r) => ({ events: r.response.items.length, dropped: r.dropped, nulledFields: r.nulled }),
   }));
 
   // The send. Once per clientEntryId: the key in the header must be the body's
