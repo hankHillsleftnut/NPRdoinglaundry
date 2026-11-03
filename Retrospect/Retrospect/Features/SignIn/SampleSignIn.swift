@@ -9,6 +9,7 @@
 import AuthenticationServices
 import Foundation
 
+#if DEBUG
 enum SignInScenario: String, CaseIterable, Sendable {
     case splash, signingIn, signInFailed, offline
     case returning, restoring, restoreFailed
@@ -62,3 +63,4 @@ extension SignInModel {
         SignInModel(look: scenario.look, coordinator: SampleSignIn(script: scenario.script), phase: scenario.phase, isOnline: scenario != .offline)
     }
 }
+#endif

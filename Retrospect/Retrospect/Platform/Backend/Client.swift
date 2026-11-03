@@ -19,7 +19,7 @@ extension Backend {
     /// clock between them, and gives up with `.offline` if the phone has gone
     /// offline by then. A keyed write resends the same request, key included;
     /// a write without a key is sent once, whatever its endpoint says.
-    actor Client {
+    actor Client: Sending {
         private let configuration: Configuration
         private let session: URLSession
         private let tokens: any TokenProviding

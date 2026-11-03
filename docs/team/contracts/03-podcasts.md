@@ -53,7 +53,7 @@ type LibraryItem =
   | { kind: "unknown" };              // the app skips it and logs a count
 
 type Upcoming =
-  | { state: "making"; readyAt?: string }                       // a first episode (first run) or this week's episode is being made; readyAt = the delivery time (ISO)
+  | { state: "making"; readyAt?: string }                       // a first episode (first run) or this week's episode is being made; readyAt = the weekly delivery time (ISO), omitted for a first episode (no slot)
   | { state: "quietWeek"; line: string; nextAt?: string }       // the first or this week's episode ended quiet_week or nothing_safe_to_say; shown for 7 days
   | { state: "none" }
   | { state: "unknown" };
@@ -76,7 +76,7 @@ type Upcoming =
 - `items` holds every other ready episode and every brief, newest first by `createdAt`, merged by the door. Briefs with `kind: "quiet"` are not listed (nothing to play). `limit` ≤ 50. The cursor is opaque (base64 of `createdAt`, `kind`, `id`), and paging never repeats or skips an item when two share a timestamp.
 - `upcoming` comes only on the first page (no cursor). `quietWeek.line` is the brain's quiet line (founder copy; today's agent string for briefs is "nothing new since your last brief. i'll keep listening."; the episode line is founder Q-3).
 - PC-1 labels everything below the hero "earlier" (Paper `1FUJ-0`); there is no "since" header, so the library carries no start date.
-- Empty (day one, nothing made): `{ "hero": null, "upcoming": { "state": "none" }, "items": [], "nextCursor": null }`; with a first-run job running, `upcoming.state` is `making`.
+- Empty (day one, nothing made): `{ "hero": null, "upcoming": { "state": "none" }, "items": [], "nextCursor": null }`; while the first episode is being made, `upcoming.state` is `making`.
 - **Only `ready` episodes** are listed (`generating` and `failed` rows never appear). Columns are named, never `select('*')`.
 - Bucket `read`. Cached by the app (`CachedRead` key `podcasts.library`, 5 min).
 
@@ -99,7 +99,7 @@ type Line = {
   index: number;
   text: string;                       // one spoken sentence, exactly as voiced
   chapterIndex: number;               // -1 when there are no chapters
-  startSeconds?: number;              // present when timing is "measured"; absent → the app follows by chapter only, or not at all
+  startSeconds?: number;              // present when the brain stored word timings for the script (any `timing`, BE.episode-times) or timing is "measured"; absent → the app follows by chapter only, or not at all
   register: "stated" | "asked" | "craft";   // craft = a sentence that makes no claim about the person (writer's "craft" id)
   claimId?: string;                   // the claim this sentence belongs to (absent on craft)
 };
@@ -115,6 +115,7 @@ type FeedbackVerdict = "more" | "less";
 ```
 - **Mapping from the agent** (BE3.0a stores `podcast_episodes.sections`): each written section → its kept sentences become `lines` in spoken order; a section's plan item → one `ClaimSummary` (craft sections make none); consecutive sections that belong to one chapter (BE3.0a) share `chapterIndex`. The `why:<id>` and `hypothesis:<id>` sections are `register: "asked"`; a hypothesis carries `guessId`.
 - **Legacy episodes** (`outline.planner` absent, or v2 episodes made before BE3.0a): `lines` = the script split on blank lines then sentences, `register: "craft"`, no `claimId`, `chapters: []`, `claims: []`, `timing: "estimated"`. The app plays them and shows the words; no chapter ticks, no PC-3.
+- **Line times (BE.episode-times):** legacy and v2 episodes carry `startSeconds` on every line when the brain stored word timings for the script (BR.timings, `metadata.timings`), rounded to two decimals; `timing` stays `"estimated"` until BE3.0b. All or nothing: when any line cannot be placed, no line has it (fixture `episode.timed.json`).
 - **Timing:** `timing: "measured"` only when BE3.0b measured each chapter's audio. Line times inside a chapter are spread by character count between the chapter's measured start and end (BE3.0c); the app treats them as approximate (it follows lines, never shows per-line times).
 - **Audio** is absent when `hasAudio` is false. `expiresAt` is 1 hour after the response. The app re-fetches the episode to renew a link (§8).
 - `madeFrom` counts the distinct sources behind the episode's claims, grouped by kind, kinds with zero omitted, most first; the app shows at most three kinds.
@@ -214,7 +215,7 @@ Contract 00 §2's envelope and codes. Per door:
 | `POST /v2/episodes/:id/feedback` | the above + `not_found`, `idempotency_mismatch` |
 | `GET /v2/briefs/:id` | as `GET /v2/episodes/:id` |
 
-None of these doors calls a model, so none returns `spend_limited` (job creation does, §7).
+None of these doors calls a model, so none returns `spend_limited` (the later jobs door will, §7).
 
 ## 11. Limits and timeouts
 
@@ -244,4 +245,4 @@ Full options and what changes under each are in `../flows/podcasts/README.md` §
 
 ## 13. Fixtures
 
-`fixtures/03/`: `podcasts.library.json`, `podcasts.library.empty.json`, `podcasts.library.making.json`, `podcasts.library.quiet.json`, `podcasts.library.page2.json`, `episode.v2.json`, `episode.legacy.json`, `episode.noaudio.json`, `claim.stated.json`, `claim.asked.hypothesis.json`, `claim.asked.why.json`, `feedback.request.json`, `feedback.response.json`, `brief.byid.json`, `job.running.json`, `job.made.json`, `job.quiet.json`, `push.episode-ready.json`, and `error.*.json` for `invalid_request`, `unauthenticated`, `invite_required`, `not_found`, `idempotency_mismatch`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal`. Content is invented (sam, priya; plain made-up lines), never anyone's data.
+`fixtures/03/`: `podcasts.library.json`, `podcasts.library.empty.json`, `podcasts.library.making.json`, `podcasts.library.quiet.json`, `podcasts.library.page2.json`, `episode.v2.json`, `episode.legacy.json`, `episode.noaudio.json`, `episode.timed.json`, `claim.stated.json`, `claim.asked.hypothesis.json`, `claim.asked.why.json`, `feedback.request.json`, `feedback.response.json`, `brief.byid.json`, `job.running.json`, `job.made.json`, `job.quiet.json`, `push.episode-ready.json`, and `error.*.json` for `invalid_request`, `unauthenticated`, `invite_required`, `not_found`, `idempotency_mismatch`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal`. Content is invented (sam, priya; plain made-up lines), never anyone's data.

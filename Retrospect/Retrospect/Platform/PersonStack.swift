@@ -1,0 +1,123 @@
+import Foundation
+
+extension Platform {
+    /// Everything built for one signed-in person on their store (ATT.3): the outbox, their flags, the journal's
+    /// repository and live data, the first run's seam, the media source and the player. `AppEnvironment` opens one
+    /// when a person's store opens, closes it when their session ends, and forwards to it meanwhile.
+    ///
+    /// `open` builds the objects in the order `AppEnvironment.openJournal` did; `close` stops them in the order
+    /// `closeStore` did, and waits where it waited (the outbox's send in flight). Erasing the store is not this
+    /// class's: the environment does that after `close`, by its kept-store rules.
+    ///
+    /// Later per-person seams (podcasts, the first episode, entries, the transcript) are each an
+    /// `extension PersonStack { … }` in `Platform/PersonStack+<Group>.swift`, registered by one line in `open`,
+    /// so this file stays the core and one group's PR never touches another's.
+    @MainActor
+    final class PersonStack {
+        /// The outbox on the person's store, started: what was left unsent goes out.
+        let outbox: Store.Outbox
+        /// The person's small flags ("you're in" seen, INVITE-FLAGS).
+        let personFlags: Store.PersonFlags
+        let repository: Platform.Repositories.Journal
+        /// The journal's live data (PL3.1a).
+        let journalData: LiveJournalData
+        /// The first run's live seam (FR.b1.data): answers through the outbox.
+        let firstRun: LiveFirstRunData
+        /// Where the player gets a brief's audio file (PL3.1b).
+        let mediaSource: Platform.Media.Source
+        /// The one player (PLP.1a): plays today's brief from `mediaSource`.
+        let playback: Platform.Media.LivePlayback
+
+        private init(
+            outbox: Store.Outbox, personFlags: Store.PersonFlags, repository: Platform.Repositories.Journal,
+            journalData: LiveJournalData, firstRun: LiveFirstRunData, mediaSource: Platform.Media.Source,
+            playback: Platform.Media.LivePlayback
+        ) {
+            self.outbox = outbox
+            self.personFlags = personFlags
+            self.repository = repository
+            self.journalData = journalData
+            self.firstRun = firstRun
+            self.mediaSource = mediaSource
+            self.playback = playback
+        }
+
+        /// What the app lends every person's stack: the one client for the `/v2` doors, the one session, the
+        /// connection and the log. Nothing in it is the person's.
+        struct Dependencies {
+            let client: Backend.Client
+            let session: Session.Manager
+            let reachability: any Backend.Reachability
+            let log: any Platform.LogSink
+        }
+
+        /// The per-person stack on their store: the outbox (started, so what was left unsent goes out), the
+        /// journal's live data on it, the first run (opened), the media source and the player.
+        /// `sender` is the tests' seam for the outbox; the app sends through the client.
+        static func open(
+            database: Store.LocalDatabase,
+            userID: String,
+            using app: Dependencies,
+            sender: (any Store.OutboxSending)? = nil
+        ) -> PersonStack {
+            let (client, session, reachability, log) = (app.client, app.session, app.reachability, app.log)
+            let outbox = Store.Outbox(
+                database: database, sender: sender ?? Store.ClientSender(client: client), reachability: reachability, log: log
+            )
+            let personFlags = Store.PersonFlags(database: database)
+            let repository = Platform.Repositories.Journal(database: database, client: client)
+            let journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability)
+            let firstRun = LiveFirstRunData(outbox: outbox, session: session, userID: userID)
+            Task { await firstRun.open() }
+            let source = Platform.Media.Source(
+                isOnline: { await reachability.isOnline },
+                refetch: { try await repository.refreshBrief().brief }
+            )
+            let playback = Platform.Media.LivePlayback(
+                engine: Platform.Media.AVPlayerEngine(), session: Platform.Media.SystemAudioSession(),
+                resolve: { item, rate in try await Self.audioFile(for: item, rate: rate, repository: repository, source: source) },
+                log: log
+            )
+            Task { await outbox.start() }
+            return PersonStack(
+                outbox: outbox, personFlags: personFlags, repository: repository, journalData: journalData,
+                firstRun: firstRun, mediaSource: source, playback: playback
+            )
+        }
+
+        /// Stops everything that reads or writes the person's store, in order, and waits for it: the journal's
+        /// loads, the outbox's send in flight, late writes. The store itself is left to the environment.
+        func close() async {
+            await personFlags.close() // first: a late "begin" can't land in a store being erased or kept
+            firstRun.stop()
+            journalData.stop()
+            await repository.close()
+            await outbox.stop()
+            playback.unload()
+            await mediaSource.erase()
+        }
+
+        /// The file the player plays for a brief: the day's brief as the store has it (or the server's, when the
+        /// store has another), through the media source's download rules. Only briefs play so far.
+        nonisolated static func audioFile(
+            for item: Flows.PlaybackItem, rate: Double, repository: Platform.Repositories.Journal, source: Platform.Media.Source
+        ) async throws -> URL {
+            guard item.kind == .brief else { throw Platform.Media.Source.Failure.unavailable }
+            var brief = await repository.cachedBrief()?.brief
+            if brief?.id != item.id {
+                do {
+                    brief = try await repository.refreshBrief().brief
+                } catch let failure as Backend.Failure where failure.kind == .offline {
+                    // no connection and not the brief on the phone: say offline (a tap later retries), not "can't play"
+                    throw Platform.Media.Source.Failure.offline
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    brief = nil
+                }
+            }
+            guard let brief, brief.id == item.id else { throw Platform.Media.Source.Failure.unavailable }
+            return try await source.playableFile(for: brief, rate: rate)
+        }
+    }
+}

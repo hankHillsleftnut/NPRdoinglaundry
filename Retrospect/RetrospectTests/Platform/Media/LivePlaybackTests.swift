@@ -493,7 +493,7 @@ struct LivePlaybackTests {
         let source = Platform.Media.Source(isOnline: { false }, refetch: { try await repository.refreshBrief().brief })
 
         await #expect(throws: Platform.Media.Source.Failure.offline) {
-            _ = try await Platform.AppEnvironment.audioFile(for: item(), rate: 1, repository: repository, source: source)
+            _ = try await Platform.PersonStack.audioFile(for: item(), rate: 1, repository: repository, source: source)
         }
     }
 

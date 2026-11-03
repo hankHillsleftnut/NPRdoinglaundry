@@ -8,6 +8,7 @@
 import Foundation
 import Observation
 
+#if DEBUG
 @MainActor
 @Observable
 final class SampleJournalData: Flows.JournalData {
@@ -373,3 +374,4 @@ final class SampleJournalData: Flows.JournalData {
         }
     }
 }
+#endif

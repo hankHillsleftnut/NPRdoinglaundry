@@ -12,8 +12,9 @@ extension SettingsDestinations {
     static func trust(_ page: SettingsRoute, in context: Context) -> AnyView? {
         switch page {
         case .account:
-            trustData(context).map {
-                AnyView(AccountSettingsPage(data: $0, flow: context.signOut ?? SampleSignOutFlow(unsent: 0), back: context.back))
+            // no sign-out flow → the row stays inert, like the other unbuilt rows
+            trustData(context).flatMap { data in
+                signOutFlow(context).map { AnyView(AccountSettingsPage(data: data, flow: $0, back: context.back)) }
             }
         case .privacy:
             trustData(context).map { AnyView(SettingsPrivacyPage(data: $0, back: context.back)) }
@@ -30,6 +31,16 @@ extension SettingsDestinations {
             // the first half's pages (SettingsDestinations.first)
             nil
         }
+    }
+
+    /// ST-9's sign-out flow: the host's. In a debug build the page's own sample stands in when the host
+    /// has none (the launcher's stack), so ST-9 still opens there; release code knows no sample (ATT.1).
+    private static func signOutFlow(_ context: Context) -> (any SignOutFlowing)? {
+        #if DEBUG
+        context.signOut ?? SampleSignOutFlow(unsent: 0)
+        #else
+        context.signOut
+        #endif
     }
 
     /// The second half's values, when the settings data carries them (the sample does; live data will).
