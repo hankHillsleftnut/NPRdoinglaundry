@@ -84,9 +84,9 @@ const SILENCERS: [string, RegExp][] = [
   ['skip(', /(?:^|[^\w'"`.$])skip\(/m],
   ['todo(', /(?:^|[^\w'"`.$])todo\(/m],
   ['only(', /(?:^|[^\w'"`.$])only\(/m],
-  ['skip option', /[{,]\s*skip\s*[:,}]/],
-  ['todo option', /[{,]\s*todo\s*[:,}]/],
-  ['only option', /[{,]\s*only\s*[:,}]/],
+  ['skip option', /[{,]\s*['"`]?skip['"`]?\s*[:,}]/],
+  ['todo option', /[{,]\s*['"`]?todo['"`]?\s*[:,}]/],
+  ['only option', /[{,]\s*['"`]?only['"`]?\s*[:,}]/],
 ];
 
 /** Silencers on the file as a whole: a describe/suite modifier takes every test inside with it. */
@@ -96,18 +96,62 @@ const BLOCK_SILENCERS: [string, RegExp][] = [
   ['describe/suite.only(', /(?:^|[^\w'"`.$])(?:describe|suite)\.only\(/m],
 ];
 
-type ParsedTest = { name: string; modifier: string | undefined; options: string; body: string };
+type ParsedTest = {
+  name: string;
+  modifier: string | undefined;
+  /** The options argument's source text: an object literal `{ … }` (balanced), or a bare identifier. */
+  options: string;
+  body: string;
+};
+
+/** The index just past the `}` that closes the `{` at `open`, with strings and template literals kept whole; -1 when unbalanced. */
+function closingBrace(text: string, open: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = open; i < text.length; i++) {
+    const c = text.charAt(i);
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+    } else if (c === "'" || c === '"' || c === '`') quote = c;
+    else if (c === '{') depth++;
+    else if (c === '}') {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
 
 /**
  * Every `test(` / `it(` / `describe(` / `suite(` call in a file whose first argument is a string literal, with its
- * `.skip` / `.todo` / `.only` modifier, its options object (when the second argument is one) and the text up to
- * the next such call (its body).
+ * `.skip` / `.todo` / `.only` modifier, its options argument (an object literal read to its balanced closing brace,
+ * or a bare identifier followed by another argument) and the text up to the next such call (its body).
  */
 function parseTests(text: string): ParsedTest[] {
-  const re = /(?:^|[^\w'"`.$])(?:test|it|describe|suite)(?:\.(skip|todo|only))?\(\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2\s*(,\s*\{[^}]*\})?/g;
+  const re = /(?:^|[^\w'"`.$])(?:test|it|describe|suite)(?:\.(skip|todo|only))?\(\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2\s*/g;
   const found: { index: number; end: number; name: string; modifier: string | undefined; options: string }[] = [];
   for (const m of text.matchAll(re)) {
-    found.push({ index: m.index ?? 0, end: (m.index ?? 0) + m[0].length, name: m[3] ?? '', modifier: m[1], options: m[4] ?? '' });
+    let end = (m.index ?? 0) + m[0].length;
+    let options = '';
+    if (text.charAt(end) === ',') {
+      const rest = text.slice(end + 1);
+      const ws = rest.length - rest.trimStart().length;
+      const argStart = end + 1 + ws;
+      if (text.charAt(argStart) === '{') {
+        const close = closingBrace(text, argStart);
+        options = close > -1 ? text.slice(argStart, close) : text.slice(argStart);
+        end = close > -1 ? close : text.length;
+      } else {
+        // `test(name, O, fn)`: an identifier followed by a comma is the options object; `test(name, fn)` is not
+        const ident = /^([A-Za-z_$][\w$]*)\s*,/.exec(text.slice(argStart));
+        if (ident && ident[1] !== 'async' && ident[1] !== 'function') {
+          options = ident[1] ?? '';
+          end = argStart + ident[0].length;
+        }
+      }
+    }
+    found.push({ index: m.index ?? 0, end, name: m[3] ?? '', modifier: m[1], options });
   }
   return found.map((f, i) => ({
     name: f.name,
@@ -115,6 +159,49 @@ function parseTests(text: string): ParsedTest[] {
     options: f.options,
     body: text.slice(f.end, i + 1 < found.length ? found[i + 1]!.index : text.length),
   }));
+}
+
+/** The object literal `const NAME = { … }` / `let` / `var` declares in `text`, balanced; null when there is none. */
+function objectDeclared(text: string, name: string): string | null {
+  const decl = new RegExp(`\\b(?:const|let|var)\\s+${name.replace(/\$/g, '\\$')}\\s*(?::[^=]*)?=\\s*\\{`).exec(text);
+  if (!decl) return null;
+  const open = decl.index + decl[0].length - 1;
+  const close = closingBrace(text, open);
+  return close > -1 ? text.slice(open, close) : null;
+}
+
+/**
+ * The options of a test as one object literal with every identifier and spread resolved from the file's own
+ * `const X = { … }` declarations, or null when any part cannot be resolved statically (an import, a call, a
+ * computed value): for a T1 test, unresolvable options are refused outright.
+ */
+function resolveOptions(options: string, text: string, depth = 0): string | null {
+  if (options === '' || depth > 8) return options === '' ? '' : null;
+  if (!options.startsWith('{')) {
+    const declared = objectDeclared(text, options);
+    return declared === null ? null : resolveOptions(declared, text, depth + 1);
+  }
+  let out = options;
+  const spread = /\.\.\.\s*([A-Za-z_$][\w$]*|\{)/;
+  for (let m = spread.exec(out); m; m = spread.exec(out)) {
+    const inner = m[1] === '{' ? closingBrace(out, m.index + m[0].length - 1) : -1;
+    const value = m[1] === '{' ? (inner > -1 ? out.slice(m.index + m[0].length - 1, inner) : null) : objectDeclared(text, m[1] ?? '');
+    if (value === null) return null;
+    const resolved = resolveOptions(value, text, depth + 1);
+    if (resolved === null) return null;
+    const end = m[1] === '{' ? inner : m.index + m[0].length;
+    out = `${out.slice(0, m.index)}${resolved.slice(1, -1)}${out.slice(end)}`;
+  }
+  // a computed key (`['skip']: true`) or a nested spread that survived is not something a regex can judge
+  if (/\[\s*['"`]/.test(out) || out.includes('...')) return null;
+  return out;
+}
+
+/** The silencers a resolved options object carries, or 'cannot be resolved statically'. */
+function optionSilencers(options: string, text: string): string[] {
+  const resolved = resolveOptions(options, text);
+  if (resolved === null) return ['options that cannot be resolved statically'];
+  return SILENCERS.filter(([l, re]) => l.endsWith('option') && re.test(resolved)).map(([l]) => l);
 }
 
 test('known-issues.json decodes and names the backend T1 areas', () => {
@@ -142,6 +229,9 @@ test('no backend T1 test file skips, todos or focuses a test, from the call, the
   for (const rel of t1Files(loadList())) {
     const text = read(rel);
     for (const [label, re] of [...SILENCERS, ...BLOCK_SILENCERS]) assert.equal(re.test(text), false, `${rel} contains ${label}`);
+    for (const t of parseTests(text)) {
+      assert.deepEqual(optionSilencers(t.options, text), [], `${rel}: test "${t.name}" carries options that silence it or cannot be read`);
+    }
   }
 });
 
@@ -156,9 +246,7 @@ test('no backend test that is T1 by name, in any test file, is skipped, todoed o
     for (const [label, re] of BLOCK_SILENCERS) assert.equal(re.test(text), false, `${rel} holds a T1 test and contains ${label}`);
     for (const t of t1) {
       assert.equal(t.modifier, undefined, `${rel}: T1 test "${t.name}" is .${t.modifier}`);
-      for (const [label, re] of SILENCERS.filter(([l]) => l.endsWith('option'))) {
-        assert.equal(re.test(t.options), false, `${rel}: T1 test "${t.name}" has a ${label}`);
-      }
+      assert.deepEqual(optionSilencers(t.options, text), [], `${rel}: T1 test "${t.name}" carries options that silence it or cannot be read`);
       for (const [label, re] of SILENCERS.filter(([l]) => !l.endsWith('option'))) {
         assert.equal(re.test(t.body), false, `${rel}: T1 test "${t.name}" calls ${label} in its body`);
       }
@@ -172,21 +260,64 @@ test('the parser reads names, modifiers, options and bodies', () => {
     "test('a plain one', { timeout: 5000, skip: true }, async (t) => { t.skip(); });",
     "it.todo('a todo one', () => {});",
     'test(`a template ${x}`, () => { assert.ok(1); });',
+    "test('nested options', { concurrency: { limit: 1 }, skip: true }, () => {});",
+    "test('an identifier', O, () => {});",
+    "test('a bare callback', handler);",
   ].join('\n');
   const parsed = parseTests(src);
   assert.deepEqual(parsed.map((t) => [t.name, t.modifier, t.options]), [
-    ['a plain one', undefined, ', { timeout: 5000, skip: true }'],
+    ['a plain one', undefined, '{ timeout: 5000, skip: true }'],
     ['a todo one', 'todo', ''],
     ['a template ${x}', undefined, ''],
+    ['nested options', undefined, '{ concurrency: { limit: 1 }, skip: true }'],
+    ['an identifier', undefined, 'O'],
+    ['a bare callback', undefined, ''],
   ]);
   assert.ok(parsed[0]!.body.includes('t.skip()'));
   assert.ok(!parsed[1]!.body.includes('t.skip()'));
   const [skipOpt] = SILENCERS.filter(([l]) => l === 'skip option');
   assert.ok(skipOpt![1].test(parsed[0]!.options));
-  assert.ok(!skipOpt![1].test("{ skipper: 1, limit: 10 }"));
+  assert.ok(!skipOpt![1].test('{ skipper: 1, limit: 10 }'));
   const [ctxSkip] = SILENCERS.filter(([l]) => l === '<x>.skip(');
   assert.ok(ctxSkip![1].test(parsed[0]!.body));
   assert.ok(!ctxSkip![1].test("'a.skip('"));
+});
+
+test('options are read as balanced braces and resolved through the file\'s own const objects; anything else is refused', () => {
+  const file = [
+    'const O = { skip: true };',
+    'const T: TestOptions = { timeout: 5000 };',
+    'const N = { concurrency: { limit: 1 }, ...O };',
+    "test('nested', { concurrency: { limit: 1 }, skip: true }, () => {});",
+    "test('ident', O, () => {});",
+    "test('spread', { ...O, timeout: 1 }, () => {});",
+    "test('deep', { ...N }, () => {});",
+    "test('clean', { timeout: 5000 }, () => {});",
+    "test('clean ident', T, () => {});",
+    "test('clean spread', { ...T, concurrency: 2 }, () => {});",
+    "test('quoted key', { 'skip': 'flaky' }, () => {});",
+    "test('shorthand', { timeout, skip }, () => {});",
+    "test('computed', { ['skip']: true }, () => {});",
+    "test('imported', IMPORTED, () => {});",
+    "test('call', { ...opts() }, () => {});",
+    "test('none', () => {});",
+  ].join('\n');
+  const byName = Object.fromEntries(parseTests(file).map((t) => [t.name, optionSilencers(t.options, file)]));
+  assert.deepEqual(byName, {
+    nested: ['skip option'],
+    ident: ['skip option'],
+    spread: ['skip option'],
+    deep: ['skip option'],
+    clean: [],
+    'clean ident': [],
+    'clean spread': [],
+    'quoted key': ['skip option'],
+    shorthand: ['skip option'],
+    computed: ['options that cannot be resolved statically'],
+    imported: ['options that cannot be resolved statically'],
+    call: ['options that cannot be resolved statically'],
+    none: [],
+  });
 });
 
 test("door-suite's two N/A skips live only in tests/support/door-suite.ts, each behind the spec check that makes them N/A", () => {
