@@ -66,9 +66,10 @@ jobs:
           HEAD: ${{ github.event.workflow_run.head_sha }}
           PR: ${{ github.event.workflow_run.pull_requests[0].number || '' }}
           PR_BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha || '' }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           main=false; base=""
-          if [ "$EVENT" = push ] && [ "${{ github.event.workflow_run.head_branch }}" = main ]; then
+          if [ "$EVENT" = push ] && [ "$HEAD_BRANCH" = main ]; then
             main=true; base=$(git rev-parse "$HEAD^1")
           elif [ "$EVENT" = pull_request ] && [ -n "$PR" ]; then
             base="$PR_BASE"
