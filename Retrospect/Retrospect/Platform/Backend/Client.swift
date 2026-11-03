@@ -114,10 +114,7 @@ extension Backend {
                     return try await sendOnce(endpoint, request: request, generation: generation)
                 } catch let failure as Failure {
                     guard let delay = policy.retryDelay(after: failure, attempt: attempt, jitter: jitter) else { throw failure }
-                    // a cancelled caller sends nothing more: not through the backoff, not after it
-                    try Task.checkCancellation()
                     try await clock.sleep(for: delay)
-                    try Task.checkCancellation()
                     guard await reachability.isOnline else { throw Failure(.offline) }
                     attempt += 1
                 }
