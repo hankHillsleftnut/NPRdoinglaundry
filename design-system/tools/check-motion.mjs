@@ -32,6 +32,23 @@ const rules = [
 const bareOpacityRe = /\.transition\(\s*\.opacity\s*\)/g;
 const bareOpacityMsg = 'bare cross-fade .transition(.opacity): animate it with a token (.opacity.animation(RMotion...)) or use a named transition';
 
+// A string interpolation \( ... ) is executable code: copy it out (balanced parens, nested
+// "..." literals skipped) and return the index just past its closing paren.
+const interp = (line, i, emit) => {
+  let depth = 0;
+  i += 1; // past the backslash
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '"') { i++; while (i < line.length && line[i] !== '"') i += line[i] === '\\' ? 2 : 1; i++; continue; }
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    emit(ch);
+    i++;
+    if (depth === 0) break;
+  }
+  return i;
+};
+
 // Strip string literal contents and // comments, line by line, keeping line numbers. Multi-line
 // """ strings span lines; a /* */ block comment is also dropped (Swift nests them: only the
 // outermost */ resumes scanning). Returns [code lines, raw lines, comment lines], where a comment
@@ -55,10 +72,13 @@ export const stripLines = (text) => {
         continue;
       }
       if (inMulti) {
+        if (line.startsWith('\\(', i)) { i = interp(line, i, (c) => { code += c; }); continue; }
+        if (line[i] === '\\') { i += 2; continue; }
         if (line.startsWith('"""', i)) { inMulti = false; code += '""'; i += 3; } else i++;
         continue;
       }
       if (inStr) {
+        if (line.startsWith('\\(', i)) { i = interp(line, i, (c) => { code += c; }); continue; }
         if (line[i] === '\\') { i += 2; continue; }
         if (line[i] === '"') { inStr = false; code += '"'; }
         i++;

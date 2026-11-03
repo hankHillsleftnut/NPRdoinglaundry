@@ -79,6 +79,10 @@ test('(e) the allowlist: at its count passes, above fails, below says "tighten"'
 test('(f) UIScreen.main.bounds fails with the adaptive-layout fix', () => {
   fails('    let w = UIScreen.main.bounds.width', 'size classes');
   passes('    GeometryReader { proxy in Text("\\(proxy.size.width)") }');
+  // an interpolation \( ... ) is code, in a plain or a multi-line string; the literal text is not
+  fails('    let label = "\\(UIScreen.main.bounds.width)"', 'size classes');
+  fails('    let s = """\n    w: \\(String(format: "%.0f", UIScreen.main.bounds.width))\n    """', 'size classes');
+  passes('    Text("UIScreen.main.bounds \\(count) items")');
 });
 
 test('comments and strings containing the words do not count', () => {
