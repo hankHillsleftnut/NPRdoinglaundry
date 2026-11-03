@@ -1,0 +1,16 @@
+{
+  "Features/Account": ["account"],
+  "Features/Entries": ["journal · v2"],
+  "Features/FirstRun": ["first run"],
+  "Features/ForceUpdate": ["force update"],
+  "Features/Goals": ["goals"],
+  "Features/Invite": ["invite"],
+  "Features/Journal": ["journal", "journal · v2"],
+  "Features/Outside": ["outside the app"],
+  "Features/Player": ["player"],
+  "Features/Podcasts": ["podcasts"],
+  "Features/Settings": ["settings", "settings · trust"],
+  "Features/Shell": ["shell"],
+  "Features/SignIn": ["sign in"],
+  "Features/You": ["you"]
+}

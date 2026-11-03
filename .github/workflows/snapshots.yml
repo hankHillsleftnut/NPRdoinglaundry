@@ -1,0 +1,128 @@
+name: snapshots
+# P.snapshots.a: every app PR gets its touched screens shot on ONE size (iPhone 17 Pro, light + dark) and
+# diffed against main's baseline. Informational: the report lands in the job summary and the artifact
+# `snapshots-pr-<n>`; nothing here is a required check (continue-on-error). The Mac job runs AFTER the
+# `Quality` workflow finishes (workflow_run), so it queues behind the `ios` job on the single self-hosted
+# Mac and never runs in parallel with it or shares its derived data mid-build. A push to main refreshes the
+# baseline artifact `snapshots-main` (kept 14 days): the smoke set plus every screen that merge touched.
+# Note: workflow_run uses this file from main, so this workflow first runs for PRs after it is merged.
+on:
+  workflow_run:
+    workflows: [Quality]
+    types: [completed]
+  pull_request:
+    paths:
+      - 'scripts/snapshots/**'
+
+concurrency:
+  group: snapshots-${{ github.event.workflow_run.head_branch || github.head_ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    # The Linux half: the matrix and compare scripts' own tests, no simulator. Runs on a PR that touches the
+    # scripts directly, and on every workflow_run (cheap, free while public).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/snapshots/*.test.mjs
+
+  changes:
+    # Decides on Linux whether the Mac is needed: only when the Quality run was a PR or a push to main that
+    # changed Retrospect/** or scripts/snapshots/**, and its own build (the ios job) succeeded.
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.changed.outputs.app }}
+      base: ${{ steps.changed.outputs.base }}
+      head: ${{ steps.changed.outputs.head }}
+      pr: ${{ steps.changed.outputs.pr }}
+      main: ${{ steps.changed.outputs.main }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - id: changed
+        env:
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number || '' }}
+          PR_BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha || '' }}
+        run: |
+          main=false; base=""
+          if [ "$EVENT" = push ] && [ "${{ github.event.workflow_run.head_branch }}" = main ]; then
+            main=true; base=$(git rev-parse "$HEAD^1")
+          elif [ "$EVENT" = pull_request ] && [ -n "$PR" ]; then
+            base="$PR_BASE"
+          fi
+          app=false
+          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null && git diff --name-only "$base" "$HEAD" | grep -qE '^(Retrospect/|scripts/snapshots/)'; then
+            app=true
+          fi
+          { echo "app=$app"; echo "base=$base"; echo "head=$HEAD"; echo "pr=$PR"; echo "main=$main"; } >> "$GITHUB_OUTPUT"
+          echo "event=$EVENT pr=$PR main=$main base=$base head=$HEAD app=$app"
+
+  snapshots:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    # Same runner, `ci` simulator and derived data as quality.yml's `ios` job. Leave it on the self-hosted Mac:
+    # on the hosted runner (`CI_HOSTED=true`) the matrix would be billed minutes once the repo goes private.
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'macos-26' || fromJSON('["self-hosted","macOS","retrospect"]') }}
+    continue-on-error: true
+    timeout-minutes: 45
+    env:
+      DERIVED_DATA: ${{ vars.CI_HOSTED == 'true' && '$RUNNER_TEMP/dd' || '$HOME/actions-runner/dd-ci' }}
+      OUT: ${{ github.workspace }}/.snapshots
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.changes.outputs.head }}
+          fetch-depth: 0
+      - name: Before-images from the newest `snapshots-main` (cases absent from it show as "new")
+        if: needs.changes.outputs.main != 'true'
+        run: |
+          mkdir -p "$OUT/before"
+          id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=snapshots-main&per_page=1" --jq '.artifacts[0].id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > "$OUT/main.zip"
+            unzip -q -o "$OUT/main.zip" -d "$OUT/before" && rm -f "$OUT/main.zip"
+            echo "baseline: artifact $id, $(ls "$OUT/before" | grep -c '\.png$') stills"
+          else
+            echo "no snapshots-main artifact yet: every case will show as new"
+          fi
+      - name: Shoot the matrix on the `ci` simulator (status bar pinned), then compare
+        run: |
+          SNAPSHOT_SIM=ci scripts/snapshots/run.sh "${{ needs.changes.outputs.base }}" "${{ needs.changes.outputs.head }}" "$OUT" \
+            ${{ needs.changes.outputs.main == 'true' && '--smoke' || '' }}
+      - name: Report to the job summary
+        if: always()
+        run: |
+          [ -f "$OUT/report.md" ] && cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY" || echo "no report (the run did not get to compare)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the PR's stills, diffs and report
+        if: always() && needs.changes.outputs.main != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots-pr-${{ needs.changes.outputs.pr }}
+          path: |
+            ${{ github.workspace }}/.snapshots/after
+            ${{ github.workspace }}/.snapshots/before
+            ${{ github.workspace }}/.snapshots/diff
+            ${{ github.workspace }}/.snapshots/matrix.json
+            ${{ github.workspace }}/.snapshots/report.md
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload the new baseline (push to main)
+        if: needs.changes.outputs.main == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots-main
+          path: ${{ github.workspace }}/.snapshots/after
+          if-no-files-found: warn
+          retention-days: 14

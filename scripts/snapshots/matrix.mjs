@@ -1,0 +1,119 @@
+// node scripts/snapshots/matrix.mjs <base> <head> [--smoke] [--out matrix.json]
+// P.snapshots.a: which screens a PR touched, from `git diff --name-only <base> <head>`.
+//   a changed Features/<Folder>/...        selects the folder's groups' screens (folders.json)
+//   a change under DesignSystemV2/ or Platform/ (or Features/Launcher, Flow, Diagnostics: no group of
+//   their own) selects the smoke set: the first screen of each group
+//   --smoke                                 always adds the smoke set (the push-to-main baseline run)
+// More than CAP (12) screens are cut to CAP, touched files first; the cut is named in the report.
+// Each screen is shot in every canonical state it has (states.json), light and dark; a canonical
+// state it lacks is listed as "missing" (information; P.state-coverage turns it into a rule).
+// Output: JSON { cases: [{ screen, state, appearance }], screens, cut, missing, uncategorised, reason }.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const CAP = 12;
+export const APPEARANCES = ['light', 'dark'];
+export const CANONICAL = ['loading', 'content', 'empty', 'offline', 'error'];
+const APP = 'Retrospect/Retrospect/';
+
+export const loadConfig = (dir) => ({
+  screens: JSON.parse(readFileSync(`${dir}screens.json`, 'utf8')),
+  folders: JSON.parse(readFileSync(`${dir}folders.json`, 'utf8')),
+  states: JSON.parse(readFileSync(`${dir}states.json`, 'utf8')),
+});
+
+/// The first screen of each group, in manifest (registry) order.
+export const smokeSet = (screens) => {
+  const seen = new Set();
+  const out = [];
+  for (const s of screens) {
+    if (seen.has(s.group)) continue;
+    seen.add(s.group);
+    out.push(s.id);
+  }
+  return out;
+};
+
+/// { canonical: [its state words present on this screen] }, canonical keys only when non-empty.
+export const canonicalStates = (screen, states) => {
+  const per = states.perScreen?.[screen.id] || {};
+  const out = {};
+  for (const c of CANONICAL) {
+    const words = [...(states.canonical[c] || []), ...(per[c] || [])];
+    const have = screen.states.filter((s) => words.includes(s));
+    if (have.length) out[c] = have;
+  }
+  return out;
+};
+
+export const classify = (screen, states) => {
+  const by = canonicalStates(screen, states);
+  const resolved = new Set(Object.values(by).flat());
+  return {
+    by,
+    missing: CANONICAL.filter((c) => !by[c]),
+    uncategorised: screen.states.filter((s) => !resolved.has(s)),
+  };
+};
+
+export const buildMatrix = (changedFiles, cfg, cap = CAP) => {
+  const { screens, folders, states } = cfg;
+  const byId = new Map(screens.map((s) => [s.id, s]));
+  const touchedGroups = new Set();
+  let smoke = false;
+  const reasons = [];
+  for (const f of changedFiles) {
+    if (!f.startsWith(APP)) continue;
+    const rel = f.slice(APP.length);
+    const m = /^(Features\/[^/]+)\//.exec(rel);
+    if (m && folders[m[1]]?.length) {
+      for (const g of folders[m[1]]) touchedGroups.add(g);
+      reasons.push(`${m[1]} touched`);
+    } else if (/^(DesignSystemV2|Platform|Features)\//.test(rel)) {
+      smoke = true;
+    }
+  }
+  if (cfg.smoke) smoke = true;
+  const ordered = [];
+  for (const s of screens) if (touchedGroups.has(s.group)) ordered.push(s.id);
+  if (smoke) {
+    reasons.push('shared code touched: smoke set (first screen of each group)');
+    for (const id of smokeSet(screens)) if (!ordered.includes(id)) ordered.push(id);
+  }
+  const selected = ordered.slice(0, cap);
+  const cut = ordered.slice(cap);
+  if (cut.length) reasons.push(`${ordered.length} screens cut to ${cap} (touched files first)`);
+  const cases = [];
+  const missing = {};
+  const uncategorised = {};
+  for (const id of selected) {
+    const screen = byId.get(id);
+    const c = classify(screen, states);
+    if (c.missing.length) missing[id] = c.missing;
+    if (c.uncategorised.length) uncategorised[id] = c.uncategorised;
+    for (const [, words] of Object.entries(c.by)) {
+      for (const state of words) for (const appearance of APPEARANCES) cases.push({ screen: id, state, appearance });
+    }
+  }
+  return { cases, screens: selected, cut, missing, uncategorised, reason: [...new Set(reasons)].join('; ') || 'no app change' };
+};
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  const outIdx = args.indexOf('--out');
+  const out = outIdx >= 0 ? args.splice(outIdx, 2)[1] : null;
+  const smoke = args.includes('--smoke');
+  const [base, head] = args.filter((a) => !a.startsWith('--'));
+  if (!base || !head) {
+    console.error('usage: matrix.mjs <base> <head> [--smoke] [--out matrix.json]');
+    process.exit(2);
+  }
+  const changed = execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  const cfg = { ...loadConfig(new URL('./', import.meta.url).pathname), smoke };
+  const matrix = buildMatrix(changed, cfg);
+  const json = JSON.stringify(matrix, null, 2) + '\n';
+  if (out) writeFileSync(out, json); else process.stdout.write(json);
+  console.error(`matrix: ${matrix.screens.length} screens, ${matrix.cases.length} cases (${matrix.reason})`);
+}

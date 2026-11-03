@@ -1,0 +1,141 @@
+{
+  "canonical": {
+    "loading": [
+      "loading"
+    ],
+    "content": [
+      "full",
+      "rest"
+    ],
+    "empty": [
+      "empty",
+      "dayOne"
+    ],
+    "offline": [
+      "offline"
+    ],
+    "error": [
+      "error.network",
+      "error"
+    ]
+  },
+  "perScreen": {
+    "PI0": {
+      "content": [
+        "splash"
+      ],
+      "error": [
+        "signInFailed"
+      ]
+    },
+    "AC-1": {
+      "content": [
+        "splash"
+      ],
+      "error": [
+        "signInFailed"
+      ]
+    },
+    "PI1": {
+      "content": [
+        "promise"
+      ],
+      "loading": [
+        "signingIn"
+      ],
+      "error": [
+        "signInFailed"
+      ]
+    },
+    "PI2": {
+      "content": [
+        "ready"
+      ],
+      "loading": [
+        "printing"
+      ],
+      "error": [
+        "tearRefused"
+      ],
+      "offline": [
+        "tearOffline"
+      ]
+    },
+    "first-run": {
+      "content": [
+        "questions"
+      ],
+      "offline": [
+        "questions-offline"
+      ]
+    },
+    "AC-2": {
+      "content": [
+        "done"
+      ],
+      "empty": [
+        "nothingWaiting"
+      ],
+      "loading": [
+        "sending"
+      ],
+      "offline": [
+        "offlineUnsent"
+      ]
+    },
+    "player": {
+      "content": [
+        "tease"
+      ]
+    },
+    "EX-1": {
+      "content": [
+        "ready"
+      ]
+    },
+    "YO-4": {
+      "content": [
+        "person"
+      ]
+    },
+    "JR-3": {
+      "empty": [
+        "noResults"
+      ]
+    },
+    "JR-2": {
+      "content": [
+        "playing"
+      ],
+      "empty": [
+        "quiet"
+      ]
+    },
+    "PC-2": {
+      "content": [
+        "playing"
+      ]
+    },
+    "PC-3": {
+      "content": [
+        "stated"
+      ],
+      "empty": [
+        "nothing-yet"
+      ]
+    },
+    "YO-2": {
+      "content": [
+        "found"
+      ],
+      "empty": [
+        "nothing"
+      ]
+    },
+    "shell": {
+      "content": [
+        "tabs"
+      ]
+    }
+  }
+}
