@@ -55,12 +55,19 @@ final class ScriptedSender: Store.OutboxSending, @unchecked Sendable {
     }
 }
 
-/// A door tests open by hand. Waiting on a closed gate suspends; cancelling
-/// the waiting task throws `CancellationError`.
+/// A door tests open by hand. Waiting on a closed gate suspends; cancelling a waiting task throws
+/// `CancellationError` in that task only, the other waiters keep waiting. A cancel that lands
+/// anywhere during `wait` is seen: the waiter is registered and the task's cancellation checked
+/// under one lock, which the cancellation handler also takes.
 final class Gate: @unchecked Sendable {
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
     private let lock = NSLock()
     private var opened = false
-    private var waiters: [CheckedContinuation<Void, any Error>] = []
+    private var waiters: [Waiter] = []
 
     init() {}
 
@@ -69,35 +76,38 @@ final class Gate: @unchecked Sendable {
     }
 
     func open() {
-        let resumed: [CheckedContinuation<Void, any Error>] = lock.withLock {
+        let resumed: [Waiter] = lock.withLock {
             opened = true
             defer { waiters = [] }
             return waiters
         }
-        resumed.forEach { $0.resume() }
+        resumed.forEach { $0.continuation.resume() }
     }
 
     func wait() async throws {
-        try Task.checkCancellation()
+        let id = UUID()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let openNow: Bool = lock.withLock {
+                let now: Result<Void, any Error>? = lock.withLock {
                     if opened {
-                        return true
+                        return .success(())
                     }
-                    waiters.append(continuation)
-                    return false
+                    if Task.isCancelled {
+                        return .failure(CancellationError())
+                    }
+                    waiters.append(Waiter(id: id, continuation: continuation))
+                    return nil
                 }
-                if openNow {
-                    continuation.resume()
+                if let now {
+                    continuation.resume(with: now)
                 }
             }
         } onCancel: {
-            let cancelled: [CheckedContinuation<Void, any Error>] = lock.withLock {
-                defer { waiters = [] }
-                return waiters
+            let cancelled: Waiter? = lock.withLock {
+                guard let index = waiters.firstIndex(where: { $0.id == id }) else { return nil }
+                return waiters.remove(at: index)
             }
-            cancelled.forEach { $0.resume(throwing: CancellationError()) }
+            cancelled?.continuation.resume(throwing: CancellationError())
         }
     }
 }

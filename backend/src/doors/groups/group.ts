@@ -8,6 +8,7 @@ import type { EntryDoorDeps } from '../../entries/doors.js';
 import type { AccountDoorDeps } from '../../account/doors.js';
 import type { PodcastDoorDeps } from '../../podcasts/doors.js';
 import type { OnboardingDoorDeps } from '../../onboarding/doors.js';
+import type { CorrectionDoorDeps } from '../../corrections/doors.js';
 
 /**
  * What the `/v2` router needs from outside (P.split.server: moved here from
@@ -25,6 +26,8 @@ export interface V2RouterDeps {
   podcasts?: PodcastDoorDeps;
   /** First run's answers and complete (BE2.2b.min). Absent, the doors answer `internal` (and report it): never a silent 404. */
   onboarding?: OnboardingDoorDeps;
+  /** "Not right" (BE1.7). Absent, the doors answer `internal` (and report it): never a silent 404. */
+  corrections?: CorrectionDoorDeps;
 }
 
 /**

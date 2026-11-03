@@ -15,8 +15,6 @@ export const PLANNED_ROUTES: readonly string[] = [
   // No door yet (DG.ids-00): named in contracts 00-07 with an app caller.
   '/v2/conversation',
   '/v2/conversation/stream',
-  '/v2/corrections',
-  '/v2/corrections/confirm',
   '/v2/devices',
   '/v2/devices/:token',
   '/v2/entitlement',

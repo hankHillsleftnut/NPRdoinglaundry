@@ -85,13 +85,13 @@ test('(a) router.ts imports no mount*Doors: the groups are the only way a door r
   const source = readFileSync(join(__dirname, '..', 'src', 'doors', 'router.ts'), 'utf8');
   const imports = source.split('\n').filter((line) => /^\s*import\b/.test(line));
   for (const line of imports) assert.doesNotMatch(line, /mount/i, line);
-  assert.doesNotMatch(source, /from '\.\.\/(invites|briefs|guesses|entries|account|podcasts|onboarding)\//, 'router.ts reaches a door module directly');
+  assert.doesNotMatch(source, /from '\.\.\/(invites|briefs|guesses|entries|account|podcasts|onboarding|corrections)\//, 'router.ts reaches a door module directly');
   assert.match(source, /for \(const group of groups\)/, 'router.ts mounts the groups in a loop');
 });
 
 test('(b) each group mounts exactly the routes it declares, as /v2 templates with ids.ts param names', () => {
-  assert.equal(groups.length, 7, 'invites, briefs, entries, guesses, account, podcasts, onboarding');
-  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding'], 'mount order is the order of the day before the split');
+  assert.equal(groups.length, 8, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections');
+  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it)');
   for (const group of groups) {
     const router = Router();
     group.mount(router, fakeDoor, noDeps);
