@@ -97,6 +97,7 @@ Only the person's own words are listed (the "sent by the person" set in the agen
 { "items": [ { "kind": "fact", "id": "…", "text": "you're training for a half marathon", "sureness": "fairly sure" } ], "reading": "read" }
 ```
 `items` are in the order Retro took them. `sureness`: `just a hunch | fairly sure | very sure` from the agent's confidence (thresholds in the contract fixtures: < 0.5, < 0.8, ≥ 0.8; founder to confirm the words). `items` is `[]` with `reading: "waiting"` when nothing has been read yet ("nothing taken yet" fills in on its own).
+This door has only two readings: `read` and `waiting`; a failed or still-reading entry is `waiting` with no items.
 
 `POST /v2/corrections` `{ "text": "i stopped running in september", "about": { "kind": "fact" | "answer" | "pattern", "id": "…" } }` (`text` 1-2,000 after trim; `about` optional: present when "not right" is tapped on a specific item) → one of:
 ```json
