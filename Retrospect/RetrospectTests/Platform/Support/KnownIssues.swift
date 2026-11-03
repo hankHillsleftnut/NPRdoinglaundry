@@ -140,7 +140,8 @@ enum KnownIssues {
         if isT1(file: file, name: testName, in: list) || isT1(name: id, in: list) { return .refusedT1 }
         let path = relativePath(file)
         guard let issue = list.issues.first(where: { $0.test == id && $0.file == path }) else { return .run }
-        guard issue.action == "skip", issue.tier != "T1", !issue.fixBite.isEmpty else { return .run }
+        // a skip lives only while its fix bite is open: once the bite leaves openFixBites the test runs again
+        guard issue.action == "skip", issue.tier != "T1", !issue.fixBite.isEmpty, list.openFixBites.contains(issue.fixBite) else { return .run }
         if isT1(file: issue.file, name: issue.test, in: list) { return .refusedT1 }
         guard id == testName else { return .idMismatch(testName: testName) }
         return .skip(fixBite: issue.fixBite)

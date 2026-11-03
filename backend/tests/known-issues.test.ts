@@ -108,6 +108,7 @@ const VALUE_SILENCERS: [string, RegExp][] = [
 ];
 
 type ParsedTest = {
+  kind: string;
   name: string;
   modifier: string | undefined;
   /** The options argument's source text: an object literal `{ … }` (balanced), or a bare identifier. */
@@ -140,8 +141,8 @@ function closingBrace(text: string, open: number): number {
  * or a bare identifier followed by another argument) and the text up to the next such call (its body).
  */
 function parseTests(text: string): ParsedTest[] {
-  const re = /(?:^|[^\w'"`.$])(?:test|it|describe|suite)(?:\.(skip|todo|only))?\(\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2\s*/g;
-  const found: { index: number; end: number; name: string; modifier: string | undefined; options: string }[] = [];
+  const re = /(?:^|[^\w'"`.$])(test|it|describe|suite)(?:\.(skip|todo|only))?\(\s*(['"`])((?:\\.|(?!\3)[^\\])*)\3\s*/g;
+  const found: { index: number; end: number; kind: string; name: string; modifier: string | undefined; options: string }[] = [];
   for (const m of text.matchAll(re)) {
     let end = (m.index ?? 0) + m[0].length;
     let options = '';
@@ -162,9 +163,10 @@ function parseTests(text: string): ParsedTest[] {
         }
       }
     }
-    found.push({ index: m.index ?? 0, end, name: m[3] ?? '', modifier: m[1], options });
+    found.push({ index: m.index ?? 0, end, kind: m[1] ?? '', name: m[4] ?? '', modifier: m[2], options });
   }
   return found.map((f, i) => ({
+    kind: f.kind,
     name: f.name,
     modifier: f.modifier,
     options: f.options,
@@ -255,6 +257,10 @@ test('no backend test that is T1 by name, in any test file, is skipped, todoed o
     if (t1.length === 0) continue;
     byName += t1.length;
     for (const [label, re] of BLOCK_SILENCERS) assert.equal(re.test(text), false, `${rel} holds a T1 test and contains ${label}`);
+    // a describe/suite's options skip every test inside it, so no suite in a file holding a T1 test may carry them
+    for (const s of parseTests(text).filter((p) => p.kind === 'describe' || p.kind === 'suite')) {
+      assert.deepEqual(optionSilencers(s.options, text), [], `${rel} holds a T1 test and suite "${s.name}" carries options that silence it or cannot be read`);
+    }
     for (const t of t1) {
       assert.equal(t.modifier, undefined, `${rel}: T1 test "${t.name}" is .${t.modifier}`);
       assert.deepEqual(optionSilencers(t.options, text), [], `${rel}: T1 test "${t.name}" carries options that silence it or cannot be read`);
@@ -305,6 +311,9 @@ test('the parser reads names, modifiers, options and bodies', () => {
   assert.ok(!skipOpt![1].test('{ skipper: 1, limit: 10 }'));
   const [ctxSkip] = SILENCERS.filter(([l]) => l === '<x>.skip(');
   assert.ok(ctxSkip![1].test(parsed[0]!.body));
+  // a suite's options are read like a test's, so a skipped suite holding a T1 test is caught
+  const [group] = parseTests("describe('group', { skip: true }, () => { test('inner', () => {}); });");
+  assert.deepEqual([group!.kind, group!.name, optionSilencers(group!.options, '')], ['describe', 'group', ['skip option']]);
   assert.ok(!ctxSkip![1].test("'a.skip('"));
 });
 

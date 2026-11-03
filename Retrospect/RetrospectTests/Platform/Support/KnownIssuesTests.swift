@@ -230,6 +230,8 @@ struct KnownIssuesTests {
         #expect(tests[1].attribute == "@Test")
         #expect(Scan.suiteAttributes(in: Self.sample) == ["(.timeLimit(.minutes(1)))"])
         #expect(Scan.typeNames(in: Self.sample) == ["SampleTests", "Helper", "Nested"])
+        let attributed = "@MainActor struct A {}\n@Suite(.serialized) final class B {}\nnonisolated struct C {}\n@Suite(\"x (y)\") @MainActor struct D {}"
+        #expect(Scan.typeNames(in: attributed) == ["A", "B", "C", "D"])
         #expect(Scan.topLevelArguments(ofAttribute: "(\"a, (b)\", .tags(.x, .y), arguments: [1, 2])") == ["\"a, (b)\"", ".tags(.x, .y)", "arguments: [1, 2]"])
         #expect(Scan.functionStatements(in: tests[1].body) == "")
         #expect(Scan.functionStatements(in: "func x() {\n    // only a comment\n    return\n}") == "return")
@@ -452,6 +454,9 @@ struct KnownIssuesTests {
         #expect(KnownIssues.decision(for: "not listed", test: "not listed", file: file, in: Self.fakeList) == .run)
         #expect(KnownIssues.decision(for: "a tagged one", test: "a tagged one", file: file, in: Self.fakeList) == .run)
         #expect(KnownIssues.decision(for: "a slow sample", test: "a slow sample", file: file, in: Self.fakeList) == .skip(fixBite: "X.fix"))
+        var closed = Self.fakeList
+        closed.openFixBites = []
+        #expect(KnownIssues.decision(for: "a slow sample", test: "a slow sample", file: file, in: closed) == .run, "a skip whose fix bite closed runs the test")
         // the same id in another file is not the listed one
         let barFile = "/x/Retrospect/RetrospectTests/Features/Bar/BarTests.swift"
         #expect(KnownIssues.decision(for: "a slow sample", test: "a slow sample", file: barFile, in: Self.fakeList) == .run)

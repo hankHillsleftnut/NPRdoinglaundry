@@ -236,7 +236,8 @@ enum KnownIssuesScan {
 
     /// Every type declared in `text` (a suite is a struct, class, enum or actor; helpers come along, harmlessly).
     static func typeNames(in text: String) -> [String] {
-        let pattern = #"(?m)^\s*(?:(?:final|private|fileprivate|internal|public)\s+)*(?:struct|class|enum|actor)\s+(\w+)"#
+        // attributes on the same line (`@MainActor`, `@Suite(.serialized)`) and `nonisolated` come along
+        let pattern = #"(?m)^\s*(?:@[\w.]+(?:\([^\n]*?\))?\s+)*(?:(?:final|private|fileprivate|internal|public|nonisolated)\s+)*(?:struct|class|enum|actor)\s+(\w+)"#
         guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
         let ns = text as NSString
         return re.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) }
