@@ -1,13 +1,12 @@
 // node --test scripts/snapshots/compare.test.mjs   (Linux CI, no simulator, no ImageMagick needed)
-// P.snapshots.a acceptance: bytes equal = unchanged, otherwise changed; new and removed cases are listed;
-// the report carries the counts, the cut and the missing states; it never fails (exit 0). The slot-frame
-// rule (a skeleton 1.01 pt off fails) is P.snapshots.b: here frames.json is read and reported only.
+// Pixel diffs inform; loading/content slot frames enforce layout stability.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compareDirs, renderReport, slotReport } from './compare.mjs';
+import { spawnSync } from 'node:child_process';
+import { compareDirs, renderReport, slotReport, slotJudge } from './compare.mjs';
 
 const png = (seed) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]);
 const setup = (before, after) => {
@@ -72,13 +71,104 @@ test('the report names the counts, the cut and the missing states, and is inform
   assert.equal(readFileSync(join(out, 'report.md'), 'utf8'), md);
 });
 
-test('frames.json is read and listed per screen, never judged (that is .b)', () => {
-  const frames = {
-    'JR-1__loading__light': { 'slot.journal.thread': { x: 0, y: 120, width: 402, height: 300 } },
-    'JR-1__full__light': { 'slot.journal.thread': { x: 0, y: 122, width: 402, height: 300 } },
-  };
-  const s = slotReport(frames);
-  assert.ok(s.includes('slot.journal.thread'));
-  assert.ok(!/fail/i.test(s));
-  assert.equal(slotReport({}), 'no slots declared');
+const states = JSON.parse(readFileSync(new URL('./states.json', import.meta.url), 'utf8'));
+const frame = { x: 0, y: 120, width: 402, height: 300 };
+const pair = (loading = frame, content = frame, state = 'full') => ({
+  'JR-1__loading__light': loading ? { 'slot.journal.thread': loading } : {},
+  [`JR-1__${state}__light`]: content ? { 'slot.journal.thread': content } : {},
+});
+
+test('identical frames and exactly 1 pt in each dimension pass', () => {
+  assert.equal(slotJudge(pair(), states).failures.length, 0);
+  for (const dimension of ['x', 'y', 'width', 'height']) {
+    for (const delta of [-1, 1]) {
+      assert.equal(slotJudge(pair({ ...frame, [dimension]: frame[dimension] + delta }), states).failures.length, 0);
+    }
+  }
+});
+
+test('more than 1 pt in any dimension fails and names which side moved', () => {
+  for (const dimension of ['x', 'y', 'width', 'height']) {
+    for (const delta of [-1.01, 1.01]) {
+      const result = slotJudge(pair({ ...frame, [dimension]: frame[dimension] + delta }), states);
+      assert.equal(result.failures.length, 1);
+      assert.match(result.failures[0], /JR-1.*slot.journal.thread.*loading vs full/);
+      assert.ok(result.failures[0].includes(dimension));
+      assert.match(result.failures[0], /loading.*content/);
+    }
+  }
+});
+
+test('loading-only slots fail; content-only slots warn; screens without slots are named', () => {
+  assert.equal(slotJudge(pair(frame, null), states).failures.length, 1);
+  const contentOnly = slotJudge(pair(null, frame), states);
+  assert.equal(contentOnly.failures.length, 0);
+  assert.equal(contentOnly.warnings.length, 1);
+  const result = slotJudge({ ...pair(), 'PI0__loading__dark': {}, 'PI0__full__dark': {} }, states);
+  assert.match(result.report, /PI0.*no slots declared/);
+  assert.match(slotJudge({}, states).report, /no slots declared/);
+});
+
+test('only matching screen and appearance with loading and canonical content are judged', () => {
+  for (const frames of [
+    { 'JR-1__loading__light': pair()['JR-1__loading__light'] },
+    pair(frame, frame, 'empty'),
+    { 'JR-1__loading__light': pair()['JR-1__loading__light'], 'JR-1__full__dark': {} },
+    { 'JR-1__loading__light': pair()['JR-1__loading__light'], 'JR-2__full__light': {} },
+  ]) assert.equal(slotJudge(frames, states).failures.length, 0);
+  assert.equal(slotJudge(pair(frame, { ...frame, height: 302 }, 'rest'), states).failures.length, 1);
+});
+
+const cli = (frames, enforce) => {
+  const fixture = setup({ 'JR-1__full__light.png': 1 }, { 'JR-1__full__light.png': 2 });
+  writeFileSync(join(fixture.a, 'frames.json'), JSON.stringify(frames));
+  const result = spawnSync(process.execPath, [
+    new URL('./compare.mjs', import.meta.url).pathname, fixture.b, fixture.a,
+    '--out', fixture.out, ...(enforce ? ['--enforce'] : []),
+  ], { encoding: 'utf8' });
+  return { ...result, report: readFileSync(join(fixture.out, 'report.md'), 'utf8') };
+};
+
+test('CLI reads frames.json; enforcement alone makes layout failures exit 1 with the slot named', () => {
+  for (const enforce of [false, true]) {
+    const result = cli(pair({ ...frame, height: 298 }), enforce);
+    assert.equal(result.status, enforce ? 1 : 0, result.stderr);
+    assert.match(result.report, /## layout jump/);
+    assert.match(result.report, /FAIL.*JR-1.*slot.journal.thread.*loading vs full.*height/);
+    assert.match(result.report, /1 changed/);
+  }
+});
+
+test('CLI enforcement leaves warnings, no slots, missing content and pixel diffs informational', () => {
+  for (const frames of [pair(), pair(null, frame), pair(null, null), { 'JR-1__loading__light': pair()['JR-1__loading__light'] }]) {
+    const result = cli(frames, true);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.report, /1 changed/);
+  }
+  assert.match(cli(pair(null, frame), true).report, /WARN.*slot.journal.thread/);
+  assert.match(cli(pair(null, null), true).report, /no slots declared/);
+});
+
+test('run.sh enforces PR comparisons, leaves smoke informational and preserves capture failures', () => {
+  const script = readFileSync(new URL('./run.sh', import.meta.url), 'utf8');
+  const comparison = script.slice(script.indexOf('ENFORCE=()'));
+  for (const smoke of ['', '--smoke']) {
+    for (const captureRC of [0, 3]) {
+      const result = spawnSync('/bin/bash', ['-c', `
+        set -euo pipefail
+        SMOKE="$1"; RC="$2"; HERE=snapshots; OUT=output
+        node() { printf '%s\\n' "$@"; }
+        ${comparison}
+      `, 'test', smoke, String(captureRC)], { encoding: 'utf8' });
+      assert.equal(result.status, captureRC, result.stderr);
+      assert.equal(result.stdout.includes('--enforce'), !smoke);
+    }
+  }
+  const failure = spawnSync('/bin/bash', ['-c', `
+    set -euo pipefail
+    SMOKE=""; RC=0; HERE=snapshots; OUT=output
+    node() { return 1; }
+    ${comparison}
+  `], { encoding: 'utf8' });
+  assert.equal(failure.status, 1, failure.stderr);
 });

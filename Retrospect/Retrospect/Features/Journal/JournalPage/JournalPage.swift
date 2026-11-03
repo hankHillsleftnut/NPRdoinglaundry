@@ -173,7 +173,7 @@ struct JournalPage: View {
 
     private var thread: some View {
         ScrollView {
-            RLoading(isLoading: model.isLoading) {
+            RLoading(isLoading: model.isLoading, slot: "journal.thread") {
                 threadContent
             } skeleton: {
                 threadSkeleton

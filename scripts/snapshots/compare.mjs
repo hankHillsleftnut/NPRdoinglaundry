@@ -1,10 +1,10 @@
-// node scripts/snapshots/compare.mjs <before> <after> [--out dir] [--matrix matrix.json] [--frames frames.json]
+// node scripts/snapshots/compare.mjs <before> <after> [--out dir] [--matrix matrix.json] [--frames frames.json] [--enforce]
 // P.snapshots.a: for each case (<screen>__<state>__<light|dark>.png) present in both folders, bytes equal =
 // unchanged, else changed (pixel count and a side-by-side PNG in <out>/diff/ when ImageMagick's `compare`
 // exists, else just "changed"); new and removed cases are listed (removed = selected by the matrix, in the
 // baseline, not shot; a zero-case matrix removes nothing). Writes <out>/report.md (counts, the cut,
-// missing states, the changed list). INFORMATIONAL: it never fails a PR (exit 0). frames.json (the
-// `slot.*` element frames per case) is listed here; the layout-jump rule that judges it is P.snapshots.b.
+// missing states, the changed list). Pixel diffs are informational. With --enforce, loading/content
+// slot frame mismatches over 1 pt and slots missing from content fail (exit 1).
 import { readdirSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -51,7 +51,7 @@ export const compareDirs = async (before, after, out, opts = {}) => {
   return result;
 };
 
-/// A plain listing of the `slot.*` frames per case; judged by nothing here (P.snapshots.b adds the rule).
+/// A plain listing of the `slot.*` frames per case.
 export const slotReport = (frames) => {
   const cases = Object.keys(frames || {}).filter((k) => Object.keys(frames[k] || {}).length);
   if (!cases.length) return 'no slots declared';
@@ -64,11 +64,56 @@ export const slotReport = (frames) => {
   return lines.join('\n');
 };
 
+/// Judge only loading/content pairs from the same screen and appearance, in points.
+export const slotJudge = (frames, states) => {
+  const failures = [];
+  const warnings = [];
+  const lines = [];
+  const groups = new Map();
+  for (const [name, slots] of Object.entries(frames || {})) {
+    const [screen, state, appearance] = name.split('__');
+    const key = `${screen} · ${appearance}`;
+    if (!groups.has(key)) groups.set(key, {});
+    groups.get(key)[state] = slots || {};
+  }
+  for (const [screen, cases] of groups) {
+    if (!Object.values(cases).some((slots) => Object.keys(slots).length)) {
+      lines.push(`- ${screen}: no slots declared`);
+      continue;
+    }
+    if (!Object.hasOwn(cases, 'loading')) continue;
+    for (const content of states.canonical.content) {
+      if (!Object.hasOwn(cases, content)) continue;
+      const loadingSlots = cases.loading;
+      const contentSlots = cases[content];
+      for (const slot of new Set([...Object.keys(loadingSlots), ...Object.keys(contentSlots)])) {
+        const label = `${screen} · ${slot} · loading vs ${content}`;
+        const loading = loadingSlots[slot];
+        const loaded = contentSlots[slot];
+        if (!loaded) {
+          failures.push(`${label}: exists in loading only; missing from content`);
+        } else if (!loading) {
+          warnings.push(`${label}: exists in content only; missing from loading`);
+        } else {
+          const moved = ['x', 'y', 'width', 'height'].filter((side) => Math.abs(loading[side] - loaded[side]) > 1);
+          if (moved.length) {
+            failures.push(`${label}: ${moved.map((side) => `${side} loading ${loading[side]} → content ${loaded[side]}`).join(', ')}`);
+          }
+        }
+      }
+    }
+  }
+  lines.push(...failures.map((f) => `- FAIL ${f}`), ...warnings.map((w) => `- WARN ${w}`));
+  if (!groups.size) lines.push('no slots declared');
+  else if (!lines.length) lines.push('No layout jumps (only captured loading/content pairs judged).');
+  return { failures, warnings, report: lines.join('\n') };
+};
+
 export const renderReport = (r, matrix = {}, extra = {}) => {
   const lines = [];
   lines.push('# snapshots (iPhone 17 Pro, light + dark)');
   lines.push('');
-  lines.push('Informational: this report never fails a PR. Pixel diffs inform; shimmer and cursor blink change pixels run to run.');
+  lines.push('Pixel diffs are informational; shimmer and cursor blink change pixels run to run. Only slot layout jumps fail with --enforce.');
   lines.push('');
   lines.push(`**${r.changed.length} changed · ${r.unchanged.length} unchanged · ${r.added.length} new · ${r.removed.length} removed** (${r.magick ? 'ImageMagick pixel counts' : 'byte compare only; no ImageMagick'})`);
   lines.push('');
@@ -93,7 +138,10 @@ export const renderReport = (r, matrix = {}, extra = {}) => {
   }
   if (r.added.length) { lines.push('## new (no before-image in snapshots-main)'); for (const c of r.added) lines.push(`- ${c}`); lines.push(''); }
   if (r.removed.length) { lines.push('## removed'); for (const c of r.removed) lines.push(`- ${c}`); lines.push(''); }
-  lines.push('## slot frames (layout-jump rule lands in P.snapshots.b)');
+  lines.push('## layout jump');
+  lines.push(extra.layout ?? 'no slots declared');
+  lines.push('');
+  lines.push('## slot frames');
   lines.push(extra.slots ?? 'no slots declared');
   lines.push('');
   return lines.join('\n');
@@ -105,8 +153,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const out = take('--out');
   const matrixPath = take('--matrix');
   const framesPath = take('--frames');
+  const enforceIndex = args.indexOf('--enforce');
+  const enforce = enforceIndex >= 0;
+  if (enforce) args.splice(enforceIndex, 1);
   const [before, after] = args;
-  if (!before || !after) { console.error('usage: compare.mjs <before> <after> [--out dir] [--matrix matrix.json] [--frames frames.json]'); process.exit(2); }
+  if (!before || !after) { console.error('usage: compare.mjs <before> <after> [--out dir] [--matrix matrix.json] [--frames frames.json] [--enforce]'); process.exit(2); }
   const outDir = out || after;
   mkdirSync(outDir, { recursive: true });
   const matrix = matrixPath && existsSync(matrixPath) ? JSON.parse(readFileSync(matrixPath, 'utf8')) : {};
@@ -114,8 +165,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const frames = existsSync(framesFile) ? JSON.parse(readFileSync(framesFile, 'utf8')) : {};
   const expected = Array.isArray(matrix.cases) ? matrix.cases.map((c) => `${c.screen}__${c.state}__${c.appearance}`) : undefined;
   const r = await compareDirs(before, after, outDir, { expected });
-  const md = renderReport(r, matrix, { slots: slotReport(frames) });
+  const states = JSON.parse(readFileSync(new URL('./states.json', import.meta.url), 'utf8'));
+  const judged = slotJudge(frames, states);
+  const md = renderReport(r, matrix, { slots: slotReport(frames), layout: judged.report });
   writeFileSync(join(outDir, 'report.md'), md);
   process.stdout.write(md);
-  process.exit(0);
+  process.exit(enforce && judged.failures.length ? 1 : 0);
 }

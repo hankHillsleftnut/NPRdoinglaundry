@@ -136,6 +136,7 @@ extension EnvironmentValues {
 /// then "still working" under it after 8s. The content cross-fades in over 140ms.
 struct RLoading<Content: View, Skeleton: View>: View {
     let isLoading: Bool
+    var slot: String?
     @ViewBuilder let content: () -> Content
     @ViewBuilder let skeleton: () -> Skeleton
 
@@ -143,6 +144,26 @@ struct RLoading<Content: View, Skeleton: View>: View {
     @Environment(\.rLoadingClock) private var clock
 
     var body: some View {
+        slottedArea
+            .task(id: isLoading) {
+                guard isLoading else {
+                    timer.reset()
+                    return
+                }
+                await timer.run(on: clock)
+            }
+    }
+
+    @ViewBuilder
+    private var slottedArea: some View {
+        if let slot {
+            loadingArea.rSlot(slot)
+        } else {
+            loadingArea
+        }
+    }
+
+    private var loadingArea: some View {
         ZStack(alignment: .topLeading) {
             if isLoading {
                 if timer.phase != .waiting {
@@ -161,13 +182,6 @@ struct RLoading<Content: View, Skeleton: View>: View {
                 content()
                     .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
             }
-        }
-        .task(id: isLoading) {
-            guard isLoading else {
-                timer.reset()
-                return
-            }
-            await timer.run(on: clock)
         }
     }
 }
