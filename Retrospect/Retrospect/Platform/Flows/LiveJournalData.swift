@@ -31,8 +31,8 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored let repository: Platform.Repositories.Journal
     @ObservationIgnored private let outbox: Store.Outbox
     @ObservationIgnored private let reachability: any Backend.Reachability
-    @ObservationIgnored private let now: @Sendable () -> Date
-    @ObservationIgnored private let timeZone: @Sendable () -> TimeZone
+    @ObservationIgnored let now: @Sendable () -> Date
+    @ObservationIgnored let timeZone: @Sendable () -> TimeZone
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private var latest: Backend.Endpoints.BriefLatest.Latest?
     @ObservationIgnored private var briefPoll: Task<Void, Never>?
@@ -50,6 +50,11 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var lastLoad: Date?
     /// After `stop()` nothing more is fetched or written: the next person's page never gets a late answer.
     @ObservationIgnored private(set) var stopped = false
+    /// The drawer's reads under way (list, one entry), so `stop()` can cancel them: the client's retry then
+    /// sends nothing more. Keyed so a finished read removes only itself.
+    @ObservationIgnored var reads: [UUID: () -> Void] = [:]
+    /// Tests only: runs on a drawer read's own task as soon as the read has answered, before its caller resumes.
+    @ObservationIgnored var readAnswered: (@MainActor () -> Void)?
 
     init(
         repository: Platform.Repositories.Journal,
@@ -70,6 +75,8 @@ final class LiveJournalData: Flows.JournalData {
     /// Stops watching the rows and the connection. Called before the person's store is erased.
     func stop() {
         stopped = true
+        reads.values.forEach { $0() }
+        reads = [:]
         observing?.cancel()
         watchingReachability?.cancel()
         briefPoll?.cancel()
@@ -402,9 +409,15 @@ final class LiveJournalData: Flows.JournalData {
     }
 
     func retry(clientEntryId: String) async {
-        guard isOnline, let id = UUID(uuidString: clientEntryId),
-              case .failed? = today.value?.first(where: { $0.clientEntryId == clientEntryId })?.delivery
-        else { return }
+        guard !stopped, isOnline, let id = UUID(uuidString: clientEntryId) else { return }
+        // today's thread first; a failed row from another day is only in the store (the drawer lists every day)
+        var failed = false
+        if case .failed? = today.value?.first(where: { $0.clientEntryId == clientEntryId })?.delivery {
+            failed = true
+        } else {
+            failed = await repository.row(id: clientEntryId)?.syncState == .failed
+        }
+        guard failed, !stopped else { return }
         try? await outbox.retry(entityID: id)
         await outbox.drain(reason: .manual)
     }

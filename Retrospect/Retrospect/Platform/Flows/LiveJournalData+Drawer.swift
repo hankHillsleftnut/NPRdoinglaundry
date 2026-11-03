@@ -4,7 +4,9 @@
 //  a page at a time, searchable, and one entry opened. The phone's own unsent entries come first
 //  on the first page and match a search too; the server's list follows, de-duplicated; offline the
 //  drawer still shows the phone's entries and today's, never an error. Editing and deleting wait
-//  for BE1.5b (after Beta 1): they fail at once and the drawer hides the controls.
+//  for BE1.5b (after Beta 1): they fail at once and the drawer hides the controls. After `stop()`
+//  both reads answer `signedOut`, even a list already on its way. `LiveEntriesData` (at the bottom)
+//  is the `EntriesData` face the drawer and the entry page read over this data (JR.live.drawer).
 //
 import Foundation
 
@@ -12,31 +14,69 @@ extension LiveJournalData {
     /// The longest search the door takes (UTF-16 units); longer is clipped on the phone.
     static let longestSearch = 100
 
+    /// Runs a drawer read as a task `stop()` can cancel (and that follows the caller's own cancellation), so a
+    /// request waiting out its backoff is cancelled and never sent. Started after `stop()`, it answers at once; one
+    /// that answers before `stop()` but resumes after it answers `signedOut` too.
+    private func tracked<T: Sendable>(_ signedOut: T, _ work: @escaping @MainActor () async -> T) async -> T {
+        guard !stopped else { return signedOut }
+        let id = UUID()
+        let task = Task {
+            let answer = await work()
+            readAnswered?()
+            return answer
+        }
+        reads[id] = { task.cancel() }
+        let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        reads[id] = nil
+        // a read that answered just before `stop()` keeps its answer (cancelling a finished task changes nothing):
+        // checked here, after the caller resumes, so the next person's drawer never gets it
+        return stopped ? signedOut : result
+    }
+
     func entries(cursor: String?, query: String?) async -> Result<Flows.Page<Journal.Entry>, Flows.Failure> {
+        await tracked(.failure(.signedOut)) { await self.readEntries(cursor: cursor, query: query) }
+    }
+
+    private func readEntries(cursor: String?, query: String?) async -> Result<Flows.Page<Journal.Entry>, Flows.Failure> {
+        // After sign-out nothing is read: the store is closing, and the next person's drawer must never get this answer.
+        guard !stopped else { return .failure(.signedOut) }
         let search = Self.cleaned(query)
         let phone = cursor == nil ? await phoneEntries(matching: search) : []
+        // the person signed out while the store was read: no request goes out for them
+        guard !stopped else { return .failure(.signedOut) }
         do {
             let listed = try await repository.listEntries(cursor: cursor, search: search)
+            // the person signed out while the list was on its way: it lands nowhere
+            guard !stopped else { return .failure(.signedOut) }
             let server = listed.entries.map { entry in
                 entry.replacingMatches(entry.matches?.filter { Self.valid($0, in: entry.text) })
             }
             return .success(Flows.Page(items: Self.deduplicated(phone + server), nextCursor: listed.nextCursor))
         } catch let failure as Backend.Failure {
+            // a list that fails while the session is torn down is a sign-out, not an offline page of the old person's rows
+            guard !stopped else { return .failure(.signedOut) }
             guard cursor == nil, failure.flowFailure.kind == .network else { return .failure(failure.flowFailure) }
             let today = await repository.cachedToday(day: repository.localDay()) ?? []
+            guard !stopped else { return .failure(.signedOut) }
             let kept = today.reversed().compactMap { Self.matching($0, search) }
             return .success(Flows.Page(items: Self.deduplicated(phone + kept), nextCursor: nil))
         } catch {
-            return .failure(Flows.Failure(.unknown))
+            return .failure(stopped ? .signedOut : Flows.Failure(.unknown))
         }
     }
 
     func entry(id: String) async -> Result<Journal.Entry, Flows.Failure> {
+        await tracked(.failure(.signedOut)) { await self.readEntry(id: id) }
+    }
+
+    private func readEntry(id: String) async -> Result<Journal.Entry, Flows.Failure> {
         let row = await repository.row(id: id)
+        guard !stopped else { return .failure(.signedOut) }
         if let row, row.syncState != .sent {
             return .success(Self.entry(from: row))
         }
         let today = await repository.cachedToday(day: repository.localDay())
+        guard !stopped else { return .failure(.signedOut) }
         let known = today?.first { $0.id == id || $0.serverId == id }
         if let known, known.reading == .read {
             return .success(known)
@@ -49,7 +89,7 @@ extension LiveJournalData {
             }
             return .failure(failure.flowFailure)
         } catch {
-            return .failure(Flows.Failure(.unknown))
+            return .failure(stopped ? .signedOut : Flows.Failure(.unknown))
         }
     }
 
@@ -121,5 +161,44 @@ extension Flows.Journal.Entry {
         else { return self }
         copy.delivery = delivery
         return copy
+    }
+}
+
+/// The drawer's and the entry page's seam over the live journal, one per person (built over the person's
+/// `LiveJournalData`, which `PersonStack` already holds). A thin face rather than a conformance of
+/// `LiveJournalData` itself: `Flows.JournalData.today` (today's thread) and `EntriesData.today` (the local
+/// day) share a name, as do its `timeZone` closure and the protocol's zone, so one class cannot be both.
+/// Observable, so the drawer redraws when the journal's connection changes.
+@MainActor
+@Observable
+final class LiveEntriesData: EntriesData {
+    @ObservationIgnored private let journal: LiveJournalData
+
+    init(_ journal: LiveJournalData) {
+        self.journal = journal
+    }
+
+    func entries(cursor: String?, query: String?) async -> Result<Flows.Page<Flows.Journal.Entry>, Flows.Failure> {
+        await journal.entries(cursor: cursor, query: query)
+    }
+
+    func entry(id: String) async -> Result<Flows.Journal.Entry, Flows.Failure> {
+        await journal.entry(id: id)
+    }
+
+    func retry(clientEntryId: String) async {
+        await journal.retry(clientEntryId: clientEntryId)
+    }
+
+    var isOffline: Bool {
+        !journal.isOnline
+    }
+
+    var today: String {
+        Store.Outbox.day(of: journal.now(), in: journal.timeZone())
+    }
+
+    var timeZone: TimeZone {
+        journal.timeZone()
     }
 }
