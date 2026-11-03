@@ -6,6 +6,7 @@
 //
 import Foundation
 
+#if DEBUG
 /// The launcher's ON-10 states (`-Screen first-run -State getting-ready|getting-ready-still`).
 enum GettingReadyScenario: String, CaseIterable {
     /// Live: words arrive, the answer goes in, the episode is made about 30 s later.
@@ -119,3 +120,4 @@ final class SampleListening: Flows.Listening {
         continuation = nil
     }
 }
+#endif

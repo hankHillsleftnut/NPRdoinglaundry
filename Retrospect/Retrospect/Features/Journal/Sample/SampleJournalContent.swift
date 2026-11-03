@@ -7,6 +7,7 @@
 //
 import Foundation
 
+#if DEBUG
 enum SampleJournalContent {
     typealias Journal = Flows.Journal
 
@@ -267,7 +268,7 @@ enum SampleJournalContent {
 
     /// fixtures/02/correction.confirm.response.json
     static let confirmed = Journal.CorrectionOutcome.applied(
-        echo: "got it. i'll stop saying \"training for the half marathon\".",
+        echo: "got it. i'll stop saying \"you're training for a half marathon\", and 2 things built on it.",
         target: halfMarathon,
         retired: 3
     )
@@ -321,3 +322,4 @@ enum SampleJournalContent {
         date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
     }
 }
+#endif

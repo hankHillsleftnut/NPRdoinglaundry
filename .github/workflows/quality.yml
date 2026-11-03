@@ -115,6 +115,14 @@ jobs:
             -testPlan Platform -destination "platform=iOS Simulator,id=$udid" \
             -configuration Debug -derivedDataPath "${{ env.DERIVED_DATA }}" -disableAutomaticPackageResolution \
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      # ATT.1: the app also compiles as Release (build only, no tests, no signing, same derived data),
+      # so nothing behind `#if DEBUG` (samples, launcher, lab) can leak into the product unnoticed.
+      - name: Release compiles
+        run: |
+          xcodebuild build -project Retrospect/Retrospect.xcodeproj -scheme Retrospect \
+            -destination "generic/platform=iOS Simulator" \
+            -configuration Release -derivedDataPath "${{ env.DERIVED_DATA }}" -disableAutomaticPackageResolution \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
 
   ios-hosted:
     needs: changes
@@ -157,3 +165,10 @@ jobs:
             -testPlan Platform -destination "platform=iOS Simulator,id=$udid" \
             -configuration Debug -derivedDataPath "${{ env.DERIVED_DATA }}" -disableAutomaticPackageResolution \
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+      # ATT.1: the same Release compile as the `ios` job (see there).
+      - name: Release compiles
+        run: |
+          xcodebuild build -project Retrospect/Retrospect.xcodeproj -scheme Retrospect \
+            -destination "generic/platform=iOS Simulator" \
+            -configuration Release -derivedDataPath "${{ env.DERIVED_DATA }}" -disableAutomaticPackageResolution \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO

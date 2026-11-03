@@ -6,6 +6,7 @@
 import Foundation
 import Observation
 
+#if DEBUG
 @MainActor @Observable
 final class SampleSignOutFlow: SignOutFlowing {
     enum Script: Equatable {
@@ -86,3 +87,4 @@ final class SampleSignOutFlow: SignOutFlowing {
         }
     }
 }
+#endif

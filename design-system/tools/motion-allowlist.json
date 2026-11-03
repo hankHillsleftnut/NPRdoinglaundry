@@ -1,0 +1,70 @@
+{
+  "Retrospect/Retrospect/DesignSystemV2/Components/RComposer.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/DesignSystemV2/Components/RDialog.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/DesignSystemV2/Components/RGuessCard.swift": {
+    "opacityTransitions": 2,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/DesignSystemV2/Components/RMenu.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/DesignSystemV2/Components/RPill.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/DesignSystemV2/Components/RSearchField.swift": {
+    "opacityTransitions": 2,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/DesignSystemV2/Components/RSourceRow.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/DesignSystemV2/Components/RVoiceComposer.swift": {
+    "opacityTransitions": 2,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/Entries/Brief/BriefLaunch.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/Entries/Entry/Components/EntryDrawnParts.swift": {
+    "opacityTransitions": 2,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/Entries/Entry/EntryPage+Drawn.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/FirstRun/FirstEpisode/FirstEpisodePage.swift": {
+    "opacityTransitions": 2,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/Flow/SampleFlowHost.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/Goals/GoalPage.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/Goals/GoalsPage.swift": {
+    "opacityTransitions": 2,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/Invite/InviteScreen.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  },
+  "Retrospect/Retrospect/Features/You/Components/AnswerCard.swift": {
+    "opacityTransitions": 1,
+    "why": "pre-lint, M14: a bare cross-fade; each becomes a P.state-coverage or screen bite"
+  }
+}

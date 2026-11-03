@@ -17,7 +17,7 @@ import { startHarness } from './support/harness.js';
 
 const ROOT = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures');
 const read = (folder: string, name: string) => JSON.parse(readFileSync(join(ROOT, folder, name), 'utf8')) as Record<string, unknown>;
-const EPISODES = ['episode.legacy.json', 'episode.noaudio.json', 'episode.v2.json'];
+const EPISODES = ['episode.legacy.json', 'episode.noaudio.json', 'episode.timed.json', 'episode.v2.json'];
 
 test('every contract 03 episode fixture is the door\'s output shape', () => {
   for (const name of EPISODES) {
@@ -35,12 +35,30 @@ test('the legacy fixture is what the door makes from a legacy row', () => {
   const row: EpisodeDetailRow = {
     id: want.id as string, title: want.title as string, generationType: 'weekly', episodeNumber: 1, durationSeconds: 131,
     createdAt: want.createdAt as string, createdKey: want.createdAt as string, coversFrom: '2026-08-23', coversTo: '2026-09-20', hasAudio: true,
-    script: 'This is the first week, so everything here is narrow.\n\nHere\'s the first thing I noticed.', description: 'unused while there are lines',
+    script: 'This is the first week, so everything here is narrow.\n\nHere\'s the first thing I noticed.', description: 'unused while there are lines', timings: null,
   };
   const audio = want.audio as { url: string; expiresAt: string };
   const { episode } = episodeResponse(row, { url: audio.url, expiresAt: audio.expiresAt });
   // `first` needs the brain's generation type (BE2.5a: every row says 'weekly' today).
   assert.deepEqual({ ...episode, kind: 'first' }, want);
+});
+
+test('the timed fixture is what the door makes from a legacy row with the brain\'s word timings (BE.episode-times)', () => {
+  const want = (read('03', 'episode.timed.json').data as { episode: Record<string, unknown> }).episode;
+  const script = 'Sam, the walks came back this week. Three of them,\nall before nine.\n\nHere\'s what sat next to them.';
+  // Every word's start as the brain stores it (metadata.timings v1): [charStart, seconds]; lines begin at words 0, 7 and 13.
+  const seconds = [0.004, 0.31, 0.52, 0.9, 1.3, 1.6, 1.95, 2.641, 2.9, 3.2, 3.7, 4.1, 5.5, 5.899, 6.4, 6.8, 7.1, 7.5];
+  const words: Array<[number, number]> = [...script.matchAll(/\S+/g)].map((m, i) => [m.index, seconds[i]!]);
+  const row: EpisodeDetailRow = {
+    id: want.id as string, title: want.title as string, generationType: 'weekly', episodeNumber: 4, durationSeconds: 98,
+    createdAt: want.createdAt as string, createdKey: want.createdAt as string, coversFrom: '2026-09-27', coversTo: '2026-10-25', hasAudio: true,
+    script, description: 'unused while there are lines', timings: { v: 1, words },
+  };
+  const audio = want.audio as { url: string; expiresAt: string };
+  assert.deepEqual(episodeResponse(row, { url: audio.url, expiresAt: audio.expiresAt }).episode, want);
+  // The same row without timings answers exactly the fixture minus the times.
+  const bare = episodeResponse({ ...row, timings: null }, { url: audio.url, expiresAt: audio.expiresAt }).episode;
+  assert.deepEqual(bare, { ...want, lines: (want.lines as Array<Record<string, unknown>>).map(({ startSeconds: _, ...l }) => l) });
 });
 
 test('the schema refuses what the contract does not allow', () => {

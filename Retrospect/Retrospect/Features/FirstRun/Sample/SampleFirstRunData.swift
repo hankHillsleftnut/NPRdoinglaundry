@@ -10,6 +10,7 @@
 import Foundation
 import Observation
 
+#if DEBUG
 /// The sample's starting points (launcher states `questions`, `questions-resume`, `questions-offline`).
 enum FirstRunScenario: String, CaseIterable {
     /// Nothing answered yet.
@@ -112,3 +113,4 @@ final class SampleFirstRunData: Flows.FirstRun {
         finishCount += 1
     }
 }
+#endif

@@ -12,6 +12,7 @@
 import Foundation
 import Observation
 
+#if DEBUG
 extension Flows {
     /// The sample player's starting points, one per state the player parts draw.
     enum PlaybackScenario: String, CaseIterable, Sendable {
@@ -421,3 +422,4 @@ final class SamplePlayback: Flows.Playback {
         durationSeconds: 40
     )
 }
+#endif

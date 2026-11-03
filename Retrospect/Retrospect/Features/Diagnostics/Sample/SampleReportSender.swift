@@ -5,6 +5,7 @@
 //
 import Foundation
 
+#if DEBUG
 @MainActor
 final class SampleReportSender: Flows.ReportSending {
     enum Scenario {
@@ -51,7 +52,6 @@ final class SampleReportSender: Flows.ReportSending {
     }
 }
 
-#if DEBUG
 import SwiftUI
 
 /// Lab page "report": the settings rows over a page, the sheet from the row, and a shake
