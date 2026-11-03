@@ -87,13 +87,14 @@ export const buildMatrix = (changedFiles, cfg, cap = CAP) => {
   // the cap bounds the touched screens only (the exceptional case of many touched folders); the smoke set
   // (one screen per group, 15 today) is the floor, added whole after the cap so touched screens never crowd it out
   const selected = touched.slice(0, cap);
-  if (touched.length > cap) reasons.push(`${touched.length} touched screens cut to ${cap} (touched files first)`);
   if (smoke) {
     reasons.push('shared code touched: smoke set (first screen of each group)');
     for (const id of smokeSet(screens)) if (!selected.includes(id)) selected.push(id);
   }
   // a touched screen past the cap that the smoke set brings back is shot, so it is not cut: the two lists never overlap
   const cut = touched.filter((id) => !selected.includes(id));
+  // the reason reports the final cut (after the smoke set brought back what it could), not the raw overflow past the cap
+  if (cut.length) reasons.push(`${touched.length} touched screens, ${cut.length} cut (cap ${cap}, touched files first${smoke ? ', smoke set kept' : ''})`);
   const cases = [];
   const missing = {};
   const uncategorised = {};

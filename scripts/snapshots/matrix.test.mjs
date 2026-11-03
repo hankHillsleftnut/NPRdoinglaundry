@@ -66,11 +66,14 @@ test('20 touched screens are cut to 12, touched files first, and the cut is name
   assert.equal(m.screens.length, 12);
   assert.equal(m.cut.length, 8);
   assert.deepEqual(m.cut, screens.slice(12).map((s) => s.id));
-  assert.ok(m.reason.includes('cut'));
+  assert.ok(m.reason.includes('20 touched screens, 8 cut (cap 12'), m.reason);
   // with the smoke set on, the floor is the smoke set's size: 20 touched + 20-group smoke set cut to 20, the touched ones
   const s = buildMatrix([...changed, 'Retrospect/Retrospect/DesignSystemV2/x.swift'], cfg);
   assert.equal(s.screens.length, 20);
   assert.deepEqual(s.screens, screens.map((x) => x.id));
+  // the smoke set brought every touched screen back: nothing is cut, so the reason does not say cut
+  assert.equal(s.cut.length, 0);
+  assert.ok(!s.reason.includes('cut'), s.reason);
   // touched first: a Features change plus a DesignSystemV2 change puts the touched screens before the smoke set
   const n = buildMatrix(['Retrospect/Retrospect/Features/Beta/x.swift', 'Retrospect/Retrospect/DesignSystemV2/x.swift'], fake);
   assert.equal(n.screens[0], 'B-1');
@@ -94,7 +97,9 @@ test('a smoke run touching more than CAP non-smoke screens still includes every 
   // set brings them back, so they are selected, never also cut
   assert.deepEqual(m.cut, Array.from({ length: 20 - CAP / 2 }, (_, i) => `T-${i + CAP / 2}`));
   for (const id of m.cut) assert.ok(!m.screens.includes(id), `${id} is both cut and selected`);
-  assert.ok(m.reason.includes('cut'));
+  // the reason reports the final cut count (14), not the 28 past the cap before the smoke set brought 14 back
+  assert.ok(m.reason.includes(`40 touched screens, ${20 - CAP / 2} cut (cap ${CAP}`), m.reason);
+  assert.ok(m.reason.includes('smoke set kept'), m.reason);
   assert.ok(m.reason.includes('smoke'));
 });
 
