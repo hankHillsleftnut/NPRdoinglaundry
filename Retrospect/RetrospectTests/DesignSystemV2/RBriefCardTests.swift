@@ -41,7 +41,9 @@ struct RBriefCardTests {
 
     @Test("the play overhangs the seam by half its height, and the SE band is shorter than the panel")
     func geometry() {
-        #expect(RBriefCard.playOverhang == RDimension.sizeControlDefault / 2)
+        // Tolerance, not `==`: under Xcode 26.6 `#expect`'s operand rewrite types `token / 2` as Double
+        // against a CGFloat and fails on bit-identical 22.0 == 22.0 (P.xcode266).
+        #expect(abs(RBriefCard.playOverhang - RDimension.sizeControlDefault / 2) < 0.0001)
         #expect(RBriefCard.panelHeightCompact < RBriefCard.panelHeight)
     }
 }
