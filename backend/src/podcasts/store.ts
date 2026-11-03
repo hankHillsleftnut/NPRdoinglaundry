@@ -159,6 +159,8 @@ function toDetail(raw: Record<string, unknown>): EpisodeDetailRow {
   };
 }
 
+const QUIET_WINDOW_MS = 7 * 86_400_000;
+
 /** A signer for the podcast bucket from the client the store already has; none when it has no storage. */
 function podcastSigner(db: PodcastDbClient): SignAudio {
   const storage = (db as Partial<SigningClient>).storage;
@@ -173,7 +175,7 @@ function podcastSigner(db: PodcastDbClient): SignAudio {
 export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: SignAudio } = {}): PodcastStore {
   const sign = opts.signAudio ?? podcastSigner(db);
   return {
-    async firstEpisode(userId) {
+    async firstEpisode(userId, nowMs) {
       let user = await db.from('users').select('access').eq('id', userId).maybeSingle();
       // Legacy databases without access treat existing users as members, like null access.
       if (user.error?.code === '42703' || user.error?.code === 'PGRST204') {
@@ -203,8 +205,18 @@ export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: Si
         const arrival = await db.from('raw_content').select('created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(1);
         if (arrival.error) throw new Error(`podcasts arrival failed (${arrival.error.code ?? 'unknown'})`);
         const rows = arrival.data as Array<{ created_at: string | Date }>;
-        if (!rows.length || new Date(rows[0]!.created_at).getTime() <= newestQuiet) return { state: 'quiet' };
+        if (!rows.length || new Date(rows[0]!.created_at).getTime() <= newestQuiet) {
+          // Contract 03 §2: quietWeek shows for 7 days (exactly 7 still shows). Older with nothing newer:
+          // the brain will not try again and nothing is being made, so none (never making).
+          return nowMs - newestQuiet <= QUIET_WINDOW_MS ? { state: 'quiet' } : { state: 'none' };
+        }
       }
+      // An all-skipped completion stores no profile and ingests nothing, leaving only onboarding_answer rows:
+      // no material, so nothing is being made. Any other raw_content (profile, journal, ...) is material.
+      // The filter has no neq: read a bounded batch of types (answers are one row per question, far under the cap).
+      const material = await db.from('raw_content').select('content_type').eq('user_id', userId).order('created_at', { ascending: false }).limit(200);
+      if (material.error) throw new Error(`podcasts material failed (${material.error.code ?? 'unknown'})`);
+      if (!(material.data as Array<{ content_type: string }>).some((r) => r.content_type !== 'onboarding_answer')) return { state: 'none' };
       // Ledger and trace retry counts both leave the state making, so neither needs reading.
       return { state: 'making' };
     },

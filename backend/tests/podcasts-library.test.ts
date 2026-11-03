@@ -122,9 +122,15 @@ async function mark(userId: string, model: string, ageDays = 0, kind = 'first_ep
     VALUES ($1, $2, $3, 0, $4)`, [userId, new Date(h.clock.now - ageDays * 86_400_000).toISOString(), kind, model]);
 }
 
+async function material(userId: string, type = 'text', d = db): Promise<void> {
+  await d.query(`INSERT INTO raw_content (user_id, content_type, content, created_at, content_date) VALUES ($1, $2, $3, $4, $5)`,
+    [userId, type, SECRET, new Date(h.clock.now - 30 * 86_400_000).toISOString(), '2020-01-01T00:00:00Z']);
+}
+
 test('first episode: member, staff and null access without ready episodes are making', async () => {
   for (const access of ['member', 'staff', null]) {
     const p = await person(access);
+    await material(p.id);
     await insertEpisode(p.id, { status: 'generating', created: '2027-01-01T00:00:00Z' });
     assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
   }
@@ -142,27 +148,48 @@ test('first episode: both quiet models produce a lowercase line without nextAt',
   }
 });
 
-test('first episode: old quiet marks stay quiet until a later arrival; ready episodes override quiet', async () => {
-  const p = await person();
-  await mark(p.id, 'quiet_week', 8);
-  assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek');
+test('first episode: quiet shows for seven days, then none; a newer arrival goes back to making', async () => {
   const arrival = async (userId: string, ageDays: number) => db.query(
     `INSERT INTO raw_content (user_id, content_type, content, created_at, content_date)
      VALUES ($1, 'text', $2, $3, $4)`,
     [userId, SECRET, new Date(h.clock.now - ageDays * 86_400_000).toISOString(), '2020-01-01T00:00:00Z'],
   );
+  const state = async (auth: Record<string, string>) => (await library(auth)).upcoming?.state;
+  // Boundaries: under seven days, exactly seven days (still quiet), just over (none, never making).
+  for (const [ageDays, want] of [[6.9, 'quietWeek'], [7, 'quietWeek'], [7.01, 'none'], [30, 'none']] as const) {
+    const p = await person();
+    await material(p.id);
+    await mark(p.id, 'quiet_week', ageDays);
+    assert.equal(await state(p.auth), want, `mark ${ageDays} days old`);
+  }
+  const p = await person();
+  await mark(p.id, 'quiet_week', 3);
   const other = await person();
   await arrival(other.id, 0);
-  await arrival(p.id, 9);
-  assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek', 'earlier and other-person arrivals do not clear quiet');
-  await arrival(p.id, 8);
-  assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek', 'an arrival at the mark stays quiet');
-  await arrival(p.id, 7);
+  await arrival(p.id, 4);
+  assert.equal(await state(p.auth), 'quietWeek', 'earlier and other-person arrivals do not clear quiet');
+  await arrival(p.id, 3);
+  assert.equal(await state(p.auth), 'quietWeek', 'an arrival at the mark stays quiet');
+  await arrival(p.id, 2);
   assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+  // An old mark followed by an arrival falls through to making; old with nothing newer is none.
+  const old = await person();
+  await mark(old.id, 'quiet_week', 10);
+  await arrival(old.id, 1);
+  assert.deepEqual((await library(old.auth)).upcoming, { state: 'making' });
   await mark(p.id, 'nothing_safe_to_say', 1);
-  assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek');
+  assert.equal(await state(p.auth), 'quietWeek');
   await insertEpisode(p.id, { created: '2027-01-01T00:00:00Z' });
   assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+});
+
+test('first episode: no material (only onboarding answers, all skipped) is none, not making', async () => {
+  const p = await person();
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+  await material(p.id, 'onboarding_answer');
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+  await material(p.id, 'onboarding_profile');
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
 });
 
 test('first episode: waitlisted, approved and suspended access have no upcoming episode', async () => {
@@ -176,6 +203,7 @@ test('first episode: waitlisted, approved and suspended access have no upcoming 
 
 test('first episode: reaching the daily retry cap stays making', async () => {
   const p = await person(), other = await person();
+  await material(p.id);
   for (let i = 0; i < 3; i++) await mark(other.id, 'failed');
   await mark(other.id, 'quiet_week');
   await mark(p.id, 'failed', 2);
@@ -193,6 +221,7 @@ test('first episode: legacy 42703 access lookup falls back to an existing member
   try {
     await createAgentSpendLedger(legacyDb);
     await legacyDb.query('INSERT INTO users (id, apple_user_id) VALUES ($1, $2)', [USER, 'legacy-test']);
+    await material(USER, 'text', legacyDb);
     await legacyDb.exec('ALTER TABLE users DROP COLUMN access');
     const client = pgliteQuery(legacyDb);
     const missing = await client.from('users').select('access').eq('id', USER).maybeSingle();
@@ -231,6 +260,7 @@ test('first episode: rejecting stores and ledger failures preserve the page and 
 
 test('first episode: page two omits upcoming even without a hero', async () => {
   const p = await person();
+  await material(p.id);
   for (const day of ['01', '02']) await insertBrief(p.id, { date: `2027-01-${day}`, created: `2027-01-${day}T08:00:00Z` });
   const first = await library(p.auth, 'limit=1');
   assert.deepEqual(first.upcoming, { state: 'making' });
@@ -367,8 +397,9 @@ test('the store asks for named columns only: never the embedding, script, outlin
   assert.ok(!JSON.stringify(res.body).includes(SECRET), 'no script, outline, description or brief words in the answer');
 });
 
-test('an empty member account is making its first episode', async () => {
+test('a member with material and no episode is making its first episode', async () => {
   const p = await person();
+  await material(p.id);
   const res = await h.request('GET', '/v2/podcasts', undefined, p.auth);
   assert.deepEqual(data(res.body), { hero: null, upcoming: { state: 'making' }, items: [], nextCursor: null });
 });
