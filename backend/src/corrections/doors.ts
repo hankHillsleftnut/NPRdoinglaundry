@@ -18,11 +18,15 @@ import type { ClaimRef, CorrectionStore } from './store.js';
  * that one claim; the app's one tap sends confirm with their words as `note`.
  *
  * Confirm checks ownership in the shared tables first (another person's claim
- * is `not_found` before the brain is called), and a claim already retired or
- * rejected answers `applied` with `retired: 0` without calling the brain: a
- * retry after a lost response is a success, never a 404 and never a second
- * application. The door adds `target` and `echo`, which the brain's confirm
- * route omits.
+ * is `not_found` before the brain is called). When what the person asks for
+ * already holds (`changed` on a claim no longer live; `wrong` on one they
+ * already rejected) it answers `applied` with `retired: 0` without calling the
+ * brain: a retry after a lost response is a success, never a 404 and never a
+ * second application. A `wrong` on a claim that is merely retired (an earlier
+ * `changed`, superseded, contradicted, its support gone) still reaches the
+ * brain once, because only its apply_correction records the rejection that
+ * stops the claim coming back; the door never pretends to have done that. The
+ * door adds `target` and `echo`, which the brain's confirm route omits.
  */
 export interface CorrectionDoorDeps {
   store: CorrectionStore;
@@ -43,7 +47,8 @@ export const ConfirmBody = z.object({
   kind: z.enum(KINDS),
   id: z.string().uuid(),
   mode: z.enum(['wrong', 'changed']),
-  note: z.string().max(2000).optional(),
+  // Trimmed; an empty note is no note, so nothing is stored as the rejection's note.
+  note: z.string().trim().max(2000).optional().transform((s) => (s ? s : undefined)),
 }).strict();
 export type ConfirmBody = z.infer<typeof ConfirmBody>;
 
@@ -77,7 +82,8 @@ const MAX_CANDIDATES = 3;
  */
 export function echoFor(text: string, retired: number): string {
   const built = retired > 1 ? `, and ${retired - 1} thing${retired > 2 ? 's' : ''} built on it` : '';
-  return `got it. i'll stop saying "${text.slice(0, 120)}"${built}.`;
+  // Cut on code points, never inside a surrogate pair: a lone half is not valid JSON text for the app's decoder.
+  return `got it. i'll stop saying "${Array.from(text).slice(0, 120).join('')}"${built}.`;
 }
 
 /** The brain's echo ("Got it. I'll stop saying …") in Retro's voice: lower-case, the quoted words untouched. */
@@ -114,6 +120,7 @@ function mapCorrection(r: CreateResult): CorrectionOut {
     case 'applied': {
       const target = toTarget(b.target);
       if (!target) throw new Error('corrections.create: the brain applied a correction to a kind the contract has no name for');
+      if (typeof b.retired !== 'number' || !Number.isInteger(b.retired) || b.retired < 0 || typeof b.echo !== 'string') throw new Error('corrections.create: the brain applied without a count or an echo');
       return { outcome: 'applied', target, retired: b.retired, echo: lowerVoice(b.echo) };
     }
     case 'confirm':
@@ -162,14 +169,16 @@ export function mountCorrectionDoors(router: Router, door: DoorFactory, deps: Co
       const claim = await deps.store.claim(ctx.userId, ref);
       if (!claim) throw new DoorError('not_found');
       const target = { ...ref, text: claim.text };
-      // Already retired or rejected: the correction landed (this is a retry, or the other device). Nothing to apply again.
-      if (!claim.live) return { retired: 0, target, repeated: true };
+      // What they ask for already holds (a retry, or the other device): nothing to apply, nothing to record.
+      // "changed" needs the claim gone; "wrong" needs the rejection recorded too, which only the brain writes.
+      const holds = req.mode === 'changed' ? !claim.live : claim.rejected;
+      if (holds) return { retired: 0, target, repeated: true };
       const r = await ctx.agent.post<{ outcome?: unknown; retired?: unknown }>(
         '/corrections/confirm',
         { userId: ctx.userId, kind: req.kind, id: req.id, mode: req.mode, ...(req.note !== undefined ? { note: req.note } : {}) },
         { timeoutMs: 15_000, retry: 'none' },
       );
-      if (r?.outcome !== 'applied' || typeof r.retired !== 'number') throw new Error('corrections.confirm: the brain answered without a count');
+      if (r?.outcome !== 'applied' || typeof r.retired !== 'number' || !Number.isInteger(r.retired) || r.retired < 0) throw new Error('corrections.confirm: the brain answered without a count');
       return { retired: r.retired, target, repeated: false };
     },
     map: (r): ConfirmOut => ({ outcome: 'applied', retired: r.retired, target: r.target, echo: echoFor(r.target.text, r.retired) }),

@@ -6,6 +6,8 @@
  *       a body `userId` is refused, and the brain only ever receives the token's user;
  *   (c) no double application: the same claim confirmed twice is `applied` twice,
  *       the second with `retired: 0`, and the brain was asked once;
+ *   (g) no dropped rejection: `wrong` on a claim that is retired but not rejected
+ *       (an earlier `changed`, or superseded by the brain) reaches the brain once;
  *   (d) `about` present → `confirm` with exactly that claim, no brain call, no spend;
  *   (e) the brain's spend 429, timeout and 500 are the envelope's codes, nothing applied;
  *   (f) the suite's "another user's id is a 404" case runs on both doors;
@@ -38,7 +40,7 @@ const ANSWER_TEXT = 'you run to clear your head';
 const OTHERS_FACT = '00000000-0000-4000-8000-000000000399';
 
 /** A claim table in memory: what the shared tables hold, keyed by owner, kind and id. */
-interface MemoryClaim { userId: string; kind: ClaimRef['kind']; id: string; text: string; live: boolean }
+interface MemoryClaim { userId: string; kind: ClaimRef['kind']; id: string; text: string; live: boolean; rejected?: boolean }
 function memoryCorrectionStore(rows: MemoryClaim[]): CorrectionStore & { rows: MemoryClaim[]; reads: number } {
   const store = {
     rows,
@@ -46,7 +48,7 @@ function memoryCorrectionStore(rows: MemoryClaim[]): CorrectionStore & { rows: M
     async claim(userId: string, ref: ClaimRef) {
       store.reads++;
       const row = rows.find((r) => r.userId === userId && r.kind === ref.kind && r.id === ref.id);
-      return row ? { text: row.text, live: row.live } : null;
+      return row ? { text: row.text, live: row.live, rejected: row.rejected ?? false } : null;
     },
   };
   return store;
@@ -191,8 +193,10 @@ test('(c) confirming the same claim twice applies once: both 200, the second ret
   h.setAgent({
     'POST /corrections/confirm': () => {
       applied++;
-      // What the brain does: the claim is retired in the shared tables.
-      store.rows.find((r) => r.id === FACT)!.live = false;
+      // What the brain does for `wrong`: the claim is retired in the shared tables and its rejection recorded.
+      const row = store.rows.find((r) => r.id === FACT)!;
+      row.live = false;
+      row.rejected = true;
       return { status: 200, body: { outcome: 'applied', retired: 3 } };
     },
   });
@@ -209,6 +213,59 @@ test('(c) confirming the same claim twice applies once: both 200, the second ret
   assert.equal(data<{ retired: number }>(other.body).retired, 0);
   assert.equal(applied, 1, 'the brain applied it once');
   assert.equal(h.agentCalls.length, 1);
+}));
+
+test('(g) `wrong` on a claim retired but not rejected reaches the brain once, so the rejection is recorded', () => withDoors(async (h, auth, store) => {
+  const row = store.rows.find((r) => r.id === FACT)!;
+  h.setAgent({
+    'POST /corrections/confirm': (body) => {
+      row.live = false;
+      if ((body as { mode: string }).mode === 'wrong') row.rejected = true;
+      // The brain counts the claim itself, live or not, plus what rested on it.
+      return { status: 200, body: { outcome: 'applied', retired: 1 } };
+    },
+  });
+  // "changed" first: retired, not rejected.
+  assert.equal((await h.request('POST', '/v2/corrections/confirm', { kind: 'fact', id: FACT, mode: 'changed' }, auth)).status, 200);
+  assert.equal(h.agentCalls.length, 1);
+  // Then "wrong", with the person's words: the brain must hear it (no rejection is recorded yet), and the words go with it.
+  const wrong = await h.request('POST', '/v2/corrections/confirm', { kind: 'fact', id: FACT, mode: 'wrong', note: '  never did  ' }, auth);
+  assert.equal(wrong.status, 200);
+  assert.deepEqual(data(wrong.body), { outcome: 'applied', retired: 1, target: { kind: 'fact', id: FACT, text: FACT_TEXT }, echo: echoFor(FACT_TEXT, 1) });
+  assert.equal(h.agentCalls.length, 2, 'the rejection reached the brain');
+  assert.deepEqual(h.agentCalls[1]!.body, { userId: USER, kind: 'fact', id: FACT, mode: 'wrong', note: 'never did' }, 'the note is trimmed');
+  // A second "wrong" is now a repeat: recorded already, the brain is not asked again.
+  const again = await h.request('POST', '/v2/corrections/confirm', { kind: 'fact', id: FACT, mode: 'wrong' }, auth);
+  assert.deepEqual(data(again.body), { outcome: 'applied', retired: 0, target: { kind: 'fact', id: FACT, text: FACT_TEXT }, echo: echoFor(FACT_TEXT, 0) });
+  assert.equal(h.agentCalls.length, 2);
+
+  // A fact the brain itself superseded (never corrected by the person) takes a `wrong` the same way.
+  const answer = store.rows.find((r) => r.id === ANSWER)!;
+  answer.live = false;
+  const superseded = await h.request('POST', '/v2/corrections/confirm', { kind: 'answer', id: ANSWER, mode: 'wrong', note: '   ' }, auth);
+  assert.equal(superseded.status, 200);
+  assert.equal(data<{ retired: number }>(superseded.body).retired, 1);
+  assert.equal(h.agentCalls.length, 3);
+  assert.deepEqual(h.agentCalls[2]!.body, { userId: USER, kind: 'answer', id: ANSWER, mode: 'wrong' }, 'a blank note is no note');
+  // "changed" on it is a true repeat: it is already gone.
+  assert.equal(data<{ retired: number }>((await h.request('POST', '/v2/corrections/confirm', { kind: 'answer', id: ANSWER, mode: 'changed' }, auth)).body).retired, 0);
+  assert.equal(h.agentCalls.length, 3);
+}));
+
+test('the brain\'s applied reply is checked on both doors: a count that is not a whole number is internal, never forwarded', () => withDoors(async (h, auth) => {
+  h.setAgent({
+    'POST /corrections': () => ({ status: 200, body: { ...brainApplied().body, retired: '3' } }),
+    'POST /corrections/confirm': () => ({ status: 200, body: { outcome: 'applied', retired: '3' } }),
+  });
+  for (const [path, body] of [
+    ['/v2/corrections', request('correction.request.minimal.json')],
+    ['/v2/corrections/confirm', request('correction.confirm.request.json')],
+  ] as const) {
+    const res = await h.request('POST', path, body, auth);
+    assert.equal(res.status, 500, path);
+    assert.equal(code(res.body), 'internal', path);
+    assert.equal(JSON.stringify(res.body).includes('applied'), false, path);
+  }
 }));
 
 test('(d) with `about`, the door answers confirm with exactly that claim: no model call, no spend', () => withDoors(async (h, auth, store) => {
@@ -297,6 +354,10 @@ test('the echo rule: lower-case, the text cut at 120, the count of things built 
   assert.equal(echoFor('you take the train', 2), 'got it. i\'ll stop saying "you take the train", and 1 thing built on it.');
   assert.equal(echoFor('you take the train', 3), 'got it. i\'ll stop saying "you take the train", and 2 things built on it.');
   assert.equal(echoFor('a'.repeat(200), 1), `got it. i'll stop saying "${'a'.repeat(120)}".`);
+  // The cut never splits a surrogate pair: 119 letters then an emoji keeps the whole emoji, and the JSON stays well formed.
+  const emoji = echoFor(`${'a'.repeat(119)}\u{1F3C3}zzz`, 1);
+  assert.equal(emoji, `got it. i'll stop saying "${'a'.repeat(119)}\u{1F3C3}".`);
+  assert.equal(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/u.test(emoji), false, 'no lone surrogate');
 });
 
 // ── The store over a real Postgres: owner-scoped reads from the brain's tables ──
@@ -311,11 +372,21 @@ test('the store reads each kind from the brain\'s table, scoped to the owner, re
   await db.query(`INSERT INTO question_answers (id, user_id, answer, status) VALUES ($1, $2, $3, 'active')`, [ANSWER, USER, ANSWER_TEXT]);
   const PATTERN = '00000000-0000-4000-8000-000000000301';
   await db.query(`INSERT INTO behavior_patterns (id, user_id, label, status) VALUES ($1, $2, $3, 'user_rejected')`, [PATTERN, USER, 'under seven hours']);
+  // The other person rejected their fact (what apply_correction writes for `wrong`); a `changed` fact of this person's has no such row.
+  const CHANGED_FACT = '00000000-0000-4000-8000-000000000307';
+  await db.query(`INSERT INTO assertions (id, user_id, object_value, status) VALUES ($1, $2, $3, 'retired')`, [CHANGED_FACT, USER, JSON.stringify({ raw: 'you run before work' })]);
+  await db.query(`INSERT INTO claim_rejections (user_id, claim_kind, claim_key, source_id) VALUES ($1, 'fact', 'commutes_by|the train', $2)`, [OTHER, OTHERS_FACT]);
+  const REJECTED_ANSWER = '00000000-0000-4000-8000-000000000308';
+  await db.query(`INSERT INTO question_answers (id, user_id, answer, status, user_verdict) VALUES ($1, $2, $3, 'retired', 'rejected')`, [REJECTED_ANSWER, USER, 'you run at night']);
 
-  assert.deepEqual(await store.claim(USER, { kind: 'fact', id: FACT }), { text: 'Training for a half marathon', live: true });
-  assert.deepEqual(await store.claim(USER, { kind: 'answer', id: ANSWER }), { text: ANSWER_TEXT, live: true });
-  assert.deepEqual(await store.claim(USER, { kind: 'pattern', id: PATTERN }), { text: 'under seven hours', live: false }, 'a rejected pattern is found, not live');
-  assert.deepEqual(await store.claim(OTHER, { kind: 'fact', id: OTHERS_FACT }), { text: 'the train', live: false }, 'raw missing: the normalized value; retired is found, not live');
+  assert.deepEqual(await store.claim(USER, { kind: 'fact', id: FACT }), { text: 'Training for a half marathon', live: true, rejected: false });
+  assert.deepEqual(await store.claim(USER, { kind: 'answer', id: ANSWER }), { text: ANSWER_TEXT, live: true, rejected: false });
+  assert.deepEqual(await store.claim(USER, { kind: 'pattern', id: PATTERN }), { text: 'under seven hours', live: false, rejected: true }, 'a rejected pattern is found, not live, rejected');
+  assert.deepEqual(await store.claim(OTHER, { kind: 'fact', id: OTHERS_FACT }), { text: 'the train', live: false, rejected: true }, 'raw missing: the normalized value; retired with a rejection row');
+  assert.deepEqual(await store.claim(USER, { kind: 'fact', id: CHANGED_FACT }), { text: 'you run before work', live: false, rejected: false }, 'retired by `changed`: no rejection row, so a `wrong` still has something to record');
+  assert.deepEqual(await store.claim(USER, { kind: 'answer', id: REJECTED_ANSWER }), { text: 'you run at night', live: false, rejected: true }, 'an answer the person rejected');
+  // The rejection read is owner-scoped too: this person's view of a fact never sees another person's rejection row.
+  assert.equal(await store.claim(USER, { kind: 'fact', id: OTHERS_FACT }), null);
   // The other person's claim, by its real id, is null: the SQL carries the owner.
   assert.equal(await store.claim(USER, { kind: 'fact', id: OTHERS_FACT }), null);
   assert.equal(await store.claim(OTHER, { kind: 'fact', id: FACT }), null);
