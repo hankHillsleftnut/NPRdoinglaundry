@@ -218,6 +218,7 @@ struct NewAppRoot: View {
         }
         .task { await platform.pendingInvite.refresh() }
         .task(id: flagsIdentity) {
+            let identity = flagsIdentity
             // a different store (or none): the last person's values go first, so nobody is routed on them; then both
             // flags are read and set together (never a moment with one known and the other not). A read for a store
             // that has since changed hands is dropped (this task was cancelled), so an older read never overwrites a newer one.
@@ -225,7 +226,7 @@ struct NewAppRoot: View {
             let seen = await platform.youreInSeen()
             let flags = await platform.personFlags?.firstRun()
             guard !Task.isCancelled else { return }
-            (youreInSeen, firstRun, flagsRead) = (seen, flags, true)
+            (youreInSeen, firstRun, flagsRead) = (seen, flags, Self.readCounts(forStore: identity))
         }
         // the waiting code is read again whenever something that can change it happens
         .onChange(of: platform.sessionState) { _, state in
@@ -237,6 +238,9 @@ struct NewAppRoot: View {
         .onChange(of: platform.invites.ticket) { Task { await platform.pendingInvite.refresh() } }
         .onChange(of: platform.invites.previewFace) { Task { await platform.pendingInvite.refresh() } }
     }
+
+    /// A finished read counts only for an open store: with none there is nothing to read, so the store opening later starts pending.
+    static func readCounts(forStore identity: ObjectIdentifier?) -> Bool { identity != nil }
 
     /// Changes when a different person's store (and so flags object) is open, so the flag is read for them.
     private var flagsIdentity: ObjectIdentifier? {

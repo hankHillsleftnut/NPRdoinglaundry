@@ -79,6 +79,12 @@ struct NewAppRootTests {
         #expect(screen(signedIn(.approved), seen: true, flags: mid, updateRequired: true) == .updateRequired)
     }
 
+    @Test("FR.b1.root: a read that finished with no store open does not count, so the store opening later starts pending (CodeRabbit #272)")
+    func readWithNoStoreDoesNotCount() {
+        #expect(!NewAppRoot.readCounts(forStore: nil))
+        #expect(NewAppRoot.readCounts(forStore: ObjectIdentifier(NSObject())))
+    }
+
     @Test("FR.b1.root: an existing member never sees the first run; one made member mid-flow finishes it")
     func membersAndTheFirstRun() {
         for access in [Session.AccessState.member, .staff] {
