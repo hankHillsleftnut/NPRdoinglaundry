@@ -50,6 +50,9 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var lastLoad: Date?
     /// After `stop()` nothing more is fetched or written: the next person's page never gets a late answer.
     @ObservationIgnored private(set) var stopped = false
+    /// The drawer's reads under way (list, one entry), so `stop()` can cancel them: the client's retry then
+    /// sends nothing more. Keyed so a finished read removes only itself.
+    @ObservationIgnored var reads: [UUID: () -> Void] = [:]
 
     init(
         repository: Platform.Repositories.Journal,
@@ -70,6 +73,8 @@ final class LiveJournalData: Flows.JournalData {
     /// Stops watching the rows and the connection. Called before the person's store is erased.
     func stop() {
         stopped = true
+        reads.values.forEach { $0() }
+        reads = [:]
         observing?.cancel()
         watchingReachability?.cancel()
         briefPoll?.cancel()

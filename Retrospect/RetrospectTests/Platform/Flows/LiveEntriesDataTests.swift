@@ -329,6 +329,42 @@ struct LiveEntriesDataTests {
         #expect(await read.value == .failure(.signedOut))
     }
 
+    @Test("a 503 on the first list call, then stop() during the backoff: exactly one request, signedOut")
+    func stopDuringTheBackoffOfTheList() async throws {
+        let person = try Person()
+        defer { person.end() }
+        serve(person, gate: Gate())
+
+        let read = Task { await LiveEntriesData(person.live).entries(cursor: nil, query: nil) }
+        try await waitUntil { person.clock.pendingSleeps == 1 }
+        #expect(listRequests(person) == 1)
+        person.live.stop()
+        person.clock.advance(by: .seconds(600))
+
+        #expect(await read.value == .failure(.signedOut))
+        #expect(listRequests(person) == 1)
+        #expect(person.clock.heldSleeps == 0)
+    }
+
+    @Test("a 503 on the first entry call, then stop() during the backoff: exactly one request, signedOut")
+    func stopDuringTheBackoffOfAnEntry() async throws {
+        let person = try Person()
+        defer { person.end() }
+        StubProtocol.register(on: person.session) { request in
+            try (HTTPURLResponse.stub(request, status: 503), Fixtures.data("00", "error.upstream_unavailable"))
+        }
+
+        let read = Task { await LiveEntriesData(person.live).entry(id: "00000000-0000-4000-8000-000000000101") }
+        try await waitUntil { person.clock.pendingSleeps == 1 }
+        #expect(entryRequests(person) == 1)
+        person.live.stop()
+        person.clock.advance(by: .seconds(600))
+
+        #expect(await read.value == .failure(.signedOut))
+        #expect(entryRequests(person) == 1)
+        #expect(person.clock.heldSleeps == 0)
+    }
+
     @Test("retry of a failed row from another day reaches the outbox")
     func retryReachesYesterdaysFailedRow() async throws {
         let person = try Person()

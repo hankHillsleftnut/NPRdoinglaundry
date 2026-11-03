@@ -14,7 +14,23 @@ extension LiveJournalData {
     /// The longest search the door takes (UTF-16 units); longer is clipped on the phone.
     static let longestSearch = 100
 
+    /// Runs a drawer read as a task `stop()` can cancel (and that follows the caller's own cancellation), so a
+    /// request waiting out its backoff is cancelled and never sent. Started after `stop()`, it answers at once.
+    private func tracked<T: Sendable>(_ signedOut: T, _ work: @escaping @MainActor () async -> T) async -> T {
+        guard !stopped else { return signedOut }
+        let id = UUID()
+        let task = Task { await work() }
+        reads[id] = { task.cancel() }
+        let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        reads[id] = nil
+        return result
+    }
+
     func entries(cursor: String?, query: String?) async -> Result<Flows.Page<Journal.Entry>, Flows.Failure> {
+        await tracked(.failure(.signedOut)) { await self.readEntries(cursor: cursor, query: query) }
+    }
+
+    private func readEntries(cursor: String?, query: String?) async -> Result<Flows.Page<Journal.Entry>, Flows.Failure> {
         // After sign-out nothing is read: the store is closing, and the next person's drawer must never get this answer.
         guard !stopped else { return .failure(.signedOut) }
         let search = Self.cleaned(query)
@@ -44,7 +60,7 @@ extension LiveJournalData {
 
     func entry(id: String) async -> Result<Journal.Entry, Flows.Failure> {
         guard !stopped else { return .failure(.signedOut) }
-        let result = await readEntry(id: id)
+        let result = await tracked(.failure(.signedOut)) { await self.readEntry(id: id) }
         // every way out is checked once: a copy that was on its way when the person signed out lands nowhere
         return stopped ? .failure(.signedOut) : result
     }
