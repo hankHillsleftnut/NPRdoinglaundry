@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness, type AgentReply, type Harness } from './support/harness.js';
-import { forgetPortrait, PortraitCache } from '../src/you/portrait-cache.js';
+import { forgetPortrait, PortraitCache, portraitCache } from '../src/you/portrait-cache.js';
 import type { Portrait } from '../src/you/portrait-map.js';
 import type { ClaimRef, CorrectionStore } from '../src/corrections/store.js';
 
@@ -321,7 +321,8 @@ test('(j) a forgetPortrait that lands while the brain read is in flight is not u
 
   const inFlight = h.request('GET', '/v2/you/portrait', undefined, auth);
   // Wait until the door has reached the brain, then the correction lands (the corrections doors call forgetPortrait).
-  while (brainCalls(h).length < 1) await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 400 && brainCalls(h).length < 1; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(brainCalls(h).length, 1, 'the door reached the brain within 2 s');
   forgetPortrait(USER);
   release(v1Ok());
   const first = await inFlight;
@@ -333,6 +334,14 @@ test('(j) a forgetPortrait that lands while the brain read is in flight is not u
   assert.deepEqual(next.body, fixture('portrait.empty.json'), 'and the post-change portrait is what the person sees');
   await h.request('GET', '/v2/you/portrait', undefined, auth);
   assert.equal(brainCalls(h).length, 2, 'which is then cached as usual');
+  assert.equal(portraitCache.tracked, 0, 'every ticket was released: nothing is held for the user');
+}));
+
+test('(j) a brain error still releases the ticket', () => withDoor(async (h, auth) => {
+  h.setAgent({ [`GET /portrait/${USER}`]: () => ({ status: 500, body: { error: 'x' } }) });
+  const res = await h.request('GET', '/v2/you/portrait', undefined, auth);
+  assert.equal(res.status, 502);
+  assert.equal(portraitCache.tracked, 0);
 }));
 
 test('(j) the cache itself: a ticket older than the user\'s generation makes set a no-op; other users and later tickets are unaffected', () => {
@@ -382,4 +391,35 @@ test('(j) pruning then a second forget: the ticket from before the second forget
   cache.forget('B'); // another user's forget does not block A
   cache.set('A', p, 6, cache.ticket('A'));
   assert.ok(cache.get('A', 7));
+});
+
+test('(j) generations are bounded: a forget with no read in flight keeps nothing, and the last release drops the user', () => {
+  const cache = new PortraitCache();
+  for (let i = 0; i < 1000; i++) cache.forget(`user-${i}`);
+  assert.equal(cache.tracked, 0, 'a thousand people correcting with nothing in flight hold no state');
+  cache.ticket('A');
+  cache.forget('A');
+  assert.equal(cache.tracked, 1);
+  cache.release('A');
+  assert.equal(cache.tracked, 0, 'the last read for A ended: its generation is gone');
+});
+
+test('(j) dropping a generation never revives a stale ticket: overlapping reads, the newer ends first', () => {
+  const cache = new PortraitCache();
+  const p = { builtAt: 'x', sections: [], empty: [] } as unknown as Portrait;
+  const old = cache.ticket('A'); // R1 starts
+  cache.forget('A'); // a correction lands during R1
+  const fresh = cache.ticket('A'); // R2 starts after it
+  cache.set('A', p, 1, fresh);
+  cache.release('A'); // R2 ends first: R1 still holds a ticket, so the generation stays
+  assert.equal(cache.tracked, 1);
+  cache.forget('A'); // a second correction, R1 still in flight
+  cache.set('A', p, 2, old); // R1's pre-correction answer lands
+  assert.equal(cache.get('A', 3), undefined, 'the stale answer is refused');
+  cache.release('A');
+  assert.equal(cache.tracked, 0);
+  const t = cache.ticket('A'); // after everything ended, a new read caches as usual
+  cache.set('A', p, 4, t);
+  cache.release('A');
+  assert.ok(cache.get('A', 5));
 });
