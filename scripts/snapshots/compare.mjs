@@ -1,7 +1,8 @@
 // node scripts/snapshots/compare.mjs <before> <after> [--out dir] [--matrix matrix.json] [--frames frames.json]
 // P.snapshots.a: for each case (<screen>__<state>__<light|dark>.png) present in both folders, bytes equal =
 // unchanged, else changed (pixel count and a side-by-side PNG in <out>/diff/ when ImageMagick's `compare`
-// exists, else just "changed"); new and removed cases are listed. Writes <out>/report.md (counts, the cut,
+// exists, else just "changed"); new and removed cases are listed (removed = selected by the matrix, in the
+// baseline, not shot; a zero-case matrix removes nothing). Writes <out>/report.md (counts, the cut,
 // missing states, the changed list). INFORMATIONAL: it never fails a PR (exit 0). frames.json (the
 // `slot.*` element frames per case) is listed here; the layout-jump rule that judges it is P.snapshots.b.
 import { readdirSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -44,7 +45,9 @@ export const compareDirs = async (before, after, out, opts = {}) => {
     }
     result.changed.push({ case: c, pixels, diff });
   }
-  for (const c of b) if (!a.includes(c)) result.removed.push(c);
+  // "removed" = a baseline case this run was meant to shoot and did not; with no case list, every missing one
+  const expected = opts.expected ? new Set(opts.expected) : null;
+  for (const c of b) if (!a.includes(c) && (!expected || expected.has(c))) result.removed.push(c);
   return result;
 };
 
@@ -109,7 +112,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const matrix = matrixPath && existsSync(matrixPath) ? JSON.parse(readFileSync(matrixPath, 'utf8')) : {};
   const framesFile = framesPath || join(after, 'frames.json');
   const frames = existsSync(framesFile) ? JSON.parse(readFileSync(framesFile, 'utf8')) : {};
-  const r = await compareDirs(before, after, outDir);
+  const expected = Array.isArray(matrix.cases) ? matrix.cases.map((c) => `${c.screen}__${c.state}__${c.appearance}`) : undefined;
+  const r = await compareDirs(before, after, outDir, { expected });
   const md = renderReport(r, matrix, { slots: slotReport(frames) });
   writeFileSync(join(outDir, 'report.md'), md);
   process.stdout.write(md);

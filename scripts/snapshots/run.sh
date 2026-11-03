@@ -23,6 +23,7 @@ node "$HERE/matrix.mjs" "$BASE" "$HEAD" $SMOKE --out "$OUT/matrix.json"
 CASES=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$OUT/matrix.json','utf8')).cases.length)")
 if [ "$CASES" = 0 ]; then
   echo "snapshots: no cases to shoot (no app change)"; echo '{}' > "$OUT/after/frames.json"
+  # compare still runs for the report; with --matrix it lists as "removed" only cases the matrix selected (none here)
   node "$HERE/compare.mjs" "$OUT/before" "$OUT/after" --out "$OUT" --matrix "$OUT/matrix.json"
   exit 0
 fi
@@ -43,11 +44,13 @@ X=(-project Retrospect/Retrospect.xcodeproj -scheme "Retrospect · Snapshots" -d
    -configuration Debug -derivedDataPath "$DD" COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
 xcodebuild -resolvePackageDependencies -project Retrospect/Retrospect.xcodeproj -scheme Retrospect -derivedDataPath "$DD" -quiet
 xcodebuild build-for-testing "${X[@]}" -disableAutomaticPackageResolution -quiet
+# xcodebuild's own status is taken first (a `| grep || true` pipeline would report `true`'s 0 when nothing matched)
 set +e
 xcodebuild test-without-building "${X[@]}" -disableAutomaticPackageResolution \
-  -only-testing:RetrospectUITests/SnapshotMatrixUITests 2>&1 | grep -E "Test Case|error:|failed|TEST EXECUTE" || true
-RC=${PIPESTATUS[0]}
+  -only-testing:RetrospectUITests/SnapshotMatrixUITests > "$OUT/xcodebuild-test.log" 2>&1
+RC=$?
 set -e
+grep -E "Test Case|error:|failed|TEST EXECUTE" "$OUT/xcodebuild-test.log" || true
 xcrun simctl status_bar "$UDID" clear || true
 [ -f "$OUT/after/frames.json" ] || echo '{}' > "$OUT/after/frames.json"
 node "$HERE/compare.mjs" "$OUT/before" "$OUT/after" --out "$OUT" --matrix "$OUT/matrix.json" --frames "$OUT/after/frames.json"

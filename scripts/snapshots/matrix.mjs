@@ -1,10 +1,12 @@
 // node scripts/snapshots/matrix.mjs <base> <head> [--smoke] [--out matrix.json]
-// P.snapshots.a: which screens a PR touched, from `git diff --name-only <base> <head>`.
+// P.snapshots.a: which screens a PR touched, from `git diff --name-only <base>...<head>` (three-dot: the PR's own
+// files from the merge base; base is main's tip when the workflow runs, which may have moved).
 //   a changed Features/<Folder>/...        selects the folder's groups' screens (folders.json)
-//   a change under DesignSystemV2/ or Platform/ (or Features/Launcher, Flow, Diagnostics: no group of
-//   their own) selects the smoke set: the first screen of each group
+//   any other change in the app target (DesignSystemV2/, Platform/, Assets, Fonts, Views, ..., or a Features
+//   folder with no group of its own) or under scripts/snapshots/ selects the smoke set: the first screen of each group
 //   --smoke                                 always adds the smoke set (the push-to-main baseline run)
-// More than CAP (12) screens are cut to CAP, touched files first; the cut is named in the report.
+// More than CAP (12) screens are cut to CAP (or to the smoke set's size when it is selected, so the smoke
+// set is never cut), touched files first; the cut is named in the report.
 // Each screen is shot in every canonical state it has (states.json), light and dark; a canonical
 // state it lacks is listed as "missing" (information; P.state-coverage turns it into a rule).
 // Output: JSON { cases: [{ screen, state, appearance }], screens, cut, missing, uncategorised, reason }.
@@ -71,10 +73,14 @@ export const buildMatrix = (changedFiles, cfg, cap = CAP) => {
     if (m && folders[m[1]]?.length) {
       for (const g of folders[m[1]]) touchedGroups.add(g);
       reasons.push(`${m[1]} touched`);
-    } else if (/^(DesignSystemV2|Platform|Features)\//.test(rel)) {
+    } else {
+      // DesignSystemV2/, Platform/, a Features folder with no group of its own, and anything else in the
+      // app target (Assets.xcassets, Fonts, Views, State, Services, shaders, ...) can move pixels on any screen
       smoke = true;
     }
   }
+  // the snapshot configuration itself (states.json, the UI test's inputs) changes what is shot: re-shoot the smoke set
+  if (changedFiles.some((f) => f.startsWith('scripts/snapshots/'))) smoke = true;
   if (cfg.smoke) smoke = true;
   const ordered = [];
   for (const s of screens) if (touchedGroups.has(s.group)) ordered.push(s.id);
@@ -82,9 +88,12 @@ export const buildMatrix = (changedFiles, cfg, cap = CAP) => {
     reasons.push('shared code touched: smoke set (first screen of each group)');
     for (const id of smokeSet(screens)) if (!ordered.includes(id)) ordered.push(id);
   }
-  const selected = ordered.slice(0, cap);
-  const cut = ordered.slice(cap);
-  if (cut.length) reasons.push(`${ordered.length} screens cut to ${cap} (touched files first)`);
+  // the smoke set (one screen per group, 15 today) is the floor, never cut: the cap bounds the exceptional case
+  // of many touched folders, not the baseline every shared-code PR and main push relies on
+  const limit = smoke ? Math.max(cap, smokeSet(screens).length) : cap;
+  const selected = ordered.slice(0, limit);
+  const cut = ordered.slice(limit);
+  if (cut.length) reasons.push(`${ordered.length} screens cut to ${limit} (touched files first)`);
   const cases = [];
   const missing = {};
   const uncategorised = {};
@@ -110,7 +119,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     console.error('usage: matrix.mjs <base> <head> [--smoke] [--out matrix.json]');
     process.exit(2);
   }
-  const changed = execFileSync('git', ['diff', '--name-only', base, head], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  const changed = execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { encoding: 'utf8' }).split('\n').filter(Boolean);
   const cfg = { ...loadConfig(new URL('./', import.meta.url).pathname), smoke };
   const matrix = buildMatrix(changed, cfg);
   const json = JSON.stringify(matrix, null, 2) + '\n';

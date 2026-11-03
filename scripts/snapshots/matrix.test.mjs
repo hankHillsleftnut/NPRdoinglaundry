@@ -36,7 +36,9 @@ test('a Features/Journal change selects the Journal screens only, light and dark
 
 test('a DesignSystemV2 (or Platform) change selects the smoke set: the first screen of each group', () => {
   const m = buildMatrix(['Retrospect/Retrospect/DesignSystemV2/Components/RSkeleton.swift'], real);
-  assert.deepEqual(m.screens, smokeSet(real.screens).slice(0, CAP));
+  // the smoke set is the floor: one screen per group (15 today, over CAP) and never cut
+  assert.deepEqual(m.screens, smokeSet(real.screens));
+  assert.equal(m.cut.length, 0);
   const p = buildMatrix(['Retrospect/Retrospect/Platform/Backend/Client.swift'], real);
   assert.deepEqual(p.screens, m.screens);
   assert.ok(m.reason.includes('smoke'));
@@ -46,6 +48,13 @@ test('a change outside the app selects nothing', () => {
   const m = buildMatrix(['backend/src/index.ts', 'docs/x.md'], real);
   assert.deepEqual(m.cases, []);
   assert.deepEqual(m.screens, []);
+});
+
+test('any other app-target path (assets, fonts, the app file) and the snapshot config select the smoke set', () => {
+  for (const f of ['Retrospect/Retrospect/Assets.xcassets/Colors/x.colorset/Contents.json', 'Retrospect/Retrospect/RetrospectApp.swift', 'scripts/snapshots/states.json']) {
+    const m = buildMatrix([f], real);
+    assert.deepEqual(m.screens, smokeSet(real.screens), f);
+  }
 });
 
 test('20 touched screens are cut to 12, touched files first, and the cut is named', () => {
@@ -58,6 +67,10 @@ test('20 touched screens are cut to 12, touched files first, and the cut is name
   assert.equal(m.cut.length, 8);
   assert.deepEqual(m.cut, screens.slice(12).map((s) => s.id));
   assert.ok(m.reason.includes('cut'));
+  // with the smoke set on, the floor is the smoke set's size: 20 touched + 20-group smoke set cut to 20, the touched ones
+  const s = buildMatrix([...changed, 'Retrospect/Retrospect/DesignSystemV2/x.swift'], cfg);
+  assert.equal(s.screens.length, 20);
+  assert.deepEqual(s.screens, screens.map((x) => x.id));
   // touched first: a Features change plus a DesignSystemV2 change puts the touched screens before the smoke set
   const n = buildMatrix(['Retrospect/Retrospect/Features/Beta/x.swift', 'Retrospect/Retrospect/DesignSystemV2/x.swift'], fake);
   assert.equal(n.screens[0], 'B-1');

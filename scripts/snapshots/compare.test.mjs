@@ -34,6 +34,14 @@ test('identical bytes are unchanged; different bytes are changed; new and remove
   assert.equal(r.changed[0].pixels, null, 'without ImageMagick the pixel count is unknown, just "changed"');
 });
 
+test('a baseline case the matrix did not select is not "removed" (a zero-case matrix removes nothing)', async () => {
+  const { b, a, out } = setup({ 'JR-1__full__light.png': 1, 'PI0__splash__light.png': 2 }, {});
+  const none = await compareDirs(b, a, out, { magick: false, expected: [] });
+  assert.deepEqual(none.removed, []);
+  const some = await compareDirs(b, a, out, { magick: false, expected: ['JR-1__full__light'] });
+  assert.deepEqual(some.removed, ['JR-1__full__light']);
+});
+
 test('no before folder: every case is new, nothing fails', async () => {
   const { root, a, out } = setup({}, { 'PI0__splash__light.png': 1 });
   const r = await compareDirs(join(root, 'nope'), a, out, { magick: false });

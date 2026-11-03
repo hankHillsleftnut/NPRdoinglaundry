@@ -25,7 +25,12 @@
         "splash"
       ],
       "error": [
-        "signInFailed"
+        "signInFailed",
+        "restoreFailed"
+      ],
+      "loading": [
+        "signingIn",
+        "restoring"
       ]
     },
     "AC-1": {
@@ -33,7 +38,12 @@
         "splash"
       ],
       "error": [
-        "signInFailed"
+        "signInFailed",
+        "restoreFailed"
+      ],
+      "loading": [
+        "signingIn",
+        "restoring"
       ]
     },
     "PI1": {
