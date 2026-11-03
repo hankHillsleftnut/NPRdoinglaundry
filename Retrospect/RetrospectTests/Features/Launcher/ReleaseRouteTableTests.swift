@@ -11,37 +11,29 @@ import Testing
 /// 2. The dark folders are fenced. No Swift file outside them (and outside the launcher and the lab) names a type
 ///    declared inside them, so a tab, drawer row, sheet or flow step can't open a V2 screen by the back door.
 ///
-/// ONLY A WIRING PR EDITS THIS FILE, after the founder's go for that group (docs/team/flows/v2-dark-launch.md):
-/// it adds the group's routes to `approvedRoot` / `approvedLaunch` / `approvedFlow` and takes the group's
-/// folder out of `darkFolders`, quoting the founder's go in the PR body.
+/// THE TABLES LIVE IN `RouteTable/` (P.split.app), one file per group: `CoreRoutes.swift` holds the core 12 and
+/// the screens built before V2; `ShellRoutes`, `EntriesRoutes`, `PodcastsRoutes`, `YouRoutes`, `SettingsRoutes`,
+/// `GoalsRoutes`, `OutsideRoutes` each own their dark folder. ONLY A WIRING PR EDITS A GROUP'S FILE, after the
+/// founder's go for that group (docs/team/flows/v2-dark-launch.md): it adds the group's routes to `root` /
+/// `launch` / `flow` and empties the group's `darkFolders`, quoting the founder's go in the PR body.
+/// `RouteTable/AllGroups.swift` takes the union and is never edited. This file changes only when the release
+/// root or the launch table gains a case: that is a one-line edit of the exhaustive `route(_:)` switches below
+/// (the compile-time fence), beside the wiring PR's group-file line.
 @Suite(.timeLimit(.minutes(1)))
 struct ReleaseRouteTableTests {
+    // MARK: the approved tables: the union of RouteTable/<Group>Routes.swift
 
-    // MARK: the approved tables (core-12 + the screens built before V2)
+    /// What the release root may show.
+    static let approvedRoot = ApprovedRouteGroups.approvedRoot
 
-    /// What the release root may show: PI0/AC-1, PI1/PI2, paused, the store retry, the first run's questions
-    /// (ON-3–9, FR.b1.root: founder go 28 Oct, DECISIONS.md "start the real work"), JR-1 and PX.
-    static let approvedRoot: Set<String> = [
-        "blank", "locked", "PI0", "PI1-PI2", "paused", "storeFailed", "ON-3-9", "JR-1", "PX",
-    ]
+    /// Where the launch table may send a person.
+    static let approvedLaunch = ApprovedRouteGroups.approvedLaunch
 
-    /// Where the launch table may send a person (ON-3-9 between "begin" and JR-1: FR.b1.root, founder go 28 Oct).
-    static let approvedLaunch: Set<String> = ["blank", "PI0", "PI1", "PI2", "paused", "ON-3-9", "JR-1"]
+    /// The only steps the sample flow may have. The core lane adds steps in `CoreRoutes`; a V2 step fails.
+    static let approvedFlow = ApprovedRouteGroups.approvedFlow
 
-    /// The core 12, splash to first home (SCREEN-MAP §1 first run): the only steps the sample flow may have.
-    /// The core lane adds these steps one PR at a time without touching this file; a V2 step fails.
-    static let approvedFlow: Set<String> = [
-        "splash", "inviteGate", "youreIn", "questions", "privacy", "connect", "gettingReady", "tease", "paywall",
-        "firstHome",
-    ]
-
-    /// V2 homes (plan-v2.md §3): screens built here are dark until their group's wiring PR.
-    /// `Features/Entries` holds the journal's V2 screens: JR-2 today's brief (`Entries/Brief`), JR-3 all
-    /// entries (`Entries/Drawer`), JR-4 one entry (`Entries/Entry`). JR-1 stays in `Features/Journal` (core).
-    static let darkFolders = [
-        "Features/Shell", "Features/Entries", "Features/Podcasts", "Features/You", "Features/Settings",
-        "Features/Goals", "Features/Outside",
-    ]
+    /// V2 homes (plan-v2.md §3): screens built there are dark until their group's wiring PR.
+    static let darkFolders = ApprovedRouteGroups.darkFolders
 
     /// Debug-only surfaces that may name a dark screen: the launcher (and its group registry), the lab, and
     /// the sandbox (`Sandbox/`: the full-app demo, `-Flow demo`, DECISIONS 27 Oct), whose files are wholly

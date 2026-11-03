@@ -1,0 +1,220 @@
+import Foundation
+import GRDB
+@testable import Retrospect
+import Testing
+
+/// ATT.3: everything built per signed-in person lives in one `PersonStack`, opened on their store and closed in
+/// today's teardown order. `AppEnvironment` only holds the stack and forwards to it.
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct PersonStackTests {
+    /// A sender that keeps a send open until the test releases it, and does not give up when its task is cancelled:
+    /// the drain stays in flight, so `outbox.stop()` has to wait for it the way it waits for a slow server.
+    private final class HeldSender: Store.OutboxSending, @unchecked Sendable {
+        private let lock = NSLock()
+        private var released = false
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        var held: Int {
+            lock.withLock { waiters.count }
+        }
+
+        func release() {
+            let resumed: [CheckedContinuation<Void, Never>] = lock.withLock {
+                released = true
+                defer { waiters = [] }
+                return waiters
+            }
+            resumed.forEach { $0.resume() }
+        }
+
+        func send(_ item: Store.OutboxRow) async throws -> Store.OutboxSendResult {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let open: Bool = lock.withLock {
+                    if released {
+                        return true
+                    }
+                    waiters.append(continuation)
+                    return false
+                }
+                if open {
+                    continuation.resume()
+                }
+            }
+            return Store.OutboxSendResult(serverID: "server-\(item.id)", reading: .waiting)
+        }
+    }
+
+    private static func open(
+        on database: Store.LocalDatabase, sender: (any Store.OutboxSending)? = nil
+    ) -> (Platform.PersonStack, Platform.AppEnvironment) {
+        let environment = Platform.AppEnvironment.preview()
+        let stack = Platform.PersonStack.open(
+            database: database, userID: "user-a",
+            using: .init(client: environment.client, session: environment.session, reachability: environment.reachability, log: environment.log),
+            sender: sender
+        )
+        return (stack, environment)
+    }
+
+    private static func settle(_ condition: @MainActor () -> Bool) async throws {
+        for _ in 0 ..< 500 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition(), "did not settle")
+    }
+
+    @Test("(a) open builds all seven per-person objects on the person's store, opens the first run and starts the outbox")
+    func openBuildsTheStack() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+
+        #expect(await stack.outbox.database === database)
+        #expect(stack.journalData.repository === stack.repository, "the journal's data reads the stack's own repository")
+        #expect(stack.firstRun.questions.isEmpty == false)
+        #expect(stack.playback.item == nil && stack.playback.state == .idle)
+        #expect(await stack.personFlags.youreInSeen() == false, "the flags read the person's store")
+        try await Self.settle { stack.firstRun.isLoaded }
+        #expect(await stack.outbox.started, "the outbox is started, so what was left unsent goes out")
+        await stack.close()
+    }
+
+    @Test("(b) close stops the flags, the first run and the journal before the outbox, waits for the outbox's send in flight, and only then unloads the player")
+    func closeStopsInOrderAndWaitsForTheOutbox() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let sender = HeldSender()
+        let (stack, _) = Self.open(on: database, sender: sender)
+        try await Self.settle { stack.firstRun.isLoaded }
+        await stack.playback.load(Flows.PlaybackItem(id: "b1", kind: .brief, title: "today's brief", parts: [], durationSeconds: 60))
+        #expect(stack.playback.item?.id == "b1")
+        #expect(await stack.firstRun.answer(.namePlace, text: "sam, in london.", given: .typed) == .saved)
+        try await stack.outbox.enqueueEntry(#require(Store.EntryDraft(kind: .typed, text: "private words", createdAt: Date())))
+        try await Self.settle { sender.held > 0 } // the outbox is sending; the server has not answered
+
+        let closed = Platform.Box(false)
+        let closing = Task { @MainActor in
+            await stack.close()
+            closed.value = true
+        }
+        for _ in 0 ..< 500 where await !stack.outbox.stopped {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await stack.outbox.stopped, "close reached the outbox")
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(closed.value == false, "close waits for the send in flight")
+        #expect(await stack.personFlags.youreInSeen() == nil, "the flags closed before the outbox")
+        #expect(await stack.firstRun.answer(.careMost, text: "my sister.", given: .typed) == .failedKept(.signedOut), "the first run stopped before the outbox")
+        #expect(stack.journalData.stopped, "the journal's data stopped before the outbox")
+        #expect(await stack.repository.closed, "the repository closed before the outbox")
+        #expect(stack.playback.item?.id == "b1", "the player is unloaded only after the outbox has stopped")
+        #expect(await stack.mediaSource.erased == false, "the media source is erased only after the outbox has stopped")
+
+        sender.release()
+        await closing.value
+
+        #expect(closed.value)
+        #expect(stack.playback.item == nil && stack.playback.state == .idle, "the player is unloaded, not just dropped")
+        #expect(await stack.mediaSource.erased, "the media source is erased last: nothing is stored after it")
+        #expect(await stack.outbox.stopped)
+    }
+
+    @Test("(c) after close, a late journal load or first-run answer lands nothing in the store")
+    func lateWritesLandNothing() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+        try await Self.settle { stack.firstRun.isLoaded }
+
+        await stack.close()
+        await stack.journalData.load()
+        await stack.journalData.refresh()
+        let answer = await stack.firstRun.answer(.namePlace, text: "sam, in london.", given: .typed)
+        await stack.firstRun.finishQuestions()
+
+        #expect(answer == .failedKept(.signedOut))
+        #expect(stack.firstRun.completeQueued == false)
+        if case .loading = stack.journalData.today {} else {
+            Issue.record("a load after close fetched something: \(stack.journalData.today)")
+        }
+        #expect(try await database.writer.read { try Store.CachedDocument.fetchCount($0) } == 0, "nothing cached after close")
+        #expect(try await database.writer.read { try Store.FirstRunAnswerRow.fetchCount($0) } == 0, "no answer kept after close")
+        #expect(try await database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0, "nothing queued after close")
+    }
+
+    /// An environment whose person's outbox sends through `sender`, with their store open and one entry held in
+    /// flight: the stack's close has to wait for it, so the test can look at the environment meanwhile.
+    private static func openWithHeldSend(
+        _ sender: HeldSender
+    ) async throws -> (Platform.AppEnvironment, Platform.PersonStack) {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let environment = Platform.AppEnvironment.preview(openDatabase: { _ in database }, outboxSender: sender)
+        #expect(environment.person == nil)
+        await environment.sessionDidChange(to: "user-a").value
+        let person = try #require(environment.person)
+        try await person.outbox.enqueueEntry(#require(Store.EntryDraft(kind: .typed, text: "private words", createdAt: Date())))
+        try await Self.settle { sender.held > 0 } // the outbox is sending; the server has not answered
+        return (environment, person)
+    }
+
+    @Test("(d) the environment forwards the person's objects while signed in and drops them the moment the session ends, before the stack's close has finished")
+    func environmentDropsThePersonBeforeTheCloseFinishes() async throws {
+        let sender = HeldSender()
+        let (environment, person) = try await Self.openWithHeldSend(sender)
+        #expect(environment.outbox === person.outbox)
+        #expect(environment.journalData === person.journalData)
+        #expect(environment.mediaSource === person.mediaSource)
+        #expect(environment.playback === person.playback)
+        #expect(environment.personFlags === person.personFlags)
+        #expect(environment.firstRun === person.firstRun)
+
+        let closed = Platform.Box(false)
+        let closing = environment.sessionWillChange()
+        let watching = Task { @MainActor in
+            await closing.value
+            closed.value = true
+        }
+        try await Self.settle { environment.person == nil }
+
+        #expect(closed.value == false, "the close still waits for the send in flight")
+        #expect(sender.held > 0, "the send in flight is still held")
+        #expect(environment.outbox == nil, "nothing of the last person is reachable while their stack closes")
+        #expect(environment.journalData == nil)
+        #expect(environment.mediaSource == nil)
+        #expect(environment.playback == nil)
+        #expect(environment.personFlags == nil)
+        #expect(environment.firstRun == nil)
+
+        sender.release()
+        await watching.value
+
+        #expect(closed.value)
+        #expect(environment.person == nil)
+        #expect(await person.outbox.stopped, "the close finished once the send was answered")
+    }
+
+    @Test("(e) the player is unloaded before the person is dropped: nothing of theirs sounds while the close waits for the outbox")
+    func playerIsSilencedBeforeTheDrop() async throws {
+        let sender = HeldSender()
+        let (environment, person) = try await Self.openWithHeldSend(sender)
+        await person.playback.load(Flows.PlaybackItem(id: "b1", kind: .brief, title: "today's brief", parts: [], durationSeconds: 60))
+        #expect(person.playback.item?.id == "b1")
+
+        let closed = Platform.Box(false)
+        let closing = environment.sessionWillChange()
+        let watching = Task { @MainActor in
+            await closing.value
+            closed.value = true
+        }
+        try await Self.settle { environment.person == nil }
+
+        #expect(closed.value == false, "the close still waits for the send in flight")
+        #expect(
+            person.playback.item == nil && person.playback.state == .idle,
+            "the player is unloaded before the drop, not after the outbox: the mini players can't reach it to pause it"
+        )
+
+        sender.release()
+        await watching.value
+        #expect(closed.value)
+    }
+}

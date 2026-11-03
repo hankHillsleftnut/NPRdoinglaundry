@@ -26,6 +26,8 @@ export type AgentRoutes = Record<string, (body: unknown, url: URL) => AgentReply
 
 export interface Harness {
   url: string;
+  /** The Express app itself, for tests that read its mounts (the door list). */
+  app: ReturnType<typeof createApp>;
   /** Adds the user if needed and returns an access token for them, issued at the harness clock (valid 30 days). */
   asUser(id: string): string;
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{
@@ -73,6 +75,8 @@ export async function startHarness(opts: {
   access?: AppDeps['access']; invites?: AppDeps['invites']; entries?: AppDeps['entries'];
   startIngest?: AppDeps['startIngest'];
   versions?: AppDeps['versions'];
+  build?: AppDeps['build'];
+  brain?: AppDeps['brain'];
   keepAppleToken?: AppDeps['keepAppleToken'];
   account?: AppDeps['account'];
   podcasts?: AppDeps['podcasts'];
@@ -124,6 +128,8 @@ export async function startHarness(opts: {
     entries: opts.entries ?? notConfigured('entries'),
     ...(opts.startIngest ? { startIngest: opts.startIngest } : {}),
     ...(opts.versions ? { versions: opts.versions } : {}),
+    ...(opts.build ? { build: opts.build } : {}),
+    ...(opts.brain ? { brain: opts.brain } : {}),
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
@@ -134,6 +140,7 @@ export async function startHarness(opts: {
 
   return {
     url,
+    app,
     asUser(id) {
       if (!users.has(id)) users.set(id, { id, appleUserId: `apple-${id}` });
       const user = users.get(id)!;

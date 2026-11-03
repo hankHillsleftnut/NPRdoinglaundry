@@ -15,7 +15,7 @@ import { doorSuite } from './support/door-suite.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { userLookupWith, type UserRowsClient } from '../src/middleware/auth.js';
 import { supabaseOnboardingStore, type OnboardingStore } from '../src/onboarding/store.js';
-import { PROFILE_BUDGET_UNITS, QUESTION_LINES, answerFingerprint, composeProfile, profileKey } from '../src/onboarding/profile.js';
+import { PROFILE_BUDGET_UNITS, QUESTION_KEYS, QUESTION_LINES, answerFingerprint, composeProfile, profileKey } from '../src/onboarding/profile.js';
 import { requestHash } from '../src/services/content-insert.js';
 import { deriveDedupKey } from '../src/services/dedup-key.js';
 
@@ -116,7 +116,7 @@ const block = (key: keyof typeof QUESTION_LINES, text: string) => `${QUESTION_LI
 const code = (body: unknown) => (body as { error?: { code?: string } }).error?.code;
 const data = (body: unknown) => (body as { data: { answer: { id: string; text: string; createdAt: string } } }).data;
 
-test('a new answer: 201 with the answer; one answer row (completed, own words, never ingested), one profile row handed to ingest', async () => {
+test('a new answer: 201 with the answer; one answer row (completed, own words), one profile row (pending); nothing ingested yet', async () => {
   const h = await harness();
   try {
     const u = await person();
@@ -134,7 +134,7 @@ test('a new answer: 201 with the answer; one answer row (completed, own words, n
     assert.equal(r.profiles[0]!.content, block('name.place', 'sam, in london.'));
     assert.equal(r.profiles[0]!.processing_status, 'pending');
     assert.equal(r.profiles[0]!.authorship, 'self');
-    assert.deepEqual(ingested.slice(before), [r.profiles[0]!.id], 'only the profile goes to the brain');
+    assert.deepEqual(ingested.slice(before), [], 'nothing goes to the brain until complete');
   } finally {
     await h.close();
   }
@@ -233,12 +233,23 @@ test('validation: skipped carries no words, words need a given, the key and give
   }
 });
 
-test('createdAt: older than 30 days is refused; more than 5 minutes ahead is stored as now', async () => {
+test('createdAt: older than 90 days is refused; up to 90 days is stored as given; more than 5 minutes ahead is stored as now', async () => {
   const h = await harness();
   try {
     const u = await person();
-    const old = await answer(h, u, { createdAt: new Date(T0 - 31 * 24 * 3_600_000).toISOString() });
+    const day = 24 * 3_600_000;
+    // A phone that held an answer for a month (an outbox wait, an invite wait) is not refused for good.
+    const thirtyOne = new Date(T0 - 31 * day).toISOString();
+    const late = await answer(h, u, { createdAt: thirtyOne });
+    assert.equal(late.status, 201);
+    assert.equal(data(late.body).answer.createdAt, thirtyOne, 'kept as given, not clamped');
+    const eightyNine = new Date(T0 - 89 * day).toISOString();
+    const older = await answer(h, u, { createdAt: eightyNine });
+    assert.equal(older.status, 201);
+    assert.equal(data(older.body).answer.createdAt, eightyNine);
+    const old = await answer(h, u, { createdAt: new Date(T0 - 91 * day).toISOString() });
     assert.equal(old.status, 400);
+    assert.equal(code(old.body), 'invalid_request');
     const ahead = await answer(h, u, { createdAt: new Date(T0 + 60 * 60_000).toISOString() });
     assert.equal(ahead.status, 201);
     assert.equal(data(ahead.body).answer.createdAt, new Date(T0).toISOString());
@@ -262,6 +273,21 @@ test('the profile is the latest answer per key, in the questions\' order, each a
     assert.equal((await answer(h, u, { questionKey: 'people', text: 'alex.', createdAt: '2026-10-21T13:11:00.000Z' })).status, 201);
     assert.equal((await answer(h, u, { questionKey: 'people', text: 'my sister.', createdAt: '2026-10-21T13:12:00.000Z' })).status, 201);
     assert.equal(await newestProfile(u), [block('name.place', 'sam, in london.'), block('people', 'my sister.')].join('\n\n'));
+  } finally {
+    await h.close();
+  }
+});
+
+test('BE.struggle: a struggle answer is 201 and sits in the profile between on.your.mind and working.on', async () => {
+  const h = await harness();
+  try {
+    const u = await person();
+    assert.equal((await answer(h, u, { questionKey: 'working.on', text: 'the app.', createdAt: '2026-10-21T13:06:00.000Z' })).status, 201);
+    assert.equal((await answer(h, u, { questionKey: 'on.your.mind', text: 'money.', createdAt: '2026-10-21T13:04:00.000Z' })).status, 201);
+    const r = await answer(h, u, { questionKey: 'struggle', text: 'sleep.', createdAt: '2026-10-21T13:05:00.000Z' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await rows(u)).answers.filter((x) => (x.metadata as { questionKey?: string }).questionKey === 'struggle').length, 1);
+    assert.equal(await newestProfile(u), [block('on.your.mind', 'money.'), block('struggle', 'sleep.'), block('working.on', 'the app.')].join('\n\n'));
   } finally {
     await h.close();
   }
@@ -311,18 +337,83 @@ test('two compositions landing out of order: the one that saw more answers is th
   const at = '2026-10-21T13:00:00.000Z';
   const a = await onboarding.saveAnswer({ userId: u, clientEntryId: newId(), questionKey: 'name.place', given: 'typed', text: 'answer a', createdAtIso: at, appVersion: null });
   const onlyA = composeProfile(await onboarding.latestAnswers(u));
+  // B arrives strictly later (stamps are millisecond ISO): two arrivals in one millisecond tie, and a tie keeps both pending.
+  await new Promise((resolve) => setTimeout(resolve, 5));
   const b = await onboarding.saveAnswer({ userId: u, clientEntryId: newId(), questionKey: 'care.most', given: 'typed', text: 'answer b', createdAtIso: at, appVersion: null });
   assert.equal(a.outcome, 'created');
   assert.equal(b.outcome, 'created');
   const both = composeProfile(await onboarding.latestAnswers(u));
   const save = (p: typeof both) => onboarding.saveProfile({
-    userId: u, text: p.text, key: profileKey(p.answerIds, p.text), answers: p.answerIds.length, createdAtIso: p.newestArrival!, nowIso: new Date(T0).toISOString(),
+    userId: u, text: p.text, key: profileKey(p.seenIds, p.text), answers: p.answerIds.length, createdAtIso: p.newestArrival!, nowIso: new Date(T0).toISOString(),
   });
   // B's request writes first; A's partial profile lands last.
   await save(both);
   await save(onlyA);
-  assert.equal((await rows(u)).profiles.length, 2);
+  const r = await rows(u);
+  assert.equal(r.profiles.length, 2);
   assert.equal(await newestProfile(u), both.text);
+  assert.deepEqual(r.profiles.map((p) => [p.content === both.text, p.processing_status]), [[false, 'completed'], [true, 'pending']],
+    'the older composition is marked completed even though it landed last: only the newest stays pending');
+});
+
+for (const skip of [1, 0]) test(`two answers, then answer ${skip + 1} skipped: only the profile without the skipped words stays pending, and complete hands it over`, async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    const keys = QUESTION_KEYS.slice(0, 2);
+    for (const [i, questionKey] of keys.entries()) {
+      assert.equal((await answer(h, u, { questionKey, text: `answer ${i}`, createdAt: new Date(T0 - (2 - i) * 60_000).toISOString() })).status, 201);
+    }
+    assert.equal((await answer(h, u, { questionKey: keys[skip]!, text: '', given: 'skipped', createdAt: new Date(T0).toISOString() })).status, 201);
+    const kept = block(keys[1 - skip]!, `answer ${1 - skip}`);
+    let r = await rows(u);
+    const pending = r.profiles.filter((p) => p.processing_status === 'pending');
+    assert.deepEqual(pending.map((p) => p.content), [kept], 'the row still carrying the skipped words is not left pending');
+    assert.equal(await newestProfile(u), kept, 'the newest profile is the one without the skipped words');
+
+    const res = await h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    assert.equal(res.status, 200);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(ingested.slice(before), [pending[0]!.id]);
+    r = await rows(u);
+    assert.deepEqual(r.profiles.filter((p) => p.processing_status === 'pending').map((p) => p.id), [pending[0]!.id]);
+  } finally {
+    await h.close();
+  }
+});
+
+test('words then every answer skipped: the earlier profile is retired, complete starts no ingest', async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    const keys = QUESTION_KEYS.slice(0, 2);
+    for (const [i, questionKey] of keys.entries()) {
+      assert.equal((await answer(h, u, { questionKey, text: `answer ${i}`, createdAt: new Date(T0 - (2 - i) * 60_000).toISOString() })).status, 201);
+    }
+    let r = await rows(u);
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), ['completed', 'pending']);
+    for (const questionKey of keys) {
+      assert.equal((await answer(h, u, { questionKey, text: '', given: 'skipped', createdAt: new Date(T0).toISOString() })).status, 201);
+    }
+    r = await rows(u);
+    // Skipping the first question re-composed a profile of the second answer alone (row 3); skipping the second left no words: no row 4.
+    assert.equal(r.profiles.length, 3, 'no words, no new profile row');
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), ['completed', 'completed', 'completed'],
+      'the profile from the earlier words is retired: the brain must not wait on words the person took back');
+
+    const res = await h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    r = await rows(u);
+    assert.equal(r.answers.length, 4);
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), ['completed', 'completed', 'completed']);
+    assert.deepEqual(ingested.slice(before), [], 'nothing to hand over');
+  } finally {
+    await h.close();
+  }
 });
 
 test('a profile that failed to store is made on the retry, once', async () => {
@@ -371,6 +462,104 @@ test('no log line holds the words or a question\'s line', async () => {
       assert.ok(!line.includes(QUESTION_LINES['keep.meaning']), 'no question line');
       assert.ok(!line.includes('keep.meaning'), 'not even the key');
     }
+  } finally {
+    await h.close();
+  }
+});
+
+test('nine answers start no ingest; complete starts one, of the newest profile row; a second complete starts none', async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    const keys = QUESTION_KEYS.slice(0, 9);
+    for (const [i, questionKey] of keys.entries()) {
+      const res = await answer(h, u, { questionKey, text: `answer ${i}`, createdAt: new Date(T0 - (9 - i) * 60_000).toISOString() });
+      assert.equal(res.status, 201);
+    }
+    let r = await rows(u);
+    assert.equal(r.answers.length, 9, 'every answer row is stored');
+    assert.equal(r.profiles.length, 9, 'the profile is re-composed per answer, so it is current when complete arrives');
+    assert.deepEqual(ingested.slice(before), [], 'answering starts no ingest');
+    assert.deepEqual(r.profiles.map((p) => p.processing_status), [...Array<string>(8).fill('completed'), 'pending'],
+      'only the newest profile row is pending: the brain counts a pending row as unread and would wait on the older ones');
+
+    const send = () => h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    const first = await send();
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    r = await rows(u);
+    assert.equal(r.profiles.length, 9, 'complete stores no new profile row: the newest is already composed');
+    const newest = (await db.query<{ id: string }>(
+      `SELECT id FROM raw_content WHERE user_id = $1 AND content_type = 'onboarding_profile' ORDER BY created_at DESC LIMIT 1`, [u],
+    )).rows[0]!.id;
+    assert.deepEqual(ingested.slice(before), [newest], 'complete starts exactly one ingest, of the newest profile row');
+    assert.equal(await newestProfile(u), keys.map((k, i) => block(k, `answer ${i}`)).join('\n\n'));
+    assert.deepEqual(r.profiles.filter((p) => p.processing_status === 'pending').map((p) => p.id), [newest],
+      'after complete, the one row handed off is the only pending profile row');
+
+    const again = await send();
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.body, first.body);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(ingested.slice(before), [newest], 'a second complete starts none');
+    assert.equal((await rows(u)).profiles.length, 9);
+  } finally {
+    await h.close();
+  }
+});
+
+test('the profile is stored before approved -> member: a failed store leaves the person approved, and the retry hands the profile over', async () => {
+  let failStores = false;
+  const flaky: OnboardingStore = {
+    ...onboarding,
+    saveProfile: (input) => (failStores ? Promise.reject(new Error('profile store down')) : onboarding.saveProfile(input)),
+  };
+  const h = await harness(flaky);
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    assert.equal((await answer(h, u, { questionKey: 'name.place', text: 'sam, in london.' })).status, 201);
+    const send = () => h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+
+    failStores = true;
+    const first = await send();
+    assert.equal(first.status, 500);
+    await new Promise((resolve) => setImmediate(resolve));
+    const access = (await db.query<{ access: string }>('SELECT access FROM users WHERE id = $1', [u])).rows[0]!.access;
+    assert.equal(access, 'approved', 'nothing moved: the flip comes after the profile is stored');
+    assert.deepEqual(ingested.slice(before), [], 'nothing handed over');
+
+    failStores = false;
+    const retry = await send();
+    assert.equal(retry.status, 200);
+    assert.deepEqual(retry.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    const r = await rows(u);
+    assert.equal(r.profiles.length, 1);
+    assert.deepEqual(ingested.slice(before), [r.profiles[0]!.id], 'the retry is the call that moved them, and it hands the profile over');
+  } finally {
+    await h.close();
+  }
+});
+
+test('complete with nothing but skipped answers starts none', async () => {
+  const h = await harness();
+  try {
+    const u = await person('approved');
+    const before = ingested.length;
+    for (const questionKey of QUESTION_KEYS.slice(0, 3)) {
+      assert.equal((await answer(h, u, { questionKey, text: '', given: 'skipped' })).status, 201);
+    }
+    const res = await h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(u)}` });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { success: true, data: { access: { state: 'member' } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    const r = await rows(u);
+    assert.equal(r.answers.length, 3);
+    assert.equal(r.profiles.length, 0, 'no profile text, no profile row');
+    assert.deepEqual(ingested.slice(before), []);
   } finally {
     await h.close();
   }

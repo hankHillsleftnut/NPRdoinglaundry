@@ -37,6 +37,7 @@ const onboardingNotConfigured: OnboardingDoorDeps = {
     saveAnswer: () => Promise.reject(new Error('onboarding is not configured')),
     latestAnswers: () => Promise.reject(new Error('onboarding is not configured')),
     saveProfile: () => Promise.reject(new Error('onboarding is not configured')),
+    retireProfiles: () => Promise.reject(new Error('onboarding is not configured')),
     complete: () => Promise.reject(new Error('onboarding is not configured')),
   },
   startIngest: () => undefined,

@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import type { SignedLink } from '../briefs/map.js';
 import { EpisodeSummaryOut, episodeSummary } from './map.js';
-import { scriptLines } from './split.js';
-import type { EpisodeDetailRow } from './store.js';
+import { scriptLineSpans, type LineSpan } from './split.js';
+import type { EpisodeDetailRow, Timings } from './store.js';
 
 /**
  * One episode as contract 03 §3 shows it, legacy shape (BE3.x.ep): the
- * summary, the script as lines (paragraphs then sentences, no times, no
- * chapters, register `craft`), no chapters, claims or "made from" until the
+ * summary, the script as lines (paragraphs then sentences, register `craft`,
+ * a start time each when the brain stored word timings, BE.episode-times),
+ * no chapters, claims or "made from" until the
  * brain stores sections (BE3.0a, BE3.x.ep2), and the private audio link when
  * there is one. Pure: the door passes the row and the link in.
  */
@@ -62,9 +63,44 @@ export const EpisodeByIdOut = z.object({ episode: EpisodeOut }).strict();
 export type Episode = z.infer<typeof EpisodeOut>;
 export type Line = z.infer<typeof LineOut>;
 
-/** The contract's legacy `lines`: every sentence of the script, in order, outside any chapter. */
-export function legacyLines(script: string): Line[] {
-  return scriptLines(script).map((text, index) => ({ index, text, chapterIndex: -1, register: 'craft' as const }));
+/**
+ * Each line's start: the first stored word at or after the line's offset and
+ * before the next line's, rounded to two decimals. All or nothing: a line
+ * without a word, or starts that go backwards, and no line gets a time (a
+ * half-lit player is worse than an unlit one). `timings.words` may come in
+ * any order; the offsets index the same `script` the brain timed.
+ */
+function lineStarts(lines: readonly LineSpan[], timings: Timings): number[] | null {
+  const words = [...timings.words].sort((a, b) => a[0] - b[0]);
+  const starts: number[] = [];
+  let w = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const at = lines[i]!.at;
+    const before = i + 1 < lines.length ? lines[i + 1]!.at : Infinity;
+    while (w < words.length && words[w]![0] < at) w++;
+    if (w >= words.length || words[w]![0] >= before) return null;
+    const seconds = words[w]![1];
+    if (starts.length > 0 && seconds < starts[starts.length - 1]!) return null;
+    starts.push(seconds);
+  }
+  return starts.map((s) => Math.round(s * 100) / 100);
+}
+
+/**
+ * The contract's legacy `lines`: every sentence of the script, in order,
+ * outside any chapter; with `startSeconds` when the brain stored timings
+ * that place every line (else exactly as without timings).
+ */
+export function legacyLines(script: string, timings: Timings | null = null): Line[] {
+  const spans = scriptLineSpans(script);
+  const starts = timings && spans.length > 0 ? lineStarts(spans, timings) : null;
+  return spans.map(({ text }, index) => ({
+    index,
+    text,
+    chapterIndex: -1,
+    ...(starts ? { startSeconds: starts[index]! } : {}),
+    register: 'craft' as const,
+  }));
 }
 
 /**
@@ -75,7 +111,7 @@ export function legacyLines(script: string): Line[] {
  */
 export function episodeResponse(row: EpisodeDetailRow, link: SignedLink | null): { episode: Episode; unknown: boolean } {
   const { summary, unknown } = episodeSummary(row);
-  const lines = legacyLines(row.script);
+  const lines = legacyLines(row.script, row.timings);
   return {
     episode: {
       ...summary,

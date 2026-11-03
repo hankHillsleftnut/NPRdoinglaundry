@@ -14,7 +14,14 @@ export function pgliteQuery(db: PGlite): BriefDbClient {
     if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw new Error(`pglite-query: bad identifier ${s}`);
     return `"${s}"`;
   };
-  const columns = (cols: string) => cols.split(',').map((c) => ident(c.trim())).join(', ');
+  // A PostgREST column: `col`, `col->key` (one jsonb key) or `alias:col->key`, rendered as the SQL PostgREST would run.
+  const column = (c: string) => {
+    const m = /^(?:([a-z_][a-z0-9_]*):)?([a-z_][a-z0-9_]*)(?:->([a-z_][a-z0-9_]*))?$/.exec(c.trim());
+    if (!m) throw new Error(`pglite-query: bad column ${c}`);
+    const [, alias, col, key] = m;
+    return `${ident(col!)}${key ? `->'${key}'` : ''}${alias ? ` AS ${ident(alias)}` : ''}`;
+  };
+  const columns = (cols: string) => cols.split(',').map(column).join(', ');
   const asResult = async (sql: string, params: unknown[], single: boolean): Promise<BriefQueryResult> => {
     try {
       const { rows } = await db.query<Record<string, unknown>>(sql, params);

@@ -99,7 +99,7 @@ type Line = {
   index: number;
   text: string;                       // one spoken sentence, exactly as voiced
   chapterIndex: number;               // -1 when there are no chapters
-  startSeconds?: number;              // present when timing is "measured"; absent → the app follows by chapter only, or not at all
+  startSeconds?: number;              // present when the brain stored word timings for the script (any `timing`, BE.episode-times) or timing is "measured"; absent → the app follows by chapter only, or not at all
   register: "stated" | "asked" | "craft";   // craft = a sentence that makes no claim about the person (writer's "craft" id)
   claimId?: string;                   // the claim this sentence belongs to (absent on craft)
 };
@@ -115,6 +115,7 @@ type FeedbackVerdict = "more" | "less";
 ```
 - **Mapping from the agent** (BE3.0a stores `podcast_episodes.sections`): each written section → its kept sentences become `lines` in spoken order; a section's plan item → one `ClaimSummary` (craft sections make none); consecutive sections that belong to one chapter (BE3.0a) share `chapterIndex`. The `why:<id>` and `hypothesis:<id>` sections are `register: "asked"`; a hypothesis carries `guessId`.
 - **Legacy episodes** (`outline.planner` absent, or v2 episodes made before BE3.0a): `lines` = the script split on blank lines then sentences, `register: "craft"`, no `claimId`, `chapters: []`, `claims: []`, `timing: "estimated"`. The app plays them and shows the words; no chapter ticks, no PC-3.
+- **Line times (BE.episode-times):** legacy and v2 episodes carry `startSeconds` on every line when the brain stored word timings for the script (BR.timings, `metadata.timings`), rounded to two decimals; `timing` stays `"estimated"` until BE3.0b. All or nothing: when any line cannot be placed, no line has it (fixture `episode.timed.json`).
 - **Timing:** `timing: "measured"` only when BE3.0b measured each chapter's audio. Line times inside a chapter are spread by character count between the chapter's measured start and end (BE3.0c); the app treats them as approximate (it follows lines, never shows per-line times).
 - **Audio** is absent when `hasAudio` is false. `expiresAt` is 1 hour after the response. The app re-fetches the episode to renew a link (§8).
 - `madeFrom` counts the distinct sources behind the episode's claims, grouped by kind, kinds with zero omitted, most first; the app shows at most three kinds.
@@ -244,4 +245,4 @@ Full options and what changes under each are in `../flows/podcasts/README.md` §
 
 ## 13. Fixtures
 
-`fixtures/03/`: `podcasts.library.json`, `podcasts.library.empty.json`, `podcasts.library.making.json`, `podcasts.library.quiet.json`, `podcasts.library.page2.json`, `episode.v2.json`, `episode.legacy.json`, `episode.noaudio.json`, `claim.stated.json`, `claim.asked.hypothesis.json`, `claim.asked.why.json`, `feedback.request.json`, `feedback.response.json`, `brief.byid.json`, `job.running.json`, `job.made.json`, `job.quiet.json`, `push.episode-ready.json`, and `error.*.json` for `invalid_request`, `unauthenticated`, `invite_required`, `not_found`, `idempotency_mismatch`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal`. Content is invented (sam, priya; plain made-up lines), never anyone's data.
+`fixtures/03/`: `podcasts.library.json`, `podcasts.library.empty.json`, `podcasts.library.making.json`, `podcasts.library.quiet.json`, `podcasts.library.page2.json`, `episode.v2.json`, `episode.legacy.json`, `episode.noaudio.json`, `episode.timed.json`, `claim.stated.json`, `claim.asked.hypothesis.json`, `claim.asked.why.json`, `feedback.request.json`, `feedback.response.json`, `brief.byid.json`, `job.running.json`, `job.made.json`, `job.quiet.json`, `push.episode-ready.json`, and `error.*.json` for `invalid_request`, `unauthenticated`, `invite_required`, `not_found`, `idempotency_mismatch`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal`. Content is invented (sam, priya; plain made-up lines), never anyone's data.

@@ -97,7 +97,7 @@ extension Platform.Media {
             return size > 0
         }
 
-        private var erased = false
+        private(set) var erased = false
 
         /// Sign-out: every file goes, and nothing is stored after it (a download still running lands nowhere).
         func erase() {
