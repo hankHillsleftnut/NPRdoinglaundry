@@ -82,18 +82,17 @@ export const buildMatrix = (changedFiles, cfg, cap = CAP) => {
   // the snapshot configuration itself (states.json, the UI test's inputs) changes what is shot: re-shoot the smoke set
   if (changedFiles.some((f) => f.startsWith('scripts/snapshots/'))) smoke = true;
   if (cfg.smoke) smoke = true;
-  const ordered = [];
-  for (const s of screens) if (touchedGroups.has(s.group)) ordered.push(s.id);
+  const touched = [];
+  for (const s of screens) if (touchedGroups.has(s.group)) touched.push(s.id);
+  // the cap bounds the touched screens only (the exceptional case of many touched folders); the smoke set
+  // (one screen per group, 15 today) is the floor, added whole after the cap so touched screens never crowd it out
+  const selected = touched.slice(0, cap);
+  const cut = touched.slice(cap);
+  if (cut.length) reasons.push(`${touched.length} touched screens cut to ${cap} (touched files first)`);
   if (smoke) {
     reasons.push('shared code touched: smoke set (first screen of each group)');
-    for (const id of smokeSet(screens)) if (!ordered.includes(id)) ordered.push(id);
+    for (const id of smokeSet(screens)) if (!selected.includes(id)) selected.push(id);
   }
-  // the smoke set (one screen per group, 15 today) is the floor, never cut: the cap bounds the exceptional case
-  // of many touched folders, not the baseline every shared-code PR and main push relies on
-  const limit = smoke ? Math.max(cap, smokeSet(screens).length) : cap;
-  const selected = ordered.slice(0, limit);
-  const cut = ordered.slice(limit);
-  if (cut.length) reasons.push(`${ordered.length} screens cut to ${limit} (touched files first)`);
   const cases = [];
   const missing = {};
   const uncategorised = {};

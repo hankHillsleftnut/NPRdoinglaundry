@@ -76,6 +76,24 @@ test('20 touched screens are cut to 12, touched files first, and the cut is name
   assert.equal(n.screens[0], 'B-1');
 });
 
+test('a smoke run touching more than CAP non-smoke screens still includes every smoke screen', () => {
+  // 20 groups of two screens, every group touched: 40 touched screens are cut to CAP (first 6 groups, both screens),
+  // then the whole smoke set (the 20 first screens) is added after them; the touched screens never crowd it out
+  const screens = Array.from({ length: 20 }, (_, i) => [
+    { id: `F-${i}`, group: `g${i}`, states: ['full'] },
+    { id: `T-${i}`, group: `g${i}`, states: ['full'] },
+  ]).flat();
+  const folders = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`Features/Fg${i}`, [`g${i}`]]));
+  const cfg = { screens, folders, states: fake.states, smoke: true };
+  const changed = Array.from({ length: 20 }, (_, i) => `Retrospect/Retrospect/Features/Fg${i}/Page.swift`);
+  const m = buildMatrix(changed, cfg);
+  for (const id of smokeSet(screens)) assert.ok(m.screens.includes(id), `${id} (smoke) was cut`);
+  assert.deepEqual(m.screens.slice(0, CAP), screens.slice(0, CAP).map((s) => s.id));
+  assert.equal(m.screens.length, CAP + 20 - CAP / 2);
+  assert.equal(m.cut.length, 40 - CAP);
+  assert.ok(m.reason.includes('smoke'));
+});
+
 test('each screen is shot in every canonical state it has; the ones it lacks are "missing"', () => {
   const m = buildMatrix(['Retrospect/Retrospect/Features/Alpha/x.swift'], fake);
   const a1 = m.cases.filter((c) => c.screen === 'A-1' && c.appearance === 'light').map((c) => c.state).sort();
