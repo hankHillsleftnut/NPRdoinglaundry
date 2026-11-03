@@ -90,7 +90,11 @@ test('a smoke run touching more than CAP non-smoke screens still includes every 
   for (const id of smokeSet(screens)) assert.ok(m.screens.includes(id), `${id} (smoke) was cut`);
   assert.deepEqual(m.screens.slice(0, CAP), screens.slice(0, CAP).map((s) => s.id));
   assert.equal(m.screens.length, CAP + 20 - CAP / 2);
-  assert.equal(m.cut.length, 40 - CAP);
+  // the cut is what is really not shot: the T-6..T-19 second screens; F-6..F-19 were past the cap but the smoke
+  // set brings them back, so they are selected, never also cut
+  assert.deepEqual(m.cut, Array.from({ length: 20 - CAP / 2 }, (_, i) => `T-${i + CAP / 2}`));
+  for (const id of m.cut) assert.ok(!m.screens.includes(id), `${id} is both cut and selected`);
+  assert.ok(m.reason.includes('cut'));
   assert.ok(m.reason.includes('smoke'));
 });
 
