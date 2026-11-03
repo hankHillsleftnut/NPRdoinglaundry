@@ -14,10 +14,10 @@ import { V2_ROUTE_TEMPLATES } from '../src/diagnostics/ids.js';
 /**
  * P.split.server acceptance: the `/v2` router is a loop over `doors/groups/`,
  * each group owns exactly the routes it says it does, and the union is the
- * 44 templates the app and the diagnostics fixture already pin. Nothing moves.
+ * 41 templates the app and the diagnostics fixture already pin. Nothing moves.
  */
 
-/** The 44 templates the day before the split (ids.ts @ 94a97e4d), pinned so a group can't lose or invent a route. */
+/** The 44 templates the day before the split (ids.ts @ 94a97e4d) less the three jobs doors CT.03-first moved to a later door (41), pinned so a group can't lose or invent a route. */
 const PINNED_TEMPLATES = [
   '/v2/access',
   '/v2/account',
@@ -44,9 +44,6 @@ const PINNED_TEMPLATES = [
   '/v2/episodes/:id',
   '/v2/episodes/:id/claims/:claimId',
   '/v2/episodes/:id/feedback',
-  '/v2/episodes/jobs',
-  '/v2/episodes/jobs/:id',
-  '/v2/episodes/jobs/first',
   '/v2/goals',
   '/v2/guesses',
   '/v2/guesses/:id',
@@ -118,9 +115,9 @@ test('(b) the whole router is the groups plus its own two doors, in order, and t
   assert.equal((last.handle as { stack?: unknown }).stack, undefined, 'the tail is not a router');
 });
 
-test('(c) the union of every group, the router and planned equals the pinned 45 templates, sorted, no duplicates', () => {
+test('(c) the union of every group, the router and planned equals the pinned 42 templates, sorted, no duplicates', () => {
   const union = allRouteTemplates();
-  assert.equal(union.length, 45);
+  assert.equal(union.length, 42);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
   assert.deepEqual([...V2_ROUTE_TEMPLATES], union, 'ids.ts is the union, nothing hand-kept');
   const everyList = [...ROUTER_ROUTES, ...PLANNED_ROUTES, ...groups.flatMap((g) => [...g.routes])];

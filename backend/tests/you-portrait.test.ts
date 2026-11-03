@@ -352,3 +352,34 @@ test('(j) the cache itself: a ticket older than the user\'s generation makes set
   cache.set(USER, portrait, 0);
   assert.deepEqual(cache.get(USER, 1), portrait, 'no ticket means the ticket of now');
 });
+
+test('(j) pruning an entry never revives a stale ticket: forget, re-cache, prune, then the pre-forget answer lands', () => {
+  const cache = new PortraitCache(60 * 60 * 1000, 2);
+  const p = { builtAt: 'x', sections: [], empty: [] } as unknown as Portrait;
+  const t0 = cache.ticket('A');
+  cache.forget('A');
+  const t1 = cache.ticket('A');
+  cache.set('A', p, 1, t1);
+  cache.set('B', p, 2);
+  cache.set('C', p, 3); // A is pruned
+  cache.set('A', p, 4, t0); // R1's pre-forget answer
+  assert.equal(cache.get('A', 5), undefined);
+  cache.set('A', p, 6, cache.ticket('A')); // a fresh ticket still works
+  assert.ok(cache.get('A', 7));
+});
+
+test('(j) pruning then a second forget: the ticket from before the second forget is still refused', () => {
+  const cache = new PortraitCache(60 * 60 * 1000, 2);
+  const p = { builtAt: 'x', sections: [], empty: [] } as unknown as Portrait;
+  cache.forget('A');
+  const t = cache.ticket('A');
+  cache.set('A', p, 1, t);
+  cache.set('B', p, 2);
+  cache.set('C', p, 3); // A is pruned
+  cache.forget('A');
+  cache.set('A', p, 4, t);
+  assert.equal(cache.get('A', 5), undefined);
+  cache.forget('B'); // another user's forget does not block A
+  cache.set('A', p, 6, cache.ticket('A'));
+  assert.ok(cache.get('A', 7));
+});

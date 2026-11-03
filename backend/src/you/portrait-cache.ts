@@ -16,17 +16,21 @@ import type { Portrait } from './portrait-map.js';
  * A read of the brain takes up to 10 s. A forget that lands while one is in
  * flight must not be undone when that read's (pre-change) answer is cached
  * afterwards: the door takes a per-user `ticket` before the brain call and
- * hands it to `set`, which does nothing when a `forget` has bumped the user's
- * generation since. The generations map only ever holds users who were
- * forgotten (36-byte keys, one number each) and is pruned with the entries.
+ * hands it to `set`, which does nothing unless it still equals the user's
+ * generation. Generations come from one global counter that only goes up:
+ * `forget` gives the user the next number, so a user's generation never
+ * repeats and never goes back to 0. They are never reset or dropped when
+ * entries are pruned (a ticket may still be in flight for a pruned user). The
+ * map holds only users who were forgotten (36-byte keys, one number each).
  */
 export const PORTRAIT_TTL_MS = 60 * 60 * 1000;
 export const PORTRAIT_CACHE_CAP = 500;
 
 export class PortraitCache {
   private readonly entries = new Map<string, { portrait: Portrait; at: number }>();
-  /** Per user: how many times they were forgotten. Absent is 0. */
+  /** Per forgotten user: the global counter value at their last forget. Absent is 0; every forget is above 0. */
   private readonly generations = new Map<string, number>();
+  private globalGen = 0;
 
   constructor(private readonly ttlMs = PORTRAIT_TTL_MS, private readonly cap = PORTRAIT_CACHE_CAP) {}
 
@@ -59,15 +63,14 @@ export class PortraitCache {
     while (this.entries.size > this.cap) {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
+      // Only the entry goes; the generation stays, or a stale ticket would be accepted again.
       this.entries.delete(oldest);
-      // A dropped user's generation is only needed while a read of theirs can be in flight; the next forget starts it again.
-      this.generations.delete(oldest);
     }
   }
 
   forget(userId: string): void {
     this.entries.delete(userId);
-    this.generations.set(userId, this.ticket(userId) + 1);
+    this.generations.set(userId, ++this.globalGen);
   }
 
   get size(): number {
