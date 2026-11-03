@@ -1,10 +1,11 @@
 //
 //  EntriesData.swift
-//  V2.journal (dark): the seam the journal's other pages read, JR-3 all entries (the drawer) and
-//  JR-4 one entry. Built on sample data now (`SampleEntriesData`); the group's wiring PR adapts the
-//  live journal data (`LiveJournalData+Drawer`), whose drawer calls have the same shapes, so the
-//  pages never change when the backend attaches. Dark: only the launcher names these types
-//  (ReleaseRouteTableTests fences `Features/Entries`).
+//  JR.live.drawer: the seam the journal's other pages read, JR-3 all entries (the drawer) and JR-4
+//  one entry. Live code: `LiveEntriesData` (`LiveJournalData+Drawer`) answers it from the person's
+//  real entries, one per person over their `LiveJournalData`; the sample (`SampleEntriesData`, in
+//  `Features/Entries/Sample`) answers it for the launcher and the lab. The pages read only this
+//  protocol, so they never change when the backend attaches. The pages themselves stay dark until
+//  JR.mount.drawer (ReleaseRouteTableTests fences `Features/Entries`).
 //
 import Foundation
 import Observation

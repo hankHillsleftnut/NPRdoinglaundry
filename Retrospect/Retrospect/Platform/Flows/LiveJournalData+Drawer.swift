@@ -4,7 +4,9 @@
 //  a page at a time, searchable, and one entry opened. The phone's own unsent entries come first
 //  on the first page and match a search too; the server's list follows, de-duplicated; offline the
 //  drawer still shows the phone's entries and today's, never an error. Editing and deleting wait
-//  for BE1.5b (after Beta 1): they fail at once and the drawer hides the controls.
+//  for BE1.5b (after Beta 1): they fail at once and the drawer hides the controls. After `stop()`
+//  both reads answer `signedOut`, even a list already on its way. `LiveEntriesData` (at the bottom)
+//  is the `EntriesData` face the drawer and the entry page read over this data (JR.live.drawer).
 //
 import Foundation
 
@@ -13,10 +15,14 @@ extension LiveJournalData {
     static let longestSearch = 100
 
     func entries(cursor: String?, query: String?) async -> Result<Flows.Page<Journal.Entry>, Flows.Failure> {
+        // After sign-out nothing is read: the store is closing, and the next person's drawer must never get this answer.
+        guard !stopped else { return .failure(.signedOut) }
         let search = Self.cleaned(query)
         let phone = cursor == nil ? await phoneEntries(matching: search) : []
         do {
             let listed = try await repository.listEntries(cursor: cursor, search: search)
+            // the person signed out while the list was on its way: it lands nowhere
+            guard !stopped else { return .failure(.signedOut) }
             let server = listed.entries.map { entry in
                 entry.replacingMatches(entry.matches?.filter { Self.valid($0, in: entry.text) })
             }
@@ -32,6 +38,7 @@ extension LiveJournalData {
     }
 
     func entry(id: String) async -> Result<Journal.Entry, Flows.Failure> {
+        guard !stopped else { return .failure(.signedOut) }
         let row = await repository.row(id: id)
         if let row, row.syncState != .sent {
             return .success(Self.entry(from: row))
@@ -121,5 +128,44 @@ extension Flows.Journal.Entry {
         else { return self }
         copy.delivery = delivery
         return copy
+    }
+}
+
+/// The drawer's and the entry page's seam over the live journal, one per person (built over the person's
+/// `LiveJournalData`, which `PersonStack` already holds). A thin face rather than a conformance of
+/// `LiveJournalData` itself: `Flows.JournalData.today` (today's thread) and `EntriesData.today` (the local
+/// day) share a name, as do its `timeZone` closure and the protocol's zone, so one class cannot be both.
+/// Observable, so the drawer redraws when the journal's connection changes.
+@MainActor
+@Observable
+final class LiveEntriesData: EntriesData {
+    @ObservationIgnored private let journal: LiveJournalData
+
+    init(_ journal: LiveJournalData) {
+        self.journal = journal
+    }
+
+    func entries(cursor: String?, query: String?) async -> Result<Flows.Page<Flows.Journal.Entry>, Flows.Failure> {
+        await journal.entries(cursor: cursor, query: query)
+    }
+
+    func entry(id: String) async -> Result<Flows.Journal.Entry, Flows.Failure> {
+        await journal.entry(id: id)
+    }
+
+    func retry(clientEntryId: String) async {
+        await journal.retry(clientEntryId: clientEntryId)
+    }
+
+    var isOffline: Bool {
+        !journal.isOnline
+    }
+
+    var today: String {
+        Store.Outbox.day(of: journal.now(), in: journal.timeZone())
+    }
+
+    var timeZone: TimeZone {
+        journal.timeZone()
     }
 }

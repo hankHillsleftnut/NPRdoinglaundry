@@ -31,8 +31,8 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored let repository: Platform.Repositories.Journal
     @ObservationIgnored private let outbox: Store.Outbox
     @ObservationIgnored private let reachability: any Backend.Reachability
-    @ObservationIgnored private let now: @Sendable () -> Date
-    @ObservationIgnored private let timeZone: @Sendable () -> TimeZone
+    @ObservationIgnored let now: @Sendable () -> Date
+    @ObservationIgnored let timeZone: @Sendable () -> TimeZone
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private var latest: Backend.Endpoints.BriefLatest.Latest?
     @ObservationIgnored private var briefPoll: Task<Void, Never>?
