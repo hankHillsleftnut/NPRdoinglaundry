@@ -4,15 +4,17 @@ import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
 import { requestHash } from '../services/content-insert.js';
 import type { EntryStore, ListCursor, StoredEntry } from './store.js';
+import { mapTook, type AgentTook } from './took.js';
 
 /**
- * The journal's entry doors (BE1.1 and BE1.5, contract 02 §2 and §5):
+ * The journal's entry doors (BE1.1, BE1.5 and BE1.6, contract 02 §2, §5 and §6):
  *   POST /v2/entries        send an entry into your bank, once (Idempotency-Key = clientEntryId)
  *   GET  /v2/entries/today  your entries on today's calendar day where you are, oldest first
  *   GET  /v2/entries        the drawer: everything you sent, newest first, in keyed pages, with search
  *   GET  /v2/entries/:id    one entry of yours; another person's id is not_found
- * None calls the brain while answering: a new row is handed to ingest after
- * the response (startIngest), and if the brain can't be reached the row stays
+ *   GET  /v2/entries/:id/took  what Retro took from a read entry, through the brain
+ * Only took calls the brain while answering. A new row is handed to ingest after
+ * the send response (startIngest), and if the brain can't be reached the row stays
  * pending for its next sweep. Nothing here is open to waitlisted people.
  * Editing and deleting are BE1.5b (after Beta 1: a delete must take everything
  * read from the entry with it, which needs the brain's forget route).
@@ -228,6 +230,23 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
       return r.entry;
     },
     map: (e) => ({ entry: toEntry(e) }),
+  }));
+
+  // Ownership and readiness come from our store before the brain is reached.
+  router.get('/entries/:id/took', door({
+    name: 'entries.took',
+    bucket: 'read',
+    request: EntryId,
+    call: async (ctx, { id }) => {
+      const r = await deps.entries.get({ userId: ctx.userId, id, types: SENT_TYPES, zone: ctx.timeZone });
+      if (r.outcome === 'no_user') throw new DoorError('unauthenticated');
+      if (r.entry === null) throw new DoorError('not_found');
+      if (readingOf(r.entry.processingStatus) !== 'read') return mapTook({ items: [], reading: 'waiting' });
+      const taken = await ctx.agent.get<AgentTook>(`/lineage/${ctx.userId}/entry/${id}`, { timeoutMs: 10_000, retry: 'read' });
+      return mapTook(taken);
+    },
+    map: (r) => r.response,
+    logCounts: (r) => ({ events: r.response.items.length, dropped: r.dropped, nulledFields: r.dropped }),
   }));
 
   // The send. Once per clientEntryId: the key in the header must be the body's
