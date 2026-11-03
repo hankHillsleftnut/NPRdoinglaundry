@@ -173,7 +173,7 @@ function podcastSigner(db: PodcastDbClient): SignAudio {
 export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: SignAudio } = {}): PodcastStore {
   const sign = opts.signAudio ?? podcastSigner(db);
   return {
-    async firstEpisode(userId, nowMs) {
+    async firstEpisode(userId) {
       let user = await db.from('users').select('access').eq('id', userId).maybeSingle();
       // Legacy databases without access treat existing users as members, like null access.
       if (user.error?.code === '42703' || user.error?.code === 'PGRST204') {
@@ -189,21 +189,23 @@ export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: Si
       if ((ready.data as unknown[]).length) return { state: 'none' };
 
       // BR.quiet: kind first_episode_try; quiet models quiet_week and nothing_safe_to_say.
-      // Only the newest three attempts can affect the 24-hour cap. Quiet marks have their own seven-day window.
       const marks = () => db.from('spend_ledger').select('at').eq('user_id', userId).eq('kind', 'first_episode_try');
-      const [quietWeek, nothingSafe, attempts] = await Promise.all([
+      const [quietWeek, nothingSafe] = await Promise.all([
         marks().eq('model', 'quiet_week').order('at', { ascending: false }).limit(1),
         marks().eq('model', 'nothing_safe_to_say').order('at', { ascending: false }).limit(1),
-        marks().order('at', { ascending: false }).limit(3),
       ]);
-      for (const r of [quietWeek, nothingSafe, attempts]) {
+      for (const r of [quietWeek, nothingSafe]) {
         if (r.error) throw new Error(`podcasts first episode failed (${r.error.code ?? 'unknown'})`);
       }
       const times = (data: unknown) => (data as Array<{ at: string | Date }>).map((r) => new Date(r.at).getTime());
-      const dayMs = 24 * 60 * 60 * 1000;
       const newestQuiet = Math.max(...times(quietWeek.data), ...times(nothingSafe.data));
-      if (newestQuiet >= nowMs - 7 * dayMs) return { state: 'quiet' };
-      if (times(attempts.data).filter((at) => at >= nowMs - dayMs).length >= 3) return { state: 'none' };
+      if (Number.isFinite(newestQuiet)) {
+        const arrival = await db.from('raw_content').select('created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(1);
+        if (arrival.error) throw new Error(`podcasts arrival failed (${arrival.error.code ?? 'unknown'})`);
+        const rows = arrival.data as Array<{ created_at: string | Date }>;
+        if (!rows.length || new Date(rows[0]!.created_at).getTime() <= newestQuiet) return { state: 'quiet' };
+      }
+      // Ledger and trace retry counts both leave the state making, so neither needs reading.
       return { state: 'making' };
     },
     async library(userId, before, limit) {

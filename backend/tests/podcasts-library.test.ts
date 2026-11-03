@@ -142,9 +142,22 @@ test('first episode: both quiet models produce a lowercase line without nextAt',
   }
 });
 
-test('first episode: quiet marks expire after seven days and ready episodes override quiet', async () => {
+test('first episode: old quiet marks stay quiet until a later arrival; ready episodes override quiet', async () => {
   const p = await person();
   await mark(p.id, 'quiet_week', 8);
+  assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek');
+  const arrival = async (userId: string, ageDays: number) => db.query(
+    `INSERT INTO raw_content (user_id, content_type, content, created_at, content_date)
+     VALUES ($1, 'text', $2, $3, $4)`,
+    [userId, SECRET, new Date(h.clock.now - ageDays * 86_400_000).toISOString(), '2020-01-01T00:00:00Z'],
+  );
+  const other = await person();
+  await arrival(other.id, 0);
+  await arrival(p.id, 9);
+  assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek', 'earlier and other-person arrivals do not clear quiet');
+  await arrival(p.id, 8);
+  assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek', 'an arrival at the mark stays quiet');
+  await arrival(p.id, 7);
   assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
   await mark(p.id, 'nothing_safe_to_say', 1);
   assert.equal((await library(p.auth)).upcoming?.state, 'quietWeek');
@@ -161,7 +174,7 @@ test('first episode: waitlisted, approved and suspended access have no upcoming 
   }
 });
 
-test('first episode: three attempts in 24 hours stop making; old and unrelated marks do not count', async () => {
+test('first episode: reaching the daily retry cap stays making', async () => {
   const p = await person(), other = await person();
   for (let i = 0; i < 3; i++) await mark(other.id, 'failed');
   await mark(other.id, 'quiet_week');
@@ -172,7 +185,48 @@ test('first episode: three attempts in 24 hours stop making; old and unrelated m
   await mark(p.id, 'failed');
   assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
   await mark(p.id, 'failed');
-  assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+});
+
+test('first episode: legacy 42703 access lookup falls back to an existing member', async () => {
+  const legacyDb = await freshDatabase();
+  try {
+    await createAgentSpendLedger(legacyDb);
+    await legacyDb.query('INSERT INTO users (id, apple_user_id) VALUES ($1, $2)', [USER, 'legacy-test']);
+    await legacyDb.exec('ALTER TABLE users DROP COLUMN access');
+    const client = pgliteQuery(legacyDb);
+    const missing = await client.from('users').select('access').eq('id', USER).maybeSingle();
+    assert.equal(missing.error?.code, '42703');
+    assert.deepEqual(await supabasePodcastStore(client).firstEpisode?.(USER, h.clock.now), { state: 'making' });
+  } finally {
+    await legacyDb.close();
+  }
+});
+
+test('first episode: rejecting stores and ledger failures preserve the page and count the fallback', async () => {
+  const p = await person();
+  const brief = await insertBrief(p.id, { date: '2027-01-01', created: '2027-01-01T08:00:00Z' });
+  const client = pgliteQuery(db);
+  const brokenLedger = supabasePodcastStore({ from: (table) => client.from(table === 'spend_ledger' ? 'missing_spend_ledger' : table) });
+  for (const store of [
+    { ...podcasts, firstEpisode: async () => { throw new Error(SECRET); } },
+    brokenLedger,
+  ]) {
+    const local = await startHarness({ podcasts: store, briefs });
+    try {
+      const res = await local.request('GET', '/v2/podcasts', undefined, { Authorization: `Bearer ${local.asUser(p.id)}` });
+      assert.equal(res.status, 200);
+      const lib = data(res.body);
+      assert.deepEqual(lib.upcoming, { state: 'none' });
+      assert.deepEqual(lib.items.map(idOf), [brief]);
+      const logs = local.logLines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.door === 'podcasts.library');
+      assert.equal(logs.length, 1);
+      assert.equal(logs[0]!.failures, 1);
+      assert.ok(!local.logLines.join('\n').includes(SECRET));
+    } finally {
+      await local.close();
+    }
+  }
 });
 
 test('first episode: page two omits upcoming even without a hero', async () => {
