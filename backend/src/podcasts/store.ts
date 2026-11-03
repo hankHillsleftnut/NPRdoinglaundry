@@ -61,7 +61,11 @@ export interface EpisodeFound {
   audio: SignedLink | null;
 }
 
+export type FirstEpisode = { state: 'making' } | { state: 'quiet' } | { state: 'none' };
+
 export interface PodcastStore {
+  /** First-run state from access, ready episodes and the brain's shared spend marks. Absent means none. */
+  firstEpisode?(userId: string, nowMs: number): Promise<FirstEpisode>;
   /** Ready episodes, newest first by `created_at` then id, strictly after `before` when given; at most `limit`. */
   library(userId: string, before: CreatedBefore | null, limit: number): Promise<EpisodeRow[]>;
   /**
@@ -169,6 +173,39 @@ function podcastSigner(db: PodcastDbClient): SignAudio {
 export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: SignAudio } = {}): PodcastStore {
   const sign = opts.signAudio ?? podcastSigner(db);
   return {
+    async firstEpisode(userId, nowMs) {
+      let user = await db.from('users').select('access').eq('id', userId).maybeSingle();
+      // Legacy databases without access treat existing users as members, like null access.
+      if (user.error?.code === '42703' || user.error?.code === 'PGRST204') {
+        user = await db.from('users').select('id').eq('id', userId).maybeSingle();
+      }
+      if (user.error) throw new Error(`podcasts access failed (${user.error.code ?? 'unknown'})`);
+      if (!user.data) return { state: 'none' };
+      const access = (user.data as Record<string, unknown>).access ?? 'member';
+      if (access !== 'member' && access !== 'staff') return { state: 'none' };
+
+      const ready = await db.from('podcast_episodes').select('id').eq('user_id', userId).eq('status', 'ready').limit(1);
+      if (ready.error) throw new Error(`podcasts ready failed (${ready.error.code ?? 'unknown'})`);
+      if ((ready.data as unknown[]).length) return { state: 'none' };
+
+      // BR.quiet: kind first_episode_try; quiet models quiet_week and nothing_safe_to_say.
+      // Only the newest three attempts can affect the 24-hour cap. Quiet marks have their own seven-day window.
+      const marks = () => db.from('spend_ledger').select('at').eq('user_id', userId).eq('kind', 'first_episode_try');
+      const [quietWeek, nothingSafe, attempts] = await Promise.all([
+        marks().eq('model', 'quiet_week').order('at', { ascending: false }).limit(1),
+        marks().eq('model', 'nothing_safe_to_say').order('at', { ascending: false }).limit(1),
+        marks().order('at', { ascending: false }).limit(3),
+      ]);
+      for (const r of [quietWeek, nothingSafe, attempts]) {
+        if (r.error) throw new Error(`podcasts first episode failed (${r.error.code ?? 'unknown'})`);
+      }
+      const times = (data: unknown) => (data as Array<{ at: string | Date }>).map((r) => new Date(r.at).getTime());
+      const dayMs = 24 * 60 * 60 * 1000;
+      const newestQuiet = Math.max(...times(quietWeek.data), ...times(nothingSafe.data));
+      if (newestQuiet >= nowMs - 7 * dayMs) return { state: 'quiet' };
+      if (times(attempts.data).filter((at) => at >= nowMs - dayMs).length >= 3) return { state: 'none' };
+      return { state: 'making' };
+    },
     async library(userId, before, limit) {
       const base = () => db.from('podcast_episodes').select(EPISODE_COLUMNS).eq('user_id', userId).eq('status', 'ready');
       const rows = await pageBeforeCreated(base, before, limit, 'podcasts library');

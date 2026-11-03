@@ -53,7 +53,8 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
       // The hero is the newest ready episode: the first row of a first page, else asked for.
       const hero = cursor === null ? (episodes[0] ?? null) : ((await deps.podcasts.library(ctx.userId, null, 1))[0] ?? null);
       const { page, nextCursor } = mergePage(episodes.filter((e) => e.id !== hero?.id), briefs, limit);
-      return libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null);
+      const upcoming = cursor === null && hero === null ? await deps.podcasts.firstEpisode?.(ctx.userId, ctx.now) : undefined;
+      return libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null, upcoming);
     },
     map: (r) => r.library,
     logCounts: (r) => ({
