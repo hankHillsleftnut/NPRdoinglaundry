@@ -40,7 +40,8 @@
     "/v2/podcasts",
     "/v2/sources",
     "/v2/sources/:id/connect",
-    "/v2/waitlist"
+    "/v2/waitlist",
+    "/v2/you/portrait"
   ],
   "screens": [
     "sign_in",

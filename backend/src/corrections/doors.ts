@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
 import type { ClaimRef, CorrectionStore } from './store.js';
+import { forgetPortrait } from '../you/portrait-cache.js';
 
 /**
  * "Not right" (BE1.7; contract 02 §6):
@@ -27,6 +28,11 @@ import type { ClaimRef, CorrectionStore } from './store.js';
  * brain once, because only its apply_correction records the rejection that
  * stops the claim coming back; the door never pretends to have done that. The
  * door adds `target` and `echo`, which the brain's confirm route omits.
+ *
+ * Once the brain has applied a correction, the caller's cached portrait
+ * (`GET /v2/you/portrait`, kept for an hour) would still show the retired
+ * claim: both doors drop it (`forgetPortrait`, BE5.know; contract 05 §4), for
+ * the token's user only, never for the claim's owner by id.
  */
 export interface CorrectionDoorDeps {
   store: CorrectionStore;
@@ -151,6 +157,8 @@ export function mountCorrectionDoors(router: Router, door: DoorFactory, deps: Co
       }
       const brain = await ctx.agent.post<BrainCorrection>('/corrections', { userId: ctx.userId, text: req.text }, { timeoutMs: 30_000, retry: 'none' });
       if (typeof brain?.outcome !== 'string') throw new Error('corrections.create: the brain answered without an outcome');
+      // The brain changed what it believes: the next portrait read must ask it again, not serve the hour-old one.
+      if (brain.outcome === 'applied') forgetPortrait(ctx.userId);
       const dropped = brain.outcome === 'confirm' ? brain.candidates.filter((c) => toTarget(c) === null).length : 0;
       return { brain, dropped } satisfies CreateResult;
     },
@@ -179,6 +187,8 @@ export function mountCorrectionDoors(router: Router, door: DoorFactory, deps: Co
         { timeoutMs: 15_000, retry: 'none' },
       );
       if (r?.outcome !== 'applied' || typeof r.retired !== 'number' || !Number.isInteger(r.retired) || r.retired < 0) throw new Error('corrections.confirm: the brain answered without a count');
+      // Applied (a rejection recorded, claims retired): the caller's cached portrait is stale, so the next read asks the brain again.
+      forgetPortrait(ctx.userId);
       return { retired: r.retired, target, repeated: false };
     },
     map: (r): ConfirmOut => ({ outcome: 'applied', retired: r.retired, target: r.target, echo: echoFor(r.target.text, r.retired) }),

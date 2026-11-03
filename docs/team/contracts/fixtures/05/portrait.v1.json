@@ -1,0 +1,109 @@
+{
+  "success": true,
+  "data": {
+    "portrait": {
+      "builtAt": "2026-10-21T08:00:04.200Z",
+      "sections": [
+        {
+          "slot": "goals",
+          "lines": [
+            {
+              "text": "run the half in march",
+              "ref": {
+                "kind": "fact",
+                "id": "00000000-0000-4000-8000-000000000502"
+              },
+              "at": "2026-10-18T07:12:00.000Z",
+              "evidence": [
+                {
+                  "source": {
+                    "kind": "entry",
+                    "id": "00000000-0000-4000-8000-000000000601"
+                  },
+                  "via": "journal",
+                  "date": "2026-10-18",
+                  "excerpt": "signed up for the half in march, twelve weeks out",
+                  "stance": "supports"
+                }
+              ]
+            },
+            {
+              "text": "sleep before midnight",
+              "ref": {
+                "kind": "fact",
+                "id": "00000000-0000-4000-8000-000000000503"
+              },
+              "at": "2026-10-15T22:40:00.000Z",
+              "evidence": [
+                {
+                  "source": {
+                    "kind": "entry",
+                    "id": "00000000-0000-4000-8000-000000000602"
+                  },
+                  "via": "journal",
+                  "date": "2026-10-15",
+                  "excerpt": "in bed by half eleven again, third night running",
+                  "stance": "supports"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "slot": "tensions",
+          "lines": [
+            {
+              "text": "late meetings push the run",
+              "ref": {
+                "kind": "theme",
+                "id": "00000000-0000-4000-8000-000000000201"
+              },
+              "at": "2026-10-20T18:05:00.000Z",
+              "evidence": [
+                {
+                  "source": {
+                    "kind": "entry",
+                    "id": "00000000-0000-4000-8000-000000000603"
+                  },
+                  "via": "calendar",
+                  "date": "2026-10-20",
+                  "excerpt": "planning review 17:30-19:00",
+                  "stance": "supports"
+                },
+                {
+                  "source": {
+                    "kind": "unknown",
+                    "id": "00000000-0000-4000-8000-000000000604"
+                  },
+                  "via": "unknown",
+                  "date": "2026-10-19",
+                  "excerpt": "",
+                  "stance": "supports"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "slot": "selfTalk",
+          "lines": [
+            {
+              "text": "\"i'm better when i plan sundays\"",
+              "ref": {
+                "kind": "fact",
+                "id": "00000000-0000-4000-8000-000000000504"
+              },
+              "evidence": []
+            }
+          ]
+        }
+      ],
+      "empty": [
+        "state",
+        "people",
+        "threads",
+        "changed"
+      ]
+    }
+  }
+}

@@ -9,6 +9,7 @@ import type { AccountDoorDeps } from '../../account/doors.js';
 import type { PodcastDoorDeps } from '../../podcasts/doors.js';
 import type { OnboardingDoorDeps } from '../../onboarding/doors.js';
 import type { CorrectionDoorDeps } from '../../corrections/doors.js';
+import type { YouDoorDeps } from '../../you/doors.js';
 
 /**
  * What the `/v2` router needs from outside (P.split.server: moved here from
@@ -28,6 +29,8 @@ export interface V2RouterDeps {
   onboarding?: OnboardingDoorDeps;
   /** "Not right" (BE1.7). Absent, the doors answer `internal` (and report it): never a silent 404. */
   corrections?: CorrectionDoorDeps;
+  /** The You tab (BE5.know): the portrait needs no store and uses the process's one cache (no override). */
+  you?: YouDoorDeps;
 }
 
 /**

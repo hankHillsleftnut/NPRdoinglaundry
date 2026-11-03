@@ -323,7 +323,6 @@ const NOT_YET_BUILT = [
   '/v2/you/claims/:kind/:id/verdict',
   '/v2/you/map',
   '/v2/you/nodes/:kind/:id',
-  '/v2/you/portrait',
   '/v2/you/questions',
   '/v2/you/questions/:id',
   '/v2/you/search',
