@@ -55,6 +55,9 @@ xcrun simctl status_bar "$UDID" clear || true
 [ -f "$OUT/after/frames.json" ] || echo '{}' > "$OUT/after/frames.json"
 ENFORCE=()
 [ -n "$SMOKE" ] || ENFORCE=(--enforce)
-node "$HERE/compare.mjs" "$OUT/before" "$OUT/after" --out "$OUT" --matrix "$OUT/matrix.json" --frames "$OUT/after/frames.json" ${ENFORCE[@]+"${ENFORCE[@]}"}
+COMPARE_RC=0
+node "$HERE/compare.mjs" "$OUT/before" "$OUT/after" --out "$OUT" --matrix "$OUT/matrix.json" --frames "$OUT/after/frames.json" ${ENFORCE[@]+"${ENFORCE[@]}"} || COMPARE_RC=$?
 [ $RC -eq 0 ] || echo "snapshots: the capture run reported failures (rc=$RC); the stills that were taken are in $OUT/after"
-exit $RC
+[ $COMPARE_RC -eq 0 ] || echo "snapshots: the comparison reported failures (rc=$COMPARE_RC); see $OUT/report.md"
+[ $RC -eq 0 ] || exit $RC
+exit $COMPARE_RC

@@ -119,6 +119,35 @@ test('only matching screen and appearance with loading and canonical content are
   assert.equal(slotJudge(pair(frame, { ...frame, height: 302 }, 'rest'), states).failures.length, 1);
 });
 
+test('per-screen skeleton/content words extend canonical pairs in both appearances', () => {
+  for (const appearance of ['light', 'dark']) {
+    const frames = {
+      [`PI2__printing__${appearance}`]: { 'slot.card': frame },
+      [`PI2__ready__${appearance}`]: { 'slot.card': { ...frame, height: 302 } },
+    };
+    const result = slotJudge(frames, states);
+    assert.equal(result.failures.length, 1);
+    assert.match(result.report, /PI2.*slot.card.*printing vs ready/);
+    assert.match(result.report, /1 loading\/content pair\(s\) judged/);
+  }
+  const mixed = {
+    'PI2__loading__light': { 'slot.card': frame },
+    'PI2__ready__light': { 'slot.card': { ...frame, width: 404 } },
+  };
+  assert.equal(slotJudge(mixed, states).failures.length, 1);
+});
+
+test('unjudged screens with slots are listed without claiming no layout jumps', () => {
+  const unpaired = { 'JR-1__loading__light': pair()['JR-1__loading__light'] };
+  const result = slotJudge(unpaired, states);
+  assert.match(result.report, /JR-1.*not judged.*no captured loading\/content pair/);
+  assert.match(result.report, /0 loading\/content pair\(s\) judged/);
+  assert.doesNotMatch(result.report, /No layout jumps/);
+  const mixed = slotJudge({ ...pair(), 'PI2__printing__dark': { 'slot.card': frame } }, states);
+  assert.match(mixed.report, /PI2.*dark.*not judged/);
+  assert.match(mixed.report, /1 loading\/content pair\(s\) judged/);
+});
+
 const cli = (frames, enforce) => {
   const fixture = setup({ 'JR-1__full__light.png': 1 }, { 'JR-1__full__light.png': 2 });
   writeFileSync(join(fixture.a, 'frames.json'), JSON.stringify(frames));
@@ -171,4 +200,13 @@ test('run.sh enforces PR comparisons, leaves smoke informational and preserves c
     ${comparison}
   `], { encoding: 'utf8' });
   assert.equal(failure.status, 1, failure.stderr);
+  const both = spawnSync('/bin/bash', ['-c', `
+    set -euo pipefail
+    SMOKE=""; RC=3; HERE=snapshots; OUT=output
+    node() { return 1; }
+    ${comparison}
+  `], { encoding: 'utf8' });
+  assert.notEqual(both.status, 0);
+  assert.match(both.stdout, /capture run reported failures \(rc=3\)/);
+  assert.match(both.stdout, /comparison reported failures \(rc=1\)/);
 });

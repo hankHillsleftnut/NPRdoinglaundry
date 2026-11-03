@@ -69,43 +69,55 @@ export const slotJudge = (frames, states) => {
   const failures = [];
   const warnings = [];
   const lines = [];
+  let judgedPairs = 0;
   const groups = new Map();
   for (const [name, slots] of Object.entries(frames || {})) {
     const [screen, state, appearance] = name.split('__');
     const key = `${screen} · ${appearance}`;
-    if (!groups.has(key)) groups.set(key, {});
-    groups.get(key)[state] = slots || {};
+    if (!groups.has(key)) groups.set(key, { screen, cases: {} });
+    groups.get(key).cases[state] = slots || {};
   }
-  for (const [screen, cases] of groups) {
+  for (const [label, { screen, cases }] of groups) {
     if (!Object.values(cases).some((slots) => Object.keys(slots).length)) {
-      lines.push(`- ${screen}: no slots declared`);
+      lines.push(`- ${label}: no slots declared`);
       continue;
     }
-    if (!Object.hasOwn(cases, 'loading')) continue;
-    for (const content of states.canonical.content) {
-      if (!Object.hasOwn(cases, content)) continue;
-      const loadingSlots = cases.loading;
-      const contentSlots = cases[content];
-      for (const slot of new Set([...Object.keys(loadingSlots), ...Object.keys(contentSlots)])) {
-        const label = `${screen} · ${slot} · loading vs ${content}`;
-        const loading = loadingSlots[slot];
-        const loaded = contentSlots[slot];
-        if (!loaded) {
-          failures.push(`${label}: exists in loading only; missing from content`);
-        } else if (!loading) {
-          warnings.push(`${label}: exists in content only; missing from loading`);
-        } else {
-          const moved = ['x', 'y', 'width', 'height'].filter((side) => Math.abs(loading[side] - loaded[side]) > 1);
-          if (moved.length) {
-            failures.push(`${label}: ${moved.map((side) => `${side} loading ${loading[side]} → content ${loaded[side]}`).join(', ')}`);
+    const perScreen = states.perScreen?.[screen] || {};
+    const loadingStates = new Set([...states.canonical.loading, ...(perScreen.loading || [])]);
+    const contentStates = new Set([...states.canonical.content, ...(perScreen.content || [])]);
+    let pairs = 0;
+    for (const loadingState of loadingStates) {
+      if (!Object.hasOwn(cases, loadingState)) continue;
+      for (const content of contentStates) {
+        if (!Object.hasOwn(cases, content)) continue;
+        const loadingSlots = cases[loadingState];
+        const contentSlots = cases[content];
+        if (!Object.keys(loadingSlots).length && !Object.keys(contentSlots).length) continue;
+        pairs += 1;
+        for (const slot of new Set([...Object.keys(loadingSlots), ...Object.keys(contentSlots)])) {
+          const pairLabel = `${label} · ${slot} · ${loadingState} vs ${content}`;
+          const loading = loadingSlots[slot];
+          const loaded = contentSlots[slot];
+          if (!loaded) {
+            failures.push(`${pairLabel}: exists in loading only; missing from content`);
+          } else if (!loading) {
+            warnings.push(`${pairLabel}: exists in content only; missing from loading`);
+          } else {
+            const moved = ['x', 'y', 'width', 'height'].filter((side) => Math.abs(loading[side] - loaded[side]) > 1);
+            if (moved.length) {
+              failures.push(`${pairLabel}: ${moved.map((side) => `${side} loading ${loading[side]} → content ${loaded[side]}`).join(', ')}`);
+            }
           }
         }
       }
     }
+    judgedPairs += pairs;
+    if (!pairs) lines.push(`- ${label}: not judged (no captured loading/content pair with slots)`);
   }
   lines.push(...failures.map((f) => `- FAIL ${f}`), ...warnings.map((w) => `- WARN ${w}`));
   if (!groups.size) lines.push('no slots declared');
-  else if (!lines.length) lines.push('No layout jumps (only captured loading/content pairs judged).');
+  lines.push(`${judgedPairs} loading/content pair(s) judged.`);
+  if (judgedPairs && !failures.length) lines.push('No layout jumps in the judged pairs.');
   return { failures, warnings, report: lines.join('\n') };
 };
 
