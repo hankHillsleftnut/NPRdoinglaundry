@@ -67,18 +67,6 @@
             </SkippedTests>
          </TestableReference>
       </Testables>
-      <EnvironmentVariables>
-         <EnvironmentVariable
-            key = "SNAPSHOT_MATRIX"
-            value = "$(SNAPSHOT_MATRIX)"
-            isEnabled = "YES">
-         </EnvironmentVariable>
-         <EnvironmentVariable
-            key = "SNAPSHOT_OUT"
-            value = "$(SNAPSHOT_OUT)"
-            isEnabled = "YES">
-         </EnvironmentVariable>
-      </EnvironmentVariables>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"

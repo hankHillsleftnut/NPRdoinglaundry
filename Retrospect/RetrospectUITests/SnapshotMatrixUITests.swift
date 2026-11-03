@@ -1,9 +1,9 @@
 //
 //  SnapshotMatrixUITests.swift
 //  P.snapshots.a: shoots the matrix `scripts/snapshots/matrix.mjs` wrote. Reads `SNAPSHOT_MATRIX` (the JSON
-//  file) and `SNAPSHOT_OUT` (the folder) from its environment: the `Retrospect · Snapshots` scheme sets both to
-//  `$(SNAPSHOT_MATRIX)` / `$(SNAPSHOT_OUT)`, which xcodebuild expands from the shell environment at
-//  build-for-testing time (`TEST_RUNNER_*` variables do not reach a test run through a test plan). Launches each
+//  file) and `SNAPSHOT_OUT` (the folder) from its environment: `scripts/snapshots/run.sh` passes them as
+//  `TEST_RUNNER_SNAPSHOT_MATRIX` / `TEST_RUNNER_SNAPSHOT_OUT` to test-without-building, which works because the
+//  `Retrospect · Snapshots` scheme has no test plan (`TEST_RUNNER_*` do not cross a test plan). Launches each
 //  case in the launcher (`-Screen <id> -State <name> -Data sample -Appearance light|dark`), waits until the screen
 //  is idle (two consecutive 250 ms frames with the same bytes, at most 6 s; the loading shimmer is NOT waited
 //  out), saves `<out>/<screen>__<state>__<light|dark>.png`, and writes the `slot.*` element frames (P.snapshots.b

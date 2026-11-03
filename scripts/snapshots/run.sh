@@ -5,9 +5,10 @@
 # Then `compare.mjs <out>/before <out>/after` writes <out>/report.md (informational, never fails).
 #   SNAPSHOT_SIM        simulator name (default: `ci` on CI, else preview-17pro / iPhone 17 Pro)
 #   DERIVED_DATA        xcodebuild derived data path (default: <out>/dd)
-# The matrix and out paths reach the UI test through the scheme's environment variables (`$(SNAPSHOT_MATRIX)`,
-# `$(SNAPSHOT_OUT)`, expanded from this shell's environment when build-for-testing writes the .xctestrun), because
-# `TEST_RUNNER_*` variables are not forwarded through a test plan. build-for-testing is incremental, so it always runs.
+# The matrix and out paths reach the UI test as `TEST_RUNNER_SNAPSHOT_MATRIX` / `TEST_RUNNER_SNAPSHOT_OUT` on
+# test-without-building: the Snapshots scheme has no test plan, so xcodebuild forwards them (a `$(VAR)` in the
+# scheme's environment is written literally into the .xctestrun and never expanded; TEST_RUNNER_* do not cross a
+# test plan, which is why the Platform plan cannot be used). build-for-testing is incremental, so it always runs.
 # Locally, run it through pipeline/xcb.sh (the machine-wide build lock); CI's single Mac runner serialises jobs itself.
 set -euo pipefail
 BASE="${1:?base sha}"; HEAD="${2:?head sha}"; OUT="${3:?out dir}"; shift 3
@@ -37,7 +38,7 @@ xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifi
   --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 
 cd "$ROOT"
-export SNAPSHOT_MATRIX="$OUT/matrix.json" SNAPSHOT_OUT="$OUT/after"
+export TEST_RUNNER_SNAPSHOT_MATRIX="$OUT/matrix.json" TEST_RUNNER_SNAPSHOT_OUT="$OUT/after"
 X=(-project Retrospect/Retrospect.xcodeproj -scheme "Retrospect · Snapshots" -destination "platform=iOS Simulator,id=$UDID"
    -configuration Debug -derivedDataPath "$DD" COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
 xcodebuild -resolvePackageDependencies -project Retrospect/Retrospect.xcodeproj -scheme Retrospect -derivedDataPath "$DD" -quiet
