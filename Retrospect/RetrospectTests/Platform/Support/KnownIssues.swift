@@ -9,7 +9,8 @@ import Testing
 /// `pipeline/tools/flake.py`. A T1 issue is only ever `tag`ged: the test keeps running and a failure stays red.
 ///
 /// `.knownIssueSkip("<test id>")` is the only skip mechanism, and it is a no-op unless the list says
-/// `action: "skip"` for that id **and** the id is not T1. Written in a T1 file, it traps.
+/// `action: "skip"` for that id **and** the id is the test's own display name **and** the test is not T1 (by
+/// file, by display name or by id). Written on a T1 test, it traps.
 enum KnownIssues {
     struct Area: Decodable, Equatable {
         var repo: String?
@@ -35,19 +36,30 @@ enum KnownIssues {
         var issues: [Issue]
     }
 
-    /// What `.knownIssueSkip` does for one id in one file.
+    /// What `.knownIssueSkip` does for one id on one test in one file.
     enum Decision: Equatable {
         /// The test runs (no entry, an entry that only tags, or no list at all).
         case run
-        /// The list says skip, the test is not T1, and the fix bite is named.
+        /// The list says skip, the test is not T1, the id is the test's display name, and the fix bite is named.
         case skip(fixBite: String)
-        /// The file or the name is T1: a skip is refused whatever the list says.
+        /// The file, the test's display name or the id is T1: a skip is refused whatever the list says.
         case refusedT1
+        /// The list says skip for the id, but the id is not the display name of the test it decorates: the test
+        /// fails, so an alias can never hide which test is being skipped.
+        case idMismatch(testName: String)
     }
 
     struct Missing: Error, CustomStringConvertible {
         let path: String
         var description: String { "KnownIssues: no list at \(path)" }
+    }
+
+    struct IdMismatch: Error, CustomStringConvertible {
+        let id: String
+        let testName: String
+        var description: String {
+            "knownIssueSkip(\"\(id)\") decorates the test named \"\(testName)\": the id must be the test's display name"
+        }
     }
 
     /// The repo's `Retrospect/RetrospectTests`, found from this file's place in the repo.
@@ -97,41 +109,73 @@ enum KnownIssues {
         list.t1Areas.compactMap { ($0.repo ?? "app") == "app" ? $0.glob : nil }
     }
 
-    /// A test is T1 when its file is under a T1 glob, or its name or file matches a T1 name pattern.
-    static func isT1(file: String, name: String, in list: List) -> Bool {
-        let path = relativePath(file)
-        if appGlobs(in: list).contains(where: { matches(glob: $0, path) }) { return true }
-        for pattern in list.t1Areas.compactMap(\.names) {
-            if name.range(of: pattern, options: .regularExpression) != nil { return true }
-            if path.range(of: pattern, options: .regularExpression) != nil { return true }
-        }
-        return false
+    /// The T1 name patterns from the list (each a regular expression, usually `(?i)…`).
+    static func namePatterns(in list: List) -> [String] {
+        list.t1Areas.compactMap(\.names)
     }
 
-    /// The decision for `.knownIssueSkip(id)` written in `file`. Pure, so the trap and the no-op are testable.
-    static func decision(for id: String, file: String, in list: List?) -> Decision {
+    /// A file is T1 by path when it is under a T1 glob or its path matches a T1 name pattern.
+    static func isT1(file: String, in list: List) -> Bool {
+        let path = relativePath(file)
+        if appGlobs(in: list).contains(where: { matches(glob: $0, path) }) { return true }
+        return namePatterns(in: list).contains { path.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    /// A test name is T1 when it matches a T1 name pattern.
+    static func isT1(name: String, in list: List) -> Bool {
+        namePatterns(in: list).contains { name.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    /// A test is T1 when its file is under a T1 glob, or its name or file matches a T1 name pattern.
+    static func isT1(file: String, name: String, in list: List) -> Bool {
+        isT1(file: file, in: list) || isT1(name: name, in: list)
+    }
+
+    /// The decision for `.knownIssueSkip(id)` on the test whose display name is `testName`, written in `file`.
+    /// Pure, so the trap, the mismatch and the no-op are testable. `testName` is the real `@Test` display name
+    /// (the function name when there is none), never the id: T1 is decided on the test, not on what the author
+    /// called it.
+    static func decision(for id: String, test testName: String, file: String, in list: List?) -> Decision {
         guard let list else { return .run }
-        if isT1(file: file, name: id, in: list) { return .refusedT1 }
+        if isT1(file: file, name: testName, in: list) || isT1(name: id, in: list) { return .refusedT1 }
         let path = relativePath(file)
         guard let issue = list.issues.first(where: { $0.test == id && $0.file == path }) else { return .run }
         guard issue.action == "skip", issue.tier != "T1", !issue.fixBite.isEmpty else { return .run }
         if isT1(file: issue.file, name: issue.test, in: list) { return .refusedT1 }
+        guard id == testName else { return .idMismatch(testName: testName) }
         return .skip(fixBite: issue.fixBite)
     }
 }
 
-extension Trait where Self == ConditionTrait {
-    /// Skips `id` only while `known-issues.json` says `action: "skip"` for it and it is not T1; otherwise the
-    /// test runs as if the trait were not there. Traps when written in a T1 file: T1 is never silenced.
-    static func knownIssueSkip(_ id: String, file: String = #filePath) -> Self {
-        let decision = KnownIssues.decision(for: id, file: file, in: try? KnownIssues.load())
+/// The trait behind `.knownIssueSkip`. It reads the decorated test's own display name in `prepare(for:)`, so the
+/// T1 check runs on the real test and the id has to be that name.
+struct KnownIssueSkipTrait: TestTrait {
+    let id: String
+    let file: String
+
+    func prepare(for test: Test) async throws {
+        let testName = test.displayName ?? test.name
+        let decision = KnownIssues.decision(for: id, test: testName, file: file, in: try? KnownIssues.load())
         switch decision {
         case .refusedT1:
-            preconditionFailure("knownIssueSkip(\"\(id)\") in a T1 test file: a T1 test is never silenced (known-issues.json t1Areas)")
+            preconditionFailure("knownIssueSkip(\"\(id)\") on the T1 test \"\(testName)\": a T1 test is never silenced (known-issues.json t1Areas)")
+        case let .idMismatch(testName):
+            throw KnownIssues.IdMismatch(id: id, testName: testName)
         case let .skip(fixBite):
-            return .disabled(if: true, "known issue \(id), fix bite \(fixBite) (known-issues.json)")
+            // the condition trait's own prepare throws the runner's skip, which is not public
+            let why = Comment(rawValue: "known issue \(id), fix bite \(fixBite) (known-issues.json)")
+            try await ConditionTrait.disabled(if: true, why).prepare(for: test)
         case .run:
-            return .disabled(if: false)
+            return
         }
+    }
+}
+
+extension Trait where Self == KnownIssueSkipTrait {
+    /// Skips the decorated test only while `known-issues.json` says `action: "skip"` for `id`, `id` is the test's
+    /// display name, and the test is not T1; otherwise the test runs as if the trait were not there (an id that is
+    /// not the display name fails the test). Traps on a T1 test: T1 is never silenced.
+    static func knownIssueSkip(_ id: String, file: String = #filePath) -> Self {
+        KnownIssueSkipTrait(id: id, file: file)
     }
 }

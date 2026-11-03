@@ -1,5 +1,5 @@
 {
-  "_": "P.flake: the one list of known test issues (plan-integration.md §11.2). t1Areas is THE definition of a T1 test; KnownIssuesTests.swift, backend/tests/known-issues.test.ts and pipeline/tools/flake.py all read it. A T1 issue is only ever tagged: the test keeps running and a failure stays red. Read from the repo by #filePath; never copied into the app bundle.",
+  "_": "P.flake: the one list of known test issues (plan-integration.md §11.2). t1Areas is THE definition of a T1 test; KnownIssuesTests.swift, backend/tests/known-issues.test.ts and pipeline/tools/flake.py all read it. A T1 issue is only ever tagged: tag = marked here and queued for a fix, nothing changes at run time (no withKnownIssue, no trait, no skip), so the test keeps running and a failure stays red. A withKnownIssue wrapper turns a failure green, so it is allowed only on a non-T1 test, and its entry (tier other, action tag) names the fix bite. Read from the repo by #filePath; never copied into the app bundle.",
   "t1Areas": [
     { "repo": "app", "glob": "RetrospectTests/Platform/Store/**" },
     { "repo": "app", "glob": "RetrospectTests/Platform/Session/**" },

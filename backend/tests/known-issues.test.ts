@@ -1,8 +1,9 @@
 /**
  * P.flake acceptance, backend side: a T1 test (sessions, account, entries, onboarding doors, diagnostics,
- * corrections, conversation) is never silenced. The T1 globs come from the one list,
- * Retrospect/RetrospectTests/known-issues.json (t1Areas, repo "backend"), the same list the app's
- * KnownIssuesTests.swift and pipeline/tools/flake.py read.
+ * corrections, conversation, and any test named for an outbox, double send, idempotency, session, deletion or
+ * forget path) is never silenced. The T1 globs and name patterns come from the one list,
+ * Retrospect/RetrospectTests/known-issues.json (t1Areas), the same list the app's KnownIssuesTests.swift and
+ * pipeline/tools/flake.py read.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -37,28 +38,84 @@ function backendGlobs(list: List): RegExp[] {
   return list.t1Areas.filter((a) => a.repo === 'backend' && a.glob).map((a) => globToRegExp(a.glob as string));
 }
 
-/** `tests/<name>` for every test file under backend/tests that a backend T1 glob matches. */
-function t1Files(list: List): string[] {
-  const globs = backendGlobs(list);
+/** The T1 name patterns; JavaScript rejects a leading `(?i)` (Swift and Python accept it), so it becomes the flag. */
+function namePatterns(list: List): RegExp[] {
+  return list.t1Areas
+    .filter((a) => a.names)
+    .map((a) => {
+      const p = a.names as string;
+      return new RegExp(p.replace(/^\(\?i\)/, ''), /^\(\?i\)/.test(p) ? 'i' : '');
+    });
+}
+
+/** T1 by path: under a backend T1 glob, or a path that matches a T1 name pattern. */
+function isT1File(list: List, rel: string): boolean {
+  return backendGlobs(list).some((g) => g.test(rel)) || namePatterns(list).some((n) => n.test(rel));
+}
+
+/** T1 by name: a test whose name matches a T1 name pattern, wherever it lives. */
+function isT1Name(list: List, name: string): boolean {
+  return namePatterns(list).some((n) => n.test(name));
+}
+
+function allTestFiles(): string[] {
   return readdirSync(TESTS)
     .filter((f) => f.endsWith('.test.ts'))
     .map((f) => `tests/${f}`)
-    .filter((p) => globs.some((g) => g.test(p)))
     .sort();
+}
+
+/** `tests/<name>` for every test file under backend/tests that is T1 by path. */
+function t1Files(list: List): string[] {
+  return allTestFiles().filter((p) => isT1File(list, p));
 }
 
 function read(rel: string): string {
   return readFileSync(join(TESTS, '..', rel), 'utf8');
 }
 
-// the silencers node:test offers; `'a.only'` inside a string is not one, so the call shapes are matched
+// the silencers node:test offers; `'a.only'` inside a string is not one, so the call shapes are matched:
+// `test.skip(`, the context's `t.skip()` / `ctx.todo()` inside a body (any receiver), the bare imported
+// `skip(` / `todo(` / `only(` helpers, and a `skip` / `todo` / `only` key anywhere in an options object
 const SILENCERS: [string, RegExp][] = [
-  ['test.skip(', /(?:^|[^\w'"`.])(?:test|it|describe|suite)\.skip\(/m],
-  ['test.todo(', /(?:^|[^\w'"`.])(?:test|it|describe|suite)\.todo\(/m],
-  ['.only(', /(?:^|[^\w'"`.])(?:test|it|describe|suite)\.only\(/m],
-  ['{ skip', /\{\s*skip\s*:/],
-  ['{ todo', /\{\s*todo\s*:/],
+  ['<x>.skip(', /(?:^|[^\w'"`.$])\w+\.skip\(/m],
+  ['<x>.todo(', /(?:^|[^\w'"`.$])\w+\.todo\(/m],
+  ['<x>.only(', /(?:^|[^\w'"`.$])\w+\.only\(/m],
+  ['skip(', /(?:^|[^\w'"`.$])skip\(/m],
+  ['todo(', /(?:^|[^\w'"`.$])todo\(/m],
+  ['only(', /(?:^|[^\w'"`.$])only\(/m],
+  ['skip option', /[{,]\s*skip\s*[:,}]/],
+  ['todo option', /[{,]\s*todo\s*[:,}]/],
+  ['only option', /[{,]\s*only\s*[:,}]/],
 ];
+
+/** Silencers on the file as a whole: a describe/suite modifier takes every test inside with it. */
+const BLOCK_SILENCERS: [string, RegExp][] = [
+  ['describe/suite.skip(', /(?:^|[^\w'"`.$])(?:describe|suite)\.skip\(/m],
+  ['describe/suite.todo(', /(?:^|[^\w'"`.$])(?:describe|suite)\.todo\(/m],
+  ['describe/suite.only(', /(?:^|[^\w'"`.$])(?:describe|suite)\.only\(/m],
+];
+
+type ParsedTest = { name: string; modifier: string | undefined; options: string; body: string };
+
+/**
+ * Every `test(` / `it(` / `describe(` / `suite(` call in a file whose first argument is a string literal, with its
+ * `.skip` / `.todo` / `.only` modifier, its options object (when the second argument is one) and the text up to
+ * the next such call (its body).
+ */
+function parseTests(text: string): ParsedTest[] {
+  const re = /(?:^|[^\w'"`.$])(?:test|it|describe|suite)(?:\.(skip|todo|only))?\(\s*(['"`])((?:\\.|(?!\2)[^\\])*)\2\s*(,\s*\{[^}]*\})?/g;
+  const found: { index: number; end: number; name: string; modifier: string | undefined; options: string }[] = [];
+  for (const m of text.matchAll(re)) {
+    found.push({ index: m.index ?? 0, end: (m.index ?? 0) + m[0].length, name: m[3] ?? '', modifier: m[1], options: m[4] ?? '' });
+  }
+  return found.map((f, i) => ({
+    name: f.name,
+    modifier: f.modifier,
+    options: f.options,
+    body: text.slice(f.end, i + 1 < found.length ? found[i + 1]!.index : text.length),
+  }));
+}
 
 test('known-issues.json decodes and names the backend T1 areas', () => {
   const list = loadList();
@@ -67,8 +124,11 @@ test('known-issues.json decodes and names the backend T1 areas', () => {
   for (const must of ['tests/sessions-store.test.ts', 'tests/account-deletion.test.ts', 'tests/entries.test.ts', 'tests/onboarding-doors.test.ts', 'tests/diagnostics.test.ts']) {
     assert.ok(files.includes(must), `${must} is a T1 file`);
   }
+  assert.ok(namePatterns(list).length >= 1, 'the list carries the T1 name patterns');
+  assert.ok(isT1Name(list, 'an explicit idempotency key always wins'), 'idempot is a T1 name');
+  assert.ok(!isT1Name(list, 'a plain name'));
   for (const issue of list.issues.filter((i) => i.repo === 'backend')) {
-    const t1 = backendGlobs(list).some((g) => g.test(issue.file));
+    const t1 = isT1File(list, issue.file) || isT1Name(list, issue.test);
     if (t1) {
       assert.equal(issue.tier, 'T1', `${issue.test} is in a T1 area`);
       assert.equal(issue.action, 'tag', `${issue.test} is T1: never skipped`);
@@ -78,11 +138,55 @@ test('known-issues.json decodes and names the backend T1 areas', () => {
   }
 });
 
-test('no backend T1 test file skips, todos or focuses a test', () => {
+test('no backend T1 test file skips, todos or focuses a test, from the call, the context or an options object', () => {
   for (const rel of t1Files(loadList())) {
     const text = read(rel);
-    for (const [label, re] of SILENCERS) assert.equal(re.test(text), false, `${rel} contains ${label}`);
+    for (const [label, re] of [...SILENCERS, ...BLOCK_SILENCERS]) assert.equal(re.test(text), false, `${rel} contains ${label}`);
   }
+});
+
+test('no backend test that is T1 by name, in any test file, is skipped, todoed or focused', () => {
+  const list = loadList();
+  let byName = 0;
+  for (const rel of allTestFiles().filter((p) => !isT1File(list, p))) {
+    const text = read(rel);
+    const t1 = parseTests(text).filter((t) => isT1Name(list, t.name));
+    if (t1.length === 0) continue;
+    byName += t1.length;
+    for (const [label, re] of BLOCK_SILENCERS) assert.equal(re.test(text), false, `${rel} holds a T1 test and contains ${label}`);
+    for (const t of t1) {
+      assert.equal(t.modifier, undefined, `${rel}: T1 test "${t.name}" is .${t.modifier}`);
+      for (const [label, re] of SILENCERS.filter(([l]) => l.endsWith('option'))) {
+        assert.equal(re.test(t.options), false, `${rel}: T1 test "${t.name}" has a ${label}`);
+      }
+      for (const [label, re] of SILENCERS.filter(([l]) => !l.endsWith('option'))) {
+        assert.equal(re.test(t.body), false, `${rel}: T1 test "${t.name}" calls ${label} in its body`);
+      }
+    }
+  }
+  assert.ok(byName >= 1, 'dedup-key names the idempotency key tests, which are T1 by name');
+});
+
+test('the parser reads names, modifiers, options and bodies', () => {
+  const src = [
+    "test('a plain one', { timeout: 5000, skip: true }, async (t) => { t.skip(); });",
+    "it.todo('a todo one', () => {});",
+    'test(`a template ${x}`, () => { assert.ok(1); });',
+  ].join('\n');
+  const parsed = parseTests(src);
+  assert.deepEqual(parsed.map((t) => [t.name, t.modifier, t.options]), [
+    ['a plain one', undefined, ', { timeout: 5000, skip: true }'],
+    ['a todo one', 'todo', ''],
+    ['a template ${x}', undefined, ''],
+  ]);
+  assert.ok(parsed[0]!.body.includes('t.skip()'));
+  assert.ok(!parsed[1]!.body.includes('t.skip()'));
+  const [skipOpt] = SILENCERS.filter(([l]) => l === 'skip option');
+  assert.ok(skipOpt![1].test(parsed[0]!.options));
+  assert.ok(!skipOpt![1].test("{ skipper: 1, limit: 10 }"));
+  const [ctxSkip] = SILENCERS.filter(([l]) => l === '<x>.skip(');
+  assert.ok(ctxSkip![1].test(parsed[0]!.body));
+  assert.ok(!ctxSkip![1].test("'a.skip('"));
 });
 
 test("door-suite's two N/A skips live only in tests/support/door-suite.ts, each behind the spec check that makes them N/A", () => {
@@ -100,7 +204,7 @@ test("door-suite's two N/A skips live only in tests/support/door-suite.ts, each 
   assert.ok(agentGate > -1 && agentElse > agentGate, 'the agent skips sit in the else of if (spec.agent)');
   // nowhere else under tests/support
   for (const f of readdirSync(join(TESTS, 'support')).filter((f) => f.endsWith('.ts') && `support/${f}` !== DOOR_SUITE)) {
-    assert.equal(/\{\s*skip\s*:/.test(read(`tests/support/${f}`)), false, `tests/support/${f} has a skip`);
+    assert.equal(/[{,]\s*skip\s*[:,}]/.test(read(`tests/support/${f}`)), false, `tests/support/${f} has a skip`);
   }
 });
 
