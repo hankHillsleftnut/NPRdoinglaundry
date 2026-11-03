@@ -98,15 +98,16 @@ Only the person's own words are listed (the "sent by the person" set in the agen
 ```
 `items` are in the order Retro took them. `sureness`: `just a hunch | fairly sure | very sure` from the agent's confidence (thresholds in the contract fixtures: < 0.5, < 0.8, ≥ 0.8; founder to confirm the words). `items` is `[]` with `reading: "waiting"` when nothing has been read yet ("nothing taken yet" fills in on its own).
 
-`POST /v2/corrections` `{ "text": "i stopped running in september", "about": { "kind": "fact", "id": "…" } }` (`about` optional: present when "not right" is tapped on a specific item) → one of:
+`POST /v2/corrections` `{ "text": "i stopped running in september", "about": { "kind": "fact" | "answer" | "pattern", "id": "…" } }` (`text` 1-2,000 after trim; `about` optional: present when "not right" is tapped on a specific item) → one of:
 ```json
 { "outcome": "applied", "target": { "kind": "fact", "id": "…", "text": "…" }, "retired": 3, "echo": "got it. i'll stop saying \"training for the half marathon\", and 2 things built on it." }
 { "outcome": "confirm", "candidates": [ { "kind": "answer", "id": "…", "text": "…" } ] }   // most likely first
 { "outcome": "askOwnWords", "target": { … }, "quote": "i am going to run the half in march", "writtenOn": "2026-09-02" }
 { "outcome": "notACorrection" }
 ```
-`POST /v2/corrections/confirm` `{ "kind": "fact", "id": "…", "mode": "wrong" | "changed", "note": "…" }` → `{ "outcome": "applied", "retired": 3, "target": { … }, "echo": "…" }` (the door adds `target` and `echo`, which the agent's confirm route omits, and checks ownership first: BEA.2).
-Blocked until **BEA.1** (corrections that touch an answer fail in production today).
+With `about`, the door never lets the model apply a correction to a claim other than the one the person tapped, and never picks `wrong` vs `changed` for them: it checks the claim is theirs and still believed (else `not_found`), calls no model, and answers `confirm` with exactly that one claim; the app's one tap then sends confirm with the person's words as `note` (BE1.7; cost 0).
+`POST /v2/corrections/confirm` `{ "kind": "fact" | "answer" | "pattern", "id": "…", "mode": "wrong" | "changed", "note": "…" }` (`note` optional, ≤ 2,000) → `{ "outcome": "applied", "retired": 3, "target": { … }, "echo": "…" }` (the door adds `target` and `echo`, which the agent's confirm route omits, and checks ownership first: BEA.2). A claim already retired or rejected answers `applied` with `retired: 0` and the same `target` and `echo`, without calling the brain: a retry after a lost response is a success, never a second application. `echo` is `got it. i'll stop saying "<text, ≤ 120>"`, plus `, and N thing(s) built on it` when `retired` > 1, then `.`.
+Errors (contract 00 §2 envelope): `invalid_request`, `not_found` (another person's claim, or none), `spend_limited` (the brain's daily cap, `POST /v2/corrections` only), `rate_limited`, `upstream_timeout`, `upstream_unavailable`.
 
 ## 7. Decisions the founder makes for this contract
 

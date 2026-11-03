@@ -12,7 +12,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp, type AppDeps } from '../../src/app.js';
-import { createAgentDoorClient } from '../../src/doors/agent.js';
+import { createAgentDoorClient, type AgentClientConfig } from '../../src/doors/agent.js';
 import { MemoryLimiter } from '../../src/doors/limits.js';
 import { createDiagnosticsStore } from '../../src/diagnostics/store.js';
 import { memoryDiagnostics } from './memory-diagnostics.js';
@@ -81,8 +81,11 @@ export async function startHarness(opts: {
   account?: AppDeps['account'];
   podcasts?: AppDeps['podcasts'];
   onboarding?: AppDeps['onboarding'];
+  corrections?: AppDeps['corrections'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
   userLookup?: AppDeps['users'];
+  /** The agent client's timer (BE1.7): a test can make every agent timeout fire at once instead of waiting the door's real seconds. */
+  agentTimer?: AgentClientConfig['setTimer'];
 } = {}): Promise<Harness> {
   let routes: AgentRoutes = opts.agentRoutes ?? {};
   const agentCalls: Harness['agentCalls'] = [];
@@ -108,7 +111,7 @@ export async function startHarness(opts: {
   const logLines: string[] = [];
 
   const app = createApp({
-    agent: createAgentDoorClient({ baseUrl: agentUrl, internalSecret: process.env.INTERNAL_API_SECRET ?? '' }),
+    agent: createAgentDoorClient({ baseUrl: agentUrl, internalSecret: process.env.INTERNAL_API_SECRET ?? '', ...(opts.agentTimer ? { setTimer: opts.agentTimer } : {}) }),
     limiter,
     now: () => clock.now,
     users: opts.userLookup ?? (async (id) => users.get(id) ?? null),
@@ -134,6 +137,7 @@ export async function startHarness(opts: {
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
     onboarding: opts.onboarding ?? notConfigured<NonNullable<AppDeps['onboarding']>>('onboarding'),
+    corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
   });
   const appServer = createServer(app);
   const url = await listen(appServer);

@@ -11,6 +11,7 @@ import { mountEntryDoors, type EntryDoorDeps } from '../entries/doors.js';
 import { mountAccountDoors, type AccountDoorDeps } from '../account/doors.js';
 import { mountPodcastDoors, type PodcastDoorDeps } from '../podcasts/doors.js';
 import { mountOnboardingDoors, type OnboardingDoorDeps } from '../onboarding/doors.js';
+import { mountCorrectionDoors, type CorrectionDoorDeps } from '../corrections/doors.js';
 
 /**
  * The `/v2` router. Mounted in index.ts behind the auth middleware; public
@@ -29,7 +30,14 @@ export interface V2RouterDeps {
   podcasts?: PodcastDoorDeps;
   /** First run's answers and complete (BE2.2b.min). Absent, the doors answer `internal` (and report it): never a silent 404. */
   onboarding?: OnboardingDoorDeps;
+  /** "Not right" (BE1.7). Absent, the doors answer `internal` (and report it): never a silent 404. */
+  corrections?: CorrectionDoorDeps;
 }
+
+/** The corrections doors when nothing was passed in: fail closed and loudly. */
+const correctionsNotConfigured: CorrectionDoorDeps = {
+  store: { claim: () => Promise.reject(new Error('corrections are not configured')) },
+};
 
 /** The onboarding doors when nothing was passed in: fail closed and loudly. */
 const onboardingNotConfigured: OnboardingDoorDeps = {
@@ -132,6 +140,9 @@ export function createV2Router(door: DoorFactory, deps: V2RouterDeps): Router {
 
   // First run: the answers and the step into the journal (BE2.2b.min).
   mountOnboardingDoors(router, door, deps.onboarding ?? onboardingNotConfigured);
+
+  // "Not right": a correction in the person's words, and its confirm (BE1.7).
+  mountCorrectionDoors(router, door, deps.corrections ?? correctionsNotConfigured);
 
   // Any other /v2 path: the envelope's 404, not the old routes' body.
   router.use((_req, res) => {

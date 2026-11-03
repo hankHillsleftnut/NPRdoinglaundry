@@ -60,6 +60,42 @@ export async function createAgentBriefTables(db: PGlite): Promise<void> {
 }
 
 /**
+ * The brain's claim tables the corrections store reads (BE1.7), kept to the
+ * columns it touches, verbatim in type, check and default: `assertions`
+ * (retrospect-agent `108_integration_operations_graph_v2.sql`), `question_answers`
+ * (`121_question_answers.sql`) and `behavior_patterns` (`111_behavior_patterns.sql`).
+ * The columns left out (entities, predicates, confidences, evidence) are the
+ * brain's; the door reads none of them.
+ */
+export const AGENT_CLAIM_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS assertions (
+    id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    object_value JSONB,
+    status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'contradicted', 'superseded', 'retired'))
+  );
+
+  CREATE TABLE IF NOT EXISTS question_answers (
+    id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    answer       TEXT NOT NULL CHECK (length(btrim(answer)) > 0),
+    status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    user_verdict TEXT CHECK (user_verdict IN ('confirmed', 'rejected'))
+  );
+
+  CREATE TABLE IF NOT EXISTS behavior_patterns (
+    id      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label   TEXT NOT NULL,
+    status  TEXT NOT NULL DEFAULT 'candidate' CHECK (status IN ('candidate', 'live', 'retired', 'user_rejected'))
+  );
+`;
+
+export async function createAgentClaimTables(db: PGlite): Promise<void> {
+  await db.exec(AGENT_CLAIM_TABLES_SQL);
+}
+
+/**
  * `podcast_episodes` is the backend's own migration 004; the brain's
  * migration 154 (private audio, BEA.7) adds `audio_path`, which the podcasts
  * library reads (BE3.x.lib). The other columns it reads are 004's.
