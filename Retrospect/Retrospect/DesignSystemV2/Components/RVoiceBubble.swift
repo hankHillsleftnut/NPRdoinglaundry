@@ -78,7 +78,7 @@ struct RVoiceBubble: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .animation(RMotion.standard(RNumber.motionDurationFast), value: delivery)
         // once per failure: a retry that fails again goes through sending first, so it buzzes again
-        .sensoryFeedback(RHaptic.error, trigger: delivery == .notSent) { old, new in !old && new }
+        .rFeedback(.failed, trigger: delivery == .notSent, when: RFeedback.failedFires)
         .accessibilityElement(children: .contain)
     }
 

@@ -452,4 +452,16 @@ struct ReleaseRouteTableTests {
         }
         return names.intersection(identifiers)
     }
+
+    #if DEBUG
+    @Test("a group whose darkFolders is empty has the five states (StateCoverageTests' rule)")
+    @MainActor
+    func litGroupsHaveFiveStates() throws {
+        var red: [String] = []
+        for group in ScreenRegistry.groups {
+            red += try StateCoverage.check(group: group, dark: Self.darkFolders)
+        }
+        #expect(red.isEmpty, "a wiring PR emptied darkFolders for a group whose screens lack states (add them or an exemption in scripts/snapshots/state-exemptions.json):\n\(red.joined(separator: "\n"))")
+    }
+    #endif
 }
