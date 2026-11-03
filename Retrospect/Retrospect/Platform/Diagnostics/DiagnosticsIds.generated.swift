@@ -110,6 +110,7 @@ extension Platform.Diagnostics {
         case sources = "/v2/sources"
         case sourcesByIdConnect = "/v2/sources/:id/connect"
         case waitlist = "/v2/waitlist"
+        case youPortrait = "/v2/you/portrait"
         // Contract 03's doors (FR.doors).
         case briefsById = "/v2/briefs/:id"
         case episodesByIdClaimsByClaimId = "/v2/episodes/:id/claims/:claimId"
