@@ -38,6 +38,8 @@ export type CreateOutcome =
   | { outcome: 'created'; entry: StoredEntry }
   | { outcome: 'replayed'; entry: StoredEntry }
   | { outcome: 'mismatch' }
+  /** The person deleted this entry (migration 034): a late replay of its send must not bring it back. */
+  | { outcome: 'deleted' }
   | { outcome: 'no_user' };
 
 export type TodayOutcome =
@@ -55,6 +57,8 @@ export interface EntryStore {
   list(input: { userId: string; types: readonly string[]; zone: string | null; limit: number; cursor: ListCursor | null; pattern: string | null }): Promise<ListOutcome>;
   /** The caller's own entry, or null. */
   get(input: { userId: string; id: string; types: readonly string[]; zone: string | null }): Promise<GetOutcome>;
+  /** Remembers that this entry's send was deleted (migration 034), before the brain forgets it. A null key writes nothing. */
+  tombstone(input: { userId: string; id: string; clientEntryId: string | null; nowIso: string }): Promise<void>;
 }
 
 function data<T>(fn: string, r: { data: unknown; error: { code?: string } | null }): T {
@@ -88,6 +92,7 @@ export function supabaseEntryStore(db: AccessRpcClient): EntryStore {
       });
       if (raw.outcome === 'created' || raw.outcome === 'replayed') return { outcome: raw.outcome, entry: entry('entry_create', raw.entry) };
       if (raw.outcome === 'no_user') return { outcome: 'no_user' };
+      if (raw.outcome === 'deleted') return { outcome: 'deleted' };
       return { outcome: 'mismatch' };
     },
     async today({ userId, types, zone, nowIso, limit }) {
@@ -110,6 +115,9 @@ export function supabaseEntryStore(db: AccessRpcClient): EntryStore {
       const raw = await call<Record<string, unknown>>('entry_get', { p_user: userId, p_id: id, p_types: [...types], p_zone: zone });
       if (raw.outcome === 'no_user') return { outcome: 'no_user' };
       return { outcome: 'ok', entry: raw.entry === null || raw.entry === undefined ? null : entry('entry_get', raw.entry) };
+    },
+    async tombstone({ userId, id, clientEntryId, nowIso }) {
+      await call<unknown>('entry_tombstone', { p_user: userId, p_id: id, p_client_entry_id: clientEntryId, p_now: nowIso });
     },
   };
 }

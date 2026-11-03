@@ -15,6 +15,7 @@
     { "method": "GET", "path": "/v2/entries" },
     { "method": "POST", "path": "/v2/entries" },
     { "method": "GET", "path": "/v2/entries/:id" },
+    { "method": "DELETE", "path": "/v2/entries/:id" },
     { "method": "GET", "path": "/v2/entries/:id/took" },
     { "method": "GET", "path": "/v2/entries/today" },
     { "method": "GET", "path": "/v2/episodes/:id" },

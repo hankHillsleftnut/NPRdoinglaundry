@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { supabaseAdmin, Tables } from '../utils/supabase.js';
-import { runAgentIngest } from '../services/agent-client.js';
+import { forgetAgentEntry, runAgentIngest } from '../services/agent-client.js';
 import { insertRawContent, type InsertClient } from '../services/content-insert.js';
 import { handOffToAgent } from '../services/agent-handoff.js';
 import { uploadContentHandler } from './content-upload.js';
+import { deleteContentHandler } from './content-delete.js';
 
 export const contentRouter = Router();
 
@@ -233,35 +234,7 @@ contentRouter.post('/:id/reprocess', async (req: Request, res: Response) => {
   }
 });
 
-// DELETE /content/:id - Delete raw content and associated insights
-contentRouter.delete('/:id', async (req: Request, res: Response) => {
-  try {
-    const user = req.user;
-    if (!user) {
-      res.status(401).json({ success: false, error: 'Unauthorized' });
-      return;
-    }
-
-    // Delete raw content (insights will be updated via ON DELETE SET NULL)
-    const { error } = await supabaseAdmin
-      .from(Tables.RAW_CONTENT)
-      .delete()
-      .eq('id', req.params.id)
-      .eq('user_id', user.id);
-
-    if (error) {
-      throw error;
-    }
-
-    res.json({
-      success: true,
-      message: 'Content deleted',
-    });
-  } catch (error) {
-    console.error('Delete content error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to delete content',
-    });
-  }
-});
+// DELETE /content/:id - forget one entry through the brain (routes/content-delete.ts)
+contentRouter.delete('/:id', deleteContentHandler({
+  forget: (userId, rawContentId) => forgetAgentEntry(userId, rawContentId),
+}));
