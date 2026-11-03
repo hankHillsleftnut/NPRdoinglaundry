@@ -5,6 +5,7 @@ on:
       - 'design-system/**'
       - 'Retrospect/Retrospect/DesignSystemV2/**'
       - 'Retrospect/Retrospect/Features/**'
+      - 'Retrospect/Retrospect/Platform/**'
 concurrency:
   # A newer push to the same PR cancels its older run. Pushes to main are keyed by commit, so
   # a later merge never cancels an earlier one's iOS check.
@@ -34,3 +35,7 @@ jobs:
           git diff --exit-code Retrospect/Retrospect/DesignSystemV2/Generated/Tokens.swift
       - name: No raw colours, sizes, springs or haptics in new-design Swift
         run: node design-system/tools/check-swift-literals.mjs
+      - name: Motion through tokens only (no raw curves, bare cross-fades or UIScreen.main.bounds)
+        run: |
+          node --test design-system/tools/check-motion.test.mjs
+          node design-system/tools/check-motion.mjs
