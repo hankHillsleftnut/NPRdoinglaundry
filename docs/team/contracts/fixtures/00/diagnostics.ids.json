@@ -1,6 +1,7 @@
 {
   "routes": [
     "/v2/access",
+    "/v2/account",
     "/v2/auth/apple",
     "/v2/auth/google",
     "/v2/auth/refresh",

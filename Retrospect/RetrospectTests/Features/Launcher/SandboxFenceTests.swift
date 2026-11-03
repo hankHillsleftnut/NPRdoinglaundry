@@ -31,15 +31,11 @@ struct SandboxFenceTests {
         name.range(of: #"^\w+(Gallery|Lab|LabPage|Launch|Sandbox|States|Scenario)$|^Sample\w+$"#, options: .regularExpression) != nil
     }
 
-    /// The sample seams compiled into Release today (27 Oct; GettingReady's two from main the same day): the core flow's and JR-1's sample data, which
-    /// live in core-12 files (FirstRun, Invite, SignIn, Player: leased). Moving them under `#if DEBUG` is a
-    /// core-lane change (SampleInvite is read by InviteModel). Pinned so the list only shrinks: a new
-    /// sample, scenario or states type in release code fails.
+    /// The sample seams compiled into Release today (ATT.1, 2 Nov: every sample file is `#if DEBUG`
+    /// now, ReleaseSurfaceTests; what is left is the invite screen's own, read by InviteModel). Pinned so
+    /// the list only shrinks: a new sample, scenario or states type in release code fails.
     static let shippedSampleSeams: Set<String> = [
-        "FirstEpisodeScenario", "FirstRunScenario", "GettingReadyScenario", "SampleListening", "InviteScenario", "JournalScenario", "PlaybackScenario",
-        "PrivacyScenario", "SampleFirstEpisode", "SampleFirstRunData", "SampleInvite", "SampleInviteSource",
-        "SampleJournalContent", "SampleJournalData", "SamplePlayback", "SamplePrivacyReadAloud", "SampleReportSender",
-        "SampleSignIn", "SampleSignInTap", "SampleSignOutFlow", "SampleTranscript", "SignInScenario",
+        "InviteScenario", "SampleInvite", "SampleSignInTap",
     ]
 
     /// The code a Release build compiles: comments and strings blanked, `#if DEBUG` branches blanked (their

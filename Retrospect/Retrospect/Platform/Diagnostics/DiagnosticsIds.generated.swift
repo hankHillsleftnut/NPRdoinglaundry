@@ -71,6 +71,7 @@ extension Platform.Diagnostics {
     /// `Backend.PathTemplate` is the subset the app calls so far.
     enum Route: String, CaseIterable, Codable, Sendable {
         case access = "/v2/access"
+        case account = "/v2/account"
         case authApple = "/v2/auth/apple"
         case authGoogle = "/v2/auth/google"
         case authRefresh = "/v2/auth/refresh"

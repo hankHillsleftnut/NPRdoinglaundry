@@ -1,0 +1,49 @@
+{
+  "success": true,
+  "data": {
+    "episode": {
+      "id": "9c4b7e21-3d5f-4a8b-b2e7-6f1a0c8d5e42",
+      "kind": "weekly",
+      "number": 4,
+      "title": "the week the walks came back",
+      "durationSeconds": 98.0,
+      "timing": "estimated",
+      "createdAt": "2026-10-25T16:00:03.410Z",
+      "coversFrom": "2026-09-27",
+      "coversTo": "2026-10-25",
+      "hasAudio": true,
+      "madeFrom": [],
+      "chapters": [],
+      "lines": [
+        {
+          "index": 0,
+          "text": "Sam, the walks came back this week.",
+          "chapterIndex": -1,
+          "startSeconds": 0.0,
+          "register": "craft"
+        },
+        {
+          "index": 1,
+          "text": "Three of them, all before nine.",
+          "chapterIndex": -1,
+          "startSeconds": 2.64,
+          "register": "craft"
+        },
+        {
+          "index": 2,
+          "text": "Here's what sat next to them.",
+          "chapterIndex": -1,
+          "startSeconds": 5.9,
+          "register": "craft"
+        }
+      ],
+      "claims": [],
+      "audio": {
+        "url": "https://example.supabase.co/storage/v1/object/sign/podcast-audio/podcasts/u/t.mp3?token=invented",
+        "expiresAt": "2026-10-26T09:00:04.200Z",
+        "durationSeconds": 98.0,
+        "mimeType": "audio/mpeg"
+      }
+    }
+  }
+}

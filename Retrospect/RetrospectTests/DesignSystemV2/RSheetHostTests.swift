@@ -47,6 +47,8 @@ struct RSheetHostTests {
     @Test("detents: medium is half the host, full leaves the strip of the page above")
     func detents() {
         #expect(abs(RSheetDetent.medium.height(in: 800) - 400) < 0.0001)
-        #expect(RSheetDetent.full.height(in: 800) == 800 - RDimension.layoutSheetTop)
+        // Tolerance, not `==`: under Xcode 26.6 `#expect`'s operand rewrite types `800 - token` as Double
+        // against a CGFloat and fails on bit-identical 790.0 == 790.0 (P.xcode266).
+        #expect(abs(RSheetDetent.full.height(in: 800) - (800 - RDimension.layoutSheetTop)) < 0.0001)
     }
 }

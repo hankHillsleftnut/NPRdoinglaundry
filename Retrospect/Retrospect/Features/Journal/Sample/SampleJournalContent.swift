@@ -7,6 +7,7 @@
 //
 import Foundation
 
+#if DEBUG
 enum SampleJournalContent {
     typealias Journal = Flows.Journal
 
@@ -321,3 +322,4 @@ enum SampleJournalContent {
         date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
     }
 }
+#endif
