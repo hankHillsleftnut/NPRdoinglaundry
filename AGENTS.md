@@ -5,7 +5,7 @@ Read the scope file first; it overrides this file.
 - You work in ONE git worktree. Edit only the files the scope's "Files" section lists. If you need another file, stop and say so in the report; do not edit it.
 - Never run git commit, push, branch, rebase or `gh`, never open PRs, never touch git config or hooks. The wrapper commits and pushes.
 - Never stack on another PR. Base is origin/main. Do not touch `.github/`, Release config, `supabase/` migrations, or any file the scope does not name.
-- Stay inside the worktree. Do not write elsewhere (no /tmp, no home directory).
+- Stay inside the worktree. Do not write elsewhere (no /tmp, no home directory), except the caches that `npm`, SwiftLint and SwiftFormat write on their own, and the OS temp dirs the checks below use for test fixtures.
 
 ## Secrets
 - Never read, print or copy secrets, `.env*` files, keys, tokens, env values or personal content. `*.example` files are fine to read.
@@ -23,10 +23,10 @@ Read the scope file first; it overrides this file.
 - Match neighbouring code: naming, comment density, file layout.
 
 ## Local checks (the wrapper runs the full CI-equivalent prepush)
-- Lint: `swiftlint --strict` and `swiftformat --lint .` (configs: `.swiftlint.yml`, `.swiftformat`).
-- Design system: `node design-system/token-check.mjs`, `node design-system/lint.mjs`.
-- New-backend guard: `node --test scripts/check-new-backend-only.test.mjs`.
-- Backend (`cd backend`): `npm ci` once, then `npm test`; typecheck with `npx tsc --noEmit`.
+- Lint (SwiftLint 0.65.1, SwiftFormat 0.64.0; configs `.swiftlint.yml`, `.swiftformat`): `swiftlint lint --strict` and `swiftformat --lint Retrospect/Retrospect/DesignSystemV2 Retrospect/Retrospect/Features --exclude Retrospect/Retrospect/DesignSystemV2/Generated`.
+- Design system (as `design-system.yml`): `node design-system/tokens/validate.mjs`, `node --test design-system/tokens/tokens.test.mjs`, `node design-system/tools/check-swift-literals.mjs`, `node --test design-system/tools/check-motion.test.mjs`, `node design-system/tools/check-motion.mjs`. If you touched tokens, also run `node design-system/tokens/to-swift.mjs` and keep the regenerated `Retrospect/Retrospect/DesignSystemV2/Generated/Tokens.swift` and `design-system/tokens/TOKENS.md` in your change.
+- New-backend guard (as `quality.yml`): `node --test scripts/check-new-backend-only.test.mjs` and `node scripts/check-new-backend-only.mjs`.
+- Backend (as the `api` job; `cd backend`): `npm ci` once, then `npm run build`, `npm run typecheck` (src and tests) and `npm test`.
 - Do not run xcodebuild; Swift tests run in the wrapper's prepush (`Retrospect/Platform.xctestplan`).
 
 ## Final message
