@@ -35,14 +35,14 @@ extension Store {
         func send(_ item: OutboxRow) async throws -> OutboxSendResult
     }
 
-    /// The production sender: the stored payload goes out through
-    /// `Backend.Client` with the stored key, byte for byte the same on every
-    /// attempt (`Backend.Coding.encoder` sorts keys, so decoding the payload
-    /// and encoding it again makes the same bytes).
+    /// The production sender: the stored payload goes out through the backend
+    /// (`Backend.Client` in the app, any `Backend.Sending` in tests) with the
+    /// stored key, byte for byte the same on every attempt (`Backend.Coding.encoder`
+    /// sorts keys, so decoding the payload and encoding it again makes the same bytes).
     struct ClientSender: OutboxSending {
-        let client: Backend.Client
+        let client: any Backend.Sending
 
-        init(client: Backend.Client) {
+        init(client: any Backend.Sending) {
             self.client = client
         }
 

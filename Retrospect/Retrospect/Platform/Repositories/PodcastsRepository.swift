@@ -14,7 +14,7 @@ extension Platform.Repositories {
     /// good episode stay in memory for this person's session; `close()` (sign-out) drops them and refuses every answer
     /// that lands after it.
     actor Podcasts: PodcastsReading {
-        private let client: Backend.Client
+        private let client: any Backend.Sending
         private var closed = false
         private var keptLibrary: Backend.Podcasts.Library?
         private var keptEpisodes: [String: Backend.Podcasts.Episode] = [:]
@@ -22,7 +22,7 @@ extension Platform.Repositories {
         private var librarySent = 0
         private var libraryKeptFrom = 0
 
-        init(client: Backend.Client) {
+        init(client: any Backend.Sending) {
             self.client = client
         }
 
