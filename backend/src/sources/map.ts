@@ -17,26 +17,42 @@ export function sourceStatus(entry: IntegrationCatalogEntry, connection: SourceC
     return ['in_development', 'approval_required', 'verification_required', 'access_review'].includes(entry.availability) ? 'comingSoon' : 'notConnected';
   }
   if (!['connected', 'action_required', 'expired', 'error'].includes(connection.status)) return 'unknown';
-  if (connection.status !== 'connected' || (sync?.consecutive_failures ?? 0) >= 3) return 'needsYou';
-  return jobs.some((j) => ['queued', 'leased', 'running'].includes(j.status)) ? 'syncing' : 'connected';
+  return problemLine(entry, connection, sync ?? null, 'UTC') !== undefined ? 'needsYou'
+    : connection.status === 'action_required' ? 'unknown'
+    : jobs.some((j) => ['queued', 'leased', 'running'].includes(j.status)) ? 'syncing' : 'connected';
 }
 
-export function problemLine(connection: SourceConnection, sync: SourceSync | null, timeZone = 'UTC'): string {
-  if (!sync?.last_error && ['action_required', 'expired'].includes(connection.status)) return 'needs you to sign in again';
-  if (sync?.last_attempt_at) {
+/**
+ * What the stored state can honestly say. `action_required` is also written when an on-phone or file
+ * source is merely waiting for its first permission or upload (routes/integrations.ts native-connected,
+ * import start) and on reconnect, and the row carries no kind column. So:
+ *  - `expired`, and `action_required` on an account source: the person must sign in again;
+ *  - `error`, or 3+ failures: it stopped reading (weekday from the last attempt);
+ *  - `action_required` on an on-phone or file source with no failures: pending, which the stored state
+ *    cannot tell from needs-you, so it is `unknown` with no problem line.
+ * Returns undefined when nothing is wrong.
+ */
+export function problemLine(entry: IntegrationCatalogEntry, connection: SourceConnection, sync: SourceSync | null, timeZone = 'UTC'): string | undefined {
+  const stopped = () => {
+    if (!sync?.last_attempt_at) return 'stopped reading';
     const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone }).format(new Date(sync.last_attempt_at));
     return `stopped reading on ${weekday.toLowerCase()}`;
-  }
-  return 'needs you to sign in again';
+  };
+  const account = entry.collectionMode === 'oauth_api';
+  if (connection.status === 'expired') return account ? 'needs you to sign in again' : stopped();
+  if (connection.status === 'action_required' && account) return 'needs you to sign in again';
+  if (connection.status === 'error' || (sync?.consecutive_failures ?? 0) >= 3) return stopped();
+  return undefined;
 }
 
 export function toSource(entry: IntegrationCatalogEntry, connection: SourceConnection | null, timeZone = 'UTC'): Source {
   const status = sourceStatus(entry, connection);
   const sync = connection?.integration_sync_states ?? null;
+  const { draft: _draft, ...copy } = SOURCE_COPY[entry.id]!;
   return {
-    id: entry.id, ...SOURCE_COPY[entry.id]!,
+    id: entry.id, ...copy,
     where: ({ native_ios: 'onPhone', oauth_api: 'account', data_export: 'file' } as const)[entry.collectionMode] ?? 'unknown',
-    status, problem: status === 'needsYou' && connection ? problemLine(connection, sync, timeZone) : null,
+    status, problem: status === 'needsYou' && connection ? problemLine(entry, connection, sync, timeZone) ?? null : null,
     lastReadAt: sync?.last_success_at ? new Date(sync.last_success_at).toISOString() : null,
     hasData: connection?.hasData ?? false, sharedGrant: SHARED_GRANTS[entry.id] ?? null,
   };

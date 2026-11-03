@@ -18,16 +18,35 @@ test('every stored status, disconnect precedence, availability and active job br
     assert.equal(sourceStatus(e, row), 'connected');
   }
   for (const status of ['action_required', 'expired', 'error', 'unexpected']) assert.equal(sourceStatus(entry, { ...row, status }), status === 'unexpected' ? 'unknown' : 'needsYou');
+  assert.equal(sourceStatus(phone, { ...row, status: 'action_required' }), 'unknown');
   for (const status of ['queued', 'leased', 'running', 'completed', 'failed', 'cancelled']) assert.equal(sourceStatus(entry, row, null, [{ status }]), ['queued', 'leased', 'running'].includes(status) ? 'syncing' : 'connected');
   for (const consecutive_failures of [2, 3, 4]) assert.equal(sourceStatus(entry, row, { last_attempt_at: null, last_success_at: null, last_error: null, consecutive_failures }, [{ status: 'running' }]), consecutive_failures >= 3 ? 'needsYou' : 'syncing');
 });
 
-test('problem uses caller weekday across midnight and never provider words', () => {
-  const sync = { last_attempt_at: '2026-10-19T00:30:00Z', last_success_at: null, last_error: 'PRIVATE_PROVIDER_ERROR', consecutive_failures: 3 };
-  assert.equal(problemLine(row, sync), 'stopped reading on monday');
-  assert.equal(problemLine(row, sync, 'America/Los_Angeles'), 'stopped reading on sunday');
-  for (const status of ['action_required', 'expired']) assert.equal(problemLine({ ...row, status }, { ...sync, last_error: null }), 'needs you to sign in again');
-  assert.equal(problemLine(row, null), 'needs you to sign in again');
+const phone = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'native_ios')!;
+const file = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'data_export')!;
+const syncOf = (over = {}) => ({ last_attempt_at: '2026-10-19T00:30:00Z', last_success_at: null, last_error: 'PRIVATE_PROVIDER_ERROR', consecutive_failures: 0, ...over });
+
+test('problem lines follow what the stored state can tell apart, never provider words', () => {
+  const failing = syncOf({ consecutive_failures: 3 });
+  assert.equal(problemLine(entry, row, failing), 'stopped reading on monday');
+  assert.equal(problemLine(entry, row, failing, 'America/Los_Angeles'), 'stopped reading on sunday');
+  assert.equal(problemLine(entry, row, { ...failing, last_attempt_at: null }), 'stopped reading');
+  // account: expired or reconnect-pending means sign in, even with an old error left on the sync row
+  assert.equal(problemLine(entry, { ...row, status: 'expired' }, syncOf()), 'needs you to sign in again');
+  assert.equal(problemLine(entry, { ...row, status: 'action_required' }, syncOf()), 'needs you to sign in again');
+  assert.equal(problemLine(entry, { ...row, status: 'action_required' }, null), 'needs you to sign in again');
+  assert.equal(problemLine(entry, { ...row, status: 'error' }, syncOf()), 'stopped reading on monday');
+  // on-phone and file: no sign-in exists, and action_required is just pending
+  for (const e of [phone, file]) {
+    assert.equal(problemLine(e, { ...row, status: 'action_required' }, null), undefined);
+    assert.equal(sourceStatus(e, { ...row, status: 'action_required' }), 'unknown');
+    assert.equal(toSource(e, { ...row, status: 'action_required' }).problem, null);
+    assert.equal(problemLine(e, { ...row, status: 'expired' }, syncOf()), 'stopped reading on monday');
+    assert.equal(problemLine(e, { ...row, status: 'error' }, syncOf()), 'stopped reading on monday');
+    assert.equal(problemLine(e, { ...row, status: 'action_required' }, syncOf({ consecutive_failures: 3 })), 'stopped reading on monday');
+  }
+  assert.equal(toSource(entry, { ...row, status: 'expired' }, 'UTC').status, 'needsYou');
 });
 
 test('where, shared grant, data, dates, nullable connection and stable order', () => {

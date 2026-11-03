@@ -19,6 +19,7 @@ export interface SourceFilter extends PromiseLike<Result> {
   eq(column: string, value: unknown): SourceFilter;
   in(column: string, values: string[]): SourceFilter;
   is(column: string, value: null): SourceFilter;
+  limit(count: number): SourceFilter;
 }
 export interface SourceDbClient { from(table: string): { select(columns: string): SourceFilter } }
 
@@ -34,11 +35,20 @@ export function supabaseSourceStore(db: SourceDbClient): SourceStore {
         .select('id,provider_id,status,disconnected_at,integration_sync_states(last_attempt_at,last_success_at,last_error,consecutive_failures),integration_jobs(status)')
         .eq('user_id', userId).in('integration_jobs.status', ['queued', 'leased', 'running']));
       if (!connections.length) return [];
-      // PostgREST's aggregate returns one count per connection, never item content.
-      const counts = rows(await db.from('source_items').select('connection_id,count()')
-        .eq('user_id', userId).in('connection_id', connections.map((c) => String(c.id))).is('deleted_at', null));
-      const withData = new Set(counts.filter((c) => Number(c.count) > 0).map((c) => String(c.connection_id)));
-      return connections.map((c) => ({ ...c, hasData: withData.has(String(c.id)) }) as unknown as SourceConnection);
+      // One plain existence probe per connection (at most 19): no aggregate, which PostgREST
+      // refuses unless db-aggregates-enabled, and no item content leaves the database.
+      const probes = await Promise.all(connections.map(async (c) => ({
+        id: String(c.id),
+        found: rows(await db.from('source_items').select('id')
+          .eq('user_id', userId).eq('connection_id', String(c.id)).is('deleted_at', null).limit(1)).length > 0,
+      })));
+      const withData = new Set(probes.filter((p) => p.found).map((p) => p.id));
+      return connections.map((c) => ({
+        ...c,
+        // The brain's reader accepts an embedded one-to-one row as an object or a one-element array.
+        integration_sync_states: (Array.isArray(c.integration_sync_states) ? c.integration_sync_states[0] : c.integration_sync_states) ?? null,
+        hasData: withData.has(String(c.id)),
+      }) as unknown as SourceConnection);
     },
   };
 }

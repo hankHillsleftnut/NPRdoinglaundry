@@ -1,6 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite' with { 'resolution-mode': 'import' };
 
-/** Brain migration 106, verbatim columns; only the source_payloads FK is omitted. */
+/** Brain migration 106 columns, only the source_payloads FK omitted. Production also has 108 (integration_jobs.user_id and idempotency_key NOT NULL, dead_letter status), which these inserts do not model; see pipeline/followups.md. */
 export const AGENT_INTEGRATION_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS integration_connections (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

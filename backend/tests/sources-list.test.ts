@@ -12,12 +12,13 @@ import { doorSuite } from './support/door-suite.js';
 const fixture = JSON.parse(readFileSync(join(__dirname, '../../docs/team/contracts/fixtures/06/sources.json'), 'utf8'));
 const PRIVATE_ERROR = 'PRIVATE_PROVIDER_ERROR';
 
-/** The store's PostgREST subset on real SQL, including embedded filters and grouped counts. */
+/** The store's PostgREST subset on real SQL, including embedded filters; aggregates are refused as in production. */
 function sourceDb(db: PGlite): SourceDbClient {
   return { from(table) { return { select(columns) {
     const clauses: string[] = [];
     const params: unknown[] = [];
     let active: string[] = [];
+    let cap: number | null = null;
     const bind = (value: unknown) => { params.push(value); return `$${params.length}`; };
     const ident = (column: string) => { assert.match(column, /^[a-z_]+$/); return `t.${column}`; };
     const execute = async () => {
@@ -30,11 +31,13 @@ function sourceDb(db: PGlite): SourceDbClient {
           (SELECT json_build_object('last_attempt_at',s.last_attempt_at,'last_success_at',s.last_success_at,'last_error',s.last_error,'consecutive_failures',s.consecutive_failures) FROM integration_sync_states s WHERE s.connection_id=t.id) AS integration_sync_states,
           COALESCE((SELECT json_agg(json_build_object('status',j.status)) FROM integration_jobs j WHERE j.connection_id=t.id AND j.status=ANY(${statuses}::text[])), '[]') AS integration_jobs FROM integration_connections t`;
       } else {
-        assert.equal(columns, 'connection_id,count()');
-        sql = 'SELECT t.connection_id,count(*)::int AS count FROM source_items t';
+        // Production refuses aggregates (PGRST123 unless db-aggregates-enabled); so does this harness.
+        assert.doesNotMatch(columns, /\(/, 'PostgREST aggregates are off in production');
+        assert.equal(columns, 'id');
+        sql = 'SELECT t.id FROM source_items t';
       }
       sql += clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
-      if (table === 'source_items') sql += ' GROUP BY t.connection_id';
+      if (cap !== null) sql += ` LIMIT ${cap}`;
       const { rows } = await db.query(sql, params);
       return { data: rows, error: null };
     };
@@ -45,6 +48,7 @@ function sourceDb(db: PGlite): SourceDbClient {
         else clauses.push(`${ident(column)}=ANY(${bind(values)}::uuid[])`);
         return query;
       },
+      limit(count) { cap = count; return query; },
       is(column, value) { assert.equal(value, null); clauses.push(`${ident(column)} IS NULL`); return query; },
       then(ok, fail) { return execute().then(ok, fail); },
     };
