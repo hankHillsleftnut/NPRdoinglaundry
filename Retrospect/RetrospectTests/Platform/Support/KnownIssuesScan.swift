@@ -182,18 +182,77 @@ enum KnownIssuesScan {
         text.replacingOccurrences(of: #"@\s*Testing\s*\.\s*(Test|Suite)\b"#, with: "@$1", options: .regularExpression)
     }
 
-    /// Every `@Test` in `text` (bare or `@Testing.Test`), in order. Each test's `body` reaches to the next `@Test`.
-    static func tests(in source: String) -> [ParsedTest] {
-        let text = unqualified(source)
+    /// Which characters of `text` are code: false inside a comment (`//`, `/* */`, nested) or a string literal
+    /// (`"…"`, `"""…"""`, `#"…"#`), so an `@Test` written in a comment or a string is not an attribute.
+    static func codeMask(_ text: String) -> [Bool] {
+        let c = Array(text)
+        var mask = [Bool](repeating: true, count: c.count)
+        func at(_ i: Int, _ s: String) -> Bool {
+            let p = Array(s)
+            return i + p.count <= c.count && Array(c[i ..< i + p.count]) == p
+        }
+        var i = 0
+        while i < c.count {
+            if at(i, "//") {
+                while i < c.count, c[i] != "\n" {
+                    mask[i] = false; i += 1
+                }
+            } else if at(i, "/*") {
+                var depth = 0
+                while i < c.count {
+                    if at(i, "/*") {
+                        depth += 1; mask[i] = false; mask[i + 1] = false; i += 2
+                    } else if at(i, "*/") {
+                        depth -= 1; mask[i] = false; mask[i + 1] = false; i += 2
+                        if depth == 0 { break }
+                    } else {
+                        mask[i] = false; i += 1
+                    }
+                }
+            } else if c[i] == "#" || c[i] == "\"" {
+                var hashes = 0
+                while i + hashes < c.count, c[i + hashes] == "#" {
+                    hashes += 1
+                }
+                guard i + hashes < c.count, c[i + hashes] == "\"" else { i += max(hashes, 1); continue }
+                let quote = at(i + hashes, "\"\"\"") ? "\"\"\"" : "\""
+                let close = quote + String(repeating: "#", count: hashes)
+                i += hashes + quote.count
+                while i < c.count, !at(i, close) {
+                    if hashes == 0, c[i] == "\\" {
+                        mask[i] = false; i += 1
+                        if i == c.count { break }
+                    }
+                    mask[i] = false; i += 1
+                }
+                i += close.count
+            } else {
+                i += 1
+            }
+        }
+        return mask
+    }
+
+    /// Where each `attribute` (`@Test`, `@Suite`) starts in `text`, in code only (not in a comment or a string).
+    static func attributeStarts(_ attribute: String, in text: String) -> [String.Index] {
+        let mask = codeMask(text)
         var starts: [String.Index] = []
         var search = text.startIndex
-        while let r = text.range(of: testAttribute, range: search ..< text.endIndex) {
+        while let r = text.range(of: attribute, range: search ..< text.endIndex) {
             let after = r.upperBound
-            if after == text.endIndex || !(text[after].isLetter || text[after].isNumber) {
+            if after == text.endIndex || !(text[after].isLetter || text[after].isNumber),
+               mask[text.distance(from: text.startIndex, to: r.lowerBound)] {
                 starts.append(r.lowerBound)
             }
             search = after
         }
+        return starts
+    }
+
+    /// Every `@Test` in `text` (bare or `@Testing.Test`), in order. Each test's `body` reaches to the next `@Test`.
+    static func tests(in source: String) -> [ParsedTest] {
+        let text = unqualified(source)
+        let starts = attributeStarts(testAttribute, in: text)
         return starts.enumerated().map { n, start in
             let attr = attributeText(in: text, from: start)
             let bodyEnd = n + 1 < starts.count ? starts[n + 1] : text.endIndex
@@ -206,32 +265,24 @@ enum KnownIssuesScan {
     /// The content of every `@Suite(...)` attribute in `text`.
     static func suiteAttributes(in source: String) -> [String] {
         let text = unqualified(source)
-        var out: [String] = []
-        var search = text.startIndex
-        while let r = text.range(of: suiteAttribute, range: search ..< text.endIndex) {
-            let attr = attributeText(in: text, from: r.lowerBound)
-            if !attr.content.isEmpty {
-                out.append(attr.content)
-            }
-            search = r.upperBound
-        }
-        return out
+        return attributeStarts(suiteAttribute, in: text).map { attributeText(in: text, from: $0).content }.filter { !$0.isEmpty }
     }
 
     /// `text` with the content of every `@Test(...)` and `@Suite(...)` attribute blanked, so a file-level scan
     /// sees only what the attributes do not (the attributes are judged by the allowlist instead).
     static func withoutAttributes(_ text: String) -> String {
-        var out = unqualified(text)
+        let source = unqualified(text)
+        var out = Array(source)
         for attribute in [testAttribute, suiteAttribute] {
-            var search = out.startIndex
-            while let r = out.range(of: attribute, range: search ..< out.endIndex) {
-                let attr = attributeText(in: out, from: r.lowerBound)
-                let blank = String(repeating: " ", count: attr.content.count)
-                out.replaceSubrange(r.upperBound ..< attr.end, with: blank)
-                search = out.index(r.upperBound, offsetBy: blank.count)
+            for start in attributeStarts(attribute, in: source) {
+                let from = source.distance(from: source.startIndex, to: start) + attribute.count
+                let to = source.distance(from: source.startIndex, to: attributeText(in: source, from: start).end)
+                for k in from ..< max(from, to) {
+                    out[k] = " "
+                }
             }
         }
-        return out
+        return String(out)
     }
 
     /// Every type declared in `text` (a suite is a struct, class, enum or actor; helpers come along, harmlessly).
@@ -254,8 +305,9 @@ enum KnownIssuesScan {
         var out: [String] = []
         for arg in args {
             if !isSuite, arg.hasPrefix("arguments:") {
-                // an empty literal (`[]`, `[:]`) or an empty initializer (`[String]()`, `Array<Int>()`, `.init()`)
-                if matches(#"^arguments:\s*(?:\[\s*:?\s*\]|[\s\S]*\(\s*\))$"#, arg) {
+                // an empty literal (`[]`, `[:]`) or an empty collection initializer (`[String]()`, `[K: V]()`,
+                // `Array<Int>()`, `.init()`); any other call (`[3, 1].sorted()`) is a real collection and passes
+                if matches(#"^arguments:\s*(?:\[\s*:?\s*\]|(?:\[[^\[\]()]*\]|(?:Array|ContiguousArray|Set|Dictionary)\s*<[^()]*>)?\s*(?:\.init)?\s*\(\s*\))$"#, arg) {
                     out.append("\(arg) runs the test zero times")
                 }
                 continue

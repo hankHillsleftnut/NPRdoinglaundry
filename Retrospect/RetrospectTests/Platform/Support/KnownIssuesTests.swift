@@ -269,6 +269,7 @@ struct KnownIssuesTests {
         #expect(Self.byName() == [])
         #expect(Self.byName(attribute: ", .tags(.x), .timeLimit(.minutes(2))") == [])
         #expect(Self.byName(attribute: ", arguments: [1, 2]", body: "#expect(true)") == [])
+        #expect(Self.byName(attribute: ", arguments: [3, 1].sorted()", body: "#expect(true)") == [])
         #expect(Self.byName(around: "#if DEBUG\n#endif") == [])
         #expect(Self.byName(around: "#if os(iOS) && canImport(UIKit)\n#endif") == [])
         // the environment gate, declared as a probe, is allowed; the same gate as a stored value is not
@@ -318,6 +319,20 @@ struct KnownIssuesTests {
         let found = Self.byName(attribute: ", " + trait)
         #expect(found.count >= 1, "\(trait) should be refused")
         #expect(found.allSatisfy { $0.contains(Self.t1Name) }, "\(found)")
+    }
+
+    @Test("an attribute written in a comment or a string is not one: it neither cuts a T1 body short nor is judged")
+    func attributesInCommentsAndStrings() {
+        // a mention inside the T1 test's body does not end the body, so the wrapper after it is still caught
+        let mentions = ["// see the @Test above", "/* @Test */", "let s = \"@Test\"", "let s = #\"@Test\"#", "let s = \"\"\"\n@Test\n\"\"\""]
+        for mention in mentions {
+            let found = Self.byName(body: mention + "\n" + Self.wrapperSamples[0])
+            #expect(found.count == 1 && found[0].contains("known-issue wrapper"), "\(mention): \(found)")
+        }
+        // a commented-out test or suite is not judged; a display name that mentions the attribute stays whole
+        #expect(Self.byName(around: "// @Test(\"\(Self.t1Name)\", .disabled(\"x\")) func old() {}") == [])
+        #expect(Scan.tests(in: "// @Test(\"old\") func old() {}\n@Test(\"q: the @Test name\") func q() {}").map(\.name) == ["q: the @Test name"])
+        #expect(Scan.suiteAttributes(in: "// @Suite(.disabled(\"x\"))\n@Suite(.serialized) struct S {}") == ["(.serialized)"])
     }
 
     @Test("a module-qualified attribute is judged like a bare one: a T1 test or suite under @Testing. is still scanned")

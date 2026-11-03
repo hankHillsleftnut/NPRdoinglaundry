@@ -6,8 +6,9 @@
  * pipeline/tools/flake.py read.
  */
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 import test from 'node:test';
 
 const TESTS = __dirname;
@@ -58,10 +59,11 @@ function isT1Name(list: List, name: string): boolean {
   return namePatterns(list).some((n) => n.test(name));
 }
 
-function allTestFiles(): string[] {
-  return readdirSync(TESTS)
+/** `tests/<path>` for every test file under `root`, nested folders included (npm test runs those too). */
+function allTestFiles(root: string = TESTS): string[] {
+  return readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter((f) => f.endsWith('.test.ts'))
-    .map((f) => `tests/${f}`)
+    .map((f) => `tests/${f.split(sep).join('/')}`)
     .sort();
 }
 
@@ -283,6 +285,17 @@ test('no backend test file takes skip, todo or only as a value or by a computed 
   }
   for (const src of ["test.skip('x', () => {});", "replies.next = { access_token: 'a.only' };", "test('x', { skip: 'n/a' }, () => {});", 'const skipped = 1;']) {
     assert.deepEqual(caught(src), [], `${src} is not a value use`);
+  }
+});
+
+test('every test file is listed, nested folders included', () => {
+  const root = mkdtempSync(join(tmpdir(), 'known-issues-'));
+  try {
+    mkdirSync(join(root, 'nested', 'deeper'), { recursive: true });
+    for (const f of ['top.test.ts', 'helper.ts', join('nested', 'a.test.ts'), join('nested', 'deeper', 'b.test.ts')]) writeFileSync(join(root, f), '');
+    assert.deepEqual(allTestFiles(root), ['tests/nested/a.test.ts', 'tests/nested/deeper/b.test.ts', 'tests/top.test.ts']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
