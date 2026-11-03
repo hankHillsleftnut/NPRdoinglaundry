@@ -13,7 +13,8 @@ import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from '
  * The portrait is a read over the brain's `GET /portrait/:userId` (no model
  * call, no store), always under the token's user: the request is the empty
  * strict object, so a client `userId` or any query is `invalid_request`. The
- * mapped portrait is cached per user for an hour (portrait-cache.ts). The
+ * mapped portrait is cached per user for an hour (portrait-cache.ts; the
+ * corrections doors drop it when the brain applies a correction). The
  * brain's answer carries the person's own words (evidence excerpts): the log
  * line carries the door kit's counts only.
  */
@@ -37,12 +38,14 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
     call: async (ctx): Promise<{ portrait: Portrait; counts: PortraitCounts; cached: boolean }> => {
       const hit = cache.get(ctx.userId, ctx.now);
       if (hit) return { portrait: hit, counts: NO_COUNTS, cached: true };
+      // Taken before the read: a forgetPortrait that lands during the brain's up-to-10 s answer makes the `set` below a no-op.
+      const ticket = cache.ticket(ctx.userId);
       const answer = await ctx.agent.get<unknown>(`/portrait/${ctx.userId}`, AGENT);
       const brain = BrainPortrait.safeParse(answer);
       // Our bug or the brain's, never a half-mapped portrait: the kit answers `internal` and reports it. No content in the message.
       if (!brain.success) throw new Error('you.portrait: the brain answered an unexpected shape');
       const { portrait, counts } = mapPortrait(brain.data);
-      cache.set(ctx.userId, portrait, ctx.now);
+      cache.set(ctx.userId, portrait, ctx.now, ticket);
       return { portrait, counts, cached: false };
     },
     map: (r) => ({ portrait: r.portrait }),

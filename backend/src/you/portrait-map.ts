@@ -164,7 +164,22 @@ export interface PortraitCounts {
 
 // ── The map ───────────────────────────────────────────────────────────────────
 
-const cut = (text: string) => (text.length > MAX_TEXT_CHARS ? text.slice(0, MAX_TEXT_CHARS) : text);
+/**
+ * At most MAX_TEXT_CHARS UTF-16 units (what the schema's `max` and the app's
+ * `count` agree on), cut on code points: a surrogate pair (an emoji) that would
+ * straddle the limit is left out whole, so the answer never carries a lone
+ * surrogate, which `res.json` would send as a `\ud83d` escape that the app's
+ * decoder can refuse (and with it the whole portrait).
+ */
+const cut = (text: string): string => {
+  if (text.length <= MAX_TEXT_CHARS) return text;
+  let out = '';
+  for (const point of Array.from(text)) {
+    if (out.length + point.length > MAX_TEXT_CHARS) break;
+    out += point;
+  }
+  return out;
+};
 
 /** A string the brain gave as a date, when it parses; `at` is kept as given, `date` is its UTC day. */
 const parsesAsDate = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && !Number.isNaN(Date.parse(value));

@@ -142,6 +142,24 @@ test('text and excerpts are cut at 280 characters with no ellipsis; the 6-line a
   assert.equal(counts.empty, 6);
 });
 
+test('the 280 cut never splits a surrogate pair: an emoji straddling the limit is left out whole, never a lone surrogate', () => {
+  const straddles = 'x'.repeat(279) + '😀' + 'y'.repeat(20);
+  const fits = 'x'.repeat(278) + '😀' + 'y'.repeat(20);
+  const { portrait } = mapPortrait(brain({ current_goals: [fact(1, { text: straddles, sources: [source(11, { excerpt: straddles }), source(12, { excerpt: fits })] })] }));
+  const line = portrait.sections[0]!.lines[0]!;
+  assert.equal(line.text, 'x'.repeat(279), 'the emoji at 279-280 is dropped whole');
+  assert.equal(line.text.length, 279);
+  assert.equal(line.evidence[0]!.excerpt, 'x'.repeat(279));
+  assert.equal(line.evidence[1]!.excerpt, 'x'.repeat(278) + '😀', 'an emoji that fits inside 280 units is kept');
+  assert.equal(line.evidence[1]!.excerpt.length, 280);
+  for (const s of [line.text, ...line.evidence.map((e) => e.excerpt)]) {
+    assert.equal(/[\uD800-\uDBFF]$/.test(s), false, 'never ends on a high surrogate');
+    assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s), false, 'no lone surrogate anywhere');
+    assert.ok(s.length <= MAX_TEXT_CHARS);
+  }
+  assert.doesNotThrow(() => PortraitResponse.parse({ portrait }));
+});
+
 test('a line with no text is dropped and counted, so an empty section is listed as empty', () => {
   const { portrait, counts } = mapPortrait(brain({ current_goals: [fact(1, { text: '' }), fact(2, { text: '   ' })] }));
   assert.deepEqual(portrait.sections, []);

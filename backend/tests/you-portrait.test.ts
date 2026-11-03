@@ -11,6 +11,8 @@
  *   (f) the log line carries no text, excerpt or id
  *   (g) the door suite
  *   (h) ownership: another person's portrait is never answered, cached or not
+ *   (i) a correction by the person drops their cached portrait, nobody else's
+ *   (j) a forget that lands during the brain read is not undone by that read's answer
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,7 +20,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness, type AgentReply, type Harness } from './support/harness.js';
-import { forgetPortrait } from '../src/you/portrait-cache.js';
+import { forgetPortrait, PortraitCache } from '../src/you/portrait-cache.js';
+import type { Portrait } from '../src/you/portrait-map.js';
+import type { ClaimRef, CorrectionStore } from '../src/corrections/store.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '05');
 const fixture = (file: string) => JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')) as { success: true; data: unknown };
@@ -92,11 +96,27 @@ const quickTimer = (fire: () => void, ms: number) => {
   return () => clearTimeout(t);
 };
 
+/** The fixtures' claim (contract 02): one live fact per person, so the corrections doors have something to retire. */
+const FACT = '00000000-0000-4000-8000-000000000305';
+const OTHERS_FACT = '00000000-0000-4000-8000-000000000399';
+function memoryCorrectionStore(): CorrectionStore {
+  const rows = [
+    { userId: USER, kind: 'fact' as const, id: FACT, text: "you're training for a half marathon" },
+    { userId: OTHER, kind: 'fact' as const, id: OTHERS_FACT, text: 'you take the train to work' },
+  ];
+  return {
+    async claim(userId: string, ref: ClaimRef) {
+      const row = rows.find((r) => r.userId === userId && r.kind === ref.kind && r.id === ref.id);
+      return row ? { text: row.text, live: true, rejected: false } : null;
+    },
+  };
+}
+
 async function withDoor(fn: (h: Harness, auth: Record<string, string>) => Promise<void>, opts: { quickTimeouts?: boolean } = {}): Promise<void> {
   // The cache lives for the process: every test starts with nothing remembered for its users.
   forgetPortrait(USER);
   forgetPortrait(OTHER);
-  const h = await startHarness({ agentRoutes: { [`GET /portrait/${USER}`]: v1Ok }, ...(opts.quickTimeouts ? { agentTimer: quickTimer } : {}) });
+  const h = await startHarness({ agentRoutes: { [`GET /portrait/${USER}`]: v1Ok }, corrections: memoryCorrectionStore(), ...(opts.quickTimeouts ? { agentTimer: quickTimer } : {}) });
   try {
     await fn(h, { Authorization: `Bearer ${h.asUser(USER)}` });
   } finally {
@@ -242,3 +262,93 @@ test('(h) ownership: a person gets their own portrait, never another person\'s, 
   assert.equal(probe.status, 400);
   assert.equal(brainCalls(h).length, 2);
 }));
+
+// ── (i) a correction drops the person's cached portrait ──────────────────────
+
+test('(i) a correction the brain applies drops the caller\'s cached portrait: the next read asks the brain again', () => withDoor(async (h, auth) => {
+  h.setAgent({
+    [`GET /portrait/${USER}`]: v1Ok,
+    [`GET /portrait/${OTHER}`]: () => ({ status: 200, body: emptyScene() }),
+    'POST /corrections': () => ({ status: 200, body: { outcome: 'applied', target: { kind: 'fact', id: FACT, text: "you're training for a half marathon" }, retired: 1, echo: 'Got it.' } }),
+    'POST /corrections/confirm': () => ({ status: 200, body: { outcome: 'applied', retired: 1 } }),
+  });
+  const otherAuth = { Authorization: `Bearer ${h.asUser(OTHER)}` };
+  await h.request('GET', '/v2/you/portrait', undefined, auth);
+  await h.request('GET', '/v2/you/portrait', undefined, otherAuth);
+  assert.equal(brainCalls(h).length, 2, 'both portraits warm');
+
+  // "not right", in words: the brain applies it.
+  const created = await h.request('POST', '/v2/corrections', { text: 'i am not training for a half' }, auth);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  await h.request('GET', '/v2/you/portrait', undefined, auth);
+  assert.equal(brainCalls(h).length, 3, 'after an applied correction the brain is asked again');
+  await h.request('GET', '/v2/you/portrait', undefined, auth);
+  assert.equal(brainCalls(h).length, 3, 'and the fresh answer is cached');
+
+  // Confirm on a picked claim: the same.
+  const confirmed = await h.request('POST', '/v2/corrections/confirm', { kind: 'fact', id: FACT, mode: 'wrong' }, auth);
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  await h.request('GET', '/v2/you/portrait', undefined, auth);
+  assert.equal(brainCalls(h).length, 4, 'after a confirmed correction the brain is asked again');
+
+  // The other person's portrait was never touched by this person's corrections.
+  await h.request('GET', '/v2/you/portrait', undefined, otherAuth);
+  assert.equal(brainCalls(h).length, 4, 'another person\'s cache is not dropped by my correction');
+  assert.deepEqual(brainCalls(h).map((c) => c.path), [`/portrait/${USER}`, `/portrait/${OTHER}`, `/portrait/${USER}`, `/portrait/${USER}`]);
+}));
+
+test('(i) a correction the brain does not apply (confirm, not a correction) keeps the cache', () => withDoor(async (h, auth) => {
+  await h.request('GET', '/v2/you/portrait', undefined, auth);
+  for (const reply of [{ outcome: 'not_a_correction' }, { outcome: 'confirm', candidates: [{ kind: 'fact', id: FACT, text: 'x' }] }]) {
+    h.setAgent({ [`GET /portrait/${USER}`]: v1Ok, 'POST /corrections': () => ({ status: 200, body: reply }) });
+    const res = await h.request('POST', '/v2/corrections', { text: 'hmm' }, auth);
+    assert.equal(res.status, 200);
+  }
+  // `about` names the claim: no brain call, nothing applied, nothing to forget.
+  const about = await h.request('POST', '/v2/corrections', { text: 'not right', about: { kind: 'fact', id: FACT } }, auth);
+  assert.equal(about.status, 200);
+  await h.request('GET', '/v2/you/portrait', undefined, auth);
+  assert.equal(brainCalls(h).length, 1, 'nothing applied, so the portrait stays cached');
+}));
+
+// ── (j) a forget during the brain read wins over that read's answer ──────────
+
+test('(j) a forgetPortrait that lands while the brain read is in flight is not undone when the read completes', () => withDoor(async (h, auth) => {
+  let release!: (reply: AgentReply) => void;
+  const held = new Promise<AgentReply>((resolve) => { release = resolve; });
+  let calls = 0;
+  h.setAgent({ [`GET /portrait/${USER}`]: () => (++calls === 1 ? held : { status: 200, body: emptyScene() }) });
+
+  const inFlight = h.request('GET', '/v2/you/portrait', undefined, auth);
+  // Wait until the door has reached the brain, then the correction lands (the corrections doors call forgetPortrait).
+  while (brainCalls(h).length < 1) await new Promise((r) => setTimeout(r, 5));
+  forgetPortrait(USER);
+  release(v1Ok());
+  const first = await inFlight;
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, fixture('portrait.v1.json'), 'the in-flight read still answers what the brain gave it');
+
+  const next = await h.request('GET', '/v2/you/portrait', undefined, auth);
+  assert.equal(brainCalls(h).length, 2, 'the pre-forget answer was not cached: the brain is asked again');
+  assert.deepEqual(next.body, fixture('portrait.empty.json'), 'and the post-change portrait is what the person sees');
+  await h.request('GET', '/v2/you/portrait', undefined, auth);
+  assert.equal(brainCalls(h).length, 2, 'which is then cached as usual');
+}));
+
+test('(j) the cache itself: a ticket older than the user\'s generation makes set a no-op; other users and later tickets are unaffected', () => {
+  const cache = new PortraitCache();
+  const portrait: Portrait = { builtAt: BUILT_AT, sections: [], empty: [] };
+  const ticket = cache.ticket(USER);
+  cache.forget(USER);
+  cache.set(USER, portrait, 0, ticket);
+  assert.equal(cache.get(USER, 1), undefined, 'a set with a stale ticket keeps nothing');
+  cache.set(USER, portrait, 0, cache.ticket(USER));
+  assert.deepEqual(cache.get(USER, 1), portrait, 'a fresh ticket sets');
+  const otherTicket = cache.ticket(OTHER);
+  cache.forget(USER);
+  cache.set(OTHER, portrait, 0, otherTicket);
+  assert.deepEqual(cache.get(OTHER, 1), portrait, 'forgetting one user does not stale another\'s ticket');
+  assert.equal(cache.get(USER, 1), undefined);
+  cache.set(USER, portrait, 0);
+  assert.deepEqual(cache.get(USER, 1), portrait, 'no ticket means the ticket of now');
+});
