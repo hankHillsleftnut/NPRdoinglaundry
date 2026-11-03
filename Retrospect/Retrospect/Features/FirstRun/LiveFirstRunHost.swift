@@ -21,6 +21,8 @@ struct LiveFirstRunHost: View {
     enum Content: Equatable {
         /// No seam: the person's store could not be opened; the retry page.
         case storeFailed
+        /// The seam could not read the kept answers: the same retry page (it reads again), never the first question.
+        case readFailed
         /// The seam is still reading the kept answers: the canvas.
         case loading
         /// The questions.
@@ -28,6 +30,7 @@ struct LiveFirstRunHost: View {
 
         @MainActor static func choose(seam: LiveFirstRunData?) -> Content {
             guard let seam else { return .storeFailed }
+            guard !seam.readFailed else { return .readFailed }
             return seam.isLoaded ? .questions : .loading
         }
     }
@@ -48,8 +51,16 @@ struct LiveFirstRunHost: View {
             // opened once, by the environment with the store (`AppEnvironment.openJournal`); the host only waits on it, so a
             // second read can never land over a newer one (an answer typed meanwhile)
             RColor.backgroundCanvas.ignoresSafeArea()
+        case .readFailed:
+            StoreFailedView { retryRead() }
         case .storeFailed:
             StoreFailedView { platform.retryOpeningStore() }
         }
+    }
+
+    /// Reads the kept answers again; the questions open only once the read succeeds.
+    private func retryRead() {
+        guard let seam = platform.firstRun else { return }
+        Task { await seam.open() }
     }
 }

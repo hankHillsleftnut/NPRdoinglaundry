@@ -39,6 +39,28 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.Content.choose(seam: environment.firstRun) == .storeFailed)
     }
 
+    @Test("a failed read of the kept answers is not 'no answers': the host shows the retry page, never question 1, and a retry that succeeds resumes after the saved answers")
+    func failedReadThenRetryResumes() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
+        let seam = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
+        await seam.open()
+        #expect(await seam.answer(.namePlace, text: "sam.", given: .typed) == .saved)
+        #expect(await seam.answer(.yearFromNow, text: "the seed is raised.", given: .typed) == .saved)
+
+        let again = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
+        try await database.writer.write { try $0.execute(sql: "ALTER TABLE first_run_answers RENAME TO first_run_answers_away") }
+        await again.open()
+        #expect(LiveFirstRunHost.Content.choose(seam: again) == .readFailed)
+        #expect(!again.isLoaded && again.readFailed)
+
+        try await database.writer.write { try $0.execute(sql: "ALTER TABLE first_run_answers_away RENAME TO first_run_answers") }
+        await again.open()
+        #expect(LiveFirstRunHost.Content.choose(seam: again) == .questions)
+        #expect(again.answeredKeys == [.namePlace, .yearFromNow])
+        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .careMost)
+    }
+
     @Test("the seam is opened once, by the environment with the store: the host waits on it and opens nothing, so a late second read can't land over an answer")
     func environmentOpensTheSeamOnce() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
