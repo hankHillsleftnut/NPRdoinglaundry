@@ -305,13 +305,29 @@ struct KnownIssuesTests {
             "ConditionTrait.disabled(if: true)",
             ".enabled { false }",
             ".myTrait",
-            "arguments: []"
+            "arguments: []",
+            "arguments: [:]",
+            "arguments: [String]()",
+            "arguments: Array<Int>()",
+            "arguments: .init()"
         ]
     )
     func refusedTraits(trait: String) {
         let found = Self.byName(attribute: ", " + trait)
         #expect(found.count >= 1, "\(trait) should be refused")
         #expect(found.allSatisfy { $0.contains(Self.t1Name) }, "\(found)")
+    }
+
+    @Test("a module-qualified attribute is judged like a bare one: a T1 test or suite under @Testing. is still scanned")
+    func qualifiedAttributes() {
+        // assembled, so this file never holds a qualified attribute itself
+        let test = "@Testing" + ".Test(\"\(Self.t1Name2)\", .disabled(\"x\"))\n    func a() { #expect(true) }"
+        let found = Scan.violations(path: "RetrospectTests/Features/Foo/FooTests.swift", text: "struct S {\n    \(test)\n}", list: Self.fakeList)
+        #expect(found.count == 1 && found[0].contains(Self.t1Name2), "\(found)")
+        let suite = "@Testing" + ".Suite(.disabled(\"x\"))\nstruct S {\n    @Test(\"\(Self.t1Name2)\")\n    func a() { #expect(true) }\n}"
+        let inSuite = Scan.violations(path: "RetrospectTests/Features/Foo/FooTests.swift", text: suite, list: Self.fakeList)
+        #expect(inSuite.count == 1 && inSuite[0].contains("a suite holding a T1 test"), "\(inSuite)")
+        #expect(Scan.tests(in: "@Testing" + ".Test(\"q\") func q() {}").map(\.name) == ["q"])
     }
 
     @Test("a refused trait on a suite holding a T1 test is a violation", arguments: [".disabled(\"x\")", ".enabled(if: false)", ".bug(\"x\")"])

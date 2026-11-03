@@ -96,6 +96,17 @@ const BLOCK_SILENCERS: [string, RegExp][] = [
   ['describe/suite.only(', /(?:^|[^\w'"`.$])(?:describe|suite)\.only\(/m],
 ];
 
+/**
+ * node:test's modifiers taken as a value instead of called: `const tt = test.skip`, `test.skip.bind(test)`,
+ * `test['skip']`. A test run through such an alias is not parsed as a test at all, so these are refused in every
+ * backend test file, T1 or not (no test file uses them). Destructuring and other indirections are out of reach of a
+ * source scan; the runtime proof that every T1 test ran is follow-up P.flake.ran.
+ */
+const VALUE_SILENCERS: [string, RegExp][] = [
+  ['<x>.skip/todo/only as a value', /(?:^|[^\w'"`.$])\w+\.(?:skip|todo|only)\b(?!\s*\()/m],
+  ["<x>['skip'/'todo'/'only']", /(?:^|[^\w'"`.$])\w+\s*\[\s*['"`](?:skip|todo|only)['"`]\s*\]/m],
+];
+
 type ParsedTest = {
   name: string;
   modifier: string | undefined;
@@ -253,6 +264,20 @@ test('no backend test that is T1 by name, in any test file, is skipped, todoed o
     }
   }
   assert.ok(byName >= 1, 'dedup-key names the idempotency key tests, which are T1 by name');
+});
+
+test('no backend test file takes skip, todo or only as a value or by a computed key', () => {
+  for (const rel of allTestFiles().filter((p) => p !== 'tests/known-issues.test.ts')) {
+    const text = read(rel);
+    for (const [label, re] of VALUE_SILENCERS) assert.equal(re.test(text), false, `${rel} contains ${label}`);
+  }
+  const caught = (src: string) => VALUE_SILENCERS.filter(([, re]) => re.test(src)).map(([l]) => l);
+  for (const src of ['const tt = test.skip;', 'const tt = test.skip.bind(test);', "test['skip']('x', () => {});", 'const f = it.only', 'x = t.todo\n']) {
+    assert.ok(caught(src).length >= 1, `${src} should be refused`);
+  }
+  for (const src of ["test.skip('x', () => {});", "replies.next = { access_token: 'a.only' };", "test('x', { skip: 'n/a' }, () => {});", 'const skipped = 1;']) {
+    assert.deepEqual(caught(src), [], `${src} is not a value use`);
+  }
 });
 
 test('the parser reads names, modifiers, options and bodies', () => {

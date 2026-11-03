@@ -176,8 +176,15 @@ enum KnownIssuesScan {
         return body.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Every `@Test` in `text`, in order. Each test's `body` reaches to the next `@Test`.
-    static func tests(in text: String) -> [ParsedTest] {
+    /// `text` with the module-qualified attributes (`@Testing.Test`, `@Testing.Suite`) written as the bare ones,
+    /// so a qualified attribute is parsed and judged like any other.
+    static func unqualified(_ text: String) -> String {
+        text.replacingOccurrences(of: #"@\s*Testing\s*\.\s*(Test|Suite)\b"#, with: "@$1", options: .regularExpression)
+    }
+
+    /// Every `@Test` in `text` (bare or `@Testing.Test`), in order. Each test's `body` reaches to the next `@Test`.
+    static func tests(in source: String) -> [ParsedTest] {
+        let text = unqualified(source)
         var starts: [String.Index] = []
         var search = text.startIndex
         while let r = text.range(of: testAttribute, range: search ..< text.endIndex) {
@@ -197,7 +204,8 @@ enum KnownIssuesScan {
     }
 
     /// The content of every `@Suite(...)` attribute in `text`.
-    static func suiteAttributes(in text: String) -> [String] {
+    static func suiteAttributes(in source: String) -> [String] {
+        let text = unqualified(source)
         var out: [String] = []
         var search = text.startIndex
         while let r = text.range(of: suiteAttribute, range: search ..< text.endIndex) {
@@ -213,7 +221,7 @@ enum KnownIssuesScan {
     /// `text` with the content of every `@Test(...)` and `@Suite(...)` attribute blanked, so a file-level scan
     /// sees only what the attributes do not (the attributes are judged by the allowlist instead).
     static func withoutAttributes(_ text: String) -> String {
-        var out = text
+        var out = unqualified(text)
         for attribute in [testAttribute, suiteAttribute] {
             var search = out.startIndex
             while let r = out.range(of: attribute, range: search ..< out.endIndex) {
@@ -245,8 +253,9 @@ enum KnownIssuesScan {
         var out: [String] = []
         for arg in args {
             if !isSuite, arg.hasPrefix("arguments:") {
-                if matches(#"^arguments:\s*\[\s*\]$"#, arg) {
-                    out.append("arguments: [] runs the test zero times")
+                // an empty literal (`[]`, `[:]`) or an empty initializer (`[String]()`, `Array<Int>()`, `.init()`)
+                if matches(#"^arguments:\s*(?:\[\s*:?\s*\]|[\s\S]*\(\s*\))$"#, arg) {
+                    out.append("\(arg) runs the test zero times")
                 }
                 continue
             }
@@ -300,7 +309,8 @@ enum KnownIssuesScan {
     /// Every way one file silences a T1 test: its T1 tests' attributes and bodies, its suites' attributes, the
     /// compile-out forms anywhere in the file, and (for a file wholly T1) every silencer anywhere outside the
     /// attributes. Empty for a clean file. `path` is used only in the messages.
-    static func violations(path: String, text: String, list: KnownIssues.List) -> [String] {
+    static func violations(path: String, text source: String, list: KnownIssues.List) -> [String] {
+        let text = unqualified(source)
         let wholeFile = KnownIssues.isT1(file: path, in: list)
         let all = tests(in: text)
         let t1 = wholeFile ? all : all.filter { KnownIssues.isT1(name: $0.name, in: list) }
