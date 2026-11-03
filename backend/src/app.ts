@@ -43,6 +43,7 @@ import { findOrCreateAppleAccount, type UsersClient } from './services/users.js'
 import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessions/store.js';
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
+import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
@@ -102,6 +103,8 @@ export interface AppDeps {
    * answers `internal`.
    */
   account?: AccountDeletion;
+  /** Account summary (BE.account.get): read-only users and deletion preparation by default. */
+  accountSummary?: AccountSummary;
   /** Episodes for the podcasts library (BE3.x.lib): podcast_episodes in the shared database by default; tests pass PGlite. */
   podcasts?: PodcastStore;
   /** First run's answers and complete (BE2.2b.min): raw_content and users in the shared database by default; tests pass PGlite. */
@@ -255,7 +258,10 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
-    ...(deps.account ? { account: { deletion: deps.account } } : {}),
+    account: {
+      ...(deps.account ? { deletion: deps.account } : {}),
+      summary: deps.accountSummary ?? supabaseAccountSummary(supabaseAdmin as unknown as AccountSummaryDbClient, { appleRevokeEnabled: config.apple.revokeEnabled }),
+    },
     podcasts: {
       podcasts: deps.podcasts ?? supabasePodcastStore(supabaseAdmin as unknown as PodcastDbClient),
       briefs: deps.briefs ?? supabaseBriefStore(supabaseAdmin as unknown as BriefDbClient),

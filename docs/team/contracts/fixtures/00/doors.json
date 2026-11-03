@@ -1,6 +1,7 @@
 {
   "doors": [
     { "method": "GET", "path": "/v2/access" },
+    { "method": "GET", "path": "/v2/account" },
     { "method": "DELETE", "path": "/v2/account" },
     { "method": "POST", "path": "/v2/auth/apple" },
     { "method": "POST", "path": "/v2/auth/refresh" },
