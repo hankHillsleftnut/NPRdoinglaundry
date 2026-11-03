@@ -268,7 +268,7 @@ enum SampleJournalContent {
 
     /// fixtures/02/correction.confirm.response.json
     static let confirmed = Journal.CorrectionOutcome.applied(
-        echo: "got it. i'll stop saying \"training for the half marathon\".",
+        echo: "got it. i'll stop saying \"you're training for a half marathon\", and 2 things built on it.",
         target: halfMarathon,
         retired: 3
     )

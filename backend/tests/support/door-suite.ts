@@ -28,8 +28,8 @@ export interface DoorSuiteSpec {
   validBody?: unknown;
   /** A request that fails validation: for GET, a query string to append. */
   invalid: { body?: unknown; query?: string };
-  /** Sets up a thing owned by another user and returns the path that names it. */
-  otherUsersThing?: (h: Harness, otherUserId: string) => Promise<string> | string;
+  /** Sets up a thing owned by another user and returns the path that names it, or the path and body when the body names it (BE1.7's corrections). */
+  otherUsersThing?: (h: Harness, otherUserId: string) => Promise<OtherUsersThing> | OtherUsersThing;
   /** The agent route the door calls, and a reply that makes it succeed. */
   agent?: { route: string; ok: () => AgentReply };
   /** When the path names a thing owned by one user: the path to the same kind of thing owned by `userId`. */
@@ -48,8 +48,11 @@ export interface DoorSuiteSpec {
   /** Doors a waitlisted person may use (access, waitlist, redeem). */
   openToWaitlisted?: boolean;
   /** Stores the door needs (e.g. access and invites on a test database). */
-  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding'>;
+  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections'>;
 }
+
+/** Where another user's thing is named: in the path, or in the body sent to a path. */
+export type OtherUsersThing = string | { path: string; body: unknown };
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -128,8 +131,8 @@ export function doorSuite(spec: DoorSuiteSpec): void {
     const otherUsersThing = spec.otherUsersThing;
     test(`${name}: another user's id is a 404, not a 403`, () => withHarness(spec, async (h, auth) => {
       h.asUser(OTHER);
-      const path = await otherUsersThing(h, OTHER);
-      const res = await send(h, auth, path);
+      const thing = await otherUsersThing(h, OTHER);
+      const res = typeof thing === 'string' ? await send(h, auth, thing) : await send(h, auth, thing.path, thing.body);
       assert.equal(res.status, 404);
       assert.equal(code(res.body), 'not_found');
       assert.equal(h.agentCalls.length, 0, 'refused before the agent: ownership is checked by the door, not left to the agent');
