@@ -89,8 +89,8 @@ test('(a) router.ts imports no mount*Doors: the groups are the only way a door r
 });
 
 test('(b) each group mounts exactly the routes it declares, as /v2 templates with ids.ts param names', () => {
-  assert.equal(groups.length, 9, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you');
-  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
+  assert.equal(groups.length, 10, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you');
+  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you', 'sources'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
   for (const group of groups) {
     const router = Router();
     group.mount(router, fakeDoor, noDeps);

@@ -1,5 +1,74 @@
 import type { PGlite } from '@electric-sql/pglite' with { 'resolution-mode': 'import' };
 
+/** Brain migration 106, verbatim columns; only the source_payloads FK is omitted. */
+export const AGENT_INTEGRATION_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS integration_connections (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL,
+    collection_mode TEXT NOT NULL CHECK (collection_mode IN ('native_ios', 'oauth_api', 'data_export')),
+    status TEXT NOT NULL DEFAULT 'connected'
+        CHECK (status IN ('connected', 'action_required', 'expired', 'disconnected', 'error')),
+    granted_scopes TEXT[] NOT NULL DEFAULT '{}',
+    provider_account_id TEXT,
+    provider_account_label TEXT,
+    connected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_verified_at TIMESTAMPTZ,
+    disconnected_at TIMESTAMPTZ,
+    metadata JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, provider_id)
+);
+CREATE TABLE IF NOT EXISTS integration_sync_states (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    connection_id UUID NOT NULL UNIQUE REFERENCES integration_connections(id) ON DELETE CASCADE,
+    cursor JSONB NOT NULL DEFAULT '{}',
+    watermark TIMESTAMPTZ,
+    last_attempt_at TIMESTAMPTZ,
+    last_success_at TIMESTAMPTZ,
+    last_error TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS integration_jobs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    connection_id UUID NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+    job_type TEXT NOT NULL CHECK (job_type IN ('initial_backfill', 'incremental_sync', 'webhook_recovery', 'replay', 'export_import')),
+    status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (status IN ('queued', 'leased', 'running', 'completed', 'failed', 'cancelled')),
+    available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    leased_until TIMESTAMPTZ,
+    lease_owner TEXT,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 5,
+    payload JSONB NOT NULL DEFAULT '{}',
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS source_items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    connection_id UUID NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+    latest_payload_id UUID,
+    provider_object_type TEXT NOT NULL,
+    provider_object_id TEXT NOT NULL,
+    canonical_type TEXT NOT NULL,
+    canonical_text TEXT,
+    analysis_eligible BOOLEAN NOT NULL DEFAULT TRUE,
+    normalized_data JSONB NOT NULL DEFAULT '{}',
+    occurred_at TIMESTAMPTZ,
+    provider_created_at TIMESTAMPTZ,
+    provider_updated_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
+    normalizer_version TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (connection_id, provider_object_type, provider_object_id)
+);
+`;
+
 /**
  * The agent's tables the brief and guess doors read, as the agent's migrations
  * define them (retrospect-agent `supabase/migrations/128_daily_briefs.sql`,
