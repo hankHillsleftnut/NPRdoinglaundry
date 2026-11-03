@@ -2,7 +2,7 @@
 # scripts/snapshots/run.sh <base> <head> <out> [--smoke]
 # P.snapshots.a, on a Mac with Xcode: matrix → build-for-testing the `Retrospect · Snapshots` scheme →
 # shoot every case on ONE simulator (iPhone 17 Pro; status bar pinned to 9:41, full bars) → <out>/after/.
-# Then `compare.mjs <out>/before <out>/after` writes <out>/report.md (informational, never fails).
+# Then `compare.mjs <out>/before <out>/after` writes <out>/report.md (slot enforcement except on --smoke).
 #   SNAPSHOT_SIM        simulator name (default: `ci` on CI, else preview-17pro / iPhone 17 Pro)
 #   DERIVED_DATA        xcodebuild derived data path (default: <out>/dd)
 # The matrix and out paths reach the UI test as `TEST_RUNNER_SNAPSHOT_MATRIX` / `TEST_RUNNER_SNAPSHOT_OUT` on
@@ -53,6 +53,11 @@ set -e
 grep -E "Test Case|error:|failed|TEST EXECUTE" "$OUT/xcodebuild-test.log" || true
 xcrun simctl status_bar "$UDID" clear || true
 [ -f "$OUT/after/frames.json" ] || echo '{}' > "$OUT/after/frames.json"
-node "$HERE/compare.mjs" "$OUT/before" "$OUT/after" --out "$OUT" --matrix "$OUT/matrix.json" --frames "$OUT/after/frames.json"
+ENFORCE=()
+[ -n "$SMOKE" ] || ENFORCE=(--enforce)
+COMPARE_RC=0
+node "$HERE/compare.mjs" "$OUT/before" "$OUT/after" --out "$OUT" --matrix "$OUT/matrix.json" --frames "$OUT/after/frames.json" ${ENFORCE[@]+"${ENFORCE[@]}"} || COMPARE_RC=$?
 [ $RC -eq 0 ] || echo "snapshots: the capture run reported failures (rc=$RC); the stills that were taken are in $OUT/after"
-exit $RC
+[ $COMPARE_RC -eq 0 ] || echo "snapshots: the comparison reported failures (rc=$COMPARE_RC); see $OUT/report.md"
+[ $RC -eq 0 ] || exit $RC
+exit $COMPARE_RC
