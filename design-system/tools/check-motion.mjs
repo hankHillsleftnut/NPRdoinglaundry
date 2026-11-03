@@ -33,19 +33,25 @@ const bareOpacityRe = /\.transition\(\s*\.opacity\s*\)/g;
 const bareOpacityMsg = 'bare cross-fade .transition(.opacity): animate it with a token (.opacity.animation(RMotion...)) or use a named transition';
 
 // Strip string literal contents and // comments, line by line, keeping line numbers. Multi-line
-// """ strings span lines; a /* */ block comment is also dropped. Returns [code lines, raw lines].
+// """ strings span lines; a /* */ block comment is also dropped (Swift nests them: only the
+// outermost */ resumes scanning). Returns [code lines, raw lines, comment lines], where a comment
+// line is the text of the real trailing // comment (outside strings), or '' when there is none.
 export const stripLines = (text) => {
   const raw = text.split('\n');
   const out = [];
+  const comments = [];
   let inMulti = false; // inside """ ... """
-  let inBlock = false; // inside /* ... */
+  let blockDepth = 0; // nesting depth inside /* ... */
   for (const line of raw) {
     let code = '';
+    let comment = '';
     let i = 0;
     let inStr = false;
     while (i < line.length) {
-      if (inBlock) {
-        if (line.startsWith('*/', i)) { inBlock = false; i += 2; } else i++;
+      if (blockDepth > 0) {
+        if (line.startsWith('*/', i)) { blockDepth--; i += 2; }
+        else if (line.startsWith('/*', i)) { blockDepth++; i += 2; }
+        else i++;
         continue;
       }
       if (inMulti) {
@@ -60,18 +66,20 @@ export const stripLines = (text) => {
       }
       if (line.startsWith('"""', i)) { inMulti = true; i += 3; continue; }
       if (line[i] === '"') { inStr = true; code += '"'; i++; continue; }
-      if (line.startsWith('//', i)) break;
-      if (line.startsWith('/*', i)) { inBlock = true; i += 2; continue; }
+      if (line.startsWith('//', i)) { comment = line.slice(i); break; }
+      if (line.startsWith('/*', i)) { blockDepth = 1; i += 2; continue; }
       code += line[i];
       i++;
     }
     out.push(code);
+    comments.push(comment);
   }
-  return [out, raw];
+  return [out, raw, comments];
 };
 
-const optOut = (rawLine) => {
-  const m = /\/\/.*\b(motion-ok|literal-ok):(.*)$/.exec(rawLine);
+// The opt-out is read from the real // comment only, never from a string literal's contents.
+const optOut = (comment) => {
+  const m = /\/\/.*\b(motion-ok|literal-ok):(.*)$/.exec(comment);
   if (!m) return null;
   return { reason: m[2].trim(), kind: m[1] };
 };
@@ -82,10 +90,10 @@ export const analyze = (file, text, allowlist) => {
   if (exempt.some((r) => r.test('/' + file))) return { problems: [], bare: 0 };
   const problems = [];
   const push = (line, message, rawLine) => problems.push({ file, line, message, source: rawLine.trim() });
-  const [code, raw] = stripLines(text);
+  const [code, raw, comments] = stripLines(text);
   const skip = new Set(); // 1-based lines with a valid opt-out
   raw.forEach((rawLine, i) => {
-    const o = optOut(rawLine);
+    const o = optOut(comments[i]);
     if (!o) return;
     if (o.kind === 'motion-ok' && !o.reason) push(i + 1, 'motion-ok: needs a reason', rawLine);
     else skip.add(i + 1);

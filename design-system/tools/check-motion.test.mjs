@@ -86,6 +86,9 @@ test('comments and strings containing the words do not count', () => {
   passes('    /// `.transition(.opacity)` double-prints letters');
   passes('    Text("withAnimation(.easeInOut) and UIScreen.main.bounds") // .linear');
   passes('    let s = """\n    withAnimation { x }\n    .transition(.opacity)\n    """');
+  // Swift block comments nest: only the outermost */ resumes scanning
+  passes('    /* outer /* inner */\n    withAnimation { x }\n    .transition(.opacity)\n    */ let y = 1');
+  fails('    /* outer /* inner */ */ withAnimation { x }', 'RMotion');
 });
 
 test('motion-ok: with a reason opts out; without a reason is itself a problem; literal-ok: also opts out', () => {
@@ -93,6 +96,10 @@ test('motion-ok: with a reason opts out; without a reason is itself a problem; l
   passes('    withAnimation { on.toggle() } // literal-ok: lab only');
   fails('    .transition(.opacity) // motion-ok:', 'reason');
   fails('    .transition(.opacity) // motion-ok:   ', 'reason');
+  // the opt-out is read from the real // comment only, not from a string literal
+  fails('    Text("// motion-ok: demo").transition(.opacity)', 'cross-fade');
+  fails('    Text("// literal-ok: demo").transition(.opacity)', 'cross-fade');
+  passes('    Text("// motion-ok: demo").transition(.opacity) // motion-ok: real comment');
 });
 
 test('exempt and out-of-scope files are not scanned', () => {
