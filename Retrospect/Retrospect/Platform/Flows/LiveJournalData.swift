@@ -53,6 +53,8 @@ final class LiveJournalData: Flows.JournalData {
     /// The drawer's reads under way (list, one entry), so `stop()` can cancel them: the client's retry then
     /// sends nothing more. Keyed so a finished read removes only itself.
     @ObservationIgnored var reads: [UUID: () -> Void] = [:]
+    /// Tests only: runs on a drawer read's own task as soon as the read has answered, before its caller resumes.
+    @ObservationIgnored var readAnswered: (@MainActor () -> Void)?
 
     init(
         repository: Platform.Repositories.Journal,

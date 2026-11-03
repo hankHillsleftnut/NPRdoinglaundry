@@ -15,15 +15,22 @@ extension LiveJournalData {
     static let longestSearch = 100
 
     /// Runs a drawer read as a task `stop()` can cancel (and that follows the caller's own cancellation), so a
-    /// request waiting out its backoff is cancelled and never sent. Started after `stop()`, it answers at once.
+    /// request waiting out its backoff is cancelled and never sent. Started after `stop()`, it answers at once; one
+    /// that answers before `stop()` but resumes after it answers `signedOut` too.
     private func tracked<T: Sendable>(_ signedOut: T, _ work: @escaping @MainActor () async -> T) async -> T {
         guard !stopped else { return signedOut }
         let id = UUID()
-        let task = Task { await work() }
+        let task = Task {
+            let answer = await work()
+            readAnswered?()
+            return answer
+        }
         reads[id] = { task.cancel() }
         let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         reads[id] = nil
-        return result
+        // a read that answered just before `stop()` keeps its answer (cancelling a finished task changes nothing):
+        // checked here, after the caller resumes, so the next person's drawer never gets it
+        return stopped ? signedOut : result
     }
 
     func entries(cursor: String?, query: String?) async -> Result<Flows.Page<Journal.Entry>, Flows.Failure> {
@@ -59,10 +66,7 @@ extension LiveJournalData {
     }
 
     func entry(id: String) async -> Result<Journal.Entry, Flows.Failure> {
-        guard !stopped else { return .failure(.signedOut) }
-        let result = await tracked(.failure(.signedOut)) { await self.readEntry(id: id) }
-        // every way out is checked once: a copy that was on its way when the person signed out lands nowhere
-        return stopped ? .failure(.signedOut) : result
+        await tracked(.failure(.signedOut)) { await self.readEntry(id: id) }
     }
 
     private func readEntry(id: String) async -> Result<Journal.Entry, Flows.Failure> {

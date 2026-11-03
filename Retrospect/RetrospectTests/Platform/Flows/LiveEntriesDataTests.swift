@@ -329,6 +329,44 @@ struct LiveEntriesDataTests {
         #expect(await read.value == .failure(.signedOut))
     }
 
+    @Test("the list answers, then stop() runs before its caller resumes: signedOut, not the old person's list")
+    func stopAfterTheListAnswered() async throws {
+        let person = try Person()
+        defer { person.end() }
+        serve(person)
+        try phoneRow(person, "00000000-0000-4000-8000-0000000000d7", text: "kept on this phone")
+        let answered = Gate()
+        person.live.readAnswered = { [weak live = person.live] in
+            answered.release()
+            live?.stop()
+        }
+
+        let result = await LiveEntriesData(person.live).entries(cursor: nil, query: nil)
+
+        #expect(answered.isOpen)
+        #expect(listRequests(person) == 1)
+        #expect(result == .failure(.signedOut))
+    }
+
+    @Test("one entry answers, then stop() runs before its caller resumes: signedOut, not the old person's entry")
+    func stopAfterAnEntryAnswered() async throws {
+        let person = try Person()
+        defer { person.end() }
+        serve(person)
+        let id = "00000000-0000-4000-8000-0000000000d8"
+        try phoneRow(person, id, text: "kept on this phone")
+        let answered = Gate()
+        person.live.readAnswered = { [weak live = person.live] in
+            answered.release()
+            live?.stop()
+        }
+
+        let result = await LiveEntriesData(person.live).entry(id: id)
+
+        #expect(answered.isOpen)
+        #expect(result == .failure(.signedOut))
+    }
+
     @Test("a 503 on the first list call, then stop() during the backoff: exactly one request, signedOut")
     func stopDuringTheBackoffOfTheList() async throws {
         let person = try Person()
