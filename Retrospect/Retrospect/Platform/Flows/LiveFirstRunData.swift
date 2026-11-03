@@ -39,6 +39,8 @@ final class LiveFirstRunData: Flows.FirstRun {
     @ObservationIgnored private var completionWatch: Task<Void, Never>?
     /// After `stop()` nothing more is read, written or shown.
     @ObservationIgnored private var stopped = false
+    /// An `open()` is running: a second one (a quick second "try again") returns, so a late read can't land over the first.
+    @ObservationIgnored private var opening = false
 
     init(
         outbox: Store.Outbox,
@@ -73,9 +75,12 @@ final class LiveFirstRunData: Flows.FirstRun {
     }
 
     /// Reads the answers kept on this phone (resume starts after them) and starts listening for `complete`
-    /// landing. Called once when the stack opens; a host may await it before showing the questions.
+    /// landing. Called once when the stack opens, and again by the retry page; one runs at a time. A host may await it
+    /// before showing the questions.
     func open() async {
-        guard !stopped else { return }
+        guard !stopped, !opening else { return }
+        opening = true
+        defer { opening = false }
         await listenForCompletion()
         guard !stopped else { return }
         guard !isLoaded else { return }

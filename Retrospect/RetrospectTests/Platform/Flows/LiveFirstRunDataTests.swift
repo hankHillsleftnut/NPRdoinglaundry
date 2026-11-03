@@ -258,6 +258,21 @@ struct LiveFirstRunDataTests {
         #expect(access.values == [.member], "not sent: nothing to repair")
     }
 
+    @Test("two quick opens (two presses of try again) run one read: a second read can't land over the first, so its failure can't reopen the retry page")
+    func twoQuickOpensReadOnce() async throws {
+        sender.script(Store.Outbox.completeID, [.success(Store.OutboxSendResult(access: .member))])
+        try await outbox.enqueueComplete()
+        await outbox.drain(reason: .manual) // delivered with nobody listening: each read that lands repairs access once
+        let seam = Self.seam(on: outbox, access: access, now: now, accessNow: .approved)
+
+        async let first: Void = seam.open()
+        async let second: Void = seam.open()
+        _ = await (first, second)
+
+        #expect(seam.isLoaded && !seam.readFailed)
+        #expect(access.values == [.member], "one read landed")
+    }
+
     // MARK: Sign-out
 
     @Test("after stop nothing is written, nothing is shown, and a late receipt never changes the session")
