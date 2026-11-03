@@ -92,9 +92,6 @@ extension Platform.Diagnostics {
         case entriesByIdTook = "/v2/entries/:id/took"
         case entriesToday = "/v2/entries/today"
         case episodesById = "/v2/episodes/:id"
-        case episodesJobs = "/v2/episodes/jobs"
-        case episodesJobsById = "/v2/episodes/jobs/:id"
-        case episodesJobsFirst = "/v2/episodes/jobs/first"
         case goals = "/v2/goals"
         case guesses = "/v2/guesses"
         case guessesById = "/v2/guesses/:id"
@@ -110,6 +107,7 @@ extension Platform.Diagnostics {
         case sources = "/v2/sources"
         case sourcesByIdConnect = "/v2/sources/:id/connect"
         case waitlist = "/v2/waitlist"
+        case youPortrait = "/v2/you/portrait"
         // Contract 03's doors (FR.doors).
         case briefsById = "/v2/briefs/:id"
         case episodesByIdClaimsByClaimId = "/v2/episodes/:id/claims/:claimId"

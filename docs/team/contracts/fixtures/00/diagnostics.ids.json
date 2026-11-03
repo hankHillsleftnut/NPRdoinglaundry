@@ -25,9 +25,6 @@
     "/v2/episodes/:id",
     "/v2/episodes/:id/claims/:claimId",
     "/v2/episodes/:id/feedback",
-    "/v2/episodes/jobs",
-    "/v2/episodes/jobs/:id",
-    "/v2/episodes/jobs/first",
     "/v2/goals",
     "/v2/guesses",
     "/v2/guesses/:id",
@@ -43,7 +40,8 @@
     "/v2/podcasts",
     "/v2/sources",
     "/v2/sources/:id/connect",
-    "/v2/waitlist"
+    "/v2/waitlist",
+    "/v2/you/portrait"
   ],
   "screens": [
     "sign_in",

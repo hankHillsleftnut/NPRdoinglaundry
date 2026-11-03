@@ -9,6 +9,8 @@
     { "method": "GET", "path": "/v2/briefs/:id" },
     { "method": "PUT", "path": "/v2/briefs/enabled" },
     { "method": "GET", "path": "/v2/briefs/latest" },
+    { "method": "POST", "path": "/v2/corrections" },
+    { "method": "POST", "path": "/v2/corrections/confirm" },
     { "method": "POST", "path": "/v2/diagnostics" },
     { "method": "GET", "path": "/v2/entries" },
     { "method": "POST", "path": "/v2/entries" },
@@ -26,6 +28,7 @@
     { "method": "POST", "path": "/v2/onboarding/complete" },
     { "method": "GET", "path": "/v2/ping" },
     { "method": "GET", "path": "/v2/podcasts" },
-    { "method": "POST", "path": "/v2/waitlist" }
+    { "method": "POST", "path": "/v2/waitlist" },
+    { "method": "GET", "path": "/v2/you/portrait" }
   ]
 }

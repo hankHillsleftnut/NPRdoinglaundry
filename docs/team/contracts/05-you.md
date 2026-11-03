@@ -122,7 +122,11 @@ type Waiting = { kind: "samePerson" | "guess" | "unknown"; id: string; about?: N
   "builtAt": "2026-10-21T08:00:04.200Z",
   "sections": Array<{
     "slot": "goals" | "state" | "tensions" | "people" | "threads" | "selfTalk" | "changed" | "unknown",
-    "lines": Array<{ "text": string; "ref"?: NodeRef | ClaimRef }>   // ≤ 6 per section; ref opens YO-4
+    "lines": Array<{
+      "text": string; "ref"?: NodeRef | ClaimRef;   // ≤ 6 per section; ref opens YO-4
+      "at"?: string;                                // BE5.know (add-only): when it was said, ISO; omitted when the brain has no date
+      "evidence": Evidence[]                        // BE5.know (add-only): what it rests on (§1), ≤ 5, newest first; [] when none
+    }>
   }>,
   "empty": Array<"goals" | "state" | "tensions" | "people" | "threads" | "selfTalk" | "changed">
 } }
@@ -130,6 +134,7 @@ type Waiting = { kind: "samePerson" | "guess" | "unknown"; id: string; about?: N
 - Mapping from `PortraitDocument`: `current_goals → goals`, `current_state → state`, `live_tensions → tensions`, `significant_people → people`, `open_threads → threads`, `self_talk_now → selfTalk` (lines are the person's own words in quotes), `what_changed → changed`. Sections with `populated: false` are listed in `empty` and **not** in `sections`.
 - BE5.2a fills `people` (from the fixed `significantPeople`, `"<name>"` lines with the person's ref) and `changed` (from `changedSince` over 14 days and `moves`: "you stopped …", "new: …", lines built only from live rows; each carries its ref). `threads` stays empty until the brain has open threads (not in this contract).
 - Section titles are the app's copy (lowercase, founder to approve): goals "what you're working toward", state "how you've been", tensions "what keeps coming up", people "the people around you", selfTalk "how you talk about yourself", changed "what changed lately".
+- **As built (BE5.know, over the brain's `GET /portrait/:userId`, #153):** `people` and `changed` are always in `empty` until BE5.2a, `threads` until the brain has open threads; a fact line's `ref` is `{ kind: "fact" }`, a pattern line's `{ kind: "theme" }`; the cache is per process (one instance on Render); the corrections doors (`POST /v2/corrections` applied, `POST /v2/corrections/confirm`) drop the caller's cached portrait once the brain applies the change, and a drop that lands during an in-flight brain read wins over that read's answer; the verdict (BE5.node), forget (BR.forget) and delete (BE1.5b) doors are not wired to it yet and add their `forgetPortrait(userId)` call in their own bites (until then a cached portrait can still be served for up to the hour after those changes); `evidence.date` is the source's `created_at` UTC day until BE5.4a gives the brain `content_date`; a `source_item` source (an integration row nothing opens yet) is `source: { kind: "unknown" }`, `via: "unknown"`; a slot name the door does not know is `slot: "unknown"` (kept, never in `empty`). `fixtures/05/portrait.v1.json` is exactly what the door answers today; `portrait.json` is the target after BE5.2a.
 
 ## 5. "Same person?" questions
 
@@ -246,4 +251,4 @@ Each has a lean; the plan proceeds on the lean. Full options in `../flows/you/RE
 
 ## 10. Fixtures
 
-`fixtures/05/`: `map.json`, `map.empty.json`, `node.person.json`, `node.person.nofact.json`, `node.theme.json`, `node.answer.guess.json`, `verdict.request.json`, `verdict.response.json`, `portrait.json`, `portrait.empty.json`, `questions.json`, `question.answer.request.json`, `question.answer.response.json`, `search.request.json`, `search.found.json`, `search.found.certain-only.json`, `search.abstained.nothing.json`, `search.abstained.closest.json`, `source.record.json`, `source.saved.json`, `understanding.json`, `understanding.dayone.json`, `error.not_found.json`, `error.spend_limited.json`, `error.rate_limited.json`, `error.upstream_timeout.json`, `error.idempotency_mismatch.json`, `error.invalid_request.json`. All content is invented ("sam", "priya", "the half marathon"), never a real person's.
+`fixtures/05/`: `map.json`, `map.empty.json`, `node.person.json`, `node.person.nofact.json`, `node.theme.json`, `node.answer.guess.json`, `verdict.request.json`, `verdict.response.json`, `portrait.v1.json` (what BE5.know answers today), `portrait.json` (the target, after BE5.2a), `portrait.empty.json`, `questions.json`, `question.answer.request.json`, `question.answer.response.json`, `search.request.json`, `search.found.json`, `search.found.certain-only.json`, `search.abstained.nothing.json`, `search.abstained.closest.json`, `source.record.json`, `source.saved.json`, `understanding.json`, `understanding.dayone.json`, `error.not_found.json`, `error.spend_limited.json`, `error.rate_limited.json`, `error.upstream_timeout.json`, `error.idempotency_mismatch.json`, `error.invalid_request.json`. All content is invented ("sam", "priya", "the half marathon"), never a real person's.

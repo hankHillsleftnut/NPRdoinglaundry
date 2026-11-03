@@ -1,0 +1,55 @@
+import type { Router } from 'express';
+import { z } from 'zod';
+import type { DoorFactory } from '../doors/door.js';
+import { portraitCache as cache } from './portrait-cache.js';
+import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
+
+/**
+ * The You doors (contract 05). Today:
+ *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
+ * BE5.ask (§6 search) and BE5.source (§6 open a source) add theirs here, one
+ * route each, and the store they need as a dep.
+ *
+ * The portrait is a read over the brain's `GET /portrait/:userId` (no model
+ * call, no store), always under the token's user: the request is the empty
+ * strict object, so a client `userId` or any query is `invalid_request`. The
+ * mapped portrait is cached per user for an hour (portrait-cache.ts; the
+ * corrections doors drop it when the brain applies a correction). The
+ * brain's answer carries the person's own words (evidence excerpts): the log
+ * line carries the door kit's counts only.
+ */
+// No cache override: `forgetPortrait` (the corrections doors) drops from the process's one cache, so a second cache would keep a corrected portrait.
+export interface YouDoorDeps {}
+
+const Empty = z.object({}).strict();
+const AGENT = { timeoutMs: 10_000, retry: 'read' } as const;
+
+const NO_COUNTS: PortraitCounts = { sections: 0, lines: 0, evidence: 0, empty: 0, dropped: 0, unknownSlots: 0, unknownVia: 0, unknownSourceKinds: 0, noRef: 0 };
+
+export function mountYouDoors(router: Router, door: DoorFactory, _deps: YouDoorDeps = {}): void {
+  router.get('/you/portrait', door({
+    name: 'you.portrait',
+    bucket: 'read',
+    request: Empty,
+    call: async (ctx): Promise<{ portrait: Portrait; counts: PortraitCounts; cached: boolean }> => {
+      const hit = cache.get(ctx.userId, ctx.now);
+      if (hit) return { portrait: hit, counts: NO_COUNTS, cached: true };
+      // Taken before the read: a forgetPortrait that lands during the brain's up-to-10 s answer makes the `set` below a no-op.
+      const ticket = cache.ticket(ctx.userId);
+      try {
+        const answer = await ctx.agent.get<unknown>(`/portrait/${ctx.userId}`, AGENT);
+        const brain = BrainPortrait.safeParse(answer);
+        // Our bug or the brain's, never a half-mapped portrait: the kit answers `internal` and reports it. No content in the message.
+        if (!brain.success) throw new Error('you.portrait: the brain answered an unexpected shape');
+        const { portrait, counts } = mapPortrait(brain.data);
+        cache.set(ctx.userId, portrait, ctx.now, ticket);
+        return { portrait, counts, cached: false };
+      } finally {
+        cache.release(ctx.userId);
+      }
+    },
+    map: (r) => ({ portrait: r.portrait }),
+    // The kit's log line has a closed field list (utils/log.ts): `dropped` is the one count it can carry.
+    logCounts: (r) => (r.counts.dropped > 0 ? { dropped: r.counts.dropped } : {}),
+  }));
+}

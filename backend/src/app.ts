@@ -45,6 +45,7 @@ import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from '
 import type { AccountDeletion } from './account/deletion.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
+import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -105,6 +106,8 @@ export interface AppDeps {
   podcasts?: PodcastStore;
   /** First run's answers and complete (BE2.2b.min): raw_content and users in the shared database by default; tests pass PGlite. */
   onboarding?: OnboardingStore;
+  /** "Not right" (BE1.7): the claims a correction names, from the brain's assertions, question_answers and behavior_patterns; tests pass memory or PGlite. */
+  corrections?: CorrectionStore;
 }
 
 /**
@@ -271,6 +274,7 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
+    corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 

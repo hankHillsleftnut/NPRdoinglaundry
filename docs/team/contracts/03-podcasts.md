@@ -53,8 +53,8 @@ type LibraryItem =
   | { kind: "unknown" };              // the app skips it and logs a count
 
 type Upcoming =
-  | { state: "making"; readyAt?: string }                       // a weekly or first job is queued or running; readyAt = the delivery time (ISO)
-  | { state: "quietWeek"; line: string; nextAt?: string }       // this week's job ended quiet_week or nothing_safe_to_say; shown for 7 days
+  | { state: "making"; readyAt?: string }                       // a first episode (first run) or this week's episode is being made; readyAt = the weekly delivery time (ISO), omitted for a first episode (no slot)
+  | { state: "quietWeek"; line: string; nextAt?: string }       // the first or this week's episode ended quiet_week or nothing_safe_to_say; shown for 7 days
   | { state: "none" }
   | { state: "unknown" };
 ```
@@ -76,7 +76,7 @@ type Upcoming =
 - `items` holds every other ready episode and every brief, newest first by `createdAt`, merged by the door. Briefs with `kind: "quiet"` are not listed (nothing to play). `limit` ≤ 50. The cursor is opaque (base64 of `createdAt`, `kind`, `id`), and paging never repeats or skips an item when two share a timestamp.
 - `upcoming` comes only on the first page (no cursor). `quietWeek.line` is the brain's quiet line (founder copy; today's agent string for briefs is "nothing new since your last brief. i'll keep listening."; the episode line is founder Q-3).
 - PC-1 labels everything below the hero "earlier" (Paper `1FUJ-0`); there is no "since" header, so the library carries no start date.
-- Empty (day one, nothing made): `{ "hero": null, "upcoming": { "state": "none" }, "items": [], "nextCursor": null }`; with a first-run job running, `upcoming.state` is `making`.
+- Empty (day one, nothing made): `{ "hero": null, "upcoming": { "state": "none" }, "items": [], "nextCursor": null }`; while the first episode is being made, `upcoming.state` is `making`.
 - **Only `ready` episodes** are listed (`generating` and `failed` rows never appear). Columns are named, never `select('*')`.
 - Bucket `read`. Cached by the app (`CachedRead` key `podcasts.library`, 5 min).
 
@@ -166,9 +166,9 @@ type EvidenceRow = {
 
 `GET /v2/briefs/:id` → `{ "brief": Brief }` (contract 02 §3 shape, **with** `audio` when ready). Used when a brief square on PC-1 is opened; the player opens in brief mode (C23b). Bucket `read`; ownership `daily_briefs.user_id`. Contract 02 is unchanged; this door is listed here because only PC-1 needs it.
 
-## 7. Episode jobs (shared with contract 01)
+## 7. The first episode's state (shared with contract 01)
 
-First run (ON-10) creates the first episode as a job; podcasts only reads job state through `upcoming`. The shapes live here so both contracts use one definition.
+First run reads the first episode's state from `GET /v2/podcasts` `upcoming` (`making` / `quietWeek` / `none`, §2); there is no job door in Beta 1 (CT.03-first). The job shapes and the `01/job.*.json`, `03/job.*.json` fixtures are kept for a later door; the shapes live here so both contracts use one definition when it comes.
 ```ts
 type EpisodeJob = {
   id: string;
@@ -181,7 +181,7 @@ type EpisodeJob = {
   finishedAt?: string;
 };
 ```
-`POST /v2/episodes/jobs { "kind": "first" }` (idempotent per user and kind while one is open: returns the open job) → `{ job }`; `GET /v2/episodes/jobs/:id` → `{ job }`. Bucket `expensive` for create (spend cap: `spend_limited`), `read` for status. Built in BE2.5b (first run).
+The later jobs door (create, bucket `expensive`, spend cap `spend_limited`; status, bucket `read`) is not part of Beta 1 and has no path yet.
 
 ## 8. Signed audio and offline copies
 
@@ -215,7 +215,7 @@ Contract 00 §2's envelope and codes. Per door:
 | `POST /v2/episodes/:id/feedback` | the above + `not_found`, `idempotency_mismatch` |
 | `GET /v2/briefs/:id` | as `GET /v2/episodes/:id` |
 
-None of these doors calls a model, so none returns `spend_limited` (job creation does, §7).
+None of these doors calls a model, so none returns `spend_limited` (the later jobs door will, §7).
 
 ## 11. Limits and timeouts
 
