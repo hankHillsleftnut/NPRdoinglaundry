@@ -323,8 +323,16 @@ private struct JournalMessageRow: View {
     @State private var menuOpen = false
 
     var body: some View {
-        RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
-            Task { await model.retry(entry) }
+        Group {
+            if RLongText.isLong(entry.text) {
+                RLongTextCard(variant: .message, text: entry.text, delivery: JournalViewModel.delivery(entry), retry: {
+                    Task { await model.retry(entry) }
+                })
+            } else {
+                RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
+                    Task { await model.retry(entry) }
+                }
+            }
         }
         .rMessageMenu(isPresented: $menuOpen, rows: model.menu(for: entry))
         .accessibilityIdentifier("journal.entry.\(entry.id)")
