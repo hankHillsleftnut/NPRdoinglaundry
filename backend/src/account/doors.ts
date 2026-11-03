@@ -41,7 +41,14 @@ export function mountAccountDoors(router: Router, door: DoorFactory, deps: Accou
       if (!deps.summary) throw new Error('account summary is not configured');
       return deps.summary.read(ctx.userId);
     },
-    map: (r) => r,
+    // Picked field by field: the answer is exactly contract 06 section 6, whatever the store returns.
+    map: (r) => ({
+      signedInWith: r.signedInWith,
+      plan: r.plan,
+      memberSince: r.memberSince,
+      briefEnabled: r.briefEnabled,
+      deletion: { needsAppleConfirmation: r.deletion.needsAppleConfirmation },
+    }),
   }));
 
   router.delete('/account', door({

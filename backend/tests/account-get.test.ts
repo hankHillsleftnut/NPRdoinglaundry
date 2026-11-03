@@ -3,11 +3,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Router } from 'express';
 import test, { before, after } from 'node:test';
-import { supabaseAccountSummary } from '../src/account/summary.js';
+import { supabaseAccountSummary, type AccountSummary } from '../src/account/summary.js';
 import { supabaseDeletionStore } from '../src/account/store.js';
-import type { AccountDeletion } from '../src/account/deletion.js';
+import { createAccountDeletion, type AccountDeletion } from '../src/account/deletion.js';
+import type { AppleDeletionTools } from '../src/services/apple-tokens.js';
+import { userLookupWith, type UserRowsClient } from '../src/middleware/auth.js';
+import { issueAccessToken } from '../src/sessions/tokens.js';
 import { mountAccountDoors } from '../src/account/doors.js';
-import { freshDatabase, type PGlite } from './support/database.js';
+import { freshDatabase, insertUser, type PGlite } from './support/database.js';
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness } from './support/harness.js';
@@ -117,4 +120,80 @@ test('an already locked deletion never asks for Apple confirmation and reads wri
   const result = await summary(true).read(OTHER);
   assert.equal(result.deletion.needsAppleConfirmation, false);
   assert.deepEqual((await db.query('SELECT id, access, token_version FROM users ORDER BY id')).rows, before);
+});
+
+const SECRET = process.env.JWT_SECRET ?? '';
+const NOW = 1_800_000_000_000;
+const lookup = () => userLookupWith(pgliteRpc(db) as unknown as UserRowsClient);
+
+test('a key the store adds never reaches the response', async () => {
+  const extra: AccountSummary = {
+    read: async () => ({ ...(await summary().read(USER)), appleUserId: 'leaky-subject', ciphertext: 'v1:leak' } as never),
+  };
+  const h = await startHarness({ accountSummary: extra });
+  try {
+    const res = await h.request('GET', '/v2/account', undefined, { Authorization: `Bearer ${h.asUser(USER)}` });
+    assert.equal(res.status, 200);
+    assert.deepEqual((res.body as { data: unknown }).data, fixture().data);
+    assert.equal(JSON.stringify(res.body).includes('leak'), false);
+  } finally { await h.close(); }
+});
+
+test('a database failure over the door is internal, with nothing but the code', async () => {
+  const broken = { ...pgliteRpc(db), from: () => ({ select: () => ({ eq: () => ({
+    maybeSingle: async () => ({ data: null, error: { code: 'XX000', message: 'summary-test-secret detail' } }),
+  }) }) }) };
+  const h = await startHarness({ accountSummary: supabaseAccountSummary(broken as never, { appleRevokeEnabled: false }) });
+  try {
+    const res = await h.request('GET', '/v2/account', undefined, { Authorization: `Bearer ${h.asUser(USER)}` });
+    assert.equal(res.status, 500);
+    assert.equal((res.body as { error: { code: string } }).error.code, 'internal');
+    assert.equal(JSON.stringify(res.body).includes('summary-test-secret'), false);
+    assert.equal(h.logLines.some((line) => line.includes('summary-test-secret')), false);
+  } finally { await h.close(); }
+});
+
+test('a locked deletion over HTTP: the current token is 401, a legacy token reads it as suspended', async () => {
+  const id = await insertUser(db, `summary-locked-${Date.now()}`);
+  assert.equal((await supabaseDeletionStore(pgliteRpc(db)).lock(id, SINCE, false, null)).outcome, 'locked');
+  const h = await startHarness({ now: NOW, accountSummary: summary(true), userLookup: lookup() });
+  try {
+    const current = issueAccessToken({ userId: id, tokenVersion: 0 }, SECRET, NOW).token;
+    const dead = await h.request('GET', '/v2/account', undefined, { Authorization: `Bearer ${current}` });
+    assert.equal(dead.status, 401);
+    assert.equal((dead.body as { error: { code: string } }).error.code, 'unauthenticated');
+    const legacy = await h.request('GET', '/v2/account', undefined, { Authorization: `Bearer ${h.asUser(id)}` });
+    assert.equal(legacy.status, 200);
+    assert.equal((legacy.body as { data: { deletion: { needsAppleConfirmation: boolean } } }).data.deletion.needsAppleConfirmation, false);
+  } finally { await h.close(); }
+});
+
+test('the summary promises Apple confirmation exactly when DELETE without a code answers 409', async () => {
+  const tools: AppleDeletionTools = {
+    exchange: async () => ({ outcome: 'refused' }), seal: (t) => `v1:${t}`, open: (t) => t, revoke: async () => 'revoked',
+  };
+  for (const appleOn of [false, true]) {
+    for (const kept of [false, true]) {
+      const id = await insertUser(db, `summary-pin-${appleOn}-${kept}-${Date.now()}`);
+      if (kept) await db.query('UPDATE users SET apple_refresh_token_ciphertext = $2 WHERE id = $1', [id, 'v1:test-sealed']);
+      const service = createAccountDeletion({
+        store: supabaseDeletionStore(pgliteRpc(db)), ...(appleOn ? { apple: tools } : {}),
+        brain: { sweep: async () => ({ kind: 'ok', grantsFailed: 0, objectsSkipped: 0 }) } as never,
+        diagnostics: { deleteFor: async () => 0 }, now: () => NOW, report: () => undefined, log: () => undefined,
+        schedule: () => undefined,
+      });
+      const h = await startHarness({
+        now: NOW, account: service, userLookup: lookup(),
+        accountSummary: supabaseAccountSummary(pgliteRpc(db), { appleRevokeEnabled: service.appleRequired === true }),
+      });
+      try {
+        const auth = { Authorization: `Bearer ${issueAccessToken({ userId: id, tokenVersion: 0 }, SECRET, NOW).token}` };
+        const got = await h.request('GET', '/v2/account', undefined, auth);
+        const promised = (got.body as { data: { deletion: { needsAppleConfirmation: boolean } } }).data.deletion.needsAppleConfirmation;
+        const del = await h.request('DELETE', '/v2/account', { confirm: 'delete' }, auth);
+        assert.equal(promised, del.status === 409, `apple ${appleOn}, kept ${kept}: promised ${promised}, DELETE ${del.status}`);
+        assert.equal(promised, appleOn && !kept);
+      } finally { await h.close(); }
+    }
+  }
 });

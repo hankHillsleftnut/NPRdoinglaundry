@@ -260,7 +260,11 @@ export function createApp(deps: AppDeps): express.Express {
     },
     account: {
       ...(deps.account ? { deletion: deps.account } : {}),
-      summary: deps.accountSummary ?? supabaseAccountSummary(supabaseAdmin as unknown as AccountSummaryDbClient, { appleRevokeEnabled: config.apple.revokeEnabled }),
+      summary: deps.accountSummary ?? supabaseAccountSummary(supabaseAdmin as unknown as AccountSummaryDbClient, {
+        // The deletion service's own answer, so the summary cannot promise what DELETE won't do;
+        // the config flag only stands in when no service is wired (the flag also gates the service's tools).
+        appleRevokeEnabled: deps.account?.appleRequired ?? config.apple.revokeEnabled,
+      }),
     },
     podcasts: {
       podcasts: deps.podcasts ?? supabasePodcastStore(supabaseAdmin as unknown as PodcastDbClient),
