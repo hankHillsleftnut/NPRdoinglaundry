@@ -51,15 +51,60 @@ struct PersonStackPodcastsTests {
         }
     }
 
+    /// A `URLProtocol` that parks every request on its session and answers only when released. It never blocks a
+    /// thread (a blocked handler would stall CFNetwork's one shared custom-protocol thread, and with it every other
+    /// session's requests): it keeps the client and answers from another queue.
+    private final class HoldingProtocol: URLProtocol, @unchecked Sendable {
+        private static let lock = NSLock()
+        private static var parked: [String: [HoldingProtocol]] = [:]
+        private static var bodies: [String: Data] = [:]
+
+        static func session(answering body: Data) -> (session: URLSession, id: String) {
+            let id = UUID().uuidString
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [HoldingProtocol.self]
+            configuration.httpAdditionalHeaders = [StubProtocol.sessionHeader: id]
+            configuration.urlCache = nil
+            lock.withLock { bodies[id] = body }
+            return (URLSession(configuration: configuration), id)
+        }
+
+        static func held(_ id: String) -> Int {
+            lock.withLock { parked[id]?.count ?? 0 }
+        }
+
+        static func release(_ id: String) {
+            let (waiting, body) = lock.withLock { (parked.removeValue(forKey: id) ?? [], bodies[id] ?? Data()) }
+            for item in waiting {
+                DispatchQueue.global().async {
+                    let response = HTTPURLResponse.stub(item.request)
+                    item.client?.urlProtocol(item, didReceive: response, cacheStoragePolicy: .notAllowed)
+                    item.client?.urlProtocol(item, didLoad: body)
+                    item.client?.urlProtocolDidFinishLoading(item)
+                }
+            }
+        }
+
+        override static func canInit(with _: URLRequest) -> Bool { true }
+        override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            guard let id = request.value(forHTTPHeaderField: StubProtocol.sessionHeader) else { return }
+            Self.lock.withLock { Self.parked[id, default: []].append(self) }
+        }
+
+        override func stopLoading() {}
+    }
+
     /// One person's world: a stubbed network, its reachability, and the stack opened on a fresh store.
     @MainActor
     private struct World {
-        let session = URLSession.stubbed()
+        let session: URLSession
         let network = ManualReachability()
         let stack: Stack
 
-        init(user: String, sender: (any Store.OutboxSending)? = nil) throws {
-            let session = session
+        init(user: String, session: URLSession = .stubbed(), sender: (any Store.OutboxSending)? = nil) throws {
+            self.session = session
             let network = network
             let client = Backend.Client(
                 configuration: .resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false),
@@ -148,16 +193,12 @@ struct PersonStackPodcastsTests {
 
     @Test("(c) person A's late library answer never reaches person B")
     func crossPerson() async throws {
-        let a = try World(user: "user-a")
-        let release = DispatchSemaphore(value: 0)
         let body = try Fixtures.data("03", "podcasts.library")
-        StubProtocol.register(on: a.session) { request in
-            _ = release.wait(timeout: .now() + 20)
-            return (HTTPURLResponse.stub(request), body)
-        }
+        let held = HoldingProtocol.session(answering: body)
+        let a = try World(user: "user-a", session: held.session)
         let stackA = a.stack
         let loadA = Task { @MainActor in await stackA.podcastsData.library() }
-        try await Self.settle { a.requests(to: "/v2/podcasts") == 1 }
+        try await Self.settle { HoldingProtocol.held(held.id) == 1 }
         await stackA.close()
 
         let b = try World(user: "user-b")
@@ -169,7 +210,7 @@ struct PersonStackPodcastsTests {
         }
         #expect(empty.items.isEmpty)
 
-        release.signal()
+        HoldingProtocol.release(held.id)
         #expect(await loadA.value == .loading)
         #expect(stackA.podcastsData.state == .loading)
         #expect(b.stack.podcastsData.state == stateB)
