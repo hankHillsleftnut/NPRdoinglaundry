@@ -1,3 +1,4 @@
+import type { SourceDoorDeps } from '../../sources/doors.js';
 import type { Router } from 'express';
 import type { DoorFactory } from '../door.js';
 import type { DiagnosticsStore } from '../../diagnostics/store.js';
@@ -16,6 +17,7 @@ import type { YouDoorDeps } from '../../you/doors.js';
  * router.ts so each group file can name its own slice). app.ts builds it.
  */
 export interface V2RouterDeps {
+  sources?: SourceDoorDeps;
   diagnostics: DiagnosticsStore;
   invites: InviteDoorDeps;
   briefs: BriefDoorDeps;

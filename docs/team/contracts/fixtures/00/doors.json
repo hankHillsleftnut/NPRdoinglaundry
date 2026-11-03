@@ -29,6 +29,7 @@
     { "method": "POST", "path": "/v2/onboarding/complete" },
     { "method": "GET", "path": "/v2/ping" },
     { "method": "GET", "path": "/v2/podcasts" },
+    { "method": "GET", "path": "/v2/sources" },
     { "method": "POST", "path": "/v2/waitlist" },
     { "method": "GET", "path": "/v2/you/portrait" }
   ]

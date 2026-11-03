@@ -45,6 +45,7 @@ import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from '
 import type { AccountDeletion } from './account/deletion.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
+import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 
 /**
@@ -53,6 +54,7 @@ import { supabaseCorrectionStore, type CorrectionStore } from './corrections/sto
  * (tests/support/harness.ts). server.ts passes the real ones.
  */
 export interface AppDeps {
+  sources?: SourceStore;
   agent: AgentDoorClient;
   /** The one per-user limiter every limited route shares; built here unless a test passes its own. */
   limiter?: Limiter;
@@ -274,6 +276,7 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
+    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);

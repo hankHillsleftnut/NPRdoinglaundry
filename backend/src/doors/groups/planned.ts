@@ -23,6 +23,5 @@ export const PLANNED_ROUTES: readonly string[] = [
   '/v2/goals',
   '/v2/knows-you',
   '/v2/onboarding/goals',
-  '/v2/sources',
   '/v2/sources/:id/connect',
 ];
