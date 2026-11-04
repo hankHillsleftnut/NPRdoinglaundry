@@ -14,31 +14,89 @@ struct LiveJournalRoot: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var today = Self.day()
     @State private var account = AccountPresenter()
+    @State private var doneDay: String?
+    @State private var tease: TeaseModel?
+    /// Set by the tab shell: false while another tab is up, so the first-home player collapses (FR.b7b.shell).
+    @Environment(\.shellTab) private var shellTab
+    var celebrate = false
 
     var body: some View {
         @Bindable var account = account
-        JournalPageContainer(today: today, openDrawer: { [account] in account.show() })
-            .environment(\.openAccount, { [account] in account.show() })
-            .environment(\.journalData, platform.journalData)
-            // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
-            .environment(\.playback, platform.playback)
-            .fullScreenCover(isPresented: $account.isShown) {
-                LiveAccountPage { account.isShown = false }
+        Group {
+            if let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, answers: platform.firstRun?.kept ?? [:]) {
+                FirstHomePage(
+                    recap: recap, celebrate: celebrate, today: today,
+                    canPlay: canPlay, openDrawer: { [account] in account.show() },
+                    makePlayer: makePlayer, isShown: !account.isShown && shellTab.isShown
+                )
+            } else {
+                JournalPageContainer(today: today, openDrawer: { [account] in account.show() })
             }
-            .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                let day = Self.day()
-                if day == today {
-                    // the same day: look at the server again (at most once a minute; the page stays as it is)
-                    let data = platform.journalData
-                    Task { await data?.refresh() }
-                } else {
-                    today = day
-                }
+        }
+        .environment(\.openAccount, { [account] in account.show() })
+        .environment(\.journalData, platform.journalData)
+        // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
+        .environment(\.playback, platform.playback)
+        .fullScreenCover(isPresented: $account.isShown) {
+            // a cover is its own presentation: the shell's sheet host can't reach it, so sign-out's sheet needs its own host
+            LiveAccountPage { account.isShown = false }
+                .environment(\.rSheetHostAbove, false)
+        }
+        .task(id: platform.personFlags.map { ObjectIdentifier($0) }) {
+            doneDay = nil
+            let day = await platform.personFlags?.firstRunDoneDay()
+            guard !Task.isCancelled else { return }
+            if day == today {
+                await platform.person?.firstEpisode.refresh()
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                today = Self.day()
+            guard !Task.isCancelled else { return }
+            doneDay = day
+        }
+        .onDisappear {
+            tease?.pageLeft()
+            tease = nil
+            platform.playback?.unload()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            let day = Self.day()
+            if day == today {
+                // the same day: look at the server again (at most once a minute; the page stays as it is)
+                let data = platform.journalData
+                Task { await data?.refresh() }
+            } else {
+                today = day
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            today = Self.day()
+        }
+    }
+
+    static func firstHomeRecap(doneDay: String?, today: String, answers: [Flows.QuestionKey: String]) -> SetupRecap? {
+        doneDay == today ? SetupRecap.make(answers: answers) : nil
+    }
+
+    private var canPlay: Bool {
+        guard platform.playback != nil, case .ready = platform.person?.firstEpisode.state else { return false }
+        return true
+    }
+
+    private func makePlayer(onCollapse: @escaping () -> Void) async -> PlayerSheetModel? {
+        guard let person = platform.person, let playback = platform.playback,
+              case let .ready(item, title, _) = person.firstEpisode.state else { return nil }
+        let model = TeaseModel(
+            episodeID: item.id, title: title, podcasts: person.podcastsData,
+            playback: playback, limit: nil, onEnded: onCollapse
+        )
+        tease = model
+        await model.load()
+        guard !Task.isCancelled, platform.person === person else {
+            model.pageLeft()
+            playback.unload()
+            return nil
+        }
+        return model.sheet
     }
 
     /// The person's local day, `YYYY-MM-DD`: the same day the repository asks the server for.

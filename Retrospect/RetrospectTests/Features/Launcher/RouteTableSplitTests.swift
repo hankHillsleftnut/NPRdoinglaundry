@@ -76,7 +76,7 @@ struct RouteTableSplitTests {
         let routeCase = try NSRegularExpression(pattern: #"^\s*case\s+\w+\s*=\s*"/v2/"#, options: .anchorsMatchLines)
         #expect(routeCase.firstMatch(in: main, range: NSRange(main.startIndex..., in: main)) == nil, "Diagnostics.swift still declares a /v2 route case")
         let generated = try Self.text(of: diagnostics.appendingPathComponent("DiagnosticsIds.generated.swift"))
-        #expect(generated.contains("written by P.gen-ids; do not edit"))
+        #expect(generated.contains("written by P.gen-ids from backend/src/diagnostics/ids.ts; do not edit;"))
         #expect(routeCase.numberOfMatches(in: generated, range: NSRange(generated.startIndex..., in: generated)) == Platform.Diagnostics.Route.allCases.count)
         for name in ["Screen", "Sheet", "Control", "Route"] {
             #expect(generated.contains("enum \(name): String, CaseIterable, Codable, Sendable"), "\(name) is not declared in DiagnosticsIds.generated.swift")

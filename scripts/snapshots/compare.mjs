@@ -18,7 +18,10 @@ const hasMagick = () => spawnSync('compare', ['-version'], { stdio: 'ignore' }).
 /// Pixel count that differs, and a side-by-side PNG, through ImageMagick. null when unavailable.
 const magickDiff = (a, b, out) => {
   try {
-    const r = spawnSync('compare', ['-metric', 'AE', '-fuzz', '1%', a, b, out], { encoding: 'utf8' });
+    const r = spawnSync('compare', ['-metric', 'AE', a, b, 'null:'], { encoding: 'utf8' });
+    // `compare` produces a difference image; `convert +append` produces the review strip.
+    const strip = spawnSync('convert', [a, b, '+append', out], { stdio: 'ignore' });
+    if (strip.status !== 0) return null;
     const n = parseInt((r.stderr || '').trim(), 10);
     return Number.isFinite(n) ? n : null;
   } catch {
@@ -42,6 +45,7 @@ export const compareDirs = async (before, after, out, opts = {}) => {
     if (magick) {
       diff = join(out, 'diff', `${c}.png`);
       pixels = magickDiff(join(before, `${c}.png`), join(after, `${c}.png`), diff);
+      if (!existsSync(diff)) diff = null;
     }
     result.changed.push({ case: c, pixels, diff });
   }

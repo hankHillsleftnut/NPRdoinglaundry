@@ -1,13 +1,16 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
+import type { OnboardingStore } from '../onboarding/store.js';
 import { INTEGRATION_CATALOG } from '../services/integration-catalog.js';
 import type { SourceStore } from './store.js';
 import { order, SourcesResponse, toSource } from './map.js';
+import { mountKnowsYouDoor } from './knows-you.js';
 
-export interface SourceDoorDeps { sources: SourceStore }
+export interface SourceDoorDeps { sources: SourceStore; onboarding: Pick<OnboardingStore, 'latestAnswers'> }
 
 export function mountSourceDoors(router: Router, door: DoorFactory, deps: SourceDoorDeps): void {
+  mountKnowsYouDoor(router, door, deps);
   router.get('/sources', door({
     name: 'sources.list', bucket: 'read', request: z.object({}).strict(),
     call: async (ctx) => {

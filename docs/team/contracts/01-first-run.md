@@ -53,12 +53,13 @@ type QuestionKey =
   | "struggle"          // "what's one thing you're really struggling with these days that could be really important?" (founder, 26 Oct; accepted by the door since BE.struggle)
   | "working.on"        // what you're working on, and how it's going
   | "keep.meaning"      // the change you keep meaning to make
-  | "high.low"          // a high point and a low point
+  | "yesterday"         // asked for everyone in 0.1; no connect step in the first run
   | "people"            // who you'd call
-  | "how.straight"      // ON-9, with Retro's recommendation
-  | "yesterday"         // fallback, only when no calendar or health source is connected
-  | "reading.watching"  // fallback, only when no screen time or YouTube source is connected
   | "this.week"         // ON-10's one more warm question
+  // retired (accepted, never asked, composed last), in this order:
+  | "high.low"          // a high point and a low point
+  | "how.straight"      // ON-9, with Retro's recommendation
+  | "reading.watching"  // what you've been reading, watching or learning by choice
   | "unknown";
 
 type SourceState = "available" | "connecting" | "connected" | "problem" | "hidden" | "unknown";
@@ -190,6 +191,8 @@ The app decides the first screen from what it already has (PL1.9); one door help
 
 ## 4. The questions (ON-3–9, ON-10's warm question)
 
+The founder's set of 2 Nov: 9 + `this.week`, in §1's approved order (`yesterday` before `people`; `this.week` stays on getting ready). `on.your.mind` keeps "what's been taking up most of your head lately?". Retired keys stay accepted for old builds and outbox rows; their existing question lines and answers compose after all approved blocks, in the retired order. No existing answers are deleted or re-composed by this change.
+
 `POST /v2/onboarding/answers` — `Idempotency-Key: <clientEntryId>`, bucket `write`, no model call (BE2.2b). Goes through the outbox (PL3.3a): every answer is a write, and none may be lost.
 ```json
 { "questionKey": "name.place", "text": "sam, in london.", "given": "voice", "clientEntryId": "b1f0c6a2-4c1e-4a57-9d34-0f8f6f2e1a01", "createdAt": "2026-10-21T13:02:11.410Z" }
@@ -241,6 +244,8 @@ At most 5; `reasoning` is renamed `because`; `cost` and `dropped` are never pass
 ```
 `level` is computed by the door from active connections and the person's answered questions (thresholds in one exported constant, §13 Q2: lean `little` below 1 source and 3 answers; `better` from there; `well` at 3+ sources and 7+ answers). The app re-reads it after each connect and each answer.
 
+**As built (BE.knows-you):** `little` means fewer than 1 connected source **and** fewer than 3 answers; `better` starts at 1 source **or** 3 answers; `well` requires 3+ sources **and** 7+ answers. Catalogue sources with `connected` or `syncing` status count as connected; all other statuses are excluded. Answers count the caller's latest stored answer per recognised key, excluding skipped answers and text that is empty after trimming. Accepted retired keys (including `high.low`) count; the onboarding store drops unrecognised keys, so those do not count. The response is exactly `{ level, connectedSources, answers }`, with no model call.
+
 ---
 
 ## 6. Getting ready and the first episode (ON-10, ON-11, ON-13)
@@ -268,9 +273,9 @@ What starts it: nothing creates a job. `upcoming` is derived (BE.first-status): 
 ```json
 { "token": "0000000000000000000000000000000000000000000000000000000000000001", "environment": "sandbox", "appVersion": "1.0 (42)" }
 ```
-→ `204`. A token registered to someone else moves to this person. Called on every launch once permission is granted (it refreshes `lastSeenAt`). Validation: hex, 64–200 characters; `environment` `sandbox | production`.
+→ `200 { "success": true, "data": {} }` (the door kit always writes the envelope; treat any 2xx as done). A token registered to someone else moves to this person. The table is `devices` (migration 030), keyed by `(token, environment)`. Called on every launch once permission is granted (it refreshes `lastSeenAt`). Validation: hex, 64–200 characters; `environment` `sandbox | production`.
 
-`DELETE /v2/devices/:token` → `204` (on sign-out; idempotent, never `404`).
+`DELETE /v2/devices/:token` → `200 { "success": true, "data": {} }` (on sign-out; idempotent, never `404`; it removes only the caller's own row, so another person's token is untouched and still `200`).
 
 **Founder decision (21 Oct): every notification is custom-written for the person and the moment; no generic copy, including the first-run "episode ready" push.** The outside-the-app plan (contract 07) owns the writer and the delivery through a Notification Service Extension. First run only decides *when* its push is sent and *what it's about*; the words come from that writer. What passes through Apple stays content-free: the payload carries `mutable-content: 1`, a neutral fallback alert that is never shown when the extension succeeds, and a reference the extension uses to fetch the written text over HTTPS (contract 07 defines that door and the fallback rule).
 ```json
@@ -365,12 +370,12 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 ## 13. Founder decisions this contract needs (work goes ahead on the lean)
 
 1. **The "magic moments" step.** Lean: leave the legacy `interpret` call out of first run. If you want one "moment" line on ON-10 or ON-11, BE2.1 adds the door and the getting-ready card gains one line.
-2. **Knows-you thresholds.** Lean: `little` until 1 source or 3 answers; `better` from there; `well` at 3+ sources and 7+ answers. The words are on the meter; the numbers are yours.
+2. **Knows-you thresholds — decided on the lean (BE.knows-you).** `little` until 1 source or 3 answers; `better` from there; `well` at 3+ sources and 7+ answers. The meter tops out at `better` until sources connect. The words are on the meter; the numbers are yours.
 3. **A quiet first episode.** When there isn't enough to say anything true yet, ON-10 ends in `quiet`. Lean copy: "i don't have enough to make it true yet. keep talking; it all goes in." and ON-11 is skipped (straight to the paywall without the paused player, or to ON-13: lean ON-13, no paywall until there's something to hear).
 4. **The paid gate.** Lean: no door refuses reading; new episodes and briefs stop when the free period ends, with a new `subscription_required` (402) on the later jobs door (kind weekly, later) and brief generation. First run itself is never gated.
 5. **Push timing.** Lean: ask on ON-10 while waiting, with Apple's prompt only after the person taps "tell me"; the ask promises what the founder decided (every note is written for you, never a generic ping). The notes themselves are contract 07's.
 6. **Goals in onboarding.** Lean: not in first run; the candidates appear later as Goals' question cards (contract 04).
-7. **Which questions** (the v2 set in `docs/second-brain/brief-onboarding-questions.md`, 8 core + 2 fallbacks; the founder added a 9th, `struggle`, on 26 Oct: accepted by the door since BE.struggle; the app asks it live from FR.b2.struggle) and **one model-written follow-up per answer** (lean: no follow-ups in the first build; they add a model call and a wait to every answer).
+7. **Which questions:** the founder's set of 2 Nov: 9 + `this.week`, in §1's approved order. `high.low`, `how.straight`, and `reading.watching` are retired (accepted, never asked, composed last); `yesterday` is asked for everyone. **One model-written follow-up per answer** (lean: no follow-ups in the first build; they add a model call and a wait to every answer).
 8. **Inviter's name before sign-in** (§2.1). Lean: yes, only for a live code, exactly like the link page.
 9. **The ticket's number** (`serial`). Lean: the invite's place in the order invites were made, printed "no. 0412". Alternatives: your member number (only known after the tear), or no number.
 10. **Who a founder invite is "from".** Lean: your first name, since you send it personally. Review invites (App Review) print "an invitation" with no name.
@@ -380,7 +385,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 `fixtures/01/` (invented, obviously fake content; responses are full envelopes, requests are bodies):
 - invite: `invite.preview.live.json`, `invite.preview.notlive.json`, `invite.check.request.json`, `invite.check.usable.json`, `invite.check.yours.json`, `invite.check.alreadyin.json`, `invite.redeem.request.json`, `invite.redeem.response.json`
 - launch: `onboarding.complete.response.json`
-- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`, `question.keys.json` (the accepted `QuestionKey` list in the asking order; the backend test holds it equal to `QUESTION_KEYS`, the app reads it)
+- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`, `question.keys.json` (the approved `QuestionKey` list in the asking order; the backend test holds it equal to `QUESTION_KEYS`, the app reads it), `question.keys.retired.json` (the retired keys, accepted but never asked and composed last; held equal to `RETIRED_QUESTION_KEYS` for the app's fence)
 - goals: `goals.candidates.json`, `goals.candidates.empty.json`
 - sources: `sources.list.json`, `sources.list.minimal.json`, `source.connect.account.json`, `source.connect.ondevice.request.json`, `source.connect.ondevice.response.json`
 - knows-you: `knows-you.little.json`, `knows-you.better.json`, `knows-you.well.json`

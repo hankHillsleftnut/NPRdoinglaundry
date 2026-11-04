@@ -29,12 +29,14 @@ import { createV2Router, MAX_REPORT_BYTES, type V2RouterDeps } from './doors/rou
 import type { DiagnosticsStore } from './diagnostics/store.js';
 import type { AccessStore } from './access/store.js';
 import type { InviteStore } from './invites/store.js';
+import { supabaseShareStore, type ShareStore, type ShareDbClient } from './shares/store.js';
 import type { EntryStore } from './entries/store.js';
 import { handOffToAgent } from './services/agent-handoff.js';
 import { createPublicInviteRouter } from './invites/public.js';
 import { supabaseBriefStore, type BriefDbClient, type BriefStore } from './briefs/store.js';
 import { supabaseSignAudio, type SignAudio } from './briefs/audio.js';
 import { supabaseGuessStore, type GuessStore } from './guesses/store.js';
+import { supabaseGoalStore, type GoalStore, type GoalDbClient } from './goals/store.js';
 import { log, type DoorLogLine } from './utils/log.js';
 import { supabaseAdmin } from './utils/supabase.js';
 import { createSessionRouter, type SessionRouteDeps } from './sessions/routes.js';
@@ -43,11 +45,17 @@ import { findOrCreateAppleAccount, type UsersClient } from './services/users.js'
 import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessions/store.js';
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
+import type { AccessRpcClient } from './access/store.js';
+import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
+import { supabaseFeedbackStore, type FeedbackStore } from './podcasts/feedback.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
+import { supabaseImportStore, supabaseSignUpload, type ImportStore, type SignUpload, type ImportDbClient } from './imports/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
+import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
+import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -56,6 +64,8 @@ import { supabaseYouStore, type YouStore } from './you/store.js';
  */
 export interface AppDeps {
   sources?: SourceStore;
+  imports?: ImportStore;
+  signUpload?: SignUpload;
   agent: AgentDoorClient;
   /** The one per-user limiter every limited route shares; built here unless a test passes its own. */
   limiter?: Limiter;
@@ -84,8 +94,10 @@ export interface AppDeps {
   signAudio?: SignAudio;
   /** Guesses (BE1.4): ownership and status from the agent's hypotheses rows; tests pass PGlite. */
   guesses?: GuessStore;
+  goals?: GoalStore;
   /** Journal entries (BE1.1): migration 022's functions; tests pass PGlite. */
   entries: EntryStore;
+  shares?: ShareStore;
   /** Starts the brain's read of a stored entry after the response; the agent's /ingest/run by default (tests record calls). */
   startIngest?: (userId: string, rawContentId: string) => void;
   /** The version floor, the newest version and the environment (BE0.10); from config by default. */
@@ -105,14 +117,22 @@ export interface AppDeps {
    * answers `internal`.
    */
   account?: AccountDeletion;
+  /** Account summary (BE.account.get): read-only users and deletion preparation by default. */
+  accountSummary?: AccountSummary;
   /** Episodes for the podcasts library (BE3.x.lib): podcast_episodes in the shared database by default; tests pass PGlite. */
   podcasts?: PodcastStore;
+  /** Thumbs and a note on an episode (BE.episode-feedback): the give_episode_feedback function by default; tests pass PGlite. */
+  episodeFeedback?: FeedbackStore;
   /** First run's answers and complete (BE2.2b.min): raw_content and users in the shared database by default; tests pass PGlite. */
   onboarding?: OnboardingStore;
   /** "Not right" (BE1.7): the claims a correction names, from the brain's assertions, question_answers and behavior_patterns; tests pass memory or PGlite. */
   corrections?: CorrectionStore;
-  /** Owned You sources from the shared database (BE5.source). */
+  /** Push tokens (BE.devices): migration 030's functions; tests pass PGlite. */
+  devices?: DeviceStore;
+  /** The You tab's reads from the shared database (BE5.source owners, BE5.ask content types); tests pass a fake. */
   you?: YouStore;
+  /** Writing to Retro, once per clientTurnId (BE.conversation; migration 031): the shared database by default; tests pass PGlite. */
+  conversation?: ConversationStore;
 }
 
 /**
@@ -234,6 +254,15 @@ export function createApp(deps: AppDeps): express.Express {
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
   }));
+  const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
+  const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
+    setImmediate(() => {
+      void handOffToAgent(
+        (args) => deps.agent.post('/ingest/run', { userId: args.userId, rawContentIds: args.rawContentIds, daysBack: 1, notes: 'Triggered by retrospect-api POST /v2/entries' }, { timeoutMs: 10_000, retry: 'none' }),
+        { userId, rawContentIds: [rawContentId] },
+      );
+    });
+  });
   app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {
@@ -245,28 +274,31 @@ export function createApp(deps: AppDeps): express.Express {
       runTimeUtc: config.briefs.runTimeUtc,
     },
     guesses: { guesses: deps.guesses ?? supabaseGuessStore(supabaseAdmin as unknown as BriefDbClient) },
+    goals: { goals: deps.goals ?? supabaseGoalStore(supabaseAdmin as unknown as GoalDbClient) },
+    shares: { shares: deps.shares ?? supabaseShareStore(supabaseAdmin as unknown as ShareDbClient), startIngest },
     entries: {
       entries: deps.entries,
       // Same hand-off as /content (the agent's /ingest/run, one row), through the
       // door's agent client: after the response, and never able to write the
       // row's status (agent-handoff.ts). No retry here: a row the agent didn't
       // hear about stays pending for its next sweep.
-      startIngest: deps.startIngest ?? ((userId, rawContentId) => {
-        setImmediate(() => {
-          void handOffToAgent(
-            (args) => deps.agent.post('/ingest/run', { userId: args.userId, rawContentIds: args.rawContentIds, daysBack: 1, notes: 'Triggered by retrospect-api POST /v2/entries' }, { timeoutMs: 10_000, retry: 'none' }),
-            { userId, rawContentIds: [rawContentId] },
-          );
-        });
+      startIngest,
+    },
+    account: {
+      ...(deps.account ? { deletion: deps.account } : {}),
+      summary: deps.accountSummary ?? supabaseAccountSummary(supabaseAdmin as unknown as AccountSummaryDbClient, {
+        // The deletion service's own answer, so the summary cannot promise what DELETE won't do;
+        // the config flag only stands in when no service is wired (the flag also gates the service's tools).
+        appleRevokeEnabled: deps.account?.appleRequired ?? config.apple.revokeEnabled,
       }),
     },
-    ...(deps.account ? { account: { deletion: deps.account } } : {}),
     podcasts: {
       podcasts: deps.podcasts ?? supabasePodcastStore(supabaseAdmin as unknown as PodcastDbClient),
       briefs: deps.briefs ?? supabaseBriefStore(supabaseAdmin as unknown as BriefDbClient),
+      feedback: deps.episodeFeedback ?? supabaseFeedbackStore(supabaseAdmin as unknown as AccessRpcClient),
     },
     onboarding: {
-      onboarding: deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient),
+      onboarding,
       // The composed profile goes to the brain the way an entry does (above): the
       // agent's /ingest/run, one row, after the response, never writing its status.
       // Started once per person, by complete (BE.ingest-on-complete).
@@ -279,9 +311,12 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
-    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
+    imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
+    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
+    devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
+    conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 
