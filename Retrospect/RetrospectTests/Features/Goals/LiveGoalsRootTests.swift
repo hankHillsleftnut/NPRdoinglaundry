@@ -10,6 +10,21 @@ struct LiveGoalsRootTests {
         #expect(!ApprovedRouteGroups.darkFolders.contains("Features/Goals"))
     }
 
+    #if DEBUG
+    @Test func litGoalsRetainDocumentedLegacyPrototypeGaps() throws {
+        #expect(try StateCoverage.check(group: GoalsScreens.self).isEmpty)
+        let exemptions = try StateCoverage.load("state-exemptions.json", as: StateCoverage.Exemptions.self)
+        let table = try StateCoverage.load("states.json", as: StateCoverage.StateTable.self)
+        for screen in GoalsScreens.screens {
+            let gaps = StateCoverage.gaps(.init(id: screen.id, states: screen.states), table: table)
+            for kind in gaps {
+                let reason = try #require(exemptions[screen.id]?[kind])
+                #expect(reason.hasPrefix("GL.mount:"))
+            }
+        }
+    }
+    #endif
+
     @Test func sourceFence() throws {
         let scan = ReleaseRouteTableTests.self
         for name in ["LiveGoalsRoot.swift", "GoalsReadPage.swift", "GoalReadCard.swift"] {
