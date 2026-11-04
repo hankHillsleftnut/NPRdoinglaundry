@@ -61,8 +61,11 @@ struct LiveFirstRunHost: View {
             if let seam = platform.firstRun {
                 switch step {
                 case .questions:
-                    QuestionsPageContainer(data: seam, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued, refused: seam.refused, onDone: { advance() })
-                        .accessibilityIdentifier("firstrun.questions")
+                    QuestionsPageContainer(
+                        data: seam, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued, refused: seam.refused,
+                        onDone: { advance() }
+                    )
+                    .accessibilityIdentifier("firstrun.questions")
                 case .privacy:
                     LivePrivacyVisit(onAdvance: { advance() }, onBack: {
                         cameBack = true
