@@ -85,6 +85,12 @@ private final class HeldListening: Flows.Listening {
         continuation?.finish()
         continuation = nil
     }
+
+    func finish() {
+        continuation?.yield(.ended)
+        continuation?.finish()
+        continuation = nil
+    }
 }
 
 /// A clock whose sleeps end at once (the sample listening, without waiting).
@@ -184,6 +190,42 @@ struct GettingReadyModelTests {
         #expect(model.goingIn == "the investor call")
     }
 
+    @Test("quiet hints and timeout preserve a spoken answer without sending")
+    func quietNeverSends() async {
+        let firstRun = RecordingFirstRun()
+        let model = make(episode: waiting, firstRun: firstRun)
+        await model.heard(.partial(["the", "call"]))
+        await model.heard(.paused)
+        #expect(model.isPaused)
+        #expect(firstRun.sent.isEmpty)
+        await model.heard(.timedOut(["the", "call"]))
+        #expect(model.composerMode == .muted)
+        #expect(model.draft == "the call")
+        #expect(!model.isPaused)
+        #expect(firstRun.sent.isEmpty)
+    }
+
+    @Test("after timeout the mic appends to the carried words and Done sends")
+    func resumeAfterTimeout() async {
+        let firstRun = RecordingFirstRun()
+        let listening = HeldListening()
+        let model = make(episode: waiting, firstRun: firstRun, listening: listening)
+        let run = Task { await model.run() }
+        await settle { listening.listens == 1 }
+        await model.heard(.partial(["the", "call"]))
+        await model.heard(.timedOut(["the", "call"]))
+        model.setComposerMode(.listening)
+        await model.heard(.partial(["tomorrow"]))
+        #expect(model.spokenWords == "the call tomorrow")
+        #expect(firstRun.sent.isEmpty)
+        model.finishListening()
+        await settle { !firstRun.sent.isEmpty }
+        #expect(firstRun.sent.first?.text == "the call tomorrow")
+        model.pageLeft()
+        run.cancel()
+        await run.value
+    }
+
     @Test("a word that changes arrives again: a new identity, so it blurs in")
     func changedWordIsNew() async {
         let model = make(episode: waiting)
@@ -268,7 +310,7 @@ struct GettingReadyModelTests {
         #expect(model.draft == "the investor")
     }
 
-    @Test("a sentence still being heard when the episode is made goes in before the host is told")
+    @Test("a sentence still being heard when the episode is made stays unsent in the field")
     func madeMidSentence() async {
         let firstRun = RecordingFirstRun()
         let episode = waiting
@@ -278,12 +320,13 @@ struct GettingReadyModelTests {
         await model.heard(.partial(["pottery"]))
         episode.state = SampleFirstEpisode.readyState
         await model.run()
-        #expect(firstRun.sent == [.init(key: .thisWeek, text: "pottery", given: .voice)])
+        #expect(firstRun.sent.isEmpty)
+        #expect(model.draft == "pottery")
         #expect(sentWhenTold == firstRun.sent)
         #expect(model.words.allSatisfy { !$0.isPending })
         // its end, arriving later, sends nothing more
         await model.heard(.ended)
-        #expect(firstRun.sent.count == 1)
+        #expect(firstRun.sent.isEmpty)
         model.pageLeft()
     }
 

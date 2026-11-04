@@ -1,0 +1,22 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "done" : {
+      "comment" : "Explicitly finishes and sends a spoken answer.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "done" } } }
+    },
+    "done, send answer" : {
+      "comment" : "VoiceOver label for the spoken answer Done button.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "done, send answer" } } }
+    },
+    "resume listening" : {
+      "comment" : "Resumes the mic and appends to the unsent draft.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "resume listening" } } }
+    },
+    "take your time. tap done when you're finished." : {
+      "comment" : "Shown and announced after quiet while a spoken answer stays open.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "take your time. tap done when you're finished." } } }
+    }
+  },
+  "version" : "1.0"
+}

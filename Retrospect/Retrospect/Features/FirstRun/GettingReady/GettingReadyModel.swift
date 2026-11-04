@@ -63,6 +63,7 @@ final class GettingReadyModel {
     var draft = ""
     /// The composer's look: listening on arrival; muted (the field) after the mic-off corner.
     private(set) var composerMode: RVoiceComposer.Mode = .listening
+    private(set) var isPaused = false
 
     /// Each answer the seam kept, for a host that keeps the words (the sample flow).
     @ObservationIgnored var onAnswered: (Key, String) -> Void = { _, _ in }
@@ -83,6 +84,7 @@ final class GettingReadyModel {
     @ObservationIgnored private var isOnScreen = false
     /// Words heard but not sent yet (the utterance hasn't ended).
     @ObservationIgnored private var utteranceOpen = false
+    @ObservationIgnored private var carried: [String] = []
     @ObservationIgnored private var utterance = 0
     /// Counts sends, so a late outcome of an older one never overwrites a newer answer.
     @ObservationIgnored private var sends = 0
@@ -226,6 +228,7 @@ final class GettingReadyModel {
         guard mode != composerMode else { return }
         composerMode = mode
         if mode == .muted {
+            isPaused = false
             stopListening()
             if utteranceOpen {
                 utteranceOpen = false
@@ -235,28 +238,54 @@ final class GettingReadyModel {
                 words = Self.words(Self.split(kept), utterance: utterance, pendingLast: false)
             }
         } else if mode == .listening, isOnScreen {
+            carried = Self.split(draft)
+            draft = ""
+            if !carried.isEmpty {
+                utterance += 1
+                utteranceOpen = true
+                words = Self.words(carried, utterance: utterance, pendingLast: false)
+            }
             startListening()
         }
+    }
+
+    func finishListening() {
+        guard composerMode == .listening else { return }
+        listening?.finish()
     }
 
     /// One thing heard.
     func heard(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
+            isPaused = false
             if !utteranceOpen {
                 utteranceOpen = true
                 utterance += 1
             }
-            words = Self.words(texts, utterance: utterance, pendingLast: true)
+            words = Self.words(carried + texts, utterance: utterance, pendingLast: true)
             // what you're saying is going in as you say it (Paper draws the chip beside the live words)
             goingIn = texts.isEmpty ? kept : spokenWords
+        case .paused:
+            isPaused = true
+        case let .timedOut(texts):
+            words = Self.words(carried + texts, utterance: utterance, pendingLast: false)
+            utteranceOpen = true
+            setComposerMode(.muted)
+            carried = []
         case .ended:
-            guard utteranceOpen else { return }
+            isPaused = false
+            guard utteranceOpen else {
+                setComposerMode(.muted)
+                return
+            }
             utteranceOpen = false
             for index in words.indices {
                 words[index].isPending = false
             }
-            await send(spokenWords, given: .voice)
+            await send(spokenWords, given: carried.isEmpty ? .voice : .typed)
+            carried = []
+            setComposerMode(.muted)
         }
     }
 
@@ -362,9 +391,7 @@ final class GettingReadyModel {
         }
     }
 
-    /// Made: a sentence still being heard goes in first (the host may leave at once), then the line
-    /// fills and the host hears it, once. Listening carries on while the page stays: what is said
-    /// after this still reaches the seam (it informs the next episodes), as "it all goes in" says.
+    /// Made: keep an unfinished spoken answer in the field before handing off.
     private func becomeReady() async {
         guard isWaiting, !hasExited else { return }
         phase = .ready
@@ -373,7 +400,8 @@ final class GettingReadyModel {
             for index in words.indices {
                 words[index].isPending = false
             }
-            await send(spokenWords, given: .voice)
+            draft = QuestionsModel.restored(failed: spokenWords, typed: draft)
+            setComposerMode(.muted)
         }
         episodeProgress = 1
         guard !hasExited else { return }
