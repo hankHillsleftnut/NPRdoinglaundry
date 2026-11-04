@@ -289,7 +289,9 @@
     "group": "you",
     "id": "YO-5",
     "states": [
-      "rest"
+      "rest",
+      "offline",
+      "failed"
     ]
   },
   {

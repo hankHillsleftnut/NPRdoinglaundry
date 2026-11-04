@@ -2,6 +2,32 @@ import Foundation
 @testable import Retrospect
 import Testing
 
+extension ContractFixtureTests {
+    @Test("the scoped contract 05 and 06 responses decode into the production endpoint models")
+    func youResponses() throws {
+        let responses: [String: (Data) throws -> Void] = [
+            "portrait": Self.decodes(Backend.Endpoints.Portrait.Found.self),
+            "portrait.v1": Self.decodes(Backend.Endpoints.Portrait.Found.self),
+            "portrait.empty": Self.decodes(Backend.Endpoints.Portrait.Found.self),
+            "understanding": Self.decodes(Backend.Endpoints.Understanding.Found.self),
+            "understanding.dayone": Self.decodes(Backend.Endpoints.Understanding.Found.self),
+            "node.answer.guess": Self.decodes(Backend.Endpoints.NodeByID.Found.self),
+            "node.person": Self.decodes(Backend.Endpoints.NodeByID.Found.self),
+            "node.theme": Self.decodes(Backend.Endpoints.NodeByID.Found.self),
+            "source.record": Self.decodes(Backend.Endpoints.SourceByID.Found.self),
+            "source.saved": Self.decodes(Backend.Endpoints.SourceByID.Found.self),
+            "search.found.v1": Self.decodes(Backend.Endpoints.SearchYou.Found.self),
+            "verdict.response": Self.decodes(Backend.You.Verdict.self),
+            "verdict.response.notright": Self.decodes(Backend.You.Verdict.self),
+        ]
+        for (name, decode) in responses {
+            try decode(data("05", name))
+        }
+        try Self.decodes(Backend.Endpoints.SourcesList.Found.self)(data("06", "sources"))
+        try Self.decodes(Backend.Endpoints.SourcesList.Found.self)(data("06", "sources.minimal"))
+    }
+}
+
 /// Every file in contracts 00–03's fixture folders decodes into its model or matches its
 /// request shape (testing.md layer 4). The backend's zod schemas check the same files, so a
 /// shape that drifts fails on both sides. A fixture nobody mapped fails here too.
