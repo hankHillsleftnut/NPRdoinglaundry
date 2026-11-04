@@ -9,7 +9,7 @@ import Testing
 struct HealthConnectorTests {
     private final class Now: @unchecked Sendable {
         private let lock = NSLock()
-        private var date = Date(timeIntervalSince1970: 1_793_620_800) // 2026-11-03T12:00:00Z
+        private var date = Date(timeIntervalSince1970: 1_793_707_200) // 2026-11-03T12:00:00Z
 
         var value: Date {
             lock.withLock { date }
