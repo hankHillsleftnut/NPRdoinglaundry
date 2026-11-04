@@ -53,7 +53,6 @@ import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './so
 import { supabaseOAuthStateStore, type OAuthStateDbClient, type OAuthStateStore } from './sources/oauth-state-store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
-import type { AccessRpcClient } from './access/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
 import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
 
