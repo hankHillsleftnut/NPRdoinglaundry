@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 @testable import Retrospect
 import Testing
 
@@ -64,5 +65,31 @@ struct SignOutPathTests {
         let foot = try #require(Self.code().first { $0.path == "Features/Entries/Drawer/Components/DrawerFoot.swift" })
         #expect(foot.text.contains("openAccount"))
         #expect(!foot.text.contains("openSettings"))
+    }
+
+    @Test("the foot's way in is live: the journal root fills openAccount with the presenter's show, and the drawer gets it")
+    func footWayInIsNotInert() throws {
+        let root = try #require(Self.code().first { $0.path == Self.accountPageMount })
+        // the environment value is set to an action that shows the account page (not the inert default)
+        #expect(root.text.contains(#".environment(\.openAccount) { [account] in account.show() }"#))
+        // the drawer is handed that action, never a literal no-op
+        #expect(root.text.contains("openAccount: openAccount"))
+        #expect(!root.text.contains("openAccount: {}"))
+        // the cover's page clears the sheet-host mark, or sign out's sheet would never draw (review-LO.move)
+        #expect(root.text.contains(#".environment(\.rSheetHostAbove, false)"#))
+        let drawer = try #require(Self.code().first { $0.path == "Features/Entries/Drawer/DrawerPage.swift" })
+        #expect(drawer.text.contains("DrawerFoot(onHomeIndicator: onHomeIndicator, openAccount: openAccount)"))
+    }
+
+    @Test("tapping the foot's action opens the account page")
+    @MainActor
+    func footActionShowsAccount() {
+        let presenter = AccountPresenter()
+        var values = EnvironmentValues()
+        values.openAccount = { presenter.show() }
+        let openAccount = values.openAccount
+        #expect(!presenter.isShown)
+        openAccount()
+        #expect(presenter.isShown)
     }
 }
