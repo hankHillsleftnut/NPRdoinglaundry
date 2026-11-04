@@ -95,7 +95,7 @@ type Guess = {
 ```ts
 type Entry = {
   id: string;                             // raw_content.id
-  kind: "typed" | "voice" | "conversation" | "imported";   // from content_type (text_entry, journal_entry, manual_journal, note → typed; voice_recording, voice_journal → voice; conversation → conversation; everything else the person sent → imported; exhaustive, default imported)
+  kind: "typed" | "voice" | "conversation" | "imported" | "shared";   // from content_type (text_entry, journal_entry, manual_journal, note → typed; voice_recording, voice_journal → voice; conversation → conversation; shared_link → shared; everything else the person sent → imported; exhaustive, default imported)
   text: string;
   createdAt: string;
   day: string;                            // YYYY-MM-DD local

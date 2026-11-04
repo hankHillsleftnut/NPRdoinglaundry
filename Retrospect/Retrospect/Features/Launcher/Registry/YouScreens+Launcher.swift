@@ -25,8 +25,8 @@ enum YouScreens: ScreenGroup {
         LaunchableScreen(id: "YO-2", states: YouSearchState.allCases.map(\.rawValue)) { arguments in
             AnyView(YouTabLaunch(asking: YouSearchState(rawValue: arguments.state) ?? .found, opensNode: false))
         },
-        LaunchableScreen(id: "YO-5", states: ["rest"]) { _ in
-            AnyView(WhatIKnowLaunch())
+        LaunchableScreen(id: "YO-5", states: ["rest", "offline", "failed"]) { arguments in
+            AnyView(WhatIKnowLaunch(scenario: arguments.state == "offline" ? .offline : (arguments.state == "failed" ? .failed : .content)))
         },
         LaunchableScreen(id: "YO-3", states: ["rest"]) { _ in
             AnyView(SourceLaunch())
@@ -74,9 +74,9 @@ private struct YouTabLaunch: View {
     }
 
     private func prepared() async -> YouModel {
-        let model = YouModel(data: data)
+        let model = YouModel(data: data, nodeRefs: ["maya": SampleYou.priya.ref])
         if opensNode {
-            await model.openNode(named: "maya")
+            await model.openNode(ref: SampleYou.priya.ref)
         }
         guard let asking else { return model }
         model.query = asking == .nothing ? SampleYou.unansweredQuestion : SampleYou.sleepQuestion
@@ -99,7 +99,11 @@ private struct SourceLaunch: View {
 
 /// YO-5 on the sample.
 private struct WhatIKnowLaunch: View {
-    @State private var model = WhatIKnowModel(data: SampleYou())
+    @State private var model: WhatIKnowModel
+
+    init(scenario: SampleYou.Scenario = .content) {
+        _model = State(initialValue: WhatIKnowModel(data: SampleYou(scenario: scenario)))
+    }
 
     var body: some View {
         WhatIKnowPage(model: model, back: {})
