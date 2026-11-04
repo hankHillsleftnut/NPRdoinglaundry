@@ -19,7 +19,7 @@ struct LiveSettingsRoot: View {
         .overlay {
             // account deleted: the goodbye covers the stack until the session ends and the root swaps to the splash
             if goodbye {
-                GoodbyeView().transition(.opacity)
+                GoodbyeView().transition(.opacity.animation(RMotion.standard(RNumber.motionDurationBase)))
             }
         }
         .animation(RMotion.standard(RNumber.motionDurationBase), value: goodbye)
