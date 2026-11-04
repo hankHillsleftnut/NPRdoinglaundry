@@ -52,7 +52,7 @@ function store() {
     } };
   } });
 }
-const sources = { connections: async () => { throw new Error('connect must not read or change connections'); } };
+const sources = { connections: async () => { throw new Error('connect must not read or change connections'); }, markConnected: async () => {}, jobByKey: async () => false };
 const rows = async (user: string) => (await db.query<OAuthStateRow & { consumed_at: null }>(
   'SELECT * FROM integration_oauth_states WHERE user_id=$1', [user])).rows;
 
@@ -172,7 +172,7 @@ test('direct: mounted door enforces empty bodies, auth, logs and write limits', 
     log: { door: (line) => { logs.push({ ...line }); } },
     reportBug: () => assert.fail('unexpected door bug'),
   });
-  mountSourceDoors({ post: (_path: string, fn: RequestHandler) => { handler = fn; }, get: () => {} } as unknown as Router,
+  mountSourceDoors({ post: (path: string, fn: RequestHandler) => { if (path === '/sources/:id/connect') handler = fn; }, get: () => {} } as unknown as Router,
     door, { sources, oauthStates: store(), onboarding: {
       latestAnswers: async () => { throw new Error('connect must not read onboarding'); },
     } });
@@ -277,7 +277,7 @@ test('oauth switch: healthkit, chatgpt and nope stay not_found with every flag o
 test('oauth switch: GET /v2/sources shows spotify notConnected when on, comingSoon when off', async () => {
   const user = await insertUser(db);
   const statusOf = async (on: string[]) => withFlags(on, async () => {
-    const h = await startHarness({ sources: { connections: async () => [] }, oauthStates: store() });
+    const h = await startHarness({ sources: { connections: async () => [], markConnected: async () => {}, jobByKey: async () => false }, oauthStates: store() });
     try {
       const res = await h.request('GET', '/v2/sources', undefined, { Authorization: `Bearer ${h.asUser(user)}` });
       assert.equal(res.status, 200);
