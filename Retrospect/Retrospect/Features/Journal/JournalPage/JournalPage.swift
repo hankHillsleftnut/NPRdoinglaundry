@@ -12,7 +12,7 @@
 //  skeleton after 400ms (C39.1); a failed load shows the error with try again (C39.3) and the
 //  composer still works. Margins 24 (20 on SE). The sheet host sits at the page
 //  root; the brief's play plays it through the one player (`\.playback`, C26.1), and the card's
-//  body (or a play with no sound to play) opens the text sheet (P10 fills it). Data comes only
+//  body (or a play with no sound to play) opens JR-2 (`BriefSheet`) over the same player. Data comes only
 //  through `Flows.JournalData` (`\.journalData`), sample or live.
 //
 import SwiftUI
@@ -29,12 +29,12 @@ struct JournalPageContainer: View {
     /// The composer's mic. Off by default: nothing records yet, and a mic that keeps nothing
     /// would lose spoken words (decision 4, no dead controls).
     var voice = false
-    /// The brief card's sheet when the host has one (JR-2); nil: the text sheet.
+    /// The brief card's sheet when the host has one (JR-2); nil: JR-2 over the live player.
     var openBrief: (() -> Void)?
     /// The thread's long-press "open this entry ›" (JR-4). Nil: the menu offers copy only (add-only, JR.live.entry).
     var openEntry: ((Flows.Journal.Entry) -> Void)?
     @Environment(\.journalData) private var data
-    /// The person's player (nil on the sample page: the play opens the text sheet).
+    /// The person's player (nil on the sample page without one: the play opens no sheet).
     @Environment(\.playback) private var playback
 
     var body: some View {
@@ -103,9 +103,15 @@ struct JournalPage: View {
             .background(RColor.backgroundCanvas)
             .rMenuHost()
             // inside the host: its request travels up by preference, so a sheet asked for outside
-            // the host is never seen (the text sheet never opened before C26.1)
+            // the host is never seen (the sheet never opened before C26.1)
             .rSheet(isPresented: $model.playerShown, detent: .full) {
-                playerSheet
+                briefSheet
+            }
+            // a swipe down closes the sheet without its collapse: drop the sheet's model with it
+            .onChange(of: model.playerShown) { _, shown in
+                if !shown {
+                    model.closeBrief()
+                }
             }
         }
         .animation(RMotion.snappy, value: model.isOnline)
@@ -164,7 +170,7 @@ struct JournalPage: View {
                 state: card.state,
                 collapsed: model.collapsed,
                 play: { Task { await model.play() } },
-                open: model.open,
+                open: { Task { await model.open() } },
                 retry: { Task { await model.load() } }
             )
             .padding(.horizontal, margin)
@@ -282,6 +288,16 @@ struct JournalPage: View {
         .accessibilityIdentifier("journal.skeleton")
     }
 
+    // MARK: - JR-2
+
+    /// JR-2 over today's brief and the one player, as the shell's route sheet draws it (`BriefRouteSheet`).
+    @ViewBuilder private var briefSheet: some View {
+        if let sheet = model.briefSheet {
+            BriefSheet(model: sheet)
+                .rMenuHost()
+        }
+    }
+
     // MARK: - The composer
 
     private var composer: some View {
@@ -293,30 +309,6 @@ struct JournalPage: View {
         .padding(.horizontal, margin)
         .padding(.bottom, RDimension.space2)
         .accessibilityIdentifier("journal.composer")
-    }
-
-    // MARK: - The player sheet (P10 fills it)
-
-    private var playerSheet: some View {
-        VStack(alignment: .leading, spacing: RDimension.space4) {
-            Text("today's brief").rText(.displayTitle).foregroundStyle(RColor.textPrimary)
-            ScrollView {
-                VStack(alignment: .leading, spacing: RDimension.space4) {
-                    ForEach(Array((model.brief?.parts ?? []).enumerated()), id: \.offset) { _, part in
-                        Text(part.text)
-                            .rText(.bodyReading)
-                            .foregroundStyle(RColor.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .scrollClipDisabled()
-            .frame(minHeight: RDimension.space0, maxHeight: .infinity)
-            RPill(title: "close", style: .raised) { model.playerShown = false }
-                .accessibilityIdentifier("journal.player.close")
-        }
-        .padding(.bottom, RDimension.spaceScreenMargin)
     }
 }
 

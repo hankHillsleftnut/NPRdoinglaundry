@@ -5,7 +5,7 @@
 //  guesses, online) into the thread's items and the brief card's state, and owns what the page
 //  itself decides: the composer's draft, the collapse from the scroll, which entry this session
 //  watched go from sending to sent (the M08 land: the `confirm` haptic and the one VoiceOver
-//  announcement), the brief's play through the one player (C26.1), the text sheet and the drawer. Every mapping is a pure function, so the
+//  announcement), the brief's play through the one player (C26.1), the brief's sheet and the drawer. Every mapping is a pure function, so the
 //  scenarios can be tested without a view. It never reaches the network: the seam does.
 //
 import Foundation
@@ -59,10 +59,13 @@ final class JournalViewModel {
     var collapsed = false
     /// How far the thread sits above its bottom, in 8pt steps, for the top edge's blur band.
     var scrollSteps = 0
-    /// The text sheet (P10's placeholder): the card's body, and the play when there is no sound to play.
+    /// The brief's sheet is up (JR-2): the card's body, and the play when there is no sound to play.
     var playerShown = false
+    /// JR-2 over today's brief and the one player, while `playerShown` (JR.live.brief). Nil when closed, and
+    /// when there is no player to raise it over.
+    var briefSheet: BriefSheetModel?
     /// The one player (`\.playback`, PLP.1a), built for the signed-in person and dropped on sign-out; nil on
-    /// the sample page, whose play opens the text sheet. Held weakly: once the person signs out the page
+    /// the sample page, whose play opens no sheet. Held weakly: once the person signs out the page
     /// keeps no player of theirs.
     @ObservationIgnored weak var playback: (any Flows.Playback)?
     /// From a tap on the play until the player answers it: the card turns the starting ring.
@@ -256,10 +259,10 @@ final class JournalViewModel {
 
     /// The lit play: today's brief through the one player. The first tap loads it and starts it (the ring
     /// turns until it plays); a tap while it plays pauses it, another resumes it. With no player (the
-    /// sample) or no audio, or when the player can't get the sound (offline, failed), the text sheet opens.
+    /// sample) or no audio, or when the player can't get the sound (offline, failed), the sheet opens.
     func play() async {
         guard let brief, let audio = brief.audio, let playback else {
-            showBrief()
+            await showBrief()
             return
         }
         if starting != nil {
@@ -282,20 +285,6 @@ final class JournalViewModel {
         notePlayback()
     }
 
-    /// The card's body: the text sheet (P10 replaces it with the brief player).
-    func open() {
-        showBrief()
-    }
-
-    /// The brief's sheet: the host's (JR-2, when it gives one: `openBrief`), else the text sheet.
-    private func showBrief() {
-        if let openBrief {
-            openBrief()
-        } else {
-            playerShown = true
-        }
-    }
-
     /// Pauses or resumes the brief the player already holds; false when there is nothing of it to play
     /// (another item, nothing loaded, or a load that ended offline or failed), which loads it again.
     private func toggle(_ playback: any Flows.Playback, briefID: String) -> Bool {
@@ -313,7 +302,7 @@ final class JournalViewModel {
     }
 
     /// The page calls this when the player's state changes: the ring stops once the player plays, stops by
-    /// itself (a call, the headphones out) or gives up; giving up opens the text sheet instead. Nothing here
+    /// itself (a call, the headphones out) or gives up; giving up opens the sheet on the brief's words instead. Nothing here
     /// ever starts the sound again: only the person's tap does (the player's rule).
     func notePlayback() {
         guard let start = starting else { return }
@@ -324,7 +313,7 @@ final class JournalViewModel {
         }
         starting = Self.next(start, after: player.state)
         if starting == nil, Self.gaveUp(player.state) {
-            showBrief()
+            presentBrief()
         }
     }
 
@@ -380,7 +369,7 @@ final class JournalViewModel {
     var openDrawer: (() -> Void)? = {}
     /// ON-13 first home: the welcome, the setup recap and the ready first episode (nil on every other day).
     var firstDay: FirstDay?
-    /// Opens today's brief in the host's player sheet (JR-2, the demo's shell); nil: the text sheet.
+    /// Opens today's brief in the host's player sheet (JR-2, the demo's shell); nil: JR-2 over the live player (`briefSheet`).
     var openBrief: (() -> Void)?
 
     // MARK: - The mappings (pure)
@@ -419,7 +408,8 @@ final class JournalViewModel {
         var start = 0.0
         let parts = brief.parts.enumerated().map { index, part in
             start = part.startSeconds ?? start
-            return Flows.PlaybackItem.Part(id: index, title: nil, text: part.text, startSeconds: start)
+            // the title is the sheet's (the part's first sentence), so the scrubber's count and JR-2 agree
+            return Flows.PlaybackItem.Part(id: index, title: BriefSheetContent.title(of: part.text), text: part.text, startSeconds: start)
         }
         return Flows.PlaybackItem(id: brief.id, kind: .brief, title: "today's brief", parts: parts, durationSeconds: audio.durationSeconds)
     }

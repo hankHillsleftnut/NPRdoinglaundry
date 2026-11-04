@@ -1,9 +1,10 @@
 //
 //  JournalRootModel.swift
 //  JR.mount.drawer: what the live journal root keeps for one person: the drawer (JR-3) over their real
-//  entries, whether it is open, whether the account page (the one place to Log Out) is up, and the entry pages pushed over the drawer (JR.live.entry). Built once
-//  per person over their `LiveJournalData` (the root keys its subtree on that object, so a new person, or the
-//  moment between sign-in and the store opening, is a new model and never the last person's list).
+//  entries, whether it is open, whether the account page (the one place to Log Out) is up, and the entry
+//  pages pushed over the drawer (JR.live.entry).
+//  Built once per person over their `LiveJournalData` (the root keys its subtree on that object, so a new
+//  person, or the moment between sign-in and the store opening, is a new model and never the last person's list).
 //
 import Foundation
 import Observation

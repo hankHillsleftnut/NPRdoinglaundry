@@ -75,7 +75,7 @@ private struct LiveJournalMount: View {
                     openDrawer: { [model] in model.openDrawer() },
                     openEntry: { [model] in model.open(id: $0.id) }
                 )
-                .environment(\.openAccount, { [model] in model.openAccount() })
+                .environment(\.openAccount) { [model] in model.openAccount() }
                 .environment(\.journalData, journal)
                 // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
                 .environment(\.playback, platform.playback)

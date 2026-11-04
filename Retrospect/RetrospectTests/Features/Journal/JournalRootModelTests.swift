@@ -14,7 +14,7 @@ struct JournalRootModelTests {
     }
 
     /// One person's stack: their own store, session and connection.
-    private struct Person {
+    @MainActor private struct Person {
         let session = URLSession.stubbed()
         let database: Store.LocalDatabase
         let reachability = StreamingReachability()

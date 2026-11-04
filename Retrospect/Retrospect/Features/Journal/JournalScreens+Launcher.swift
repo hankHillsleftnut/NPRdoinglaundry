@@ -21,6 +21,8 @@ extension ScreenRegistry {
 /// JR-1 on the sample data for one scenario, through the seam, the way the app will mount it.
 struct JournalLaunch: View {
     @State private var data: SampleJournalData
+    /// A player with no sound, so the card's body raises JR-2 here as it does on the live journal.
+    @State private var playback = SamplePlayback(scenario: .briefPaperPaused, clock: ContinuousClock())
 
     init(scenario: JournalScenario) {
         _data = State(initialValue: SampleJournalData(scenario: scenario))
@@ -29,6 +31,7 @@ struct JournalLaunch: View {
     var body: some View {
         JournalPageContainer(today: SampleJournalContent.today)
             .environment(\.journalData, data)
+            .environment(\.playback, playback)
     }
 }
 
