@@ -120,5 +120,6 @@ extension Platform.Diagnostics {
         case youPortrait = "/v2/you/portrait"
         case youSearch = "/v2/you/search"
         case youSourcesByKindById = "/v2/you/sources/:kind/:id"
+        case youUnderstanding = "/v2/you/understanding"
     }
 }
