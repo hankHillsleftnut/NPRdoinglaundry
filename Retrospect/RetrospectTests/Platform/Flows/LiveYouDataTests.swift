@@ -89,6 +89,12 @@ extension LiveYouDataTests {
 
     /// The repository can finish after close; the live seam must still discard its answer.
     private actor HeldYou: Platform.Repositories.YouReading {
+        private(set) var searches: [Backend.You.Search.Body] = []
+        func search(_ body: Backend.You.Search.Body) async throws -> Backend.You.Search {
+            searches.append(body)
+            throw Backend.Failure(.offline)
+        }
+
         private var waiting: [CheckedContinuation<Backend.You.Understanding, any Error>] = []
         private(set) var calls = 0
         func close() {}
@@ -111,6 +117,20 @@ extension LiveYouDataTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         try #require(await held.calls == count, "held read did not start")
+    }
+
+    @Test func retryingOfflineSearchUsesANewId() async {
+        let held = HeldYou()
+        let model = YouModel(data: LiveYouData(repository: held))
+        model.query = "fixture question"
+        await model.ask()
+        #expect(model.phase == .failed(.offline, previous: nil))
+        model.query = "edited but not submitted"
+        await model.retry()
+        let bodies = await held.searches
+        #expect(bodies.count == 2)
+        #expect(Set(bodies.map(\.clientSearchId)).count == 2)
+        #expect(bodies.allSatisfy { $0.query == "fixture question" })
     }
 
     @Test func aClosedPersonsHeldAnswerNeverLandsOnEitherPerson() async throws {
@@ -160,10 +180,10 @@ struct LiveYouDataTests {
     let session = URLSession.stubbed()
     let network = ManualReachability()
 
-    private func live() -> LiveYouData {
+    private func live(log: Platform.Log.Recorder = .init()) -> LiveYouData {
         let client = Backend.Client(
             configuration: .resolve(.local, info: [:], isRelease: false), session: session,
-            tokens: Tokens(), reachability: network, clock: TestClock(), log: Platform.Log.Recorder()
+            tokens: Tokens(), reachability: network, clock: TestClock(), log: log
         )
         return LiveYouData(repository: Platform.Repositories.You(client: client))
     }
@@ -228,11 +248,73 @@ struct LiveYouDataTests {
         #expect(StubProtocol.requests(on: session).count == count)
     }
 
-    @Test func askSendsNothing() async {
-        let data = live()
-        #expect(await data.ask("fixture question") == .failure(.unavailable))
-        #expect(StubProtocol.requests(on: session).isEmpty)
-        #expect(Backend.Endpoints.Portrait().path == .youPortrait)
+    @Test func liveSearchContractAndFailures() async throws {
+        let log = Platform.Log.Recorder()
+        let data = live(log: log)
+        try serve("search.found.v1")
+        guard case let .success(answer) = await data.ask("  fixture question  ") else {
+            Issue.record("search did not answer")
+            return
+        }
+        #expect(answer.kind == .found)
+        #expect(answer.secondLine == nil)
+        let request = try #require(StubProtocol.requests(on: session).last)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/v2/you/search")
+        #expect(request.url?.query == nil)
+        let body = try Backend.Coding.decoder.decode(Backend.You.Search.Body.self, from: #require(request.httpBody))
+        #expect(body.query == "fixture question")
+        #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == body.clientSearchId.uuidString.lowercased())
+        for (name, reason) in [
+            ("search.abstained.nothing", Flows.AbstainReason.nothingFound),
+            ("search.abstained.closest", .ownWordsOnly),
+            ("search.abstained.not-answered", .notAnswered),
+        ] {
+            try serve(name)
+            guard case let .success(value) = await data.ask("fixture question") else {
+                Issue.record("missing abstention")
+                return
+            }
+            #expect(value.kind == .abstained)
+            #expect(value.abstainReason == reason)
+        }
+        let spent = try Fixtures.data("05", "error.spend_limited")
+        StubProtocol.register(on: session) { request in
+            (HTTPURLResponse.stub(request, status: 429, headers: ["Content-Type": "application/json", "Retry-After": "36000"]), spent)
+        }
+        #expect(await data.ask("fixture question") == .failure(.spent(retryAfter: 36000)))
+        network.set(online: false)
+        let sent = StubProtocol.requests(on: session).count
+        #expect(await data.ask("fixture question") == .failure(.offline))
+        #expect(StubProtocol.requests(on: session).count == sent)
+        network.set(online: true)
+        #expect(await data.ask(String(repeating: "a", count: 201)) == .failure(.tooLong))
+        #expect(await data.ask("   ") == .failure(.invalid))
+        #expect(StubProtocol.requests(on: session).count == sent)
+        StubProtocol.register(on: session) { request in
+            (HTTPURLResponse.stub(request, status: 500), Data("unavailable".utf8))
+        }
+        #expect(await data.ask("fixture question") == .failure(.server))
+        let model = YouModel(data: data)
+        model.query = "fixture question"
+        await model.ask()
+        await model.retry()
+        let last = StubProtocol.requests(on: session).suffix(2)
+        let bodies = try last.map { request in
+            try Backend.Coding.decoder.decode(Backend.You.Search.Body.self, from: #require(request.httpBody))
+        }
+        #expect(bodies.count == 2)
+        #expect(Set(bodies.map(\.clientSearchId)).count == 2)
+        #expect(bodies.allSatisfy { $0.query == "fixture question" })
+        #expect(!String(reflecting: log.events).contains("fixture question"))
+        #expect(log.events.contains { event in
+            if case .requestSent(path: .youSearch, status: 200, ms: _) = event {
+                return true
+            }
+            return false
+        })
+        StubProtocol.register(on: session) { _ in throw URLError(.timedOut) }
+        #expect(await data.ask("fixture question") == .failure(.server))
     }
 }
 
@@ -370,6 +452,34 @@ extension LiveYouDataTests {
         await b.stack.close()
     }
 
+    @Test func mountedModelsKeepTheNewPersonsAreasAfterALateAnswer() async throws {
+        let held = try HoldingProtocol.session(answering: Fixtures.data("05", "understanding"))
+        let a = try World(user: "fixture-mount-a", session: held.session)
+        let aRoot = LiveYouRoot.makeModel(data: a.stack.youData)
+        let aKnown = WhatIKnowModel(data: a.stack.youData)
+        let loading = Task { await aKnown.load() }
+        try await settle { HoldingProtocol.held(held.id) == 1 }
+        await a.stack.close()
+
+        let b = try World(user: "fixture-mount-b")
+        let bRoot = LiveYouRoot.makeModel(data: b.stack.youData)
+        #expect(aRoot !== bRoot)
+        #expect(bRoot.showsAsk)
+        try b.serve("understanding.dayone")
+        let bKnown = WhatIKnowModel(data: b.stack.youData)
+        await bKnown.load()
+        let expected = try YouWordsTests.payload(Backend.Endpoints.Understanding.Found.self, "understanding.dayone").understanding
+        #expect(bKnown.state == .content(Flows.YouWords.understanding(expected)))
+        #expect(expected.areas.count == 8)
+
+        HoldingProtocol.release(held.id)
+        await loading.value
+        #expect(aKnown.state == .loading)
+        #expect(bKnown.state == .content(Flows.YouWords.understanding(expected)))
+        #expect(b.stack.youData.understandingState.value?.areas.allSatisfy { $0.answers.isEmpty && $0.quietLine != nil } == true)
+        await b.stack.close()
+    }
+
     @Test func personStackStopsYouBeforeWaitingForTheOutbox() async throws {
         let sender = HeldSender()
         let world = try World(user: "fixture-person", sender: sender)
@@ -394,5 +504,45 @@ extension LiveYouDataTests {
         sender.release()
         await closing.value
         #expect(closed.value)
+    }
+}
+
+extension LiveYouDataTests {
+    private actor HeldSearch: Platform.Repositories.YouReading {
+        private var waiting: CheckedContinuation<Backend.You.Search, any Error>?
+        private(set) var calls = 0
+        func close() {}
+        func atRest() async throws -> Flows.YouAtRest { throw CancellationError() }
+        func understanding() async throws -> Backend.You.Understanding { throw CancellationError() }
+        func node(_: Flows.NodeRef) async throws -> Backend.You.Node { throw CancellationError() }
+        func source(kind _: String, id _: String) async throws -> Backend.You.Source { throw CancellationError() }
+        func search(_: Backend.You.Search.Body) async throws -> Backend.You.Search {
+            calls += 1
+            return try await withCheckedThrowingContinuation { waiting = $0 }
+        }
+
+        func reply(_ answer: Backend.You.Search) { waiting?.resume(returning: answer); waiting = nil }
+    }
+
+    @Test func stoppedSearchNeverReachesTheModel() async throws {
+        let held = HeldSearch()
+        let data = LiveYouData(repository: held)
+        let model = YouModel(data: data)
+        model.query = "fixture question"
+        let asking = Task { await model.ask() }
+        for _ in 0 ..< 500 {
+            if await held.calls == 1 {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(await held.calls == 1)
+        await data.stop()
+        let wire = try YouWordsTests.payload(Backend.Endpoints.SearchYou.Found.self, "search.found.v1").search
+        await held.reply(wire)
+        await asking.value
+        #expect(model.phase == .asking(previous: nil))
+        #expect(model.answer == nil)
+        #expect(data.isStopped)
     }
 }

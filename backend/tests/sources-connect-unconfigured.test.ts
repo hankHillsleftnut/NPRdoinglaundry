@@ -3,7 +3,7 @@ import test from 'node:test';
 import { config } from '../src/utils/config.js';
 
 // A separate test process keeps the provider's module-load config snapshot unconfigured.
-Object.assign(config.integrations, { googleClientId: '', googleClientSecret: '' });
+Object.assign(config.integrations, { googleClientId: '', googleClientSecret: '', spotifyClientId: '', spotifyClientSecret: '' });
 const { startHarness } = require('./support/harness.js') as typeof import('./support/harness.js');
 const { connectSource } = require('../src/sources/connect.js') as typeof import('../src/sources/connect.js');
 
@@ -31,4 +31,13 @@ test('direct: missing credentials are sanitized before persistence', async () =>
       save: async () => { assert.fail('must not save state without credentials'); },
     }), { code: 'upstream_unavailable', message: "Something's down on our side. Try again soon." });
   }
+});
+
+test('a switched-on source without credentials is simply not offered (not_found, nothing saved)', async () => {
+  process.env.SOURCE_CONNECT_SPOTIFY = 'true';
+  try {
+    await assert.rejects(connectSource('spotify', 'test-user', Date.now(), {
+      save: async () => { assert.fail('must not save state for an unconfigured source'); },
+    }), { code: 'not_found' });
+  } finally { delete process.env.SOURCE_CONNECT_SPOTIFY; }
 });

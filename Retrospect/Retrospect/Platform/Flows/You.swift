@@ -89,6 +89,7 @@ extension Flows {
 /// The You tab's seam: the pages ask only this.
 @MainActor
 protocol YouData: AnyObject {
+    var isStopped: Bool { get }
     /// YO-1 at rest: the question waiting, if any.
     func atRest() async -> Flows.YouState<Flows.YouAtRest>
     /// YO-2: what asking about yourself finds (or that nothing answers it).
@@ -103,10 +104,33 @@ protocol YouData: AnyObject {
     func source(kind: String, id: String) async -> Flows.YouState<Flows.SourceEntry>
 }
 
+extension YouData {
+    var isStopped: Bool {
+        false
+    }
+}
+
 extension Flows.YouState: Equatable where Value: Equatable {}
 
 extension Flows.Failure {
     /// The shared failure vocabulary calls a missing resource `notFound`.
+    static let offline = Self.network
+    static let tooLong = Self(.tooLong)
+    static func spent(retryAfter: Int?) -> Self { .spendLimited(retryAfterSeconds: retryAfter) }
+
+    var searchLine: String {
+        switch kind {
+        case .network: "you're offline"
+        case .spendLimited: "that's enough asking for today."
+        case .tooLong: "keep your question to 200 characters."
+        default: "retro couldn't reach your bank. try again."
+        }
+    }
+
+    var canRetrySearch: Bool {
+        kind == .network || kind == .server
+    }
+
     static let gone = Self.notFound
     static let unavailable = Self.unknown
 }

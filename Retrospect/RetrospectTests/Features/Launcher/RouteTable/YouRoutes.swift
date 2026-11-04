@@ -1,8 +1,8 @@
-/// You: dark until its wiring PR adds its routes here and empties `darkFolders`.
+/// YO.mount (Q-G, 2 Nov): You lives inside the shell's root; its pushes stay on the You stack.
 enum YouRoutes: ApprovedRouteGroup {
     static let name = "you"
     static let root: Set<String> = []
     static let launch: Set<String> = []
     static let flow: Set<String> = []
-    static let darkFolders = ["Features/You"]
+    static let darkFolders: [String] = []
 }
