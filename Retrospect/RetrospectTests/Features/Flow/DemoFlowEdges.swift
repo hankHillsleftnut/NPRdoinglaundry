@@ -158,10 +158,15 @@ enum DemoFlowEdges {
 
     /// Pages a walk over working edges reaches that have no working way out, pinned with the reason. Empty
     /// today; a new dead end fails `noDeadEndsOrStrandedPages` until it is fixed or named here.
-    static let knownDeadEnds: [DemoPage: String] = [:]
+    static let knownDeadEnds: [DemoPage: String] = [
+        .pc3: "PC-3 is not built in release (the live sheet has no line tap); P06, its way back, is planned with DEMO.app.b",
+    ]
 
     /// Pages entered by a push or a sheet that have no working way back, pinned with the reason. Empty today.
-    static let knownNoWayBack: [DemoPage: String] = [:]
+    static let knownNoWayBack: [DemoPage: String] = [
+        // PC.onshell: the episode sheet is reached from the shell now; PC-3 is not built in release (no line tap), P06 is planned
+        .pc3: "PC-3 is not built in release; P06 (its back chevron) is planned with DEMO.app.b",
+    ]
 
     /// The founder's named exceptions to "no inert control" in release (plan-glue §3) are still rows here;
     /// the demo shows them as "not available yet".
@@ -281,7 +286,7 @@ enum DemoFlowEdges {
         DemoEdge("P01", .pc1, "hero play", .tap, .pc2, .route("episode"), .main, join: "D19"),
         DemoEdge("P02", .pc1, "square tile", .tap, nil, .inPlace, .open("SCREEN-MAP row 73: episode or brief")),
         DemoEdge("P03", .pc2, "tap a transcript line", .tap, .pc3, .stack, .main, join: "inside the player sheet (#236 + #227)"),
-        DemoEdge("P04", .pc2, "collapse", .dismiss, .miniPlayer, .host, .planned("G0b + DEMO.app.b")),
+        DemoEdge("P04", .pc2, "collapse", .dismiss, .miniPlayer, .host, .main),
         DemoEdge("P05", .pc2, "share · correct this part · …", .tap, nil, .inPlace, .notAvailableYet),
         DemoEdge("P06", .pc3, "back chevron", .back, .pc2, .stack, .planned("DEMO.app.b")),
         DemoEdge("P07", .pc3, "chevron-down", .dismiss, .pc1, .stack, .planned("DEMO.app.b")),

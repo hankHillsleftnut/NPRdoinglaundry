@@ -2,8 +2,9 @@
 //  LiveShellRoot.swift
 //  FR.b7b.shell (R1 wiring, Q-G 2 Nov): the release root's home. The tab shell with all four tabs: the
 //  journal tab is the live journal (first day included), and the other three show an honest empty tab until
-//  their own screens are wired (PC.live.tab, GL.mount, YO.mount). No mini-player yet: it mounts with
-//  PC.live.tab. The shell owns the tab bar and each tab's context, so the journal knows when it is hidden.
+//  their own screens are wired (GL.mount, YO.mount); the podcasts tab is the live library (PC.live.tab) and
+//  the mini-player floats above the bar while an episode is loaded (PC.live.mini). The shell owns the tab
+//  bar and each tab's context, so the journal knows when it is hidden.
 //
 import SwiftUI
 
@@ -11,6 +12,7 @@ struct LiveShellRoot: View {
     /// What a tab shows on the root.
     enum Content: Equatable {
         case journal
+        case podcasts
         case empty(RTab)
     }
 
@@ -18,22 +20,43 @@ struct LiveShellRoot: View {
     static let available = Set(RTab.allCases)
 
     static func content(for tab: RTab) -> Content {
-        tab == .journal ? .journal : .empty(tab)
+        switch tab {
+        case .journal: .journal
+        case .podcasts: .podcasts
+        default: .empty(tab)
+        }
+    }
+
+    /// The mini-player shows for an episode that is loaded (not the brief, not nothing).
+    static func showsMiniPlayer(item: Flows.PlaybackItem?, state: Flows.PlaybackState) -> Bool {
+        MiniPlayerContent.shows(item: item, state: state)
     }
 
     /// Only the hand-off in this launch pops the first episode (the root's `celebrate`).
     var celebrate = false
 
+    @Environment(Platform.AppEnvironment.self) private var platform
     @State private var model = ShellModel(selection: .journal, available: LiveShellRoot.available)
 
     var body: some View {
-        ShellPage(model: model, miniPlayer: nil) { tab, _ in
+        ShellPage(model: model, miniPlayer: miniPlayer) { tab, _ in
             switch Self.content(for: tab) {
             case .journal:
                 AnyView(LiveJournalRoot(celebrate: celebrate))
+            case .podcasts:
+                AnyView(LivePodcastsTab())
             case let .empty(tab):
                 AnyView(EmptyTabPage(tab: tab))
             }
         }
+        // the person's library and the one player, for the episode sheet and the mini-player (PC.live.tab, PC.live.mini)
+        .environment(\.podcastsData, platform.person?.podcastsData)
+        .environment(\.playback, platform.playback)
+    }
+
+    /// Nil when there is nothing to show: the shell's own transition and padding rules then apply.
+    private var miniPlayer: AnyView? {
+        guard Self.showsMiniPlayer(item: platform.playback?.item, state: platform.playback?.state ?? .idle) else { return nil }
+        return AnyView(LiveMiniPlayer(shell: model))
     }
 }

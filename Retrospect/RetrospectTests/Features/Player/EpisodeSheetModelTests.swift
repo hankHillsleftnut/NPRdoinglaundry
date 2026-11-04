@@ -142,8 +142,8 @@ struct EpisodeSheetModelTests {
         #expect(playback.pauses == 0)
     }
 
-    @Test("collapse pauses the player once; a second collapse does nothing")
-    func collapsePauses() async throws {
+    @Test("collapse hands on once and the audio goes on playing (the mini-player controls it)")
+    func collapseKeepsPlaying() async throws {
         let playback = RecordingPlayback()
         var collapses = 0
         let sheet = try model(.success(EpisodePlayableTests.episode("episode.v2")), playback: playback, onCollapse: { collapses += 1 })
@@ -151,7 +151,50 @@ struct EpisodeSheetModelTests {
         sheet.collapse()
         sheet.collapse()
         try #require(sheet.sheet).collapse()
-        #expect(playback.pauses == 1)
         #expect(collapses == 1)
+        #expect(playback.pauses == 0)
+        #expect(playback.state == .playing)
+    }
+
+    @Test("opening the episode that is already loaded attaches: no request, no reload, no restart")
+    func attachesToTheLoadedItem() async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        // the first rise loads and plays
+        let first = model(.success(episode), playback: playback)
+        await first.load()
+        first.collapse()
+        #expect(playback.plays == 1)
+        playback.position = 30
+
+        let podcasts = ScriptedPodcasts(.success(episode))
+        let again = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: podcasts, playback: playback, onCollapse: {})
+        #expect(again.alreadyLoaded)
+        await again.load()
+        #expect(podcasts.asked.isEmpty)
+        #expect(playback.plays == 1)
+        #expect(playback.position == 30)
+        #expect(playback.state == .playing)
+        // the words come back with the sheet
+        #expect(try #require(again.sheet).transcript.lines.count == max(episode.lines.count, 1))
+    }
+
+    @Test("another episode, or one that failed to open, still asks and loads")
+    func otherEpisodeLoads() async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        await playback.load(Flows.PlaybackItem(
+            id: "other",
+            kind: .episode,
+            title: "x",
+            parts: [.init(id: 0, title: nil, text: "", startSeconds: 0)],
+            durationSeconds: 60
+        ))
+        let podcasts = ScriptedPodcasts(.success(episode))
+        let sheet = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: podcasts, playback: playback, onCollapse: {})
+        #expect(!sheet.alreadyLoaded)
+        await sheet.load()
+        #expect(podcasts.asked == [episode.id])
+        #expect(playback.item?.id == episode.id)
     }
 }
