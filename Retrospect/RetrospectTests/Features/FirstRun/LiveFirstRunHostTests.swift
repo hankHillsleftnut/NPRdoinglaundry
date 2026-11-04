@@ -15,13 +15,24 @@ struct LiveFirstRunHostTests {
         try #require(condition(), "did not settle")
     }
 
-    @Test("after the last question the live host shows privacy, and privacy's advance ends the run")
+    @Test("a first-run person goes privacy, getting ready, tease, and on; the tease's end ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy])
+        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .gettingReady, .tease])
         #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.Step.next(after: .privacy) == nil)
+        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .gettingReady)
+        #expect(LiveFirstRunHost.Step.next(after: .gettingReady) == .tease)
+        #expect(LiveFirstRunHost.Step.next(after: .tease) == nil)
         #expect(LiveFirstRunHost.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.next(after: .privacy) == nil)
+        #expect(LiveFirstRunHost.next(after: .privacy) == .gettingReady)
+    }
+
+    @Test("the tease-heard marker goes on a real store, best effort, and reads back")
+    func teaseHeardMarks() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let flags = Store.PersonFlags(database: database)
+        #expect(await flags.teaseHeard() == false)
+        #expect(await flags.markTeaseHeard())
+        #expect(await flags.teaseHeard() == true)
     }
 
     @Test("the last live answer hands on to privacy before the run can finish")
@@ -51,8 +62,8 @@ struct LiveFirstRunHostTests {
         #expect(done == 0)
         privacy.tapAnywhere()
         privacy.moveOn()
-        #expect(step == nil)
-        #expect(done == 1)
+        #expect(step == .gettingReady)
+        #expect(done == 0)
     }
 
     @Test("kept answers reopen straight onto privacy; back opens the last question without handing on")
