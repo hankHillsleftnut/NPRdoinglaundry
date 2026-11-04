@@ -9,7 +9,7 @@ import Foundation
 #if DEBUG
 @MainActor
 final class SampleYou: YouData {
-    enum Scenario { case content, offline, failed }
+    enum Scenario { case content, offline, failed, spent }
     private let scenario: Scenario
     init(scenario: Scenario = .content) { self.scenario = scenario }
 
@@ -18,6 +18,7 @@ final class SampleYou: YouData {
         case .content: .content(value)
         case .offline: .offline(nil)
         case .failed: .failed(.server)
+        case .spent: .failed(.spent(retryAfter: 3600))
         }
     }
 
@@ -28,7 +29,12 @@ final class SampleYou: YouData {
     /// "when do i sleep best?" (any case, with or without the ?) finds Paper's answer; anything else
     /// finds nothing, as K24-0 draws it.
     func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure> {
-        .success(Self.asksSleep(question) ? Self.sleepAnswer : Self.nothingFound)
+        switch scenario {
+        case .content: .success(Self.asksSleep(question) ? Self.sleepAnswer : Self.nothingFound)
+        case .offline: .failure(.offline)
+        case .failed: .failure(.server)
+        case .spent: .failure(.spent(retryAfter: 3600))
+        }
     }
 
     /// Every named orb opens the one person Paper draws (priya, 1GC2-0): the map's names and the sheet's
