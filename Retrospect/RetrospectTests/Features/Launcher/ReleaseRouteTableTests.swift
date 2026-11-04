@@ -128,6 +128,13 @@ struct ReleaseRouteTableTests {
         )
     }
 
+    @Test("PC.live.tab: the podcasts folder is light (Q-G, 2 Nov): no dark folder, and no route string changes")
+    func podcastsFolderIsLight() {
+        #expect(PodcastsRoutes.darkFolders.isEmpty)
+        #expect(!ApprovedRouteGroups.darkFolders.contains("Features/Podcasts"))
+        #expect(PodcastsRoutes.root.isEmpty && PodcastsRoutes.launch.isEmpty && PodcastsRoutes.flow.isEmpty)
+    }
+
     @Test("the fence itself works: mounts and back doors are caught; comments, strings and private helpers are not")
     func fenceWorks() {
         let darkFile = """

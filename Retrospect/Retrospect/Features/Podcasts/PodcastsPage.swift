@@ -58,8 +58,50 @@ struct PodcastsPage: View {
             scroll { libraryRows(library) }
         })
         #else
-        Color.clear
+        releaseUndrawn
         #endif
+    }
+
+    /// What Release shows for a state Paper doesn't draw. Never a blank tab (PC.live.tab): the empty
+    /// and failed states have a line, offline with nothing saved has the offline line; only the short
+    /// first load stays the canvas.
+    enum Fallback: Equatable {
+        case canvas, empty, failed, offline
+    }
+
+    static let emptyLine = "your episodes will land here."
+    static let emptySubline = "the first one comes after your first week."
+    static let failedLine = "the podcasts didn't load."
+
+    static func releaseFallback(for state: PodcastsModel.ViewState) -> Fallback? {
+        switch state {
+        case .loading: .canvas
+        case .empty: .empty
+        case .failed: .failed
+        case .offline(nil): .offline
+        case .content, .offline: nil
+        }
+    }
+
+    @ViewBuilder private var releaseUndrawn: some View {
+        switch Self.releaseFallback(for: model.viewState) {
+        case .empty:
+            REmptyLine(line: Self.emptyLine, subline: Self.emptySubline, symbol: RTab.podcasts.symbol)
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .frame(maxHeight: .infinity)
+        case .failed:
+            RErrorState(message: Self.failedLine, retry: { Task { await model.retry() } })
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .frame(maxHeight: .infinity)
+        case .offline:
+            VStack(alignment: .leading, spacing: RDimension.space3) {
+                ROfflineLine(copy: .page)
+                    .padding(.horizontal, RDimension.spaceScreenMargin)
+                Spacer(minLength: 0)
+            }
+        case .canvas, nil:
+            Color.clear
+        }
     }
 
     /// The library's scroll. It runs to the screen's bottom edge so the progressive blur's band

@@ -5,6 +5,17 @@
   "AC-2": {
     "error": "P.state-gaps.account: a send that fails has no error page yet"
   },
+  "PC-2": {
+    "empty": "PC.live.player: an episode with no words has no state yet",
+    "error": "PC.live.player: a failed episode load has no state yet (the transport shows failed)",
+    "loading": "PC.live.player: the wait for an episode has no state yet",
+    "offline": "PC.live.player: playing offline has no state yet"
+  },
+  "PC-3": {
+    "error": "PC.why: a failed why-this-is-here has no state yet; unreachable (not built)",
+    "loading": "PC.why: the wait has no state yet; unreachable (not built)",
+    "offline": "PC.why: offline has no state yet; unreachable (not built)"
+  },
   "PI0": {
     "empty": "design: a splash has nothing to be empty of"
   },
