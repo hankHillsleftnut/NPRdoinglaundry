@@ -111,7 +111,7 @@ export interface AppDeps {
   onboarding?: OnboardingStore;
   /** "Not right" (BE1.7): the claims a correction names, from the brain's assertions, question_answers and behavior_patterns; tests pass memory or PGlite. */
   corrections?: CorrectionStore;
-  /** Owned You sources from the shared database (BE5.source). */
+  /** The You tab's reads from the shared database (BE5.source owners, BE5.ask content types); tests pass a fake. */
   you?: YouStore;
 }
 
