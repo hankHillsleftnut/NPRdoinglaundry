@@ -84,6 +84,7 @@ export async function startHarness(opts: {
   corrections?: AppDeps['corrections'];
   you?: AppDeps['you'];
   sources?: AppDeps['sources'];
+  shares?: AppDeps['shares'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
   userLookup?: AppDeps['users'];
   /** The agent client's timer (BE1.7): a test can make every agent timeout fire at once instead of waiting the door's real seconds. */
@@ -131,6 +132,7 @@ export async function startHarness(opts: {
     ...(opts.signAudio ? { signAudio: opts.signAudio } : {}),
     guesses: opts.guesses ?? notConfigured<NonNullable<AppDeps['guesses']>>('guesses'),
     entries: opts.entries ?? notConfigured('entries'),
+    shares: opts.shares ?? notConfigured<NonNullable<AppDeps['shares']>>('shares'),
     ...(opts.startIngest ? { startIngest: opts.startIngest } : {}),
     ...(opts.versions ? { versions: opts.versions } : {}),
     ...(opts.build ? { build: opts.build } : {}),

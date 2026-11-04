@@ -104,6 +104,7 @@ extension Platform.Diagnostics {
         case onboardingAnswers = "/v2/onboarding/answers"
         case onboardingComplete = "/v2/onboarding/complete"
         case onboardingGoals = "/v2/onboarding/goals"
+        case shares = "/v2/shares"
         case sources = "/v2/sources"
         case sourcesByIdConnect = "/v2/sources/:id/connect"
         case waitlist = "/v2/waitlist"

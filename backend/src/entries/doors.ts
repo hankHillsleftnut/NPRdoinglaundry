@@ -35,12 +35,13 @@ export const SENT_TYPES = [
   'text_entry', 'journal_entry', 'voice_recording', 'voice_journal', 'conversation', 'manual_journal', 'link', 'shared_link', 'reference', 'note',
 ] as const;
 
-/** Contract 02 §5's kind for a stored content type; anything else the person sent is `imported`. */
+/** Contract 02 §5's kind, including contract 07's shared links; other sent types are `imported`. */
 export function kindOf(contentType: string): Entry['kind'] {
   switch (contentType) {
     case 'text_entry': case 'journal_entry': case 'manual_journal': case 'note': return 'typed';
     case 'voice_recording': case 'voice_journal': return 'voice';
     case 'conversation': return 'conversation';
+    case 'shared_link': return 'shared';
     default: return 'imported';
   }
 }
@@ -102,7 +103,7 @@ const EntryId = z.object({ id: z.string().regex(UUID) }).strict();
 /** Contract 02 §5's Entry; `matches` only on search (BE1.5). The 02 fixtures are checked against these. */
 export const Entry = z.object({
   id: z.string().regex(UUID),
-  kind: z.enum(['typed', 'voice', 'conversation', 'imported']),
+  kind: z.enum(['typed', 'voice', 'conversation', 'imported', 'shared']),
   text: z.string(),
   createdAt: z.string().datetime(),
   day: z.string().regex(DAY),
