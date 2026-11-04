@@ -99,6 +99,7 @@ struct QuestionsPage: View {
         .background(RColor.backgroundCanvas)
         // a send that wasn't kept: the error haptic and the offline line read out, once each
         .rErrorHaptic(isFailing: model.offline)
+        .modifier(ListeningHaptics(composer: model.composer))
         .rErrorAnnouncement(model.offline ? model.failureLine : nil, attempt: model.failures)
         // a new question replaced the last: VoiceOver hears it (not on open; the screen reads itself)
         .onChange(of: model.question?.key) {
@@ -256,5 +257,24 @@ struct QuestionsPage: View {
         .padding(.horizontal, margin)
         .padding(.bottom, RDimension.space2)
         .accessibilityIdentifier("questions.composer")
+    }
+}
+
+/// The ear opening and a quiet closing it, felt once each (VC.1).
+private struct ListeningHaptics: ViewModifier {
+    let composer: QuestionsModel.Composer
+
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(RHaptic.listenStart, trigger: composer, condition: Self.opened)
+            .sensoryFeedback(RHaptic.listenStop, trigger: composer, condition: Self.closed)
+    }
+
+    private static func opened(_ old: QuestionsModel.Composer, _ new: QuestionsModel.Composer) -> Bool {
+        old != .listening && new == .listening
+    }
+
+    private static func closed(_ old: QuestionsModel.Composer, _ new: QuestionsModel.Composer) -> Bool {
+        old == .listening && new == .thinking
     }
 }

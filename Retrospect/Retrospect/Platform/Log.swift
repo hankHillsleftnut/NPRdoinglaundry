@@ -15,6 +15,10 @@ extension Platform {
 }
 
 extension Platform.Log {
+    enum Listening: Equatable, Sendable {
+        case started, ended, unavailable
+    }
+
     enum Outbox: Equatable, Sendable {
         case enqueued(operation: Store.OutboxOperation)
         /// One drain finished: how many items landed, how many were refused for good.
@@ -29,6 +33,7 @@ extension Platform.Log {
     }
 
     enum Event: Equatable, Sendable {
+        case listening(Listening)
         /// The session was refreshed.
         case refreshed
         /// The outbox (PL2.2): what was queued, sent, retried, refused or paused. No text, no ids.
@@ -107,6 +112,8 @@ extension Platform.Log {
 
         func record(_ event: Event) {
             switch event {
+            case let .listening(state):
+                record(state)
             case .refreshed:
                 logger.info("session refreshed")
             case let .outbox(event):
@@ -126,6 +133,14 @@ extension Platform.Log {
             case .inviteReceived, .inviteChecked, .inviteTorn, .versionFloor, .versionUnreadable, .routeUnknown, .playbackTrouble,
                  .accountDeletion:
                 recordGate(event)
+            }
+        }
+
+        private func record(_ state: Listening) {
+            switch state {
+            case .started: logger.info("listening started")
+            case .ended: logger.info("listening ended")
+            case .unavailable: logger.info("listening unavailable")
             }
         }
 

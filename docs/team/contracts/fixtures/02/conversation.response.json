@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": {
+    "reply": {
+      "text": "you've written about dreading appointments before the day itself, not after.",
+      "intent": "question",
+      "used": [
+        { "kind": "entry", "id": "00000000-0000-4000-8000-000000000101" },
+        { "kind": "pattern", "id": "00000000-0000-4000-8000-000000000b01" }
+      ]
+    }
+  }
+}
