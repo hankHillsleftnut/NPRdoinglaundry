@@ -119,13 +119,13 @@ extension AccountDeletionModel {
     /// The launcher's and the sample settings' model: nothing is sent anywhere, the goodbye never ends the session.
     static func sample(outcome: Session.DeletionOutcome = .deleted) -> AccountDeletionModel {
         AccountDeletionModel(ports: .init(
-            delete: { _ in outcome }, finish: {}, apple: { SampleAppleReauthorizer() }, sleep: { _ in }
+            delete: { _ in outcome }, finish: {}, apple: { NoAppleReauthorizer() }, sleep: { _ in }
         ))
     }
 }
 
 @MainActor
-private final class SampleAppleReauthorizer: Session.AppleReauthorizing {
+private final class NoAppleReauthorizer: Session.AppleReauthorizing {
     func freshCode() async throws -> Session.AppleCode {
         Session.AppleCode(code: "sample", user: "sample")
     }
