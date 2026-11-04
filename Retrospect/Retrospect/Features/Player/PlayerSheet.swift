@@ -39,19 +39,31 @@ struct PlayerSheet: View {
                 .padding(.top, RDimension.space6)
         }
         .accessibilityAction(.escape) { model.collapse() }
+        .sensoryFeedback(RHaptic.confirm, trigger: model.givenVerdict)
     }
 
     /// The "…" rows (founder Q2 = B): drawn as the build note describes them; choosing one only closes
     /// the menu until chapters and downloads exist, and VoiceOver says so.
     private var moreRows: [RMenuRow] {
-        PlayerSheetModel.MoreItem.allCases.map { item in
-            RMenuRow(
-                id: item.rawValue,
-                title: item.title,
-                symbol: item.symbol,
-                opensMore: item.opensMore,
-                accessibilityNote: PlayerSheetModel.notAvailableYet
-            ) {}
+        model.menuItems.map { entry in
+            switch entry {
+            case let .feedback(item):
+                RMenuRow(
+                    id: item.rawValue,
+                    title: item.title,
+                    symbol: item.symbol,
+                    selected: model.givenVerdict == item.verdict,
+                    accessibilityNote: model.givenVerdict == item.verdict ? "chosen" : nil
+                ) { model.give(item.verdict) }
+            case let .more(item):
+                RMenuRow(
+                    id: item.rawValue,
+                    title: item.title,
+                    symbol: item.symbol,
+                    opensMore: item.opensMore,
+                    accessibilityNote: PlayerSheetModel.notAvailableYet
+                ) {}
+            }
         }
     }
 }

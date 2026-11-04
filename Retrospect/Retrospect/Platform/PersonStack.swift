@@ -80,12 +80,14 @@ extension Platform {
 
         /// The per-person stack on their store: the outbox (started, so what was left unsent goes out), the
         /// journal's live data on it, the first run (opened), the media source and the player.
-        /// `sender` is the tests' seam for the outbox; the app sends through the client.
+        /// `sender` is the tests' seam for the outbox; the app sends through the client. `nowPlaying` is the tests' seam for
+        /// the lock screen; the app tells the system.
         static func open(
             database: Store.LocalDatabase,
             userID: String,
             using app: Dependencies,
-            sender: (any Store.OutboxSending)? = nil
+            sender: (any Store.OutboxSending)? = nil,
+            nowPlaying: (any Platform.Media.NowPlayingSink)? = nil
         ) -> PersonStack {
             let (client, session, reachability, log) = (app.client, app.session, app.reachability, app.log)
             let outbox = Store.Outbox(
@@ -110,7 +112,7 @@ extension Platform {
                 resolve: { item, rate in
                     try await Self.audioFile(for: item, rate: rate, repository: repository, source: source, podcasts: podcastsData)
                 },
-                log: log
+                log: log, nowPlaying: nowPlaying ?? Platform.Media.SystemNowPlaying()
             )
             Task { await outbox.start() }
             let stack = PersonStack(
