@@ -133,4 +133,12 @@ struct PodcastsModelTests {
         #expect(words.hero(old).label == "sat 11 oct · 10 min")
         #expect(words.hero(SamplePodcastsData.hero).label == "this week · 12 min")
     }
+
+    @Test("a hero and an episode square open the episode; a brief square stays inert")
+    func tilesOpenEpisodes() {
+        let hero = EpisodeHero(id: "h", label: "l", title: "t", subline: nil, art: .weekly)
+        #expect(PodcastsPage.sheet(for: hero) == .episode(id: "h"))
+        #expect(PodcastsPage.sheet(for: EpisodeSquare(id: "e", title: "t", meta: "m", art: .calls)) == .episode(id: "e"))
+        #expect(PodcastsPage.sheet(for: EpisodeSquare(id: "b", title: "t", meta: "m", art: .brief)) == nil)
+    }
 }

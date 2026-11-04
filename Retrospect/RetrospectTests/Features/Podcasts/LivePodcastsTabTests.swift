@@ -1,0 +1,89 @@
+import Foundation
+import Observation
+@testable import Retrospect
+import Testing
+
+private typealias Podcasts = Flows.Podcasts
+
+/// PC.live.tab: the podcasts tab on the person's real library. The model is held per person, a tab never
+/// stays blank in Release, and the live file carries no sample or debug type.
+@MainActor
+@Observable
+private final class ScriptedPodcasts: Flows.PodcastsData {
+    var state: Podcasts.LibraryState
+
+    init(_ state: Podcasts.LibraryState) {
+        self.state = state
+    }
+
+    func library() async -> Podcasts.LibraryState { state }
+    func refresh() async {}
+    func episode(id _: String) async -> Result<Podcasts.Episode, Flows.Failure> { .failure(Flows.Failure(.network)) }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct LivePodcastsTabTests {
+    /// The hero in `podcasts.library`.
+    private let heroID = "0b6f3a52-6c1e-4d0a-9b1e-2f7c0d4e9a01"
+
+    private static func library() throws -> Podcasts.Library {
+        let envelope = try #require(JSONSerialization.jsonObject(with: Fixtures.data("03", "podcasts.library")) as? [String: Any])
+        let payload = try JSONSerialization.data(withJSONObject: #require(envelope["data"]))
+        return try Backend.Coding.decoder.decode(Podcasts.Library.self, from: payload)
+    }
+
+    // (c) the model for the person
+
+    @Test("a person's library gives a model on the content, with the fixture's hero")
+    func modelShowsTheLibrary() throws {
+        let data = try ScriptedPodcasts(.content(Self.library()))
+        let model = try #require(LivePodcastsTab.Models().model(for: data))
+        guard case let .content(content) = model.viewState else {
+            Issue.record("expected content")
+            return
+        }
+        #expect(content.hero?.id == heroID)
+    }
+
+    @Test("the same stack twice is the same model; another stack is a new one; no data is no model")
+    func oneModelPerStack() throws {
+        let models = LivePodcastsTab.Models()
+        let first = ScriptedPodcasts(.loading)
+        let model = try #require(models.model(for: first))
+        #expect(models.model(for: first) === model)
+        let second = ScriptedPodcasts(.loading)
+        #expect(try #require(models.model(for: second)) !== model)
+        #expect(models.model(for: nil) == nil)
+    }
+
+    // (d) never a blank tab in Release
+
+    @Test("every state the page cannot draw has a line in Release; the drawn ones have none")
+    func releaseFallback() {
+        #expect(PodcastsPage.releaseFallback(for: .empty) == .empty)
+        #expect(PodcastsPage.releaseFallback(for: .failed) == .failed)
+        #expect(PodcastsPage.releaseFallback(for: .offline(nil)) == .offline)
+        #expect(PodcastsPage.releaseFallback(for: .loading) == .canvas)
+        let content = PodcastsContent(hero: nil, earlier: [EpisodeSquare(id: "a", title: "t", meta: "m", art: .brief)])
+        #expect(PodcastsPage.releaseFallback(for: .content(content)) == nil)
+        #expect(PodcastsPage.releaseFallback(for: .offline(content)) == nil)
+    }
+
+    // (e) the fence
+
+    @Test("the live file has no #if DEBUG, no sample type and none of the route table's names")
+    func fence() throws {
+        let url = ReleaseRouteTableTests.appRoot.appendingPathComponent("Features/Podcasts/LivePodcastsTab.swift")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let code = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in line.range(of: #"(^|\s)//"#, options: .regularExpression).map { String(line[..<$0.lowerBound]) } ?? String(line) }
+            .joined(separator: "\n")
+        #expect(!code.contains("#if DEBUG"))
+        #expect(!code.contains("Sample"))
+        #expect(!code.contains("Scenario"))
+        for name in AppRouteTableTests.tableNames {
+            #expect(code.range(of: #"\b"# + name + #"\b"#, options: .regularExpression) == nil, "names \(name)")
+        }
+    }
+}
