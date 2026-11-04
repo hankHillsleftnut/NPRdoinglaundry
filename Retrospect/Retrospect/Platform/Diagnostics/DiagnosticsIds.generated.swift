@@ -105,7 +105,9 @@ extension Platform.Diagnostics {
         case onboardingComplete = "/v2/onboarding/complete"
         case onboardingGoals = "/v2/onboarding/goals"
         case sources = "/v2/sources"
+        case sourcesByIdBatches = "/v2/sources/:id/batches"
         case sourcesByIdConnect = "/v2/sources/:id/connect"
+        case sourcesByIdConnected = "/v2/sources/:id/connected"
         case waitlist = "/v2/waitlist"
         case youPortrait = "/v2/you/portrait"
         // Contract 03's doors (FR.doors).

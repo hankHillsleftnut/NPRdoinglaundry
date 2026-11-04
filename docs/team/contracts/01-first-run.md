@@ -232,7 +232,7 @@ At most 5; `reasoning` is renamed `because`; `cost` and `dropped` are never pass
 
 `POST /v2/sources/:id/connect` — `Idempotency-Key`, bucket `write` (BE2.10)
 - `account` sources → `200 { "authUrl": "https://accounts.google.com/o/oauth2/v2/auth?…" }`. The app opens it in `ASWebAuthenticationSession`; the provider returns to the existing callback, which redirects to `retrospect://integration-connected?provider=google&status=connected` (unchanged, PL5.2 parses it). The door wraps `POST /integrations/:providerId/connect/start`.
-- `onDevice` sources → body `{ "granted": true }` after iOS permission is granted → `200 { "source": Source }` (`state: "connected"`). Wraps `POST /integrations/:providerId/native-connected`. Reading the data itself keeps using the device-batch path the current app already runs (bridged, PL3.3b).
+- `onDevice` sources → body `{ "granted": true }` after iOS permission is granted → `200 { "source": Source }` (`state: "connected"`). Wraps `POST /integrations/:providerId/native-connected`. Reading the data itself goes through `POST /v2/sources/:id/batches` and the on-phone permission through `POST /v2/sources/:id/connected` (contract 06 §4).
 - Errors: `not_found` (no such source, or hidden), `upstream_unavailable` (the provider's start failed), `invalid_request`.
 
 `GET /v2/knows-you` — bucket `read`, no model call (BE2.3)
