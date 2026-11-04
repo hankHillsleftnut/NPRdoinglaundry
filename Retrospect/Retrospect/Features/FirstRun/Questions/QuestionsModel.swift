@@ -121,6 +121,10 @@ final class QuestionsModel {
             draft = words
             failedKey = questions[at].key
             refusedKeys = Set(refused.keys)
+            // every refused question keeps its words with it, not only the first
+            for (key, text) in refused where key != questions[at].key {
+                drafts[key] = text
+            }
         }
     }
 

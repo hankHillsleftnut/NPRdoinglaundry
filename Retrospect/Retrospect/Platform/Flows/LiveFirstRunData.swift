@@ -91,7 +91,7 @@ final class LiveFirstRunData: Flows.FirstRun {
         guard !stopped else { return }
         listenForRefusals()
         guard !isLoaded else { return }
-        guard let (rows, sent) = await readKept() else {
+        guard let read = await readKept() else {
             // a failed read is not "no answers": the questions stay closed (a person past question 1 must not restart and overwrite)
             if !stopped {
                 readFailed = true
@@ -100,7 +100,10 @@ final class LiveFirstRunData: Flows.FirstRun {
         }
         guard !stopped else { return }
         readFailed = false
+        let (rows, sent, refusedNow) = (read.words, read.sent, read.refused)
         allWords = rows
+        // known before `isLoaded`, so the page never sees a refused answer as accepted
+        refusedKeys = Set(refusedNow.compactMap(Flows.QuestionKey.init(rawValue:)))
         splitRefused()
         if sent {
             completeQueued = true
@@ -152,9 +155,15 @@ final class LiveFirstRunData: Flows.FirstRun {
         answeredKeys = Set(kept.keys)
     }
 
-    private func readKept() async -> ([Flows.QuestionKey: String], Bool)? {
+    private struct KeptRead {
+        let words: [Flows.QuestionKey: String]
+        let sent: Bool
+        let refused: Set<String>
+    }
+
+    private func readKept() async -> KeptRead? {
         do {
-            return try await (outbox.firstRunAnswers(), outbox.isCompleteSent())
+            return try await KeptRead(words: outbox.firstRunAnswers(), sent: outbox.isCompleteSent(), refused: outbox.refusedKeysNow())
         } catch {
             return nil
         }

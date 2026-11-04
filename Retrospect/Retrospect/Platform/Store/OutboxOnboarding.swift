@@ -125,6 +125,11 @@ extension Store.Outbox {
         return Set(newest.filter { $0.value == .dead }.keys)
     }
 
+    /// The refused question keys now (one read), so a seam knows them before it shows anything.
+    func refusedKeysNow() throws -> Set<String> {
+        try database.writer.read { try Self.refusedAnswers($0) }
+    }
+
     /// The refused question keys now, then again after each change (the `states()` pattern). Ends if the database fails.
     nonisolated func firstRunRefusals() -> AsyncStream<Set<String>> {
         let observation = ValueObservation.tracking(Self.refusedAnswers).removeDuplicates()

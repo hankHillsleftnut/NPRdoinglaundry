@@ -67,6 +67,8 @@ struct LiveFirstRunRefusalTests {
         let data = seam(on: outbox)
 
         await data.open()
+        #expect(data.refused[.careMost] == words, "known the moment the seam is loaded, before any stream value")
+        #expect(!data.answeredKeys.contains(.careMost))
         try await until { data.refused[.careMost] != nil }
 
         #expect(!data.answeredKeys.contains(.careMost))
