@@ -61,7 +61,11 @@ export interface EpisodeFound {
   audio: SignedLink | null;
 }
 
+export type FirstEpisode = { state: 'making' } | { state: 'quiet' } | { state: 'none' };
+
 export interface PodcastStore {
+  /** First-run state from access, ready episodes and the brain's shared spend marks. Absent means none. */
+  firstEpisode?(userId: string, nowMs: number): Promise<FirstEpisode>;
   /** Ready episodes, newest first by `created_at` then id, strictly after `before` when given; at most `limit`. */
   library(userId: string, before: CreatedBefore | null, limit: number): Promise<EpisodeRow[]>;
   /**
@@ -155,6 +159,8 @@ function toDetail(raw: Record<string, unknown>): EpisodeDetailRow {
   };
 }
 
+const QUIET_WINDOW_MS = 7 * 86_400_000;
+
 /** A signer for the podcast bucket from the client the store already has; none when it has no storage. */
 function podcastSigner(db: PodcastDbClient): SignAudio {
   const storage = (db as Partial<SigningClient>).storage;
@@ -169,6 +175,51 @@ function podcastSigner(db: PodcastDbClient): SignAudio {
 export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: SignAudio } = {}): PodcastStore {
   const sign = opts.signAudio ?? podcastSigner(db);
   return {
+    async firstEpisode(userId, nowMs) {
+      let user = await db.from('users').select('access').eq('id', userId).maybeSingle();
+      // Legacy databases without access treat existing users as members, like null access.
+      if (user.error?.code === '42703' || user.error?.code === 'PGRST204') {
+        user = await db.from('users').select('id').eq('id', userId).maybeSingle();
+      }
+      if (user.error) throw new Error(`podcasts access failed (${user.error.code ?? 'unknown'})`);
+      if (!user.data) return { state: 'none' };
+      const access = (user.data as Record<string, unknown>).access ?? 'member';
+      if (access !== 'member' && access !== 'staff') return { state: 'none' };
+
+      const ready = await db.from('podcast_episodes').select('id').eq('user_id', userId).eq('status', 'ready').limit(1);
+      if (ready.error) throw new Error(`podcasts ready failed (${ready.error.code ?? 'unknown'})`);
+      if ((ready.data as unknown[]).length) return { state: 'none' };
+
+      // BR.quiet: kind first_episode_try; quiet models quiet_week and nothing_safe_to_say.
+      const marks = () => db.from('spend_ledger').select('at').eq('user_id', userId).eq('kind', 'first_episode_try');
+      const [quietWeek, nothingSafe] = await Promise.all([
+        marks().eq('model', 'quiet_week').order('at', { ascending: false }).limit(1),
+        marks().eq('model', 'nothing_safe_to_say').order('at', { ascending: false }).limit(1),
+      ]);
+      for (const r of [quietWeek, nothingSafe]) {
+        if (r.error) throw new Error(`podcasts first episode failed (${r.error.code ?? 'unknown'})`);
+      }
+      const times = (data: unknown) => (data as Array<{ at: string | Date }>).map((r) => new Date(r.at).getTime());
+      const newestQuiet = Math.max(...times(quietWeek.data), ...times(nothingSafe.data));
+      if (Number.isFinite(newestQuiet)) {
+        const arrival = await db.from('raw_content').select('created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(1);
+        if (arrival.error) throw new Error(`podcasts arrival failed (${arrival.error.code ?? 'unknown'})`);
+        const rows = arrival.data as Array<{ created_at: string | Date }>;
+        if (!rows.length || new Date(rows[0]!.created_at).getTime() <= newestQuiet) {
+          // Contract 03 §2: quietWeek shows for 7 days (exactly 7 still shows). Older with nothing newer:
+          // the brain will not try again and nothing is being made, so none (never making).
+          return nowMs - newestQuiet <= QUIET_WINDOW_MS ? { state: 'quiet' } : { state: 'none' };
+        }
+      }
+      // An all-skipped completion stores no profile and ingests nothing, leaving only onboarding_answer rows:
+      // no material, so nothing is being made. Any other raw_content (profile, journal, ...) is material.
+      // The filter has no neq: read a bounded batch of types (answers are one row per question, far under the cap).
+      const material = await db.from('raw_content').select('content_type').eq('user_id', userId).order('created_at', { ascending: false }).limit(200);
+      if (material.error) throw new Error(`podcasts material failed (${material.error.code ?? 'unknown'})`);
+      if (!(material.data as Array<{ content_type: string }>).some((r) => r.content_type !== 'onboarding_answer')) return { state: 'none' };
+      // Ledger and trace retry counts both leave the state making, so neither needs reading.
+      return { state: 'making' };
+    },
     async library(userId, before, limit) {
       const base = () => db.from('podcast_episodes').select(EPISODE_COLUMNS).eq('user_id', userId).eq('status', 'ready');
       const rows = await pageBeforeCreated(base, before, limit, 'podcasts library');

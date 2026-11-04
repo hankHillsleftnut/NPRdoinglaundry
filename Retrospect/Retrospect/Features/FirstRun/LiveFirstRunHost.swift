@@ -43,7 +43,7 @@ struct LiveFirstRunHost: View {
         switch Content.choose(seam: platform.firstRun) {
         case .questions:
             if let seam = platform.firstRun {
-                QuestionsPageContainer(data: seam, kept: seam.kept, seamFinished: seam.completeQueued, onDone: onDone)
+                QuestionsPageContainer(data: seam, kept: seam.kept, seamFinished: seam.completeQueued, refused: seam.refused, onDone: onDone)
                     .accessibilityIdentifier("firstrun.questions")
             }
         case .loading:

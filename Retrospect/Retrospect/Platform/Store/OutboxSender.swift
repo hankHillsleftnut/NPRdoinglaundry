@@ -108,8 +108,12 @@ extension Backend.Failure.Kind {
 
 extension Store.Outbox {
     /// What a failure means for the item and the pass (kept beside the sender, out of the actor's body).
-    static func outcome(of failure: Backend.Failure) -> Outcome {
-        switch failure.kind {
+    /// A 404 waits for a first-run row (the door may not be deployed yet; the row is idempotent) and is final for the rest.
+    static func outcome(of failure: Backend.Failure, operation: Store.OutboxOperation) -> Outcome {
+        if failure.kind == .notFound {
+            return keepsRetrying(operation) ? .retry : .dead
+        }
+        return switch failure.kind {
         // an old build (426) gates every door: all wait for the update. A spent day (429) holds only its own item.
         case .offline, .unauthenticated, .sessionRevoked, .updateRequired: .pause
         case .spendLimited: .wait
