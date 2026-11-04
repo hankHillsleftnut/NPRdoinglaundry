@@ -103,7 +103,7 @@ extension Platform.Log {
     /// interpolated, and the system keeps those public by default, so nothing
     /// is marked `.public`.
     struct SystemSink: Platform.LogSink {
-        private let logger = Logger(subsystem: "com.shauryanarang.Retrospect", category: "platform")
+        let logger = Logger(subsystem: "com.shauryanarang.Retrospect", category: "platform")
 
         func record(_ event: Event) {
             switch event {
@@ -247,7 +247,7 @@ extension Platform.Log {
             case .authSignout: logger.info("request /v2/auth/signout: status \(status), \(ms) ms")
             case .guessByID: logger.info("request /v2/guesses/:id: status \(status), \(ms) ms")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou:
+                 .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches:
                 record(sentInvite: path, status: status, ms: ms)
             }
         }
@@ -292,7 +292,7 @@ extension Platform.Log {
             case .invitePreview: logger.info("request /public/invites/:code: status \(status), \(ms) ms")
             case .account: logger.info("request /v2/account: status \(status), \(ms) ms")
             case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: record(sentFirstRun: path, status: status, ms: ms)
-            case .sources, .sourceConnect, .knowsYou: record(sentSources: path, status: status, ms: ms)
+            case .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(sentSources: path, status: status, ms: ms)
             default: break
             }
         }
@@ -308,34 +308,6 @@ extension Platform.Log {
             }
         }
 
-        /// The sources' and knows-you's doors (CN.google), kept apart so each switch stays small.
-        private func record(sentSources path: Backend.PathTemplate, status: Int, ms: Int) {
-            switch path {
-            case .sources: logger.info("request /v2/sources: status \(status), \(ms) ms")
-            case .sourceConnect: logger.info("request /v2/sources/:id/connect: status \(status), \(ms) ms")
-            case .knowsYou: logger.info("request /v2/knows-you: status \(status), \(ms) ms")
-            default: break
-            }
-        }
-
-        private func record(unknownCodeFromSources path: Backend.PathTemplate) {
-            switch path {
-            case .sources: logger.error("unknown error code from /v2/sources")
-            case .sourceConnect: logger.error("unknown error code from /v2/sources/:id/connect")
-            case .knowsYou: logger.error("unknown error code from /v2/knows-you")
-            default: break
-            }
-        }
-
-        private func record(replayedSources path: Backend.PathTemplate) {
-            switch path {
-            case .sources: logger.info("401 on /v2/sources: refreshed and replayed once")
-            case .sourceConnect: logger.info("401 on /v2/sources/:id/connect: refreshed and replayed once")
-            case .knowsYou: logger.info("401 on /v2/knows-you: refreshed and replayed once")
-            default: break
-            }
-        }
-
         private func record(unknownCodeFrom path: Backend.PathTemplate) {
             switch path {
             case .meta: logger.error("unknown error code from /v2/meta")
@@ -347,7 +319,7 @@ extension Platform.Log {
             case .authSignout: logger.error("unknown error code from /v2/auth/signout")
             case .guessByID: logger.error("unknown error code from /v2/guesses/:id")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou:
+                 .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches:
                 record(unknownCodeFromInvite: path)
             }
         }
@@ -362,7 +334,7 @@ extension Platform.Log {
             case .invitePreview: logger.error("unknown error code from /public/invites/:code")
             case .account: logger.error("unknown error code from /v2/account")
             case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: record(unknownCodeFromFirstRun: path)
-            case .sources, .sourceConnect, .knowsYou: record(unknownCodeFromSources: path)
+            case .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(unknownCodeFromSources: path)
             default: break
             }
         }
@@ -442,7 +414,7 @@ extension Platform.Log {
             case .authSignout: logger.info("401 on /v2/auth/signout: refreshed and replayed once")
             case .guessByID: logger.info("401 on /v2/guesses/:id: refreshed and replayed once")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou:
+                 .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches:
                 record(replayedInvite: path)
             }
         }
@@ -457,7 +429,7 @@ extension Platform.Log {
             case .invitePreview: logger.info("401 on /public/invites/:code: refreshed and replayed once")
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
             case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: record(replayedFirstRun: path)
-            case .sources, .sourceConnect, .knowsYou: record(replayedSources: path)
+            case .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID: break
             }
         }
@@ -515,6 +487,8 @@ extension Platform.Log {
             case .diagnosticsSend: "diagnostics.send"
             case .onboardingAnswer: "onboarding.answer"
             case .onboardingComplete: "onboarding.complete"
+            case .sourceConnected: "source.connected"
+            case .sourceBatch: "source.batch"
             case .unknown: "unknown operation"
             }
         }

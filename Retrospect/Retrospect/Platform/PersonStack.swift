@@ -109,7 +109,7 @@ extension Platform {
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
             stack.register(Podcasts.open(client: client))
-            stack.register(Connect.open(client: client, reachability: reachability))
+            stack.register(Connect.open(client: client, reachability: reachability, outbox: outbox))
             return stack
         }
 

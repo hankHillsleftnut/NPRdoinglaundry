@@ -45,6 +45,11 @@ extension Store {
         /// `POST /v2/onboarding/complete`; one row per store (`OutboxOnboarding.completeID`), sent only once every
         /// answer row has gone out or been refused. The door is idempotent by state, so the row carries no key.
         case onboardingComplete = "onboarding.complete"
+        /// `POST /v2/sources/:id/connected` (CN.health); one row per source (`OutboxSources.connectedID`), sent before any
+        /// of that source's batches.
+        case sourceConnected = "source.connected"
+        /// `POST /v2/sources/:id/batches`; the entity is `<source>#<key>`, the key is the row's id, the body is kept as queued.
+        case sourceBatch = "source.batch"
         case unknown
     }
 

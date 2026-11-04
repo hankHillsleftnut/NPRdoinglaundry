@@ -49,18 +49,7 @@ extension Store {
         func send(_ item: OutboxRow) async throws -> OutboxSendResult {
             switch item.operation {
             case .entryCreate:
-                guard let key = UUID(uuidString: item.id) else { throw Backend.Failure(.invalidRequest) }
-                let body: Backend.Endpoints.CreateEntry.Body
-                do {
-                    body = try Backend.Coding.decoder.decode(Backend.Endpoints.CreateEntry.Body.self, from: item.payload)
-                } catch {
-                    throw Backend.Failure(.invalidRequest)
-                }
-                let created = try await client.send(Backend.Endpoints.CreateEntry(clientEntryID: key, content: body))
-                return OutboxSendResult(
-                    serverID: created.entry.id, reading: Reading(rawValue: created.entry.reading.rawValue) ?? .unknown,
-                    createdAt: created.entry.createdAt, day: created.entry.day
-                )
+                return try await sendEntry(item)
             case .guessAnswer:
                 guard let key = UUID(uuidString: item.id) else { throw Backend.Failure(.invalidRequest) }
                 let body: Backend.Endpoints.AnswerGuess.Body
@@ -77,10 +66,28 @@ extension Store {
                 return try await sendAnswer(item)
             case .onboardingComplete:
                 return try await sendComplete()
+            case .sourceConnected, .sourceBatch:
+                return try await sendSource(item)
             case .unknown:
                 // Written by a newer build; left in the queue for it.
                 throw Backend.Failure(.invalidRequest)
             }
+        }
+
+        /// `entry.create`: the stored body goes out with the entry's id as the key.
+        private func sendEntry(_ item: OutboxRow) async throws -> OutboxSendResult {
+            guard let key = UUID(uuidString: item.id) else { throw Backend.Failure(.invalidRequest) }
+            let body: Backend.Endpoints.CreateEntry.Body
+            do {
+                body = try Backend.Coding.decoder.decode(Backend.Endpoints.CreateEntry.Body.self, from: item.payload)
+            } catch {
+                throw Backend.Failure(.invalidRequest)
+            }
+            let created = try await client.send(Backend.Endpoints.CreateEntry(clientEntryID: key, content: body))
+            return OutboxSendResult(
+                serverID: created.entry.id, reading: Reading(rawValue: created.entry.reading.rawValue) ?? .unknown,
+                createdAt: created.entry.createdAt, day: created.entry.day
+            )
         }
 
         /// `diagnostics.send`: the stored report goes to its door; the door's key is the report's own id, which is also the row's id.

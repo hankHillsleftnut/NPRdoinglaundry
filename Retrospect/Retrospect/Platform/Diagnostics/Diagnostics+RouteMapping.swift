@@ -14,7 +14,7 @@ extension Platform.Diagnostics.Route {
         case .authSignout: .authSignout
         case .guessByID: .guessesById
         case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-             .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou:
+             .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches:
             Self.gate(path)
         }
     }
@@ -47,6 +47,8 @@ extension Platform.Diagnostics.Route {
         case .sources: .sources
         case .sourceConnect: .sourcesByIdConnect
         case .knowsYou: .knowsYou
+        case .sourceConnected: .sourcesByIdConnected
+        case .sourceBatches: .sourcesByIdBatches
         default: preconditionFailure("not a sources door: \(path.rawValue)")
         }
     }
@@ -65,7 +67,7 @@ extension Platform.Diagnostics.Route {
         // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
         case .account: .account
         case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: firstRun(path)
-        case .sources, .sourceConnect, .knowsYou: sourcesDoor(path)
+        case .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID:
             preconditionFailure("not a gate door: \(path.rawValue)")
         }
