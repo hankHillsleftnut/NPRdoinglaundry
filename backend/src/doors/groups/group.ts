@@ -6,12 +6,14 @@ import type { DiagnosticsStore } from '../../diagnostics/store.js';
 import type { InviteDoorDeps } from '../../invites/doors.js';
 import type { BriefDoorDeps } from '../../briefs/doors.js';
 import type { GuessDoorDeps } from '../../guesses/doors.js';
+import type { GoalDoorDeps } from '../../goals/doors.js';
 import type { EntryDoorDeps } from '../../entries/doors.js';
 import type { AccountDoorDeps } from '../../account/doors.js';
 import type { PodcastDoorDeps } from '../../podcasts/doors.js';
 import type { OnboardingDoorDeps } from '../../onboarding/doors.js';
 import type { CorrectionDoorDeps } from '../../corrections/doors.js';
 import type { YouDoorDeps } from '../../you/doors.js';
+import type { ShareDoorDeps } from '../../shares/doors.js';
 import type { DeviceDoorDeps } from '../../devices/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
 
@@ -20,12 +22,14 @@ import type { ConversationDoorDeps } from '../../conversation/doors.js';
  * router.ts so each group file can name its own slice). app.ts builds it.
  */
 export interface V2RouterDeps {
+  shares?: ShareDoorDeps;
   sources?: SourceDoorDeps;
   imports?: ImportDoorDeps;
   diagnostics: DiagnosticsStore;
   invites: InviteDoorDeps;
   briefs: BriefDoorDeps;
   guesses: GuessDoorDeps;
+  goals?: GoalDoorDeps;
   entries: EntryDoorDeps;
   /** Account deletion (BE0.7). Absent, the door answers `internal` (and reports it): never a silent 404. */
   account?: AccountDoorDeps;
