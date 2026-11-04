@@ -68,10 +68,10 @@ final class EpisodeSheetModel {
         }
     }
 
-    /// This episode is the one the player holds, with its chapters (a failed open leaves none, and that retries).
+    /// This episode is the one the player holds; live episodes can have no chapters.
     var alreadyLoaded: Bool {
         guard let item = playback.item else { return false }
-        return item.id == episodeID && !item.parts.isEmpty
+        return item.id == episodeID
     }
 
     /// Builds the sheet on the item the player already holds: no `episode(id:)` request, no `load`, no `play`.
