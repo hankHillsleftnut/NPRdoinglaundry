@@ -5,6 +5,7 @@
 extension Platform.Diagnostics.Route {
     init(_ path: Backend.PathTemplate) {
         self = switch path {
+        case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: Self.you(path)
         case .meta: .meta
         case .diagnostics: .diagnostics
         case .entries: .entries
@@ -16,6 +17,19 @@ extension Platform.Diagnostics.Route {
         case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
              .onboardingAnswers, .onboardingComplete, .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches:
             Self.gate(path)
+        }
+    }
+
+    private static func you(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .youPortrait: .youPortrait
+        case .youUnderstanding: .youUnderstanding
+        case .youNodeByKindByID: .youNodesByKindById
+        case .youClaimVerdict: .youClaimsByKindByIdVerdict
+        case .youSearch: .youSearch
+        case .youSourceByKindByID: .youSourcesByKindById
+        case .sources: .sources
+        default: preconditionFailure("not a You door")
         }
     }
 
@@ -67,6 +81,8 @@ extension Platform.Diagnostics.Route {
         // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
         case .account: .account
         case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: firstRun(path)
+        case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID:
+            preconditionFailure("not a gate door")
         case .sources, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID:
             preconditionFailure("not a gate door: \(path.rawValue)")

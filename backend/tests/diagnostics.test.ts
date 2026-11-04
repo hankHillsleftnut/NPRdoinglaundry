@@ -320,18 +320,13 @@ const NOT_YET_BUILT = [
   '/v2/goals/ended',
   '/v2/goals/questions/:id',
   // 05-you.md
-  '/v2/you/claims/:kind/:id/verdict',
   '/v2/you/map',
-  '/v2/you/nodes/:kind/:id',
   '/v2/you/questions',
   '/v2/you/questions/:id',
-  '/v2/you/understanding',
   // 06-settings.md
   '/v2/account/data',
   '/v2/account/export',
   '/v2/account/export/latest',
-  '/v2/imports',
-  '/v2/imports/:id/complete',
   '/v2/settings',
   '/v2/settings/ambient',
   '/v2/settings/brief',
@@ -348,7 +343,6 @@ const NOT_YET_BUILT = [
   '/v2/notifications/:id/content',
   '/v2/notifications/preferences',
   '/v2/notifications/token',
-  '/v2/shares',
   '/v2/shares/preview',
 ];
 

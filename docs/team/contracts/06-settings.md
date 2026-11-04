@@ -116,7 +116,15 @@ type Source = {
 
 **`POST /v2/sources/:id/batches`** (on-phone sources; the batch door, new here) — bucket `write`, `Idempotency-Key` required (8-200 characters, else `invalid_request`). Body, strict: `{ "runType": "initial_backfill" | "incremental_sync", "cursorBefore"?: object, "cursorAfter"?: object, "items": SourceItem[1..100] }`, where each item has the brain's fields (`providerObjectType`, `providerObjectId`, `payload`, `canonicalType`, `canonicalText` 1-30,000 characters, `normalizedData`, `occurredAt?`, `analysisEligible`, `providerCreatedAt?`, `providerUpdatedAt?`, `parserVersion`, `normalizerVersion`, `contentType`, `metadata`). A `userId`, `providerId` or `idempotencyKey` in the body is `invalid_request`: the door uses the caller's id and the path. The door hands the batch to the brain's `POST /integrations/enqueue-device-batch` (30 s, no retry: the app's outbox retries with the same key) under the job key `v2:<Idempotency-Key>:<first 16 hex of sha256 of the body>`: the same key and body is one job, the same key with a different body is a second job, never a dropped one. Answer `{ "source": Source, "queued": { "items": n } }` with the source read after the enqueue (status `syncing`): **202** on the first enqueue, **200** on a replay (a job already exists under that key). Any id that is not an offered on-phone source (account, file, not-yet-offered or unknown): `not_found`. The log carries only counts (`events` = items, `syncing`); readings, cursors and keys never reach a log line or an error body. A queued batch also revives a disconnected row (the brain's `ensureConnection`), so the app must stop sending when the person disconnects (ST.sources). Fixtures: `fixtures/06/source.batch.request.json`, `source.batch.response.json`, `source.connected.request.json`, `source.connected.response.json`.
 
-**`POST /v2/imports`** `{ "sourceId": "chatgpt", "filename": "export.zip", "contentType": "application/zip", "byteSize": 1048576 }` (Idempotency-Key: a client UUID) → `{ "import": { "id": "…", "uploadUrl": "…", "expiresAt": "…" } }`; `POST /v2/imports/:id/complete` `{ "sha256": "…" }` → `{ "import": { "id": "…", "state": "reading" } }`. Wraps today's `/integrations/:providerId/imports` and `/imports/:id/complete` (1 GB cap, signed upload). Only `file` sources accept imports.
+**`POST /v2/imports`** (bucket `write`) accepts a strict body `{ "sourceId": "chatgpt", "filename": "export.zip", "contentType": "application/zip", "byteSize": 1048576 }`. Only catalogue `data_export` providers (grok, netflix, chatgpt, claude) and `youtube` accept files; YouTube accepts a Takeout archive and keeps an existing OAuth connection's collection mode. Other providers answer `not_found`. Filename length is 1–255, content type length 1–200, and byte size is an integer from 1 to 1,073,741,824. The filename's lower-cased extension must be `.zip`, `.json`, `.html`, `.csv` or `.txt`; other extensions answer `invalid_request`.
+
+The required `Idempotency-Key` is a client UUID and becomes the import id. A first request answers **201** `{ "import": { "id": "…", "uploadUrl": "…", "expiresAt": "…" } }`. Repeating the key with the same source, filename, content type and size answers **200** with the same row and a freshly signed upload URL; changing a field answers `idempotency_mismatch`. `expiresAt` is the request's server time plus **2 hours**, Supabase's signed-upload lifetime. The phone uploads directly to private Storage; the backend never handles the archive bytes.
+
+**`POST /v2/imports/:id/complete`** (bucket `write`) accepts only `{ "sha256": "<64 hex characters>" }`, lower-cased before storing. It records `uploaded` before queueing the brain's archive job with key `archive:<id>`, a 30-second timeout and no automatic retry. Success answers **200** `{ "import": { "id": "…", "state": "reading" } }`. If the brain is unavailable (`upstream_unavailable`) or times out (`upstream_timeout`), the row remains uploaded and retrying complete re-queues with the same job key. An already queued, processing or completed import answers its current state without calling the brain. Uploading the same digest twice for one source answers **200 with the first import's id and state**, without a second queue call.
+
+**`GET /v2/imports/:id`** (bucket `read`) answers `{ "import": { "id": "…", "state": "read" } }`. State words are `awaiting_upload → waiting`, `uploaded | queued | processing → reading`, `completed → read`, `failed → failed`, everything else (including deleted or future statuses) → `unknown`, counted in the existing `unknownStatus` log field. Complete and GET both answer `not_found` for missing imports or another person's import. No archive error message leaves these doors. Logs use existing numeric fields only: `sizeBytes`, `requests` (queue calls), `unknownStatus`; filenames, storage paths, upload URLs and digests are never logged.
+
+BE.imports: no migration. The brain's existing integration_imports table and integration-imports bucket are reused.
 
 ## 5. Download my data (ST-5)
 
@@ -150,10 +158,14 @@ type DataExport = {
     billingIssue: boolean;
     store: "appStore" | "other" | "unknown";
   };
+  memberSince: string | null;
+  briefEnabled: boolean;
   deletion: { needsAppleConfirmation: boolean } }
 ```
-- `plan` comes from the entitlement mirror (BE2.8). **Prices never come from the server**: the app shows Apple's localized price from StoreKit/RevenueCat for the product (D6). `plan: null` = never subscribed (or a grandfathered account): ST-9 shows "become a member ›" to the paywall (P07).
-- `deletion.needsAppleConfirmation` is true when the person signed in with Apple and the server holds no Apple refresh token for them (every account that signed in before BE0.5 shipped, or whose code exchange failed). The app then asks Apple for a fresh authorization code before deleting (§8, BE6.6a).
+- Today `signedInWith` is always `"apple"` and `plan` is always `null`, until the entitlement mirror (BE2.8). The app must not show "become a member" from `plan: null` while no paywall is live. **Prices never come from the server**: the app shows Apple's localized price from StoreKit/RevenueCat for the product (D6).
+- `memberSince` is `users.created_at` as an ISO timestamp with milliseconds, or `null` when absent.
+- `briefEnabled` is the person's `users.daily_brief_enabled` switch.
+- `deletion.needsAppleConfirmation` is true only when Apple revocation is enabled, the server holds no kept Apple token, and the account has no locked deletion. The read-only deletion prepare RPC supplies these facts without selecting ciphertext. The app then asks Apple for a fresh authorization code before deleting (§8, BE6.6a).
 
 ## 7. The subscription: manage and restore
 

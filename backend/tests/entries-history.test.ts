@@ -51,7 +51,7 @@ const list = (h: Harness, id: string, query = '', extra: Record<string, string> 
 const get = (h: Harness, id: string, entryId: string) => h.request('GET', `/v2/entries/${entryId}`, undefined, as(h, id));
 
 const statusOf = { read: 'completed', reading: 'processing', waiting: 'pending', failed: 'failed' } as const;
-const typeOf = { typed: 'journal_entry', voice: 'voice_journal', imported: 'shared_link', conversation: 'conversation' } as const;
+const typeOf = { typed: 'journal_entry', voice: 'voice_journal', imported: 'reference', shared: 'shared_link', conversation: 'conversation' } as const;
 /** A row as a fixture describes it (ids fixed), or a plain one. */
 const insert = (user: string, e: { id?: string; type?: string; text: string; at: string; status?: string; clientEntryId?: string }) => db.query<{ id: string }>(
   `INSERT INTO raw_content (id, user_id, content_type, content, content_date, metadata, processing_status, created_at)

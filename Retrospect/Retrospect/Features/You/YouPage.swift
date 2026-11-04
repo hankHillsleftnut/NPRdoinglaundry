@@ -49,6 +49,8 @@ struct YouPage: View {
                     Group {
                         if let answer = model.answer {
                             found(answer)
+                        } else if case .failed = model.phase {
+                            REmptyLine(line: "search isn't available yet.")
                         } else {
                             rest
                         }
@@ -68,8 +70,24 @@ struct YouPage: View {
         // YO-4: a node's sheet over the page, at the full detent (a sibling, so it never nests another request)
         .background {
             Color.clear.rSheet(isPresented: $model.sheetOpen, detent: .full) {
-                if let node = model.node {
-                    NodeSheet(node: node, answer: { answer in Task { await model.answer(answer) } }, close: { model.sheetOpen = false })
+                VStack(alignment: .leading, spacing: RDimension.space4) {
+                    if let node = model.node {
+                        NodeSheet(node: node, answer: { answer in Task { await model.answer(answer) } }, close: { model.sheetOpen = false })
+                    } else {
+                        RIconButton(symbol: "chevron.down", label: "close", role: .sheetHeader) { model.sheetOpen = false }
+                    }
+                    switch model.nodeState {
+                    case .loading: REmptyLine(line: "loading…")
+                    case .offline: REmptyLine(
+                            line: "you're offline. try again when you're connected.",
+                            action: .init(title: "try again") { Task { await model.retryNode() } }
+                        )
+                    case let .failed(failure): REmptyLine(
+                            line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
+                            action: failure.isRetryable ? .init(title: "try again") { Task { await model.retryNode() } } : nil
+                        )
+                    case .content: EmptyView()
+                    }
                 }
             }
         }
@@ -87,7 +105,23 @@ struct YouPage: View {
 
     private var rest: some View {
         VStack(alignment: .leading, spacing: RDimension.space6) {
-            YouMap { name in Task { await model.openNode(named: name) } }
+            YouMap { name in
+                guard let ref = model.nodeRefs[name] else { return }
+                Task { await model.openNode(ref: ref) }
+            }
+            switch model.restState {
+            case .loading: REmptyLine(line: "loading…")
+            case .offline: REmptyLine(
+                    line: "you're offline. try again when you're connected.",
+                    action: .init(title: "try again") { Task { await model.load() } }
+                )
+            case let .failed(failure):
+                REmptyLine(
+                    line: "couldn't load this. try again.",
+                    action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
+                )
+            case .content: EmptyView()
+            }
             REvidenceGroup {
                 YouNavRow(
                     title: "what i know about you",
@@ -108,8 +142,11 @@ struct YouPage: View {
         VStack(alignment: .leading, spacing: RDimension.space8) {
             AnswerCard(answer: answer, secondLine: model.secondLine)
             if !model.sources.isEmpty {
-                SourceList(sources: model.sources) { id in
-                    navigator.push(.source(id))
+                SourceList(sources: model.sources) { destination in
+                    switch destination {
+                    case let .entry(id): navigator.push(.app(.entry(id: id)))
+                    case let .source(kind, id): navigator.push(.source(kind + ":" + id))
+                    }
                 }
             }
             if model.offersOnlyCertain {

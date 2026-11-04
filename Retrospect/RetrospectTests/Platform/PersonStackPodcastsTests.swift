@@ -235,6 +235,28 @@ struct PersonStackPodcastsTests {
         await world.stack.close()
     }
 
+    @Test("(k) the first episode seam is built with the stack, reads its library, and is frozen after close")
+    func firstEpisodeSeam() async throws {
+        let world = try World(user: "user-a")
+        try world.serve("podcasts.library")
+        let seam = world.stack.firstEpisode
+        guard case .waiting = seam.state else {
+            Issue.record("a seam that has not looked waits, got \(seam.state)")
+            return
+        }
+        await seam.refresh()
+        guard case .ready = seam.state else {
+            Issue.record("the library's hero is ready, got \(seam.state)")
+            return
+        }
+        #expect(world.requests(to: "/v2/podcasts") == 1)
+        await world.stack.close()
+        let frozen = seam.state
+        await seam.refresh()
+        #expect(seam.state == frozen)
+        #expect(world.requests(to: "/v2/podcasts") == 1)
+    }
+
     @Test("(e) fence: only PersonStack+Podcasts.swift builds a LivePodcastsData in app code")
     func onlyTheGroupBuildsIt() throws {
         let root = URL(fileURLWithPath: #filePath)

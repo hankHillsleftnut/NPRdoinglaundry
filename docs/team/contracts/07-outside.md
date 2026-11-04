@@ -22,7 +22,7 @@ type SharedThing = {
 
 There's no thumbnail on purpose. EX-1 draws a 56pt mesh made on the phone (seeded from the URL), so the phone never downloads a stranger's image and the server never proxies one.
 
-`Entry` is contract 02 §5. A saved share comes back as an `Entry` whose `kind` is `"imported"` today (02's rule: everything else the person sent). **Requested change to 02:** an additive value `"shared"`. The app already decodes unknown values as `unknown` (README rule 5), so this is safe to add (see §11).
+`Entry` is contract 02 §5. Saved shares use the additive kind `"shared"`, mapped from `shared_link` (BE.shares). Older apps decode unknown values as `unknown` (README rule 5).
 
 ## 2. Saving something from another app (EX-1)
 
@@ -54,6 +54,10 @@ The share sheet does two things. It **reads** the link ("retro's read" and what 
 
 ### 2.2 Saving it: `POST /v2/shares`, idempotent (`Idempotency-Key: <clientEntryId>`)
 
+**As built (BE.shares, V0):** saving returns kind `shared` and `thing: null`; the preview fixture retains the future preview shape. `goalId` must be present exactly when `goalChoice` is `kept` or `changed`. The goal must belong to the caller, including inactive goals; a missing or other person’s goal answers `not_found` before any write. No goal is added or renamed.
+
+Content is `[note, text, url]`, with trimmed empty parts dropped and one space between parts. A note gets a trailing `.` unless it ends in `.`, `!` or `?`. Text-only shares contain just the text. The normalized URL (fragment retained) and goal choice live in metadata with `client_entry_id`, `request_hash` and optional `app_version`; note and text live only in content. Saving calls no brain route and never checks spend. A new row starts the same background ingest as entries; the brain’s material-arrivals job reads the page separately.
+
 ```json
 {
   "clientEntryId": "<uuid>",
@@ -67,9 +71,9 @@ The share sheet does two things. It **reads** the link ("retro's read" and what 
 ```
 - At least one of `url` or `text` is required (`invalid_request` otherwise). `url` follows the §2.1 rules; `text` is ≤ 20,000 characters; `note` (the person's "add why", typed or spoken) is ≤ 2,000.
 - `goalChoice`: `kept` (the suggestion, unchanged) · `changed` (the person picked another goal) · `none` (they removed it, or none was suggested). `goalId` is present only for `kept` and `changed`. An id that isn't theirs is `not_found`.
-- `sharedAt` follows the same skew rules as `createdAt` in BE1.1: not more than 5 minutes ahead, not older than 30 days (the share inbox can hold items while offline).
+- `sharedAt` follows the same skew rules as `createdAt` in BE1.1: more than 5 minutes ahead is stored as server now; older than 30 days is refused (the share inbox can hold items while offline).
 - → **201** `{ "entry": Entry, "thing": SharedThing | null }` on the first save, and **200** with the stored entry on a replay. The same key with a different body is 409 `idempotency_mismatch` (contract 00). `thing` is `null` if the read never ran.
-- What's stored: one `raw_content` row, `content_type 'shared_link'` (already in the agent's "sent by the person" set, `planner/daily.ts:22`). Its `content` is the person's own words first (the note, then the text) followed by the URL, because `capture.ts` takes "the words around it as its reason". `metadata` holds `{ client_entry_id, goal_id?, goal_choice, app_version }`. Nothing else is stored.
+- What's stored: one `raw_content` row, `content_type 'shared_link'` (already in the agent's "sent by the person" set, `planner/daily.ts:22`). Its `content` is the person's own words first (the note, then the text) followed by the URL, because `capture.ts` takes "the words around it as its reason". `metadata` holds `{ client_entry_id, request_hash, app_version?, url?, goal_id?, goal_choice }`. Nothing else is stored.
 - After the write: the agent's minute-by-minute material-arrivals job already captures, enriches and relates links (`material-arrivals.ts:20-23`). With `goalChoice` `kept` or `changed`, the agent records the goal as **the person's own link** (BE7.2a), so the relevance model doesn't override it later.
 - Bucket `write`. Never `spend_limited`: saving is reading data, and reading data is never refused (context §3).
 
@@ -243,7 +247,7 @@ The extension can't use the app's 15-minute access token: when a push arrives, t
 - **On the phone:** it lives in the shared keychain access group with `AfterFirstUnlockThisDeviceOnly` (PL7.12).
 - **The refresh token never leaves the app.**
 
-Device registration (`POST /v2/devices`, BE2.6) and the push sender (BE2.7) belong to first run (contract 01). This contract adds only what's sent and when.
+Device registration (`POST /v2/devices`, BE2.6) and the push sender (BE2.7) belong to first run (contract 01). The table is `devices` (migration 030). This contract adds only what's sent and when.
 
 ## 6. The lock screen (EX-2): Now Playing, phone only
 
@@ -327,7 +331,7 @@ Pushes per person: at most 1 alert a day (plus `exportReady`), at most 4 silent 
 
 ## 11. Changes this contract asks of other contracts and cards
 
-1. **Contract 02 §5:** add `"shared"` to `Entry.kind` (additive; mapped from `content_type 'shared_link'`).
+1. **Done (BE.shares), Contract 02 §5:** added `"shared"` to `Entry.kind` (additive; mapped from `content_type 'shared_link'`).
 2. **Contract 02 §3:** the brief card's headline (C26) has no field in `Brief`. The widget reuses whatever the brief card uses. The integrator should name it in 02 (lean: `headline`, the first sentence of the first part, ≤ 120 characters, made by the door).
 3. **PL5.2:** add `.compose` and `.goal(id:)` to `Routing.Destination`, with parser rows for `retrospect://compose` and `retrospect://goal/<uuid>`.
 4. **Contract 06:** the settings screen for §5.4 (the four switches) and the `lockScreenDetail` choice (§6).
@@ -349,7 +353,7 @@ Each one has a lean, and work goes ahead on the lean. The full list with options
 ## 13. Fixtures
 
 `fixtures/07/`:
-- **Shares:** `share.preview.request.json`, `share.preview.response.json`, `share.preview.video.json`, `share.preview.unreadable.json`, `share.preview.minimal.json`, `share.create.request.json`, `share.create.request.text.json`, `share.create.response.json`.
+- **Shares:** `share.preview.request.json`, `share.preview.response.json`, `share.preview.video.json`, `share.preview.unreadable.json`, `share.preview.minimal.json`, `share.create.request.json`, `share.create.request.text.json`, `share.create.response.json`, `share.create.response.minimal.json`.
 - **Notification preferences:** `notifications.preferences.json`, `notifications.preferences.put.request.json`.
 - **Push payloads:** `push.brief.ready.json`, `push.brief.ready.noaudio.json`, `push.episode.ready.json`, `push.question.json`, `push.refresh.json`, `push.unknown-kind.json`.
 - **Notification text:** `notification.content.json`, `notification.write.agent.json` (the writer's reply), `notifications.token.json`, `error.notification.not_found.json`.

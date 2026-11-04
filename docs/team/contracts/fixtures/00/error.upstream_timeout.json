@@ -2,6 +2,7 @@
   "success": false,
   "error": {
     "code": "upstream_timeout",
-    "message": "That took too long. Try again."
+    "message": "That took too long. Try again.",
+    "retryAfterSeconds": 60
   }
 }
