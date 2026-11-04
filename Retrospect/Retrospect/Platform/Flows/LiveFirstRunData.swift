@@ -32,6 +32,7 @@ final class LiveFirstRunData: Flows.FirstRun {
     private(set) var isComplete = false
 
     @ObservationIgnored private let outbox: Store.Outbox
+    @ObservationIgnored private let listening: LiveListening?
     @ObservationIgnored private let setAccess: @Sendable (Session.AccessState) async -> Void
     /// Where the session says the account stands now; nil when not signed in.
     @ObservationIgnored private let accessNow: @Sendable () async -> Session.AccessState?
@@ -47,25 +48,28 @@ final class LiveFirstRunData: Flows.FirstRun {
         questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core,
         setAccess: @escaping @Sendable (Session.AccessState) async -> Void,
         accessNow: @escaping @Sendable () async -> Session.AccessState? = { nil },
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        listening: LiveListening? = nil
     ) {
         self.outbox = outbox
         self.questions = Self.asked(questions)
         self.setAccess = setAccess
         self.accessNow = accessNow
         self.now = now
+        self.listening = listening
     }
 
     /// The seam on the person's outbox and session (built by `AppEnvironment` with the stack). The access state
     /// is written for `userID` only: a receipt landing after someone else signed in changes nothing.
-    convenience init(outbox: Store.Outbox, session: Session.Manager, userID: String, questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core) {
+    convenience init(outbox: Store.Outbox, session: Session.Manager, userID: String, questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core, listening: LiveListening? = nil) {
         self.init(
             outbox: outbox, questions: questions,
             setAccess: { await session.setAccess($0, for: userID) },
             accessNow: {
                 guard case let .signedIn(id, access) = await session.state, id == userID else { return nil }
                 return access
-            }
+            },
+            listening: listening
         )
     }
 
@@ -133,11 +137,17 @@ final class LiveFirstRunData: Flows.FirstRun {
     /// The person signed out: nothing more is read or written, and no late receipt changes the session.
     func stop() {
         stopped = true
+        listening?.stop()
         completionWatch?.cancel()
         completionWatch = nil
     }
 
     // MARK: Flows.FirstRun
+
+    func listening(for _: Flows.QuestionKey) -> (any Flows.Listening)? {
+        guard !stopped, let listening, listening.availability == .available else { return nil }
+        return listening
+    }
 
     func answer(_ key: Flows.QuestionKey, text: String, given: Flows.FirstRunQuestion.Given) async -> Flows.AnswerOutcome {
         guard !stopped else { return .failedKept(.signedOut) }

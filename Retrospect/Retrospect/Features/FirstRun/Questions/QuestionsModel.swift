@@ -438,6 +438,9 @@ final class QuestionsModel {
                     return
                 }
             }
+            guard let self, turn == current, !Task.isCancelled, heard.count == carried.count else { return }
+            composer = .typing
+            self.ear = nil
         }
     }
 

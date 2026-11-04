@@ -97,6 +97,12 @@ struct QuestionsPage: View {
         .background(RColor.backgroundCanvas)
         // a send that wasn't kept: the error haptic and the offline line read out, once each
         .rErrorHaptic(isFailing: model.offline)
+        .sensoryFeedback(RHaptic.listenStart, trigger: model.composer) { old, new in
+            old != .listening && new == .listening
+        }
+        .sensoryFeedback(RHaptic.listenStop, trigger: model.composer) { old, new in
+            old == .listening && new == .thinking
+        }
         .rErrorAnnouncement(model.offline ? QuestionsModel.offlineLine : nil, attempt: model.failures)
         // a new question replaced the last: VoiceOver hears it (not on open; the screen reads itself)
         .onChange(of: model.question?.key) {
