@@ -29,6 +29,9 @@
     "/v2/guesses",
     "/v2/guesses/:id",
     "/v2/guesses/:id/why",
+    "/v2/imports",
+    "/v2/imports/:id",
+    "/v2/imports/:id/complete",
     "/v2/invites/check",
     "/v2/invites/mine",
     "/v2/invites/redeem",
@@ -44,6 +47,7 @@
     "/v2/sources/:id/connected",
     "/v2/waitlist",
     "/v2/you/portrait",
+    "/v2/you/search",
     "/v2/you/sources/:kind/:id"
   ],
   "screens": [
