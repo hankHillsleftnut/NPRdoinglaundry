@@ -65,7 +65,7 @@ struct SourcesEndpointTests {
     }
 
     @Test("the three knows-you fixtures decode, and the meter fills 1, 3, 5 plus one for a connected source")
-    func theMeterIsPinned() throws {
+    @MainActor func theMeterIsPinned() throws {
         let little = try read(Backend.Sources.KnowsYouRead.self, "01", "knows-you.little")
         let better = try read(Backend.Sources.KnowsYouRead.self, "01", "knows-you.better")
         let well = try read(Backend.Sources.KnowsYouRead.self, "01", "knows-you.well")
