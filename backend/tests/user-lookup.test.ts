@@ -56,7 +56,7 @@ test('before migration 005, the lookup falls back to the old columns instead of 
   } finally {
     console.warn = warn;
   }
-  assert.equal(reads.length, 3, 'with access, then without it, then the old columns');
+  assert.equal(reads.length, 4, 'with Google identity, then access, then without it, then the old columns');
 });
 
 test('after migration 007, the lookup reads the access state', async () => {

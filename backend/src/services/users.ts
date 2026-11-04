@@ -4,7 +4,7 @@ import type { AuthUser } from '../types/index.js';
 const UNIQUE_VIOLATION = '23505';
 const USER_COLUMNS = 'id, apple_user_id, email';
 
-type UserRow = { id: string; apple_user_id: string; email: string | null };
+type UserRow = { id: string; apple_user_id: string | null; email: string | null };
 type DbError = { code?: string; message: string } | null;
 
 /** The subset of the Supabase client getOrCreateUserWith uses. */
@@ -38,7 +38,7 @@ async function withEmail(db: UsersClient, table: string, row: UserRow, email?: s
   if (email && email !== row.email) {
     await db.from(table).update({ email }).eq('id', row.id);
   }
-  return { id: row.id, appleUserId: row.apple_user_id, email: email ?? row.email ?? undefined };
+  return { id: row.id, appleUserId: row.apple_user_id ?? undefined, email: email ?? row.email ?? undefined };
 }
 
 /**
@@ -62,7 +62,7 @@ export async function getOrCreateUserWith(
     .insert({ apple_user_id: appleUserId, email })
     .select(USER_COLUMNS)
     .single();
-  if (created) return { id: created.id, appleUserId: created.apple_user_id, email: created.email ?? undefined };
+  if (created) return { id: created.id, appleUserId: created.apple_user_id ?? undefined, email: created.email ?? undefined };
 
   if (error?.code === UNIQUE_VIOLATION) {
     const winner = await findByApple(db, table, appleUserId);
@@ -96,6 +96,31 @@ export async function findOrCreateAppleAccount(
 
   if (error?.code === UNIQUE_VIOLATION) {
     const winner = await findByApple(db, table, appleUserId);
+    if (winner) return { userId: winner.id, isNew: false };
+  }
+  throw new Error('Failed to create user');
+}
+
+/** Google identity only: email is profile data, never an account lookup key. */
+export async function findOrCreateGoogleAccount(
+  db: UsersClient,
+  table: string,
+  googleUserId: string,
+  profile: { email?: string; firstName?: string },
+): Promise<{ userId: string; isNew: boolean }> {
+  const find = async () => {
+    const { data, error } = await db.from(table).select(USER_COLUMNS).eq('google_user_id', googleUserId).maybeSingle();
+    if (error) throw new Error('Failed to look up user');
+    return data;
+  };
+  const existing = await find();
+  if (existing) return { userId: existing.id, isNew: false };
+  const { data: created, error } = await db.from(table)
+    .insert({ google_user_id: googleUserId, apple_user_id: null, email: profile.email ?? null, first_name: profile.firstName ?? null })
+    .select(USER_COLUMNS).single();
+  if (created) return { userId: created.id, isNew: true };
+  if (error?.code === UNIQUE_VIOLATION) {
+    const winner = await find();
     if (winner) return { userId: winner.id, isNew: false };
   }
   throw new Error('Failed to create user');

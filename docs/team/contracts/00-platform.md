@@ -56,6 +56,9 @@ Failure:
 ```json
 { "idToken": "<JWT>", "rawNonce": "<base64url>" }
 ```
+Errors: `invalid_credentials` (401) for rejected tokens, missing/mismatched or reused nonces, or an empty `GOOGLE_SIGNIN_CLIENT_IDS` audience list. Unreachable verification keys are a server error, never a 401. `rawNonce` is 16–128 characters; the token must contain its SHA-256 hex hash.
+
+Google accounts are found by Google subject only. A verified email matching an Apple account creates a separate account; sign-in never automatically links accounts by email.
 
 Both return:
 ```json

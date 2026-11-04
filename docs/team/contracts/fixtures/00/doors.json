@@ -4,6 +4,7 @@
     { "method": "GET", "path": "/v2/account" },
     { "method": "DELETE", "path": "/v2/account" },
     { "method": "POST", "path": "/v2/auth/apple" },
+    { "method": "POST", "path": "/v2/auth/google" },
     { "method": "POST", "path": "/v2/auth/refresh" },
     { "method": "POST", "path": "/v2/auth/signout" },
     { "method": "GET", "path": "/v2/briefs" },
