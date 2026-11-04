@@ -16,6 +16,18 @@
     "loading": "PC.why: the wait has no state yet; unreachable (not built)",
     "offline": "PC.why: offline has no state yet; unreachable (not built)"
   },
+  "GL-1": {
+    "loading": "GL.mount: legacy full-goals prototype is debug-only; the R1 tab uses GoalsReadPage's loading canvas",
+    "empty": "GL.mount: legacy full-goals prototype is deferred by the v1 recut; the R1 tab uses GoalsReadPage's empty line",
+    "offline": "GL.mount: legacy full-goals prototype is deferred by the v1 recut; the R1 tab uses GoalsReadPage's offline state",
+    "error": "GL.mount: legacy full-goals prototype is deferred by the v1 recut; the R1 tab uses GoalsReadPage's failure and retry"
+  },
+  "GL-2": {
+    "loading": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab",
+    "empty": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab",
+    "offline": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab",
+    "error": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab"
+  },
   "PI0": {
     "empty": "design: a splash has nothing to be empty of"
   },

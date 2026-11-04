@@ -4,6 +4,26 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct EndpointTests {
+    @Test func goalsReadIsAnAuthenticatedGetWithNoBodyOrQuery() {
+        let endpoint = Backend.Endpoints.GoalsRead()
+        #expect(endpoint.method == .get)
+        #expect(endpoint.path == .goalsRead)
+        #expect(endpoint.path.rawValue == "/v2/goals/read")
+        #expect(endpoint.requiresAuth)
+        #expect(endpoint.body == nil)
+        #expect(endpoint.query.isEmpty && endpoint.pathParameters.isEmpty)
+        #expect(endpoint.idempotencyKey == nil)
+    }
+
+    @Test func goalsReadRequestCarriesTheBearerHeader() async throws {
+        let client = FixtureServer().client()
+        let request = try await client.request(for: Backend.Endpoints.GoalsRead(), token: "goals-test-access")
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.path == "/v2/goals/read")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer goals-test-access")
+        #expect(request.httpBody == nil && request.url?.query == nil)
+    }
+
     @Test("You's seven paths are diagnostic templates, never filled URLs")
     func youTemplates() {
         let paths: [Backend.PathTemplate] = [

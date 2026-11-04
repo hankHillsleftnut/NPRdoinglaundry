@@ -87,6 +87,7 @@ export async function startHarness(opts: {
   you?: AppDeps['you'];
   conversation?: AppDeps['conversation'];
   sources?: AppDeps['sources'];
+  oauthStates?: AppDeps['oauthStates'];
   goals?: AppDeps['goals'];
   shares?: AppDeps['shares'];
   devices?: AppDeps['devices'];
@@ -152,6 +153,7 @@ export async function startHarness(opts: {
     onboarding: opts.onboarding ?? notConfigured<NonNullable<AppDeps['onboarding']>>('onboarding'),
     imports: opts.imports ?? notConfigured<NonNullable<AppDeps['imports']>>('imports'),
     sources: opts.sources ?? notConfigured<NonNullable<AppDeps['sources']>>('sources'),
+    oauthStates: opts.oauthStates ?? notConfigured<NonNullable<AppDeps['oauthStates']>>('oauthStates'),
     devices: opts.devices ?? notConfigured<NonNullable<AppDeps['devices']>>('devices'),
     corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
     you: opts.you ?? notConfigured<NonNullable<AppDeps['you']>>('you'),

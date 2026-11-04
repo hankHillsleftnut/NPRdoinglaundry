@@ -252,9 +252,7 @@ export function createApp(deps: AppDeps): express.Express {
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
   }));
-<<<<<<< HEAD
   const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
-=======
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
     setImmediate(() => {
       void handOffToAgent(
@@ -263,7 +261,6 @@ export function createApp(deps: AppDeps): express.Express {
       );
     });
   });
->>>>>>> origin/main
   app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {

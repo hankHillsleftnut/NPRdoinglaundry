@@ -46,6 +46,7 @@ extension Backend {
         case youSearch = "/v2/you/search"
         case youSourceByKindByID = "/v2/you/sources/:kind/:id"
         case sources = "/v2/sources"
+        case goalsRead = "/v2/goals/read"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out
