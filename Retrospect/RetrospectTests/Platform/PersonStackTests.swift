@@ -17,6 +17,17 @@ private final class NoEpisodes: Flows.PodcastsData {
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct PersonStackTests {
+    @Test func goalsGroupOpensAndClosesWithThePerson() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+        #expect(stack.goalsData === stack.group(Platform.PersonStack.Goals.self).data)
+        #expect(stack.goalsData.state == .loading)
+        await stack.close()
+        await stack.goalsData.load()
+        await stack.goalsData.refresh()
+        #expect(stack.goalsData.state == .loading)
+    }
+
     /// A sender that keeps a send open until the test releases it, and does not give up when its task is cancelled:
     /// the drain stays in flight, so `outbox.stop()` has to wait for it the way it waits for a slow server.
     private final class HeldSender: Store.OutboxSending, @unchecked Sendable {
