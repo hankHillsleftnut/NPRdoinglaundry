@@ -72,6 +72,17 @@ extension Platform.Media {
             }
         }
 
+        /// The episode's file already on the phone, for when its signed link cannot be had (offline, or a saved
+        /// answer whose link ran out). Only a whole kept download counts: the length it was fetched for is on disk
+        /// and the file is not empty. No link is needed to play what is already here.
+        func keptFile(id: String) -> URL? {
+            let file = fileURL(id)
+            guard !erased, keptDuration(id) != nil, FileManager.default.fileExists(atPath: file.path), Self.isUsable(file) else {
+                return nil
+            }
+            return file
+        }
+
         /// A signed audio link and the length of what it plays.
         private struct Link {
             let url: URL
