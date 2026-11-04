@@ -49,6 +49,8 @@ struct NewAppRoot: View {
         /// before the first run (made member mid-flow) shows. Only while the read is in flight: a read that finished
         /// with nothing (unreadable flags) sends a member to the journal, never a blank screen with nothing to press.
         var flagsPending = false
+        /// The read finished on an open store: a nil is then a known answer (unreadable), never a reason to wait.
+        var flagsRead = false
     }
 
     /// Which page a session lands on. `pendingCode` is nil until the Keychain has been asked (a signed-out
@@ -58,14 +60,15 @@ struct NewAppRoot: View {
     /// wins over all of it: an old build can't do anything useful in any of those pages.
     static func screen(
         for state: Session.State?, pendingCode: Bool?, gateHeld: Bool, storeOpenFailed: Bool, youreInSeen: Bool? = true,
-        firstRun: Store.PersonFlags.FirstRun? = nil, flagsPending: Bool = false, updateRequired: Bool = false
+        firstRun: Store.PersonFlags.FirstRun? = nil, flagsPending: Bool = false, flagsRead: Bool = false,
+        updateRequired: Bool = false
     ) -> Screen {
         if updateRequired {
             return .updateRequired
         }
         return sessionScreen(
             for: state, pendingCode: pendingCode, gateHeld: gateHeld, storeOpenFailed: storeOpenFailed,
-            flags: Flags(youreInSeen: youreInSeen, firstRun: firstRun, flagsPending: flagsPending)
+            flags: Flags(youreInSeen: youreInSeen, firstRun: firstRun, flagsPending: flagsPending, flagsRead: flagsRead)
         )
     }
 
@@ -91,7 +94,8 @@ struct NewAppRoot: View {
         screen(
             for: platform.sessionState, pendingCode: platform.pendingInvite.hasCode,
             gateHeld: gateHeld, storeOpenFailed: platform.storeOpenFailed, youreInSeen: youreInSeen, firstRun: firstRun,
-            flagsPending: platform.personFlags != nil && !flagsRead, updateRequired: platform.updateRequired
+            flagsPending: platform.personFlags != nil && !flagsRead, flagsRead: platform.personFlags != nil && flagsRead,
+            updateRequired: platform.updateRequired
         )
     }
 
@@ -111,7 +115,8 @@ struct NewAppRoot: View {
             return early
         }
         let route = FirstRunRoute.route(
-            session: state, hasPendingCode: pendingCode ?? false, youreInSeen: !gateHeld && flags.youreInSeen == true, firstRun: flags.firstRun
+            session: state, hasPendingCode: pendingCode ?? false, youreInSeen: !gateHeld && flags.youreInSeen == true,
+            firstRun: resolvedFirstRun(state, flags: flags)
         )
         return mounted(route, state: state, storeOpenFailed: storeOpenFailed)
     }
@@ -145,10 +150,17 @@ struct NewAppRoot: View {
         if storeOpenFailed {
             return .storeFailed
         }
-        if flags.youreInSeen == nil {
+        if flags.youreInSeen == nil, !flags.flagsRead {
             return .blank
         }
-        return flags.youreInSeen == true && flags.firstRun == nil ? .blank : nil
+        return flags.youreInSeen == true && flags.firstRun == nil && !flags.flagsRead ? .blank : nil
+    }
+
+    /// An approved person who was seen, whose first-run flags read finished with nothing: the questions resume on the kept
+    /// answers (a person who had finished has every answer kept, so the page hands on at once).
+    private static func resolvedFirstRun(_ state: Session.State, flags: Flags) -> Store.PersonFlags.FirstRun? {
+        guard flags.firstRun == nil, flags.flagsRead, flags.youreInSeen == true, case .signedIn(_, .approved) = state else { return flags.firstRun }
+        return Store.PersonFlags.FirstRun(started: true, done: false)
     }
 
     /// A member whose first-run flags are still being read waits on the canvas: one made member mid-flow must not see the
@@ -223,8 +235,13 @@ struct NewAppRoot: View {
             // flags are read and set together (never a moment with one known and the other not). A read for a store
             // that has since changed hands is dropped (this task was cancelled), so an older read never overwrites a newer one.
             (youreInSeen, firstRun, flagsRead) = (nil, nil, false)
-            let seen = await platform.youreInSeen()
-            let flags = await platform.personFlags?.firstRun()
+            var (seen, flags) = await readFlags()
+            if identity != nil, seen == nil || flags == nil {
+                // one automatic re-read before a nil is routed on (cancelled with the task)
+                try? await ContinuousClock().sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                (seen, flags) = await readFlags()
+            }
             guard !Task.isCancelled else { return }
             (youreInSeen, firstRun, flagsRead) = (seen, flags, Self.readCounts(forStore: identity))
         }
@@ -237,6 +254,12 @@ struct NewAppRoot: View {
         }
         .onChange(of: platform.invites.ticket) { Task { await platform.pendingInvite.refresh() } }
         .onChange(of: platform.invites.previewFace) { Task { await platform.pendingInvite.refresh() } }
+    }
+
+    private func readFlags() async -> (Bool?, Store.PersonFlags.FirstRun?) {
+        let seen = await platform.youreInSeen()
+        let flags = await platform.personFlags?.firstRun()
+        return (seen, flags)
     }
 
     /// A finished read counts only for an open store: with none there is nothing to read, so the store opening later starts pending.
@@ -291,7 +314,7 @@ struct NewAppRoot: View {
         Task {
             switch await Self.begin(on: flags, isCurrent: { platform.personFlags === flags }) {
             case .failed:
-                platform.retryOpeningStore() // no store open: ask for it again, so 'begin' has a way forward
+                platform.reopenStore() // no store open, or one that can't be read: ask for it again, so 'begin' has a way forward
             case let .landed(read):
                 firstRun = read
                 youreInSeen = true
@@ -311,7 +334,7 @@ struct NewAppRoot: View {
         let started = firstRun?.started
         Task {
             let written = await Self.finishFirstRun(
-                on: flags, started: started, isCurrent: { platform.personFlags === flags }, retry: { platform.retryOpeningStore() }
+                on: flags, started: started, isCurrent: { platform.personFlags === flags }, retry: { platform.reopenStore() }
             )
             if case let .landed(read) = written {
                 firstRun = read

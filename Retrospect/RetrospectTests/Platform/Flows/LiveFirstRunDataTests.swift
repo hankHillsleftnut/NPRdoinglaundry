@@ -58,11 +58,11 @@ struct LiveFirstRunDataTests {
 
     // MARK: The questions
 
-    @Test("the live seam asks the 8 questions the door accepts, in the core order, and never struggle")
+    @Test("the live seam asks the 9 questions the door accepts, in the core order, struggle fifth")
     func asksOnlyAcceptedKeys() async {
         await data.open()
         #expect(data.isLoaded)
-        #expect(data.questions.map(\.key) == [.namePlace, .yearFromNow, .careMost, .onYourMind, .workingOn, .keepMeaning, .highLow, .people])
+        #expect(data.questions.map(\.key) == [.namePlace, .yearFromNow, .careMost, .onYourMind, .struggle, .workingOn, .keepMeaning, .highLow, .people])
         #expect(data.answeredKeys.isEmpty)
         #expect(data.listening(for: .namePlace) == nil, "typed only until a recogniser lands")
     }
@@ -89,6 +89,29 @@ struct LiveFirstRunDataTests {
         #expect(try answerRows().map(\.text) == ["sam, in london."])
     }
 
+    @Test("a struggle answer is kept and queued as the contract's answer body with questionKey struggle")
+    func struggleIsSaved() async throws {
+        await data.open()
+
+        let outcome = await data.answer(.struggle, text: "sleep.", given: .typed)
+
+        #expect(outcome == .saved)
+        #expect(data.answeredKeys.contains(.struggle))
+        let row = try #require(try rows().first)
+        let body = try Backend.Coding.decoder.decode(Backend.Endpoints.OnboardingAnswer.Body.self, from: row.payload)
+        #expect(body.questionKey == .struggle)
+        #expect(body.given == .typed)
+        // the queued bytes are the contract fixture's with the key (and the person's own values) swapped
+        var expected = try #require(try JSONSerialization.jsonObject(with: Fixtures.data("01", "answer.create.request")) as? [String: Any])
+        expected["questionKey"] = "struggle"
+        expected["text"] = "sleep."
+        expected["given"] = "typed"
+        expected["clientEntryId"] = row.id
+        expected["createdAt"] = try #require(try JSONSerialization.jsonObject(with: row.payload) as? [String: Any])["createdAt"]
+        let sent = try #require(try JSONSerialization.jsonObject(with: row.payload) as? NSDictionary)
+        #expect(sent == (expected as NSDictionary))
+    }
+
     @Test("spoken answers are sent as voice")
     func voiceIsVoice() async throws {
         await data.open()
@@ -102,7 +125,7 @@ struct LiveFirstRunDataTests {
         await data.open()
         let long = String(repeating: "a", count: LiveFirstRunData.longestAnswer + 1)
 
-        #expect(await data.answer(.struggle, text: "sleep.", given: .typed) == .failedKept(.invalid))
+        #expect(await data.answer(.unknown, text: "sleep.", given: .typed) == .failedKept(.invalid))
         #expect(await data.answer(.namePlace, text: "   ", given: .typed) == .failedKept(.invalid))
         #expect(await data.answer(.namePlace, text: long, given: .typed) == .failedKept(.invalid))
         // the door's other refusals (profile.ts): a skip with words (and a skip at all: never sent), a NUL
@@ -332,7 +355,9 @@ struct LiveFirstRunDataTests {
     }
 
     private func settle(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0 ..< 500 where !condition() {
+        // a bounded deadline, not a count of sleeps: a slow hosted runner stretches each sleep
+        let deadline = ContinuousClock.now + .seconds(40)
+        while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(condition(), "did not settle")
@@ -350,7 +375,9 @@ struct LiveFirstRunEnvironmentTests {
     }
 
     private func settle(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0 ..< 500 where !condition() {
+        // a bounded deadline, not a count of sleeps: a slow hosted runner stretches each sleep
+        let deadline = ContinuousClock.now + .seconds(40)
+        while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(condition(), "the stack did not settle")

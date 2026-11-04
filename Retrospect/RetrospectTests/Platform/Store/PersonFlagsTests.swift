@@ -223,4 +223,19 @@ struct PersonFlagsEnvironmentTests {
         #expect(await environment.markYoureInSeen() == false)
         #expect(try await count(database) == 0)
     }
+
+    @Test("teaseHeard: raw value, round trip, unknown when closed, and gone with the store on erase")
+    func teaseHeardFlag() async throws {
+        #expect(Store.PersonFlags.Key.teaseHeard.rawValue == "tease_heard")
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let flags = Store.PersonFlags(database: database)
+        #expect(await flags.teaseHeard() == false)
+        #expect(await flags.markTeaseHeard())
+        #expect(await flags.teaseHeard() == true)
+        try database.erase()
+        #expect(await flags.teaseHeard() == false)
+        await flags.close()
+        #expect(await flags.teaseHeard() == nil)
+        #expect(await flags.markTeaseHeard() == false)
+    }
 }

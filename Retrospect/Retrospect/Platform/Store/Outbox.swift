@@ -299,7 +299,7 @@ extension Store {
         private func settle(_ error: any Error, item: OutboxRow, tally: inout Tally) -> Outcome {
             let failure = (error as? Backend.Failure) ?? Backend.Failure(.transport)
             let code = failure.kind.storedCode
-            let outcome = Self.outcome(of: failure)
+            let outcome = Self.outcome(of: failure, operation: item.operation)
             switch outcome {
             case .pause, .wait:
                 // a wait holds only this item until the server's time (a day's spend); the retry timer wakes it

@@ -29,19 +29,14 @@ struct QuestionsModelTests {
         #expect(data.flatMap { try? JSONDecoder().decode([Key].self, from: $0) } == [.struggle])
     }
 
-    @Test("every core key is one the answers door knows (struggle is pending the attach phase)")
+    @Test("every core key is one the answers door knows")
     func coreKeysAreSendable() {
-        // fails loudly once the endpoint learns `struggle` (then drop the known issue), and
-        // records the gap until then: a live seam must not ask a key the door refuses
-        for question in Flows.FirstRunQuestion.core where question.key != .struggle {
+        // a live seam must not ask a key the door refuses (struggle joined the door in FR.b2.struggle)
+        for question in Flows.FirstRunQuestion.core {
             #expect(
                 Backend.Endpoints.OnboardingAnswer.QuestionKey(rawValue: question.key.rawValue) != nil,
                 "\(question.key.rawValue)"
             )
-        }
-        // only struggle is expected to fail, until the attach phase adds it to the door
-        withKnownIssue("struggle is pending the attach phase") {
-            #expect(Backend.Endpoints.OnboardingAnswer.QuestionKey(rawValue: Flows.QuestionKey.struggle.rawValue) != nil)
         }
     }
 
@@ -166,6 +161,35 @@ struct QuestionsModelTests {
         await model.send(model.draft)
         #expect(!model.offline)
         #expect(model.question?.key == .yearFromNow)
+    }
+
+    @Test("a refused answer opens its question with the words in the composer and the refused line; a send clears it and moves on")
+    func refusedAnswerOpensOnItsQuestion() async {
+        let data = ScriptedFirstRun()
+        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .yearFromNow: "a year"], refused: [.careMost: "words"])
+        #expect(model.question?.key == .careMost)
+        #expect(model.draft == "words")
+        #expect(model.offline)
+        #expect(model.failureLine == QuestionsModel.refusedLine)
+
+        await model.send(model.draft)
+
+        #expect(!model.offline)
+        #expect(model.failureLine == QuestionsModel.offlineLine)
+        #expect(model.question?.key == .onYourMind)
+    }
+
+    @Test("two refused answers each keep their own words: the second comes up with them after the first is sent")
+    func twoRefusedAnswersKeepTheirWords() async {
+        let data = ScriptedFirstRun()
+        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .yearFromNow: "a year"], refused: [.careMost: "first words", .onYourMind: "second words"])
+        #expect(model.question?.key == .careMost)
+        #expect(model.draft == "first words")
+
+        await model.send(model.draft)
+
+        #expect(model.question?.key == .onYourMind)
+        #expect(model.draft == "second words")
     }
 
     @Test("the offline sample keeps the words and never advances")

@@ -24,6 +24,7 @@ function memoryYou(contentType = 'calendar'): YouStore {
       if ((kind === 'entry' && id === ENTRY) || (kind === 'saved' && id === SAVED)) return { id, user_id: USER, content_type: contentType };
       return null;
     },
+    async contentTypes() { return new Map(); },
   };
 }
 async function withDoor(fn: (h: Harness, auth: Record<string, string>) => Promise<void>, contentType = 'calendar') {

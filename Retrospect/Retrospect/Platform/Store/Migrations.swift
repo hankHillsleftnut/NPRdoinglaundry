@@ -11,6 +11,7 @@ extension Store {
             migrator.registerMigration("v3", migrate: v3)
             migrator.registerMigration("v4", migrate: v4)
             migrator.registerMigration("v5", migrate: v5)
+            migrator.registerMigration("v6", migrate: v6)
             return migrator
         }
 
@@ -95,6 +96,19 @@ extension Store {
                 table.primaryKey("key", .text)
                 table.column("text", .text).notNull()
                 table.column("created_at", .text).notNull()
+            }
+        }
+
+        /// JR.brief-shape.a: brief shapes on this phone, erased with the person's data.
+        private static func v6(_ db: GRDB.Database) throws {
+            try db.create(table: "brief_shapes") { table in
+                table.primaryKey("brief_id", .text)
+                table.column("first_seen_at", .text).notNull()
+                table.column("looks", .integer).notNull()
+                table.column("started_at", .text)
+                table.column("position_seconds", .double).notNull()
+                table.column("duration_seconds", .double)
+                table.column("done_at", .text)
             }
         }
     }

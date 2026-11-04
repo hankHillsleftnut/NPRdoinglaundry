@@ -243,7 +243,7 @@ The extension can't use the app's 15-minute access token: when a push arrives, t
 - **On the phone:** it lives in the shared keychain access group with `AfterFirstUnlockThisDeviceOnly` (PL7.12).
 - **The refresh token never leaves the app.**
 
-Device registration (`POST /v2/devices`, BE2.6) and the push sender (BE2.7) belong to first run (contract 01). This contract adds only what's sent and when.
+Device registration (`POST /v2/devices`, BE2.6) and the push sender (BE2.7) belong to first run (contract 01). The table is `devices` (migration 030). This contract adds only what's sent and when.
 
 ## 6. The lock screen (EX-2): Now Playing, phone only
 
