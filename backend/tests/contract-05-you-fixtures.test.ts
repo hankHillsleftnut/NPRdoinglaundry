@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
 import { PortraitResponse } from '../src/you/portrait-map.js';
+import { UnderstandingResponse } from '../src/you/understanding-map.js';
 import { SourceResponse } from '../src/you/source-map.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '05');
@@ -25,12 +26,14 @@ const responses: Record<string, z.ZodTypeAny> = {
   // The target shape after BE5.2a (people and changed filled); `evidence` absent decodes as [].
   'portrait.json': PortraitResponse,
   'portrait.empty.json': PortraitResponse,
+  'understanding.json': UnderstandingResponse,
+  'understanding.dayone.json': UnderstandingResponse,
   'source.record.json': SourceResponse,
   'source.saved.json': SourceResponse,
 };
 
-test('every portrait and source fixture in fixtures/05 is mapped here', () => {
-  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|source\.)/.test(f)).sort();
+test('every portrait, understanding and source fixture in fixtures/05 is mapped here', () => {
+  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|understanding|source\.)/.test(f)).sort();
   assert.deepEqual(files, Object.keys(responses).sort());
 });
 

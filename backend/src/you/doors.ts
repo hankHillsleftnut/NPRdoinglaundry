@@ -6,10 +6,13 @@ import { BrainSourceResponse, mapSource } from './source-map.js';
 import type { YouStore } from './store.js';
 import { portraitCache as cache } from './portrait-cache.js';
 import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
+import { understandingCache } from './understanding-cache.js';
+import { BrainUnderstanding, mapUnderstanding, type Understanding } from './understanding-map.js';
 
 /**
  * The You doors (contract 05). Today:
  *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
+ *   GET /v2/you/understanding   { understanding }   by area (§7; BE5.understand)
  *   GET /v2/you/sources/:kind/:id   { source }   one owned source (§6; BE5.source)
  * BE5.ask (§6 search) adds its route here.
  *
@@ -34,6 +37,29 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
     if (!deps.store) throw new Error('you.source: store is not configured');
     return deps.store;
   };
+  router.get('/you/understanding', (req, _res, next) => {
+    // The kit validates GET queries; this read also refuses client fields in a JSON body.
+    if (!Empty.safeParse(req.body ?? {}).success) return next(new DoorError('invalid_request'));
+    next();
+  }, door({
+    name: 'you.understanding',
+    bucket: 'read',
+    request: Empty,
+    call: async (ctx): Promise<{ understanding: Understanding; dropped: number }> => {
+      const hit = understandingCache.get(ctx.userId, ctx.now);
+      if (hit) return { understanding: hit, dropped: 0 };
+      const answer = await ctx.agent.get<unknown>(`/understanding/${ctx.userId}`, AGENT);
+      const brain = BrainUnderstanding.safeParse(answer);
+      // No upstream content or validation details in the error reported by the kit.
+      if (!brain.success) throw new Error();
+      const { understanding, counts } = mapUnderstanding(brain.data);
+      understandingCache.set(ctx.userId, understanding, ctx.now);
+      return { understanding, dropped: counts.dropped };
+    },
+    map: (r) => ({ understanding: r.understanding }),
+    logCounts: (r) => (r.dropped > 0 ? { dropped: r.dropped } : {}),
+  }));
+
   router.get('/you/sources/:kind/:id', door({
     name: 'you.source',
     bucket: 'read',
