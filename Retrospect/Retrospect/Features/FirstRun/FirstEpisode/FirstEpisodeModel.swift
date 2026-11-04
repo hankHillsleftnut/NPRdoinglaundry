@@ -72,13 +72,22 @@ final class FirstEpisodeModel {
         case .waiting: isSlow ? .slow : .waiting
         case .ready: .ready
         case .unavailable: .unavailable
+        case .quiet: .slow
         }
+    }
+
+    /// The server's line when the week ended quiet (shown as written, in the slow look's place).
+    var quietLine: String? {
+        if case let .quiet(line) = source.state {
+            return line
+        }
+        return nil
     }
 
     /// The episode's title once there is one.
     var episodeTitle: String? {
         switch source.state {
-        case .waiting: nil
+        case .waiting, .quiet: nil
         case let .ready(_, title, _): title
         case let .unavailable(title): title
         }
@@ -174,7 +183,7 @@ final class FirstEpisodeModel {
             // loaded paused at the start: play waits for the person's tap
             await playback.load(item)
             isPlayerLoaded = true
-        case .unavailable:
+        case .unavailable, .quiet:
             break
         }
     }

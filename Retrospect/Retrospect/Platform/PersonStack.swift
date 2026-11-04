@@ -92,15 +92,21 @@ extension Platform {
             let briefShapes = Store.BriefShapes(database: database)
             let repository = Platform.Repositories.Journal(database: database, client: client)
             let journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability)
-            let firstRun = LiveFirstRunData(outbox: outbox, session: session, userID: userID)
+            let ear = LiveListening(recognizer: Platform.Speech.Recognizer())
+            let firstRun = LiveFirstRunData(outbox: outbox, session: session, userID: userID, listening: ear)
             Task { await firstRun.open() }
             let source = Platform.Media.Source(
                 isOnline: { await reachability.isOnline },
                 refetch: { try await repository.refreshBrief().brief }
             )
+            // the podcasts group is built before the player, so an episode item resolves through its data
+            let podcasts = Podcasts.open(client: client)
+            let podcastsData: any Flows.PodcastsData = podcasts.data
             let playback = Platform.Media.LivePlayback(
                 engine: Platform.Media.AVPlayerEngine(), session: Platform.Media.SystemAudioSession(),
-                resolve: { item, rate in try await Self.audioFile(for: item, rate: rate, repository: repository, source: source) },
+                resolve: { item, rate in
+                    try await Self.audioFile(for: item, rate: rate, repository: repository, source: source, podcasts: podcastsData)
+                },
                 log: log
             )
             Task { await outbox.start() }
@@ -108,7 +114,7 @@ extension Platform {
                 outbox: outbox, personFlags: personFlags, briefShapes: briefShapes, repository: repository, journalData: journalData,
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
-            stack.register(Podcasts.open(client: client))
+            stack.register(podcasts)
             return stack
         }
 
@@ -127,10 +133,15 @@ extension Platform {
         }
 
         /// The file the player plays for a brief: the day's brief as the store has it (or the server's, when the
-        /// store has another), through the media source's download rules. Only briefs play so far.
+        /// store has another), through the media source's download rules. An episode plays through the person's
+        /// podcasts data (its signed link, by id); without `podcasts` only briefs play.
         nonisolated static func audioFile(
-            for item: Flows.PlaybackItem, rate: Double, repository: Platform.Repositories.Journal, source: Platform.Media.Source
+            for item: Flows.PlaybackItem, rate: Double, repository: Platform.Repositories.Journal, source: Platform.Media.Source,
+            podcasts: (any Flows.PodcastsData)? = nil
         ) async throws -> URL {
+            if item.kind == .episode, let podcasts {
+                return try await episodeFile(for: item, rate: rate, podcasts: podcasts, source: source)
+            }
             guard item.kind == .brief else { throw Platform.Media.Source.Failure.unavailable }
             var brief = await repository.cachedBrief()?.brief
             if brief?.id != item.id {
@@ -147,6 +158,27 @@ extension Platform {
             }
             guard let brief, brief.id == item.id else { throw Platform.Media.Source.Failure.unavailable }
             return try await source.playableFile(for: brief, rate: rate)
+        }
+
+        /// An episode's file: its signed link from the podcasts data, kept under the episode's id. No audio is
+        /// unavailable, a network failure is offline, and signed-out ends the load quietly.
+        nonisolated private static func episodeFile(
+            for item: Flows.PlaybackItem, rate: Double, podcasts: any Flows.PodcastsData, source: Platform.Media.Source
+        ) async throws -> URL {
+            let episode: Backend.Podcasts.Episode
+            switch await podcasts.episode(id: item.id) {
+            case let .success(found): episode = found
+            case let .failure(failure):
+                switch failure.kind {
+                case .signedOut: throw CancellationError()
+                case .network: throw Platform.Media.Source.Failure.offline
+                default: throw Platform.Media.Source.Failure.unavailable
+                }
+            }
+            guard let audio = episode.audio else { throw Platform.Media.Source.Failure.unavailable }
+            return try await source.playableFile(id: item.id, audio: audio, durationSeconds: episode.durationSeconds, rate: rate) {
+                if case let .success(again) = await podcasts.episode(id: item.id) { again.audio } else { nil }
+            }
         }
     }
 }

@@ -23,7 +23,7 @@ Failure:
 ```json
 { "success": false, "error": { "code": "rate_limited", "message": "Too many tries. Try again in a minute.", "retryAfterSeconds": 60 } }
 ```
-`message` is plain words, safe to show as is. `retryAfterSeconds` appears only on `rate_limited` and `spend_limited`.
+`message` is plain words, safe to show as is. `retryAfterSeconds` appears only on `rate_limited` and `spend_limited`, and on `upstream_timeout` when a send is still in flight (`POST /v2/conversation`).
 
 **Error codes** (closed list; HTTP status in brackets):
 

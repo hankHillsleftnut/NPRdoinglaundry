@@ -22,14 +22,36 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil) == .questions)
     }
 
-    @Test("after the last question the live host shows privacy, and privacy's advance ends the run")
+    @Test("a first-run person goes privacy, getting ready, tease, paywall; the paywall ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .paywall])
+        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .gettingReady, .tease, .paywall])
         #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .paywall)
+        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .gettingReady)
+        #expect(LiveFirstRunHost.Step.next(after: .gettingReady) == .tease)
+        #expect(LiveFirstRunHost.Step.next(after: .tease) == .paywall)
         #expect(LiveFirstRunHost.Step.next(after: .paywall) == nil)
         #expect(LiveFirstRunHost.next(after: .questions) == .privacy)
+        #expect(LiveFirstRunHost.next(after: .privacy) == .gettingReady)
         #expect(LiveFirstRunHost.next(after: .paywall) == nil)
+    }
+
+    @Test("the paywall's mini-player line: the ready episode's title and length, else plain words with a 10-second progress")
+    func paywallTease() {
+        let ready = LiveFirstRunHost.paywallTease(title: "the week you started", durationSeconds: 200)
+        #expect(ready.title == "the week you started")
+        #expect(abs(ready.progress - 0.05) < 0.0001)
+        let plain = LiveFirstRunHost.paywallTease(title: nil, durationSeconds: nil)
+        #expect(plain.title == "your first episode")
+        #expect(abs(plain.progress - 0.1) < 0.0001)
+    }
+
+    @Test("the tease-heard marker goes on a real store, best effort, and reads back")
+    func teaseHeardMarks() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let flags = Store.PersonFlags(database: database)
+        #expect(await flags.teaseHeard() == false)
+        #expect(await flags.markTeaseHeard())
+        #expect(await flags.teaseHeard() == true)
     }
 
     @Test("the last live answer hands on to privacy before the run can finish")
@@ -59,7 +81,7 @@ struct LiveFirstRunHostTests {
         #expect(done == 0)
         privacy.tapAnywhere()
         privacy.moveOn()
-        #expect(step == .paywall, "privacy hands on to the paywall, which ends the run")
+        #expect(step == .gettingReady, "privacy hands on to getting ready")
         #expect(done == 0)
     }
 
