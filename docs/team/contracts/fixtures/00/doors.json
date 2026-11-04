@@ -33,6 +33,7 @@
     { "method": "POST", "path": "/v2/invites/check" },
     { "method": "GET", "path": "/v2/invites/mine" },
     { "method": "POST", "path": "/v2/invites/redeem" },
+    { "method": "GET", "path": "/v2/knows-you" },
     { "method": "GET", "path": "/v2/meta" },
     { "method": "POST", "path": "/v2/onboarding/answers" },
     { "method": "POST", "path": "/v2/onboarding/complete" },

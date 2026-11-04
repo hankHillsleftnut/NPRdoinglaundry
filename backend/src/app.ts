@@ -254,6 +254,7 @@ export function createApp(deps: AppDeps): express.Express {
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
   }));
+  const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
     setImmediate(() => {
       void handOffToAgent(
@@ -296,7 +297,7 @@ export function createApp(deps: AppDeps): express.Express {
       feedback: deps.episodeFeedback ?? supabaseFeedbackStore(supabaseAdmin as unknown as AccessRpcClient),
     },
     onboarding: {
-      onboarding: deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient),
+      onboarding,
       // The composed profile goes to the brain the way an entry does (above): the
       // agent's /ingest/run, one row, after the response, never writing its status.
       // Started once per person, by complete (BE.ingest-on-complete).
@@ -310,7 +311,7 @@ export function createApp(deps: AppDeps): express.Express {
       }),
     },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
-    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient) },
+    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },

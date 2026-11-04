@@ -244,6 +244,8 @@ At most 5; `reasoning` is renamed `because`; `cost` and `dropped` are never pass
 ```
 `level` is computed by the door from active connections and the person's answered questions (thresholds in one exported constant, §13 Q2: lean `little` below 1 source and 3 answers; `better` from there; `well` at 3+ sources and 7+ answers). The app re-reads it after each connect and each answer.
 
+**As built (BE.knows-you):** `little` means fewer than 1 connected source **and** fewer than 3 answers; `better` starts at 1 source **or** 3 answers; `well` requires 3+ sources **and** 7+ answers. Catalogue sources with `connected` or `syncing` status count as connected; all other statuses are excluded. Answers count the caller's latest stored answer per recognised key, excluding skipped answers and text that is empty after trimming. Accepted retired keys (including `high.low`) count; the onboarding store drops unrecognised keys, so those do not count. The response is exactly `{ level, connectedSources, answers }`, with no model call.
+
 ---
 
 ## 6. Getting ready and the first episode (ON-10, ON-11, ON-13)
@@ -368,7 +370,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 ## 13. Founder decisions this contract needs (work goes ahead on the lean)
 
 1. **The "magic moments" step.** Lean: leave the legacy `interpret` call out of first run. If you want one "moment" line on ON-10 or ON-11, BE2.1 adds the door and the getting-ready card gains one line.
-2. **Knows-you thresholds.** Lean: `little` until 1 source or 3 answers; `better` from there; `well` at 3+ sources and 7+ answers. The words are on the meter; the numbers are yours.
+2. **Knows-you thresholds — decided on the lean (BE.knows-you).** `little` until 1 source or 3 answers; `better` from there; `well` at 3+ sources and 7+ answers. The meter tops out at `better` until sources connect. The words are on the meter; the numbers are yours.
 3. **A quiet first episode.** When there isn't enough to say anything true yet, ON-10 ends in `quiet`. Lean copy: "i don't have enough to make it true yet. keep talking; it all goes in." and ON-11 is skipped (straight to the paywall without the paused player, or to ON-13: lean ON-13, no paywall until there's something to hear).
 4. **The paid gate.** Lean: no door refuses reading; new episodes and briefs stop when the free period ends, with a new `subscription_required` (402) on the later jobs door (kind weekly, later) and brief generation. First run itself is never gated.
 5. **Push timing.** Lean: ask on ON-10 while waiting, with Apple's prompt only after the person taps "tell me"; the ask promises what the founder decided (every note is written for you, never a generic ping). The notes themselves are contract 07's.
