@@ -190,6 +190,11 @@ export function createAgentCaller(deps: AgentCallerDeps = realDeps) {
 
 const callAgent = createAgentCaller();
 
+/** The brain's forget for one entry (BE1.5b): deletes the row and what was learned from it in one transaction. Not retried on 5xx (callAgent never does). */
+export function forgetAgentEntry(userId: string, rawContentId: string): Promise<unknown> {
+  return callAgent<unknown>(`/users/${userId}/entries/${rawContentId}/forget`, { confirm: 'forget' }, 30_000);
+}
+
 export function runAgentIngest(options: {
   userId: string;
   rawContentIds?: string[];

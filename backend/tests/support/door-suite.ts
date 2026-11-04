@@ -31,7 +31,7 @@ export interface DoorSuiteSpec {
   /** Sets up a thing owned by another user and returns the path that names it, or the path and body when the body names it (BE1.7's corrections). */
   otherUsersThing?: (h: Harness, otherUserId: string) => Promise<OtherUsersThing> | OtherUsersThing;
   /** The agent route the door calls, and a reply that makes it succeed. */
-  agent?: { route: string; ok: () => AgentReply };
+  agent?: { route: string; ok: () => AgentReply; /** A door whose agent route never answers 404 for a missing thing (it answers 200): a 404 means the route is missing, reported here instead of `not_found` 404. */ missing404?: { status: number; code: string } };
   /** When the path names a thing owned by one user: the path to the same kind of thing owned by `userId`. */
   pathFor?: (userId: string) => string;
   /** What the happy path's `data` must equal (the contract fixture). */
@@ -169,7 +169,9 @@ export function doorSuite(spec: DoorSuiteSpec): void {
     for (const [label, reply, status, expected] of [
       ['an agent 5xx is a 502', { status: 500, body: { error: 'relation "x" does not exist' } }, 502, 'upstream_unavailable'],
       ['an agent timeout is a 504', 'hang', 504, 'upstream_timeout'],
-      ['an agent 404 is a 404', { status: 404, body: { error: 'not found' } }, 404, 'not_found'],
+      spec.agent.missing404
+        ? ['an agent 404 is the route missing, not a missing thing', { status: 404, body: { error: 'not found' } }, spec.agent.missing404.status, spec.agent.missing404.code] as const
+        : ['an agent 404 is a 404', { status: 404, body: { error: 'not found' } }, 404, 'not_found'] as const,
     ] as const) {
       test(`${name}: ${label}`, () => withHarness(spec, async (h, auth) => {
         h.setAgent({ [route]: () => reply });
