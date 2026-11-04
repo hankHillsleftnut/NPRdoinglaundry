@@ -1,0 +1,13 @@
+{
+  "read": {
+    "asOf": "2026-11-02T12:00:00.000Z",
+    "lines": [
+      {
+        "key": "making-room",
+        "text": "you have been making room for music.",
+        "guess": true,
+        "basedOn": [{ "kind": "entry", "at": "2026-11-02T12:00:00.000Z", "text": "i made time to practise." }]
+      }
+    ]
+  }
+}
