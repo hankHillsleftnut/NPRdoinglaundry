@@ -104,7 +104,7 @@ struct LiveFirstRunHost: View {
                     // there is lost when the sheet rises
                     gettingReady(seam: seam)
                 case .paywall:
-                    LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode?.state), onDone: onDone)
+                    LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
                 }
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -193,8 +193,8 @@ struct LiveFirstRunHost: View {
     }
 
     private func advance() {
-        guard let step else { return }
-        if let next = Self.next(after: step) {
+        guard let current = step else { return }
+        if let next = Self.next(after: current) {
             step = next
         } else {
             onDone()
