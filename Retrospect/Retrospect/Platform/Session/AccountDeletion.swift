@@ -75,6 +75,9 @@ extension Session {
             var isOnline: @Sendable () async -> Bool
             /// The signed-in session's Apple account; nil when not known (then the server's own check decides).
             var signedInAppleUser: @Sendable () async -> String?
+            /// A token good for the DELETE, got BEFORE it is sent (a refresh happens here, under the hold). Throws when the
+            /// session can't produce one: then nothing was sent and nothing may be treated as deleted.
+            var prepare: @Sendable () async throws -> Void
             /// Apple's sheet. Throws `SignInError.cancelled` when the person closes it.
             var freshAppleCode: @Sendable () async throws -> AppleCode
             /// Keeps the flag; false when it couldn't be kept (then nothing is sent).
@@ -114,6 +117,16 @@ extension Session {
             }
             await ports.hold(.confirming)
             do {
+                try await ports.prepare()
+            } catch {
+                // a refresh refused (or no token) before the request exists: the server was never asked, so this is
+                // not "the first request's own lock". Nothing is erased and no flag waits for a launch.
+                ports.log(.refused(.other))
+                await ports.clearPending()
+                await ports.hold(.none)
+                return .failed(.notNow)
+            }
+            do {
                 _ = try await ports.send(apple.code)
                 return await underWay()
             } catch let failure as Backend.Failure {
@@ -127,7 +140,9 @@ extension Session {
         }
 
         /// What a failure after sending means. `session_revoked` is the first request's own lock (QA #187); a plain
-        /// 401 is checked with one refresh. No answer, or a 5xx (which can come after the server locked the account,
+        /// 401 is checked with one refresh. A `session_revoked` here comes from the DELETE's own response, because the
+    /// token was made good before sending (`prepare`); a revocation from some other cause in that instant can't be
+    /// told apart from the deletion's lock, and the session is dead either way, so it reads as under way. No answer, or a 5xx (which can come after the server locked the account,
         /// checker m2 on #188), keeps the flag for the next launch's question.
         private func answered(_ failure: Backend.Failure) async -> DeletionOutcome {
             switch failure.kind {
@@ -274,6 +289,7 @@ extension Platform.AppEnvironment {
         let deletion = Session.AccountDeletion(ports: .init(
             isOnline: { await reachability.isOnline },
             signedInAppleUser: { await session.appleUserID },
+            prepare: { _ = try await session.accessToken() },
             freshAppleCode: { try await apple.freshCode() },
             markPending: { await session.markDeletionPending() },
             clearPending: { await session.clearDeletionPending() },
