@@ -119,8 +119,11 @@ extension Platform.Diagnostics {
         case sourcesByIdConnect = "/v2/sources/:id/connect"
         case sourcesByIdConnected = "/v2/sources/:id/connected"
         case waitlist = "/v2/waitlist"
+        case youClaimsByKindByIdVerdict = "/v2/you/claims/:kind/:id/verdict"
+        case youNodesByKindById = "/v2/you/nodes/:kind/:id"
         case youPortrait = "/v2/you/portrait"
         case youSearch = "/v2/you/search"
         case youSourcesByKindById = "/v2/you/sources/:kind/:id"
+        case youUnderstanding = "/v2/you/understanding"
     }
 }
