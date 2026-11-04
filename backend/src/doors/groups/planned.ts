@@ -17,6 +17,5 @@ export const PLANNED_ROUTES: readonly string[] = [
   '/v2/entitlement',
   '/v2/episodes/:id/claims/:claimId',
   '/v2/goals',
-  '/v2/knows-you',
   '/v2/onboarding/goals',
 ];
