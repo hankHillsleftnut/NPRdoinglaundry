@@ -45,6 +45,7 @@ import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from '
 import type { AccountDeletion } from './account/deletion.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
+import { supabaseImportStore, supabaseSignUpload, type ImportStore, type SignUpload, type ImportDbClient } from './imports/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
@@ -57,6 +58,8 @@ import { supabaseConversationStore, type ConversationDbClient, type Conversation
  */
 export interface AppDeps {
   sources?: SourceStore;
+  imports?: ImportStore;
+  signUpload?: SignUpload;
   agent: AgentDoorClient;
   /** The one per-user limiter every limited route shares; built here unless a test passes its own. */
   limiter?: Limiter;
@@ -282,6 +285,7 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
+    imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },

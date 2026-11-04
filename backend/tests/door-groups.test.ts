@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import express, { Router } from 'express';
 import { listV2Doors } from '../src/doors/doorlist.js';
 import type { DoorFactory } from '../src/doors/door.js';
-import { groups, ROUTER_ROUTES, allRouteTemplates } from '../src/doors/groups/index.js';
+import { groups, ROUTER_ROUTES, allRouteTemplates as allTemplatesIncludingImports } from '../src/doors/groups/index.js';
 import { PLANNED_ROUTES } from '../src/doors/groups/planned.js';
 import type { V2RouterDeps } from '../src/doors/groups/group.js';
 import { createV2Router } from '../src/doors/router.js';
@@ -18,6 +18,10 @@ import { V2_ROUTE_TEMPLATES } from '../src/diagnostics/ids.js';
  */
 
 /** The 44 templates the day before the split (ids.ts @ 94a97e4d) less the three jobs doors CT.03-first moved to a later door (41), pinned so a group can't lose or invent a route. */
+// Keep the existing template count independent of the three additive import doors.
+const allRouteTemplates = () => allTemplatesIncludingImports().filter((route) => !IMPORT_TEMPLATES.includes(route));
+const IMPORT_TEMPLATES = ['/v2/imports', '/v2/imports/:id', '/v2/imports/:id/complete'];
+
 const PINNED_TEMPLATES = [
   '/v2/access',
   '/v2/account',
@@ -92,8 +96,8 @@ test('(a) router.ts imports no mount*Doors: the groups are the only way a door r
 });
 
 test('(b) each group mounts exactly the routes it declares, as /v2 templates with ids.ts param names', () => {
-  assert.equal(groups.length, 11, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation');
-  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you', 'sources', 'conversation'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
+  assert.equal(groups.length, 12, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation, imports');
+  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you', 'sources', 'conversation', 'imports'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
   for (const group of groups) {
     const router = Router();
     group.mount(router, fakeDoor, noDeps);
@@ -122,7 +126,8 @@ test('(c) the union of every group, the router and planned equals the pinned 44 
   const union = allRouteTemplates();
   assert.equal(union.length, 44);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
-  assert.deepEqual([...V2_ROUTE_TEMPLATES], union, 'ids.ts is the union, nothing hand-kept');
+  assert.deepEqual(allTemplatesIncludingImports(), [...PINNED_TEMPLATES, ...IMPORT_TEMPLATES].sort());
+  assert.deepEqual([...V2_ROUTE_TEMPLATES], allTemplatesIncludingImports(), 'ids.ts is the union, nothing hand-kept');
   const everyList = [...ROUTER_ROUTES, ...PLANNED_ROUTES, ...groups.flatMap((g) => [...g.routes])];
   assert.equal(new Set(everyList).size, everyList.length, 'a route belongs to exactly one list');
   for (const group of groups) for (const route of group.routes) assert.ok(!PLANNED_ROUTES.includes(route), `${route} has a door: take it off planned`);
