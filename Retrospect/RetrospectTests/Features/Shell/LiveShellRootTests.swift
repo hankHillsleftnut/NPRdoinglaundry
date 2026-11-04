@@ -2,14 +2,15 @@ import Foundation
 @testable import Retrospect
 import Testing
 
-/// FR.b7b.shell: the tab shell on the release root. The live journal tab, three honest empty tabs, and two
+/// FR.b7b.shell: the tab shell on the release root. Live journal and goals tabs, two empty tabs, and two
 /// new files that stay out of the debug world (no sample, no `#if DEBUG`, none of the route table's names).
 @MainActor
 struct LiveShellRootTests {
-    @Test("the journal tab is the live journal; the other three are empty tabs; all four are available")
+    @Test("journal and goals are live; the other two are empty tabs; all four are available")
     func contentTags() {
         #expect(LiveShellRoot.content(for: .journal) == .journal)
-        for tab in [RTab.podcasts, .goals, .you] {
+        #expect(LiveShellRoot.content(for: .goals) == .goals)
+        for tab in [RTab.podcasts, .you] {
             #expect(LiveShellRoot.content(for: tab) == .empty(tab))
         }
         #expect(LiveShellRoot.available == Set(RTab.allCases))

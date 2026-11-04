@@ -49,6 +49,7 @@ extension Backend {
         case sourceConnect = "/v2/sources/:id/connect"
         /// Contract 01 §5: how well Retro knows the person.
         case knowsYou = "/v2/knows-you"
+        case goalsRead = "/v2/goals/read"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out
