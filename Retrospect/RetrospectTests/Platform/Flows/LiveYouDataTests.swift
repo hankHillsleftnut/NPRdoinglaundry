@@ -370,6 +370,34 @@ extension LiveYouDataTests {
         await b.stack.close()
     }
 
+    @Test func mountedModelsKeepTheNewPersonsAreasAfterALateAnswer() async throws {
+        let held = try HoldingProtocol.session(answering: Fixtures.data("05", "understanding"))
+        let a = try World(user: "fixture-mount-a", session: held.session)
+        let aRoot = LiveYouRoot.makeModel(data: a.stack.youData)
+        let aKnown = WhatIKnowModel(data: a.stack.youData)
+        let loading = Task { await aKnown.load() }
+        try await settle { HoldingProtocol.held(held.id) == 1 }
+        await a.stack.close()
+
+        let b = try World(user: "fixture-mount-b")
+        let bRoot = LiveYouRoot.makeModel(data: b.stack.youData)
+        #expect(aRoot !== bRoot)
+        #expect(!bRoot.showsAsk)
+        try b.serve("understanding.dayone")
+        let bKnown = WhatIKnowModel(data: b.stack.youData)
+        await bKnown.load()
+        let expected = try YouWordsTests.payload(Backend.Endpoints.Understanding.Found.self, "understanding.dayone").understanding
+        #expect(bKnown.state == .content(Flows.YouWords.understanding(expected)))
+        #expect(expected.areas.count == 8)
+
+        HoldingProtocol.release(held.id)
+        await loading.value
+        #expect(aKnown.state == .loading)
+        #expect(bKnown.state == .content(Flows.YouWords.understanding(expected)))
+        #expect(b.stack.youData.understandingState.value?.areas.allSatisfy { $0.answers.isEmpty && $0.quietLine != nil } == true)
+        await b.stack.close()
+    }
+
     @Test func personStackStopsYouBeforeWaitingForTheOutbox() async throws {
         let sender = HeldSender()
         let world = try World(user: "fixture-person", sender: sender)

@@ -34,6 +34,7 @@ final class YouModel {
     private(set) var restState: Flows.YouState<Flows.YouAtRest> = .loading
     private(set) var nodeState: Flows.YouState<Flows.Node> = .loading
     let nodeRefs: [String: Flows.NodeRef]
+    let showsAsk: Bool
     var atRest: Flows.YouAtRest {
         restState.value ?? .init(questionAbout: nil)
     }
@@ -50,9 +51,10 @@ final class YouModel {
     private var submission = 0
     private let data: any YouData
 
-    init(data: any YouData, nodeRefs: [String: Flows.NodeRef] = [:]) {
+    init(data: any YouData, nodeRefs: [String: Flows.NodeRef] = [:], showsAsk: Bool = true) {
         self.data = data
         self.nodeRefs = nodeRefs
+        self.showsAsk = showsAsk
     }
 
     func load() async {

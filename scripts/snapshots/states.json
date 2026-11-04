@@ -142,6 +142,11 @@
         "nothing"
       ]
     },
+    "YO-5": {
+      "error": [
+        "failed"
+      ]
+    },
     "shell": {
       "content": [
         "tabs"
