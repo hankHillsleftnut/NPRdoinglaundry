@@ -1,3 +1,4 @@
+import type { ImportDoorDeps } from '../../imports/doors.js';
 import type { SourceDoorDeps } from '../../sources/doors.js';
 import type { Router } from 'express';
 import type { DoorFactory } from '../door.js';
@@ -18,6 +19,7 @@ import type { YouDoorDeps } from '../../you/doors.js';
  */
 export interface V2RouterDeps {
   sources?: SourceDoorDeps;
+  imports?: ImportDoorDeps;
   diagnostics: DiagnosticsStore;
   invites: InviteDoorDeps;
   briefs: BriefDoorDeps;
