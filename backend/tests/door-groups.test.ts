@@ -124,9 +124,9 @@ test('(b) the whole router is the groups plus its own two doors, in order, and t
   assert.equal((last.handle as { stack?: unknown }).stack, undefined, 'the tail is not a router');
 });
 
-test('(c) the union of every group, the router and planned equals the pinned 45 templates, sorted, no duplicates', () => {
+test('(c) the union of every group, the router and planned equals the pinned 46 templates, sorted, no duplicates', () => {
   const union = allRouteTemplates();
-  assert.equal(union.length, 45);
+  assert.equal(union.length, 46);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
   assert.deepEqual(allTemplatesIncludingImports(), [...PINNED_TEMPLATES, ...IMPORT_TEMPLATES].sort());
   assert.deepEqual([...V2_ROUTE_TEMPLATES], allTemplatesIncludingImports(), 'ids.ts is the union, nothing hand-kept');
@@ -139,7 +139,7 @@ test('route templates equal diagnostics, the contract fixture and the generated 
   const fixture = JSON.parse(readFileSync(join(__dirname, '../../docs/team/contracts/fixtures/00/diagnostics.ids.json'), 'utf8')) as { routes: string[] };
   const swift = readFileSync(join(__dirname, '../../Retrospect/Retrospect/Platform/Diagnostics/DiagnosticsIds.generated.swift'), 'utf8');
   const appRoutes = [...swift.matchAll(/case \w+ = "(\/v2\/[^"\n]+)"/g)].map(match => match[1]!).sort();
-  assert.deepEqual(fixture.routes, allRouteTemplates());
-  assert.deepEqual(appRoutes, allRouteTemplates());
-  assert.deepEqual([...V2_ROUTE_TEMPLATES], allRouteTemplates());
+  assert.deepEqual(fixture.routes, allTemplatesIncludingImports());
+  assert.deepEqual(appRoutes, allTemplatesIncludingImports());
+  assert.deepEqual([...V2_ROUTE_TEMPLATES], allTemplatesIncludingImports());
 });
