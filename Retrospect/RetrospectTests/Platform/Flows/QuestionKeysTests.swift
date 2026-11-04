@@ -5,7 +5,7 @@ import Testing
 /// FR.b1.data (attach-bite1 R2): no first-run answer can ever be refused for its key and lost. The live
 /// seam asks only keys the answers door accepts; the door's enum in the app is kept equal to the backend's
 /// `QUESTION_KEYS` (backend/src/onboarding/profile.ts; the fixture `01/question.keys.json` replaces that
-/// read with BE.struggle). Must-fail: drop the filter in `LiveFirstRunData.asked` and `struggleIsNotAsked`
+/// read with BE.struggle). Must-fail: drop a key from the door enum and `struggleIsAskedFifth`
 /// goes red; add a key to the app's door enum the backend lacks and `theDoorEnumMatchesTheBackend` goes red.
 @Suite(.timeLimit(.minutes(1)))
 struct QuestionKeysTests {
@@ -22,15 +22,18 @@ struct QuestionKeysTests {
         }
     }
 
-    @Test("struggle is in the core list but not asked live until the door accepts it (FR.b2); the 8 others are, in order")
-    func struggleIsNotAsked() {
-        #expect(Flows.FirstRunQuestion.core.contains { $0.key == .struggle })
-        let asked = LiveFirstRunData.asked(Flows.FirstRunQuestion.core).map(\.key)
-        #expect(!asked.contains(.struggle))
-        #expect(asked == Flows.FirstRunQuestion.core.map(\.key).filter { $0 != .struggle })
-        #expect(asked.count == 8)
-        #expect(DoorKey(flow: .struggle) == nil)
+    @Test("the live seam asks the 9 core questions in order; struggle is the 5th and its door key is struggle")
+    @MainActor
+    func struggleIsAskedFifth() {
+        let core = Flows.FirstRunQuestion.core
+        let asked = LiveFirstRunData.asked(core).map(\.key)
+        #expect(asked == core.map(\.key))
+        #expect(asked.count == 9)
+        #expect(asked[4] == .struggle)
+        #expect(DoorKey(flow: .struggle)?.rawValue == "struggle")
+        #expect(DoorKey.notYetAccepted.isEmpty)
         #expect(DoorKey(flow: .unknown) == nil)
+        #expect(SampleFirstRunData(scenario: .questions).questions.map(\.key) == asked, "sample and live ask the same keys")
     }
 
     @Test("the door enum in the app equals the backend's QUESTION_KEYS (profile.ts), so a key can't drift between them")
@@ -54,7 +57,7 @@ struct QuestionKeysTests {
         let names: Set<String> = backendKeys.union(Flows.FirstRunQuestion.core.map(\.key.rawValue))
         let flowKeys: [Flows.QuestionKey] = names.compactMap { Flows.QuestionKey(rawValue: $0) }.filter { $0 != Flows.QuestionKey.unknown }
         let appKeys: Set<String> = Set(flowKeys.compactMap { DoorKey(flow: $0) }.map(\.rawValue))
-        // a key the app defers on purpose (struggle until FR.b2) may already be on the backend: that is not drift
+        // a key the app defers on purpose may already be on the backend: that is not drift (none deferred since FR.b2.struggle)
         let deferred = Set(DoorKey.notYetAccepted.map(\.rawValue))
         #expect(
             appKeys == backendKeys.subtracting(deferred),
