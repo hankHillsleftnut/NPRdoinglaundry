@@ -38,6 +38,7 @@ function store(status: string | null = 'completed'): EntryStore {
     today: async () => { throw new Error('unused'); },
     list: async () => { throw new Error('unused'); },
     tombstone: async () => { throw new Error('unused'); },
+    tombstoned: async () => { throw new Error('unused'); },
   };
 }
 

@@ -15,6 +15,8 @@ import { doorSuite } from './support/door-suite.js';
 import { startHarness, type AgentRoutes, type Harness } from './support/harness.js';
 import { supabaseEntryStore, type EntryStore } from '../src/entries/store.js';
 import { requestHash } from '../src/services/content-insert.js';
+import { portraitCache } from '../src/you/portrait-cache.js';
+import type { Portrait } from '../src/you/portrait-map.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '02');
 const fixture = (name: string) => (JSON.parse(readFileSync(join(FIXTURES, name), 'utf8')) as { data: unknown }).data;
@@ -26,6 +28,8 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 const ENTRY = '00000000-0000-4000-8000-000000000101';
 const CLIENT = '00000000-0000-4000-8000-000000000901';
 const OTHERS_ENTRY = '00000000-0000-4000-8000-000000000102';
+const ENTRY2 = '00000000-0000-4000-8000-000000000104';
+const CLIENT2 = '00000000-0000-4000-8000-000000000904';
 const RECORD = '00000000-0000-4000-8000-000000000103';
 const WORDS = 'dentist at 3 today, dreading it';
 
@@ -121,24 +125,78 @@ test('d) a deleted entry stays deleted: a late replay of the send is not_found a
   await put(ENTRY, USER, 'journal_entry', WORDS, null); // restore a row for the tests below (no key: the tombstone stays)
 });
 
-test('e) nothing half-deleted: brain 500 failedSteps, a hang and alreadyGone', async () => {
-  await db.query(`UPDATE raw_content SET metadata = $2 WHERE id = $1`, [ENTRY, JSON.stringify({ client_entry_id: CLIENT, request_hash: requestHash('journal_entry', WORDS) })]);
-  await withHarness({ [FORGET]: () => ({ status: 500, body: { ...GONE, forgotten: false, failedSteps: ['files'] } }) }, async (h, auth) => {
-    const res = await del(h, auth);
+const FORGET2 = `POST /users/${USER}/entries/${ENTRY2}/forget`;
+const seedPortrait = () => portraitCache.set(USER, {} as Portrait, T0);
+const portraitCached = () => portraitCache.get(USER, T0) !== undefined;
+
+test('e) nothing half-deleted: brain 500 failedSteps, a hang and alreadyGone (a fresh entry and key)', async () => {
+  await put(ENTRY2, USER, 'journal_entry', WORDS, CLIENT2);
+  assert.equal(await tombstones(USER), 1, 'only the first test\'s tombstone before this one');
+  await withHarness({ [FORGET2]: () => ({ status: 500, body: { ...GONE, forgotten: false, failedSteps: ['files'] } }) }, async (h, auth) => {
+    const res = await del(h, auth, ENTRY2);
     assert.equal(res.status, 502);
     assert.equal(code(res.body), 'upstream_unavailable');
-    assert.equal((await h.request('GET', `/v2/entries/${ENTRY}`, undefined, auth)).status, 200, 'the entry is still there');
-    assert.equal(await tombstones(USER), 1, 'and the tombstone exists');
-    h.setAgent({ [FORGET]: brainOk });
-    assert.equal((await del(h, auth)).status, 200, 'the retry finishes');
-    h.setAgent({ [FORGET]: () => 'hang' });
-    const hung = await del(h, auth);
+    assert.equal((await h.request('GET', `/v2/entries/${ENTRY2}`, undefined, auth)).status, 200, 'the entry is still there');
+    assert.equal(await tombstones(USER), 2, 'and this entry\'s own tombstone exists');
+    h.setAgent({ [FORGET2]: brainOk });
+    assert.equal((await del(h, auth, ENTRY2)).status, 200, 'the retry finishes');
+    h.setAgent({ [FORGET2]: () => 'hang' });
+    const hung = await del(h, auth, ENTRY2);
     assert.equal(hung.status, 504);
     assert.equal(code(hung.body), 'upstream_timeout');
-    h.setAgent({ [FORGET]: () => ({ status: 200, body: { ...GONE, forgotten: false, alreadyGone: true } }) });
-    const again = await del(h, auth);
+    h.setAgent({ [FORGET2]: () => ({ status: 200, body: { ...GONE, forgotten: false, alreadyGone: true } }) });
+    const again = await del(h, auth, ENTRY2);
     assert.equal(again.status, 200);
     assert.deepEqual((again.body as { data: unknown }).data, { deleted: true });
+  });
+});
+
+test('e2) a brain 404 is the route missing, not "gone": upstream_unavailable, the row stays', async () => {
+  await put(ENTRY2, USER, 'journal_entry', WORDS, CLIENT2);
+  await withHarness({ [FORGET2]: () => ({ status: 404, body: { error: 'not found' } }) }, async (h, auth) => {
+    const res = await del(h, auth, ENTRY2);
+    assert.equal(res.status, 502);
+    assert.equal(code(res.body), 'upstream_unavailable');
+    assert.equal(await rowCount(ENTRY2), 1);
+  });
+});
+
+test('e3) the portrait cache is dropped on every outcome past the brain call, a timeout and a 500 included', async () => {
+  await put(ENTRY2, USER, 'journal_entry', WORDS, CLIENT2);
+  for (const reply of [() => 'hang' as const, () => ({ status: 500, body: { ...GONE, forgotten: false, failedSteps: ['files'] } }), brainOk]) {
+    seedPortrait();
+    assert.equal(portraitCached(), true);
+    await withHarness({ [FORGET2]: reply }, async (h, auth) => { await del(h, auth, ENTRY2); });
+    assert.equal(portraitCached(), false);
+  }
+});
+
+test('e4) a repeat delete is the same delete: after the row is gone, DELETE again is 200 with no brain call; an id never deleted is still not_found', async () => {
+  const routes: AgentRoutes = { [FORGET2]: async () => { await db.query(`DELETE FROM raw_content WHERE id = $1`, [ENTRY2]); return brainOk(); } };
+  await put(ENTRY2, USER, 'journal_entry', WORDS, CLIENT2);
+  await withHarness(routes, async (h, auth) => {
+    assert.equal((await del(h, auth, ENTRY2)).status, 200);
+    assert.equal(await rowCount(ENTRY2), 0);
+    const calls = forgetCalls(h).length;
+    const repeat = await del(h, auth, ENTRY2);
+    assert.equal(repeat.status, 200, 'the phone never heard the first 200');
+    assert.deepEqual((repeat.body as { data: unknown }).data, fixture('entry.delete.json'));
+    assert.equal(forgetCalls(h).length, calls, 'the row is gone: nothing left for the brain to do');
+    const never = await del(h, auth, '00000000-0000-4000-8000-0000000009ff');
+    assert.equal(never.status, 404);
+    // Another person's deleted id is not theirs to see as deleted.
+    const theirs = await h.request('DELETE', `/v2/entries/${ENTRY2}`, undefined, { Authorization: `Bearer ${h.asUser(OTHER)}` });
+    assert.equal(theirs.status, 404);
+  });
+});
+
+test('e5) an entry with no client key is tombstoned by id too (a repeat delete answers 200)', async () => {
+  const OLD = '00000000-0000-4000-8000-000000000105';
+  await put(OLD, USER, 'journal_entry', 'an old-app entry', null);
+  const routes: AgentRoutes = { [`POST /users/${USER}/entries/${OLD}/forget`]: async () => { await db.query(`DELETE FROM raw_content WHERE id = $1`, [OLD]); return brainOk(); } };
+  await withHarness(routes, async (h, auth) => {
+    assert.equal((await del(h, auth, OLD)).status, 200);
+    assert.equal((await del(h, auth, OLD)).status, 200);
   });
 });
 
@@ -157,7 +215,8 @@ test('h) migration 034: anon and authenticated reach neither the table nor the f
     await db.exec(`SET ROLE ${role}`);
     try {
       await assert.rejects(db.query(`SELECT * FROM entry_tombstones`), /permission denied/);
-      await assert.rejects(db.query(`SELECT entry_tombstone($1, $2, $3, now())`, [USER, ENTRY, CLIENT]), /permission denied/);
+      await assert.rejects(db.query(`SELECT entry_tombstoned($1, $2)`, [USER, ENTRY]), /permission denied/);
+      await assert.rejects(db.query(`SELECT entry_tombstone($1, $2, $3, now())`, [USER, ENTRY, ['journal_entry']]), /permission denied/);
     } finally {
       await db.exec('RESET ROLE');
     }
@@ -165,15 +224,25 @@ test('h) migration 034: anon and authenticated reach neither the table nor the f
   const sig = await db.query<{ args: string }>(`SELECT pg_get_function_identity_arguments(oid) AS args FROM pg_proc WHERE proname = 'entry_create'`);
   assert.equal(sig.rows.length, 1, 'one entry_create, not an overload');
   assert.equal(sig.rows[0]!.args, 'p_user uuid, p_client_entry_id text, p_content_type text, p_content text, p_content_date timestamp with time zone, p_request_hash text, p_app_version text, p_zone text, p_now timestamp with time zone');
-  const old = await db.query(`SELECT 1 FROM entry_tombstones WHERE deleted_at < now() - interval '90 days'`);
-  assert.equal(old.rows.length, 0);
+});
+
+test('i) the 90-day prune is real: only this person\'s tombstones older than 90 days go', async () => {
+  const days = (n: number) => new Date(T0 - n * 86_400_000).toISOString();
+  const ids = { old: '00000000-0000-4000-8000-0000000a0001', recent: '00000000-0000-4000-8000-0000000a0002', theirs: '00000000-0000-4000-8000-0000000a0003' };
+  await db.query(`INSERT INTO entry_tombstones (user_id, entry_id, client_entry_id, deleted_at) VALUES ($1,$2,'k-old',$3), ($1,$4,'k-recent',$5), ($6,$7,'k-theirs',$3)`, [USER, ids.old, days(91), ids.recent, days(89), OTHER, ids.theirs]);
+  await put(ENTRY, USER, 'journal_entry', WORDS, null);
+  await asServiceRole(db, () => db.query(`SELECT entry_tombstone($1, $2, $3, $4)`, [USER, ENTRY, ['journal_entry'], new Date(T0).toISOString()]));
+  const left = async (id: string) => (await db.query(`SELECT 1 FROM entry_tombstones WHERE entry_id = $1`, [id])).rows.length;
+  assert.equal(await left(ids.old), 0, 'older than 90 days: pruned');
+  assert.equal(await left(ids.recent), 1, '89 days: kept');
+  assert.equal(await left(ids.theirs), 1, 'another person\'s old row: untouched');
 });
 
 doorSuite({
   method: 'DELETE', path: `/v2/entries/${ENTRY}`, bucket: 'write',
   invalid: { body: { userId: OTHER } },
   otherUsersThing: async () => `/v2/entries/${OTHERS_ENTRY}`,
-  agent: { route: FORGET, ok: brainOk },
+  agent: { route: FORGET, ok: brainOk, missing404: { status: 502, code: 'upstream_unavailable' } },
   expect: () => fixture('entry.delete.json'),
   stores: () => ({ entries, startIngest: () => undefined }),
   now: T0,
@@ -187,20 +256,27 @@ test('legacy DELETE /content/:id hands the id to the brain\'s forget and never d
   let fail = false;
   const app = express();
   app.use((req, _res, next) => { req.user = { id: USER, appleUserId: 'apple-1' }; next(); });
-  app.delete('/content/:id', deleteContentHandler({ forget: async (u, id) => { calls.push([u, id]); if (fail) throw new Error(WORDS); } }));
+  const order: string[] = [];
+  app.delete('/content/:id', deleteContentHandler({
+    tombstone: async (u, id) => { order.push('tombstone'); calls.push([u, id]); },
+    forget: async (u, id) => { order.push('forget'); calls.push([u, id]); if (fail) throw new Error(WORDS); },
+  }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
   try {
     const ok = await fetch(`${base}/content/${ENTRY}`, { method: 'DELETE' });
     assert.equal(ok.status, 200);
-    assert.deepEqual(calls, [[USER, ENTRY]]);
+    assert.deepEqual(order, ['tombstone', 'forget'], 'the tombstone first, as the door does');
+    assert.deepEqual(calls, [[USER, ENTRY], [USER, ENTRY]]);
     assert.equal((await fetch(`${base}/content/not-an-id`, { method: 'DELETE' })).status, 400);
-    assert.equal(calls.length, 1, 'a bad id never reaches the brain');
+    assert.equal(calls.length, 2, 'a bad id never reaches the brain');
     fail = true;
+    seedPortrait();
     const bad = await fetch(`${base}/content/${ENTRY}`, { method: 'DELETE' });
     assert.equal(bad.status, 500);
     assert.equal((await bad.text()).includes(WORDS), false, 'the brain\'s words never reach the app');
+    assert.equal(portraitCached(), false, 'a failed forget may still have finished: the portrait is dropped');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

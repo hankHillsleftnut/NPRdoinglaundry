@@ -7,6 +7,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export interface DeleteDeps {
   /** The brain's forget for one entry of this person (POST /users/:userId/entries/:id/forget). Throws when the brain did not finish. */
   forget(userId: string, rawContentId: string): Promise<unknown>;
+  /** Writes the delete's tombstone (migration 034) before the forget, so a late replay of a v2 entry's send cannot bring it back. Writes nothing for an id that is not this person's sent entry. */
+  tombstone(userId: string, rawContentId: string): Promise<unknown>;
 }
 
 /**
@@ -29,8 +31,13 @@ export function deleteContentHandler(deps: DeleteDeps): RequestHandler {
       return;
     }
     try {
-      await deps.forget(user.id, id.toLowerCase());
-      forgetPortrait(user.id);
+      try {
+        await deps.tombstone(user.id, id.toLowerCase());
+        await deps.forget(user.id, id.toLowerCase());
+      } finally {
+        // The brain may have finished even when this call failed or timed out: drop the cached portrait either way.
+        forgetPortrait(user.id);
+      }
       res.json({ success: true, message: 'Content deleted' });
     } catch {
       // Never the error text: it can carry the brain's words.

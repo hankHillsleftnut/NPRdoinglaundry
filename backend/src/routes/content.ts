@@ -5,6 +5,7 @@ import { insertRawContent, type InsertClient } from '../services/content-insert.
 import { handOffToAgent } from '../services/agent-handoff.js';
 import { uploadContentHandler } from './content-upload.js';
 import { deleteContentHandler } from './content-delete.js';
+import { SENT_TYPES } from '../entries/doors.js';
 
 export const contentRouter = Router();
 
@@ -237,4 +238,8 @@ contentRouter.post('/:id/reprocess', async (req: Request, res: Response) => {
 // DELETE /content/:id - forget one entry through the brain (routes/content-delete.ts)
 contentRouter.delete('/:id', deleteContentHandler({
   forget: (userId, rawContentId) => forgetAgentEntry(userId, rawContentId),
+  tombstone: async (userId, rawContentId) => {
+    const { error } = await supabaseAdmin.rpc('entry_tombstone', { p_user: userId, p_id: rawContentId, p_types: SENT_TYPES, p_now: new Date().toISOString() });
+    if (error) throw new Error('entry_tombstone failed');
+  },
 }));

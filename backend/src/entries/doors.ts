@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
-import { DoorError } from '../doors/errors.js';
+import { AgentCallError, DoorError } from '../doors/errors.js';
 import { requestHash } from '../services/content-insert.js';
 import { forgetPortrait } from '../you/portrait-cache.js';
 import type { EntryStore, ListCursor, StoredEntry } from './store.js';
@@ -245,21 +245,37 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
     name: 'entries.delete',
     bucket: 'write',
     request: EntryId,
+    // Mine: the row is here, or I deleted it through a door (a repeat of a delete the phone never heard
+    // about is the same delete: 200, not not_found).
     owns: async (ctx, { id }) => {
       const r = await deps.entries.get({ userId: ctx.userId, id, types: SENT_TYPES, zone: ctx.timeZone });
-      return r.outcome === 'ok' && r.entry !== null;
+      if (r.outcome === 'ok' && r.entry !== null) return true;
+      return deps.entries.tombstoned({ userId: ctx.userId, id });
     },
     call: async (ctx, { id }) => {
-      const r = await deps.entries.get({ userId: ctx.userId, id, types: SENT_TYPES, zone: ctx.timeZone });
-      if (r.outcome === 'no_user') throw new DoorError('unauthenticated');
-      if (r.entry === null) throw new DoorError('not_found');
-      await deps.entries.tombstone({ userId: ctx.userId, id, clientEntryId: r.entry.clientEntryId, nowIso: new Date(ctx.now).toISOString() });
-      // 200 whether it forgot or the entry was already gone (deleted between the check and here). A 5xx
-      // (a stored file did not go) is upstream_unavailable; nothing changed in the database, the retry finishes.
-      await ctx.agent.post(`/users/${ctx.userId}/entries/${id}/forget`, { confirm: 'forget' }, { timeoutMs: 30_000, retry: 'none' });
-      // What Retro believes about the person changed: the next portrait read asks the brain again.
-      // (forgetUnderstanding, BE5.understand's cache, has not landed on main: nothing to call yet.)
-      forgetPortrait(ctx.userId);
+      try {
+        const wrote = await deps.entries.tombstone({ userId: ctx.userId, id, types: SENT_TYPES, nowIso: new Date(ctx.now).toISOString() });
+        // No row left: only the row's absence after a tombstone gets here (owns), so an earlier delete finished.
+        if (!wrote) {
+          if (await deps.entries.tombstoned({ userId: ctx.userId, id })) return { deleted: true as const };
+          throw new DoorError('not_found');
+        }
+        // 200 whether it forgot or the entry was already gone (deleted between the check and here). A 5xx
+        // (a stored file did not go) is upstream_unavailable; nothing changed in the database, the retry finishes.
+        try {
+          await ctx.agent.post(`/users/${ctx.userId}/entries/${id}/forget`, { confirm: 'forget' }, { timeoutMs: 30_000, retry: 'none' });
+        } catch (err) {
+          // The forget route answers 200 alreadyGone for a missing id, never 404: a 404 means the route itself is
+          // missing (deployed ahead of the brain, a wrong URL). Nothing was forgotten, so it is not "gone".
+          if (err instanceof AgentCallError && err.failure.kind === 'http' && err.failure.status === 404) throw new DoorError('upstream_unavailable');
+          throw err;
+        }
+      } finally {
+        // What Retro believes about the person may have changed, even on a timeout (the brain keeps going):
+        // the next portrait read asks the brain again.
+        // (forgetUnderstanding, BE5.understand's cache, has not landed on main: nothing to call yet.)
+        forgetPortrait(ctx.userId);
+      }
       return { deleted: true as const };
     },
     map: (r): z.infer<typeof DeleteResponse> => r,

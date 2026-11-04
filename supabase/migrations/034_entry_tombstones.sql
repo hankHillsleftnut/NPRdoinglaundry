@@ -12,8 +12,9 @@
 -- the two errs on "deleted stays deleted". This adds:
 --   entry_tombstones  (user_id, client_entry_id, deleted_at); RLS on, closed to
 --                     anon/authenticated, reached through the functions only
---   entry_tombstone   insert ON CONFLICT DO NOTHING for the person, and prune
---                     that person's tombstones older than 90 days (bounded)
+--   entry_tombstone   records the delete (entry id + the send's key) for the person, and
+--                     prunes that person's tombstones older than 90 days (bounded)
+--   entry_tombstoned  was this id deleted through a door (a repeat DELETE answers 200)
 --   entry_create      022's function, same signature, plus one check before the
 --                     insert: a tombstoned key answers { outcome: 'deleted' }
 -- Account deletion removes tombstones by cascade. Additive.
@@ -22,32 +23,59 @@
 
 CREATE TABLE IF NOT EXISTS entry_tombstones (
     user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    client_entry_id TEXT NOT NULL,
+    entry_id        UUID NOT NULL,
+    client_entry_id TEXT,
     deleted_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (user_id, client_entry_id)
+    PRIMARY KEY (user_id, entry_id)
 );
+-- The key a replay of the send carries (an old-app entry has none).
+CREATE UNIQUE INDEX IF NOT EXISTS entry_tombstones_client_key
+    ON entry_tombstones (user_id, client_entry_id) WHERE client_entry_id IS NOT NULL;
 ALTER TABLE entry_tombstones ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON entry_tombstones FROM PUBLIC, anon, authenticated;
 
--- Records one delete. p_id is the entry's id; the key is what a replay carries.
--- A NULL key (an entry from the old app) has no send to replay: nothing is written.
-CREATE OR REPLACE FUNCTION entry_tombstone(p_user UUID, p_id UUID, p_client_entry_id TEXT, p_now TIMESTAMPTZ)
-RETURNS VOID
+-- Records one delete of the person's own entry of these types, reading the send's key from the row
+-- itself (so the legacy DELETE /content/:id writes the same tombstone as the door). Returns false when
+-- there is no such row (nothing written). Called BEFORE the brain forgets the row.
+-- The id is kept even for an entry with no key, so a repeat DELETE of an id that is already gone can
+-- answer "deleted" again (entry_tombstoned). Rows are pruned after 90 days (this person's, bounded).
+CREATE OR REPLACE FUNCTION entry_tombstone(p_user UUID, p_id UUID, p_types TEXT[], p_now TIMESTAMPTZ)
+RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+    v_key TEXT;
 BEGIN
-    -- Bounded prune: this person's rows past 90 days (a replay that old is not coming).
     DELETE FROM entry_tombstones
      WHERE ctid IN (SELECT ctid FROM entry_tombstones WHERE user_id = p_user AND deleted_at < p_now - interval '90 days' LIMIT 100);
-    IF p_client_entry_id IS NULL THEN
-        RETURN;
+    SELECT metadata->>'client_entry_id' INTO v_key FROM raw_content
+     WHERE id = p_id AND user_id = p_user AND content_type = ANY(p_types);
+    IF NOT FOUND THEN
+        RETURN FALSE;
     END IF;
-    INSERT INTO entry_tombstones (user_id, client_entry_id, deleted_at)
-    VALUES (p_user, p_client_entry_id, p_now)
-    ON CONFLICT (user_id, client_entry_id) DO NOTHING;
+    -- Same lock as entry_create: a replay of this send that is mid-flight commits first, so the
+    -- brain's forget (which runs after this) deletes the row it made; a later replay sees the tombstone.
+    IF v_key IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext(p_user::text), hashtext(v_key));
+    END IF;
+    INSERT INTO entry_tombstones (user_id, entry_id, client_entry_id, deleted_at)
+    VALUES (p_user, p_id, v_key, p_now)
+    ON CONFLICT DO NOTHING;
+    RETURN TRUE;
 END;
+$$;
+
+-- Was this id of this person's deleted through a door? (A repeat DELETE answers 200 for it.)
+CREATE OR REPLACE FUNCTION entry_tombstoned(p_user UUID, p_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (SELECT 1 FROM entry_tombstones WHERE user_id = p_user AND entry_id = p_id);
 $$;
 
 -- 022's entry_create, with the tombstone check:
@@ -70,7 +98,9 @@ BEGIN
         RETURN jsonb_build_object('outcome', 'no_user');
     END IF;
 
-    -- 034: a send the person has since deleted must not come back from an outbox replay.
+    -- 034: a send the person has since deleted must not come back from an outbox replay. The lock orders
+    -- this check and the insert against a concurrent entry_tombstone for the same key.
+    PERFORM pg_advisory_xact_lock(hashtext(p_user::text), hashtext(p_client_entry_id));
     IF EXISTS (SELECT 1 FROM entry_tombstones WHERE user_id = p_user AND client_entry_id = p_client_entry_id) THEN
         RETURN jsonb_build_object('outcome', 'deleted');
     END IF;
@@ -97,7 +127,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION entry_tombstone(UUID, UUID, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION entry_tombstone(UUID, UUID, TEXT[], TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION entry_tombstoned(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION entry_create(UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION entry_tombstone(UUID, UUID, TEXT, TIMESTAMPTZ) TO service_role;
+GRANT EXECUTE ON FUNCTION entry_tombstone(UUID, UUID, TEXT[], TIMESTAMPTZ) TO service_role;
+GRANT EXECUTE ON FUNCTION entry_tombstoned(UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION entry_create(UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ) TO service_role;
