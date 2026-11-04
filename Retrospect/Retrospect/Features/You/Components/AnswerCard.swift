@@ -68,7 +68,7 @@ struct AnswerCard: View {
 /// "sources" and the numbered rows (1G97-0): the label 8 above one grouped panel.
 struct SourceList: View {
     let sources: [Flows.SourceResult]
-    let open: (String) -> Void
+    let open: (Flows.SourceOpen) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space1) {
@@ -77,11 +77,11 @@ struct SourceList: View {
                 ForEach(sources) { source in
                     // Paper draws › on every source; one with no page yet is drawn the same, inert (YO-D7)
                     REvidenceRow(leading: .number(source.id), meta: source.meta, words: source.words) {
-                        if let id = source.sourceID {
+                        if let id = source.open {
                             open(id)
                         }
                     }
-                    .youInert(source.sourceID == nil)
+                    .youInert(source.open == nil)
                 }
             }
         }

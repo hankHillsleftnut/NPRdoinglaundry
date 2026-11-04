@@ -5,6 +5,17 @@ import Foundation
 /// models; contract 00's are mirrors until PL1.1–PL1.7 land the real ones (which then replace
 /// these here, so the same fixtures test them).
 extension ContractFixtureTests {
+    /// Contract 06 subset: the production account model, including additive optional fields.
+    static let accountResponses: [String: (Data) throws -> Void] = [
+        "account": decodesAccount,
+        "account.minimal": decodesAccount,
+        "account.apple": decodesAccount,
+    ]
+
+    private static func decodesAccount(_ bytes: Data) throws {
+        _ = try JSONDecoder.contract.decode(Envelope<Backend.Account>.self, from: bytes)
+    }
+
     struct Envelope<Payload: Decodable>: Decodable {
         let success: Bool
         let data: Payload
