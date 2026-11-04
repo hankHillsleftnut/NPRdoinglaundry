@@ -55,7 +55,7 @@ function sourceDb(db: PGlite): SourceDbClient {
       then(ok, fail) { return execute().then(ok, fail); },
     };
     return query;
-  } }; } };
+  }, upsert() { throw new Error('knows-you never writes'); } }; } };
 }
 
 
