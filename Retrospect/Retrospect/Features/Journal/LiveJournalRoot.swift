@@ -33,7 +33,7 @@ struct LiveJournalRoot: View {
                 JournalPageContainer(today: today, openDrawer: { [account] in account.show() })
             }
         }
-        .environment(\.openAccount, { [account] in account.show() })
+        .environment(\.openAccount) { [account] in account.show() }
         .environment(\.journalData, platform.journalData)
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
