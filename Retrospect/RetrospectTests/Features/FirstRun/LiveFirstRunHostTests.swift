@@ -59,8 +59,8 @@ struct LiveFirstRunHostTests {
         #expect(done == 0)
         privacy.tapAnywhere()
         privacy.moveOn()
-        #expect(step == nil)
-        #expect(done == 1)
+        #expect(step == .paywall, "privacy hands on to the paywall, which ends the run")
+        #expect(done == 0)
     }
 
     @Test("kept answers reopen straight onto privacy; back opens the last question without handing on")
