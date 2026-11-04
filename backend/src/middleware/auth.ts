@@ -34,11 +34,13 @@ const UNDEFINED_COLUMN = '42703';
  * gate lets everyone through as before (everyone was grandfathered as a member).
  */
 const COLUMN_SETS = [
+  'id, apple_user_id, google_user_id, email, token_version, first_name, access',
   'id, apple_user_id, email, token_version, first_name, access',
   'id, apple_user_id, email, token_version, first_name',
   'id, apple_user_id, email',
 ] as const;
 const FALLBACK_WARNINGS = [
+  '[auth] users.google_user_id is missing: the Google identity migration is not applied.',
   '[auth] users.access is missing: migration 007 is not applied. Everyone passes the invite gate.',
   '[auth] users.token_version is missing: migration 005 is not applied. Only old tokens can sign in.',
 ];
@@ -74,11 +76,12 @@ export function userLookupWith(db: UserRowsClient): UserLookup {
     if (error) throw new Error(`user lookup failed (${error.code ?? 'unknown'})`);
     if (!data) return null;
     const row = data as unknown as {
-      id: string; apple_user_id: string; email: string | null; token_version?: number; first_name?: string | null; access?: string;
+      id: string; apple_user_id: string | null; google_user_id?: string | null; email: string | null; token_version?: number; first_name?: string | null; access?: string;
     };
     return {
       id: row.id,
-      appleUserId: row.apple_user_id,
+      appleUserId: row.apple_user_id ?? undefined,
+      ...(typeof row.google_user_id === 'string' ? { googleUserId: row.google_user_id } : {}),
       email: row.email ?? undefined,
       ...(typeof row.token_version === 'number' ? { tokenVersion: row.token_version } : {}),
       ...(typeof row.first_name === 'string' ? { firstName: row.first_name } : {}),

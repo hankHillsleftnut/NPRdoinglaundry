@@ -164,10 +164,10 @@ type DataExport = {
   briefEnabled: boolean;
   deletion: { needsAppleConfirmation: boolean } }
 ```
-- Today `signedInWith` is always `"apple"` and `plan` is always `null`, until the entitlement mirror (BE2.8). The app must not show "become a member" from `plan: null` while no paywall is live. **Prices never come from the server**: the app shows Apple's localized price from StoreKit/RevenueCat for the product (D6).
+- `signedInWith` is `"apple"` for Apple accounts and `"google"` for Google-only accounts. `plan` is always `null`, until the entitlement mirror (BE2.8). The app must not show "become a member" from `plan: null` while no paywall is live. **Prices never come from the server**: the app shows Apple's localized price from StoreKit/RevenueCat for the product (D6).
 - `memberSince` is `users.created_at` as an ISO timestamp with milliseconds, or `null` when absent.
 - `briefEnabled` is the person's `users.daily_brief_enabled` switch.
-- `deletion.needsAppleConfirmation` is true only when Apple revocation is enabled, the server holds no kept Apple token, and the account has no locked deletion. The read-only deletion prepare RPC supplies these facts without selecting ciphertext. The app then asks Apple for a fresh authorization code before deleting (§8, BE6.6a).
+- `deletion.needsAppleConfirmation` is true only for an Apple account when Apple revocation is enabled, the server holds no kept Apple token, and the account has no locked deletion. Google-only accounts never need Apple confirmation. The read-only deletion prepare RPC supplies these facts without selecting ciphertext. The app then asks Apple for a fresh authorization code before deleting (§8, BE6.6a).
 
 ## 7. The subscription: manage and restore
 
