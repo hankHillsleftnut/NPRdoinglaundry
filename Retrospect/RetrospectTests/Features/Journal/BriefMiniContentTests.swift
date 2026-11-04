@@ -9,8 +9,9 @@ struct BriefMiniContentTests {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let page = try String(contentsOf: root.appendingPathComponent("Retrospect/Features/Journal/JournalPage/JournalPage.swift"), encoding: .utf8)
         #expect(page.contains("RMiniPlayer("))
-        let shell = try String(contentsOf: root.appendingPathComponent("Retrospect/Features/Shell/LiveShellRoot.swift"), encoding: .utf8)
-        #expect(shell.contains("miniPlayer: nil"))
+        // the shell's own mini (PC.live.mini) is for episodes: the brief never fills it (the journal page has its own)
+        let brief = Flows.PlaybackItem(id: "brief", kind: .brief, title: "brief", parts: [], durationSeconds: 126)
+        #expect(!LiveShellRoot.showsMiniPlayer(item: brief, state: .playing))
     }
 
     @Test("live playback supplies remaining time, phase and progress; otherwise use the record")
