@@ -448,6 +448,29 @@ struct LivePlaybackTests {
         #expect(engine.playedAt.isEmpty, "the person tapped play on the first item, not this one")
     }
 
+    @Test("a pause while a retry is still loading cancels it: the sound never starts after the person stopped")
+    func aPauseCancelsTheRetry() async {
+        let online = Flag()
+        let gate = LoadGate()
+        let p = player(resolve: { [file] _, _ in
+            guard online.value else { throw Platform.Media.Source.Failure.offline }
+            await gate.wait()
+            return file
+        })
+        await p.load(item())
+        #expect(p.state == .offline)
+        online.value = true
+
+        p.play()
+        await settle { p.state == .buffering }
+        p.pause()
+        gate.open()
+        await settle()
+
+        #expect(engine.playedAt.isEmpty, "the retry finished after the pause and must not start the audio")
+        #expect(p.state != .playing)
+    }
+
     @Test("a reset whose reload is overtaken by another item leaves that item at its own start")
     func aResetOvertakenKeepsTheNewItemsPosition() async {
         let armed = Flag()
