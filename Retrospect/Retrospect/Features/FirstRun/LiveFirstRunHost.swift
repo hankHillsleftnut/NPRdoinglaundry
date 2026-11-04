@@ -77,7 +77,8 @@ struct LiveFirstRunHost: View {
         content
             .task {
                 guard step == nil else { return }
-                step = Step.startStep(teaseHeard: await platform.personFlags?.teaseHeard())
+                let heard = await platform.personFlags?.teaseHeard()
+                step = Step.startStep(teaseHeard: heard)
             }
     }
 
