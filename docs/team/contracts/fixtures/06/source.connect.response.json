@@ -1,0 +1,7 @@
+{
+  "success": true,
+  "data": {
+    "mode": "browser",
+    "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth?client_id=invented-client&response_type=code&state=invented-state&code_challenge=invented-challenge&code_challenge_method=S256"
+  }
+}
