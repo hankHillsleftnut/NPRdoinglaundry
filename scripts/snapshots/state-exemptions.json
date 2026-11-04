@@ -56,6 +56,31 @@
     "error": "design: the floor page is static and makes no request that can fail",
     "loading": "design: the floor page is static and makes no request to wait on"
   },
+  "YO-1": {
+    "empty": "YO.mount: the picture and sources information remain content even with no connected sources",
+    "error": "YO.mount: the live page has a failed-load line but the launcher has no failed-load state yet",
+    "loading": "YO.mount: the live page has a loading line but the launcher has no held-load state yet",
+    "offline": "YO.mount: the live page has an offline line but the launcher has no offline state yet"
+  },
+  "YO-2": {
+    "loading": "YO.ask: the page preserves the previous answer while asking; no held-search launcher scene yet"
+  },
+  "YO-3": {
+    "empty": "YO.mount: a source is a single record; a missing record uses the failed-load line rather than an empty page",
+    "error": "YO.mount: the source page has a failed-load line but the launcher has no failed-load state yet",
+    "loading": "YO.mount: the source page has a loading line but the launcher has no held-load state yet",
+    "offline": "YO.mount: the source page has an offline line but the launcher has no offline state yet"
+  },
+  "YO-4": {
+    "empty": "YO.node: the node door is deferred; a missing node uses the failed-load line rather than an empty sheet",
+    "error": "YO.node: the node door and its failed-load launcher state are deferred",
+    "loading": "YO.node: the node door and its held-load launcher state are deferred",
+    "offline": "YO.node: the node door and its offline launcher state are deferred"
+  },
+  "YO-5": {
+    "empty": "YO.mount: all eight silent areas with their warm lines are content, not an empty page",
+    "loading": "YO.mount: the understanding page has a loading line but the launcher has no held-load state yet"
+  },
   "account": {
     "empty": "design: the account page always has its own rows",
     "error": "P.state-gaps.account: the account page has no failed-load state yet",

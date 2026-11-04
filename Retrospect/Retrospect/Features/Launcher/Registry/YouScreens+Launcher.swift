@@ -36,7 +36,7 @@ enum YouScreens: ScreenGroup {
 
 /// YO-2's launcher states.
 enum YouSearchState: String, CaseIterable {
-    case found, nothing
+    case found, nothing, offline, spent
 }
 
 /// The You tab on the sample: the page under a static tab bar (you selected; the other tabs are drawn
@@ -74,7 +74,8 @@ private struct YouTabLaunch: View {
     }
 
     private func prepared() async -> YouModel {
-        let model = YouModel(data: data, nodeRefs: ["maya": SampleYou.priya.ref])
+        let scenario: SampleYou.Scenario = asking == .offline ? .offline : (asking == .spent ? .spent : .content)
+        let model = YouModel(data: asking == .offline || asking == .spent ? SampleYou(scenario: scenario) : data, nodeRefs: ["maya": SampleYou.priya.ref])
         if opensNode {
             await model.openNode(ref: SampleYou.priya.ref)
         }
