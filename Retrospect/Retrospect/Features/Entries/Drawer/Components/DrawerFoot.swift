@@ -4,17 +4,17 @@
 //  a 44 row, 12 in, the sliders glyph (20, icon.default), "settings" in Geist 14 medium and the
 //  version in Geist 12, text.label. It sits on the drawer's bottom edge: on the home indicator's
 //  safe area where there is one (Paper: 32 off the bottom), 16 off the bottom on a home-button
-//  phone (build notes). The whole row opens settings.
+//  phone (build notes). The whole row opens the account page (the only settings page until ST.live.mount).
 //
 import SwiftUI
 
 struct DrawerFoot: View {
     /// The screen has a bottom safe area (a home indicator): the row sits on it.
     let onHomeIndicator: Bool
-    let openSettings: () -> Void
+    let openAccount: () -> Void
 
     var body: some View {
-        Button(action: openSettings) {
+        Button(action: openAccount) {
             HStack(spacing: RDimension.space3) {
                 RSymbol(name: "slider.horizontal.3", size: .regular)
                 Text("settings")
@@ -31,10 +31,10 @@ struct DrawerFoot: View {
         }
         .rPress()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("settings")
+        .accessibilityLabel("settings · account")
         .accessibilityValue(Self.version)
         .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("drawer.settings")
+        .accessibilityIdentifier("drawer.account")
         .padding(.horizontal, RDimension.space4)
         // a home-button phone has no bottom inset: keep the row 16 off the edge
         .padding(.bottom, onHomeIndicator ? RDimension.space0 : RDimension.space4)

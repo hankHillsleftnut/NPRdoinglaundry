@@ -3,6 +3,31 @@ import Foundation
 extension Flows {
     /// Presentation words only. Dates and the clock are explicit so their wording is testable.
     enum YouWords {
+        static func search(_ search: Backend.You.Search) -> Answer {
+            let found = search.outcome == .found
+            let reason: AbstainReason? = found ? nil : (
+                search.outcome == .unknown ? .unknown : AbstainReason(rawValue: search.abstain?.reason.rawValue ?? "") ?? .unknown
+            )
+            return Answer(
+                kind: found ? .found : .abstained,
+                headline: search.sentences.prefix(5).map { Cited($0.text, source: $0.cites.first) },
+                secondLine: nil,
+                secondLineIsGuess: false,
+                sources: search.sources.prefix(15).map { source in
+                    let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
+                    return SourceResult(
+                        id: source.n,
+                        meta: [source.via.rawValue, day(source.date)].compactMap { $0 }.joined(separator: " · "),
+                        words: source.snippet,
+                        backsGuessOnly: false,
+                        open: ownWords.contains(source.via) ? .entry(id: source.source.id)
+                            : .source(kind: source.source.kind.rawValue, id: source.source.id)
+                    )
+                },
+                abstainReason: reason
+            )
+        }
+
         static func node(_ node: Backend.You.Node, now: Date, calendar: Calendar = .current) -> Node {
             let claim = node.claim
             let ref = NodeRef(kind: claim?.ref.kind.rawValue ?? node.ref.kind.rawValue, id: claim?.ref.id ?? node.ref.id)

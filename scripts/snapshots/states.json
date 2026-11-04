@@ -135,11 +135,19 @@
       ]
     },
     "YO-2": {
+      "error": [
+        "spent"
+      ],
       "content": [
         "found"
       ],
       "empty": [
         "nothing"
+      ]
+    },
+    "YO-5": {
+      "error": [
+        "failed"
       ]
     },
     "shell": {

@@ -5,14 +5,40 @@ import { buildOAuthAuthorizationUrl, getOAuthProvider } from '../services/oauth-
 import { config } from '../utils/config.js';
 import type { OAuthStateStore } from './oauth-state-store.js';
 
-export const CONNECTABLE_ACCOUNT_SOURCES = ['google_calendar', 'google_docs'] as const;
+const GOOGLE_ACCOUNT_SOURCES = ['google_calendar', 'google_docs'] as const;
+/**
+ * The other account sources the door can offer. Each is OFF until its env NAME is `true` (read at call
+ * time) and the provider has credentials; an id that is off, unconfigured, unknown or not oauth_api is
+ * simply not offered (`not_found`, no oracle).
+ */
+export const OFFERED_ACCOUNT_SOURCES: Record<string, { enabledBy: string }> = {
+  spotify: { enabledBy: 'SOURCE_CONNECT_SPOTIFY' },
+  reddit: { enabledBy: 'SOURCE_CONNECT_REDDIT' },
+  youtube: { enabledBy: 'SOURCE_CONNECT_YOUTUBE' },
+  tiktok: { enabledBy: 'SOURCE_CONNECT_TIKTOK' },
+  x: { enabledBy: 'SOURCE_CONNECT_X' },
+  linkedin: { enabledBy: 'SOURCE_CONNECT_LINKEDIN' },
+  gmail: { enabledBy: 'SOURCE_CONNECT_GMAIL' },
+};
+
+export function connectable(id: string): boolean {
+  if (GOOGLE_ACCOUNT_SOURCES.some((source) => source === id)) return true;
+  const offered = Object.hasOwn(OFFERED_ACCOUNT_SOURCES, id) ? OFFERED_ACCOUNT_SOURCES[id] : undefined;
+  if (!offered || process.env[offered.enabledBy] !== 'true') return false;
+  try {
+    getOAuthProvider(id);
+    return true;
+  } catch {
+    return false;
+  }
+}
 export const SourceConnectResponse = z.object({
   mode: z.literal('browser'),
   authorizationUrl: z.string().url(),
 }).strict();
 
 export async function connectSource(id: string, userId: string, now: number, store?: OAuthStateStore) {
-  if (!CONNECTABLE_ACCOUNT_SOURCES.some((source) => source === id)) throw new DoorError('not_found');
+  if (!connectable(id)) throw new DoorError('not_found');
   if (!store) throw new DoorError('internal');
   let provider;
   try {
