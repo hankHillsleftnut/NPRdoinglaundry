@@ -7,6 +7,7 @@ struct RequestShapeTests {
     private struct Row {
         let fixture: String
         let path: String
+        let method: String
         let authenticated: Bool
         let keyField: String?
         let externalKey: Bool
@@ -16,10 +17,10 @@ struct RequestShapeTests {
     private static let key = UUID(uuid: (0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 1, 0x23))
 
     private static func row<Body: Decodable>(
-        _ fixture: String, _ body: Body.Type, path: String, authenticated: Bool = true,
+        _ fixture: String, _ body: Body.Type, path: String, method: String = "POST", authenticated: Bool = true,
         keyField: String? = nil, externalKey: Bool = false, endpoint: @escaping (Body) throws -> some Backend.Endpoint
     ) -> Row {
-        Row(fixture: fixture, path: path, authenticated: authenticated, keyField: keyField, externalKey: externalKey) { client, data in
+        Row(fixture: fixture, path: path, method: method, authenticated: authenticated, keyField: keyField, externalKey: externalKey) { client, data in
             let value = try Backend.Coding.decoder.decode(body, from: data)
             let door = try endpoint(value)
             #expect(door.requiresAuth == authenticated, "\(fixture)")
@@ -55,6 +56,9 @@ struct RequestShapeTests {
             row("02/entry.create.request.voice", E.CreateEntry.Body.self, path: "/v2/entries", keyField: "clientEntryId") {
                 try E.CreateEntry(clientEntryID: #require(UUID(uuidString: $0.clientEntryId)), content: $0)
             },
+            row("02/briefs.enabled.request", E.SetBriefEnabled.Body.self, path: "/v2/briefs/enabled", method: "PUT") {
+                E.SetBriefEnabled(enabled: $0.enabled)
+            },
             row("02/guess.answer.request", E.AnswerGuess.Body.self, path: "/v2/guesses/guess_1", externalKey: true) {
                 E.AnswerGuess(guessID: "guess_1", content: $0, key: key)
             },
@@ -69,7 +73,6 @@ struct RequestShapeTests {
         "01/source.connect.ondevice.request": "PL3.7b2 (source connection)",
         "01/job.create.request": "CT.03-first (jobs door deferred)",
         "02/entry.edit.request": "PL3.1e (journal edit door)",
-        "02/briefs.enabled.request": "PL3.7a (brief settings)",
         "02/correction.request": "PL3.1e (journal correction door)",
         "02/correction.request.minimal": "PL3.1e (journal correction door)",
         "02/correction.confirm.request": "PL3.1e (journal correction confirmation)",
@@ -105,7 +108,7 @@ struct RequestShapeTests {
             let data = try Fixtures.data(parts[0], parts[1])
             let fixture = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let request = try await row.build(client, data)
-            #expect(request.httpMethod == "POST", "\(row.fixture)")
+            #expect(request.httpMethod == row.method, "\(row.fixture)")
             #expect(request.url?.path == row.path, "\(row.fixture)")
             let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
             #expect(query.isEmpty, "request fixtures put their fields in the body")

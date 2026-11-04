@@ -37,6 +37,7 @@ extension Backend {
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).
         case onboardingComplete = "/v2/onboarding/complete"
+        case briefsEnabled = "/v2/briefs/enabled"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

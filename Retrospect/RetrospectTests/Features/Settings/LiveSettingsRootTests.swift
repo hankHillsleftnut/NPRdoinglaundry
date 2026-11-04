@@ -5,8 +5,8 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct LiveSettingsRootTests {
-    @Test func onlyAccountIsLive() {
-        #expect(SettingsHubV0Page.rows == [.account])
+    @Test func briefAndAccountAreLive() {
+        #expect(SettingsHubV0Page.rows == [.dailyBrief, .account])
         #expect(!AccountSettingsPage.showsPlan(account: nil))
         #expect(!AccountSettingsPage.showsDelete(delete: nil))
         #expect(AccountSettingsPage.showsDelete(delete: {}))

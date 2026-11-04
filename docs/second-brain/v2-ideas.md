@@ -2,6 +2,8 @@
 
 Not on the current build plan. Kept here so they aren't lost.
 
+- ST.live.brief V0: changing the daily brief switch updates the journal card on its next refresh; a stale card for one cycle is accepted.
+
 ## 1. Asking to confirm, when it would settle a lot
 
 Founder, 19 October 2026. When one question — or very few interactions —

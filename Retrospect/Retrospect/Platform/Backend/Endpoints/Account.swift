@@ -33,7 +33,7 @@ extension Backend {
         let plan: Plan?
         let deletion: Deletion
         let memberSince: Date?
-        let briefEnabled: Bool?
+        var briefEnabled: Bool?
     }
 }
 

@@ -7,6 +7,7 @@ extension Platform.Diagnostics.Route {
         self = switch path {
         case .meta: .meta
         case .diagnostics: .diagnostics
+        case .briefsEnabled: .briefsEnabled
         case .entries: .entries
         case .entriesToday, .briefsLatest, .guesses, .entryByID: Self.journal(path)
         case .authApple: .authApple
@@ -55,7 +56,8 @@ extension Platform.Diagnostics.Route {
         // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
         case .account: .account
         case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: firstRun(path)
-        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID:
+        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID,
+             .briefsEnabled:
             preconditionFailure("not a gate door: \(path.rawValue)")
         }
     }

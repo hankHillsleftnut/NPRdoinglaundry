@@ -6,7 +6,7 @@ extension Flows {
     struct Account: Equatable, Sendable {
         let signedInWith: Backend.Account.SignedInWith
         let memberSince: Date?
-        let briefEnabled: Bool?
+        var briefEnabled: Bool?
         let needsAppleConfirmation: Bool
         var plan: Settings.Plan? {
             nil
@@ -39,6 +39,7 @@ extension Flows {
     protocol AccountData: AnyObject, Observable {
         var state: AccountState { get }
         func load() async
+        func setBrief(enabled: Bool) async throws
         func refresh() async
     }
 }
@@ -89,6 +90,30 @@ final class LiveAccountData: Flows.AccountData {
 
     func refresh() async {
         await fetch()
+    }
+
+    func setBrief(enabled: Bool) async throws {
+        guard !stopped else { throw CancellationError() }
+        if case .offline = state {
+            throw Backend.Failure(.offline)
+        }
+        guard case let .content(previous) = state else { throw Backend.Failure(.invalidRequest) }
+        generation += 1
+        let mine = generation
+        var optimistic = previous
+        optimistic.briefEnabled = enabled
+        state = .content(optimistic)
+        do {
+            let saved = try await repository.setBrief(enabled: enabled)
+            guard isNewest(mine) else { return }
+            optimistic.briefEnabled = saved
+            state = .content(optimistic)
+        } catch {
+            if isNewest(mine) {
+                state = .content(previous)
+            }
+            throw error
+        }
     }
 
     private func fetch() async {

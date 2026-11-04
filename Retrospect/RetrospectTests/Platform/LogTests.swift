@@ -92,6 +92,19 @@ struct LogTests {
         }
     }
 
+    @Test func briefEnabledReachesEveryLogSwitch() {
+        let sink = Platform.Log.SystemSink()
+        let events: [Platform.Log.Event] = [
+            .requestSent(path: .briefsEnabled, status: 200, ms: 40),
+            .unknownErrorCode(path: .briefsEnabled), .requestReplayed(path: .briefsEnabled),
+        ]
+        for event in events {
+            #expect(Self.contentValues(in: event).isEmpty)
+            sink.record(event)
+        }
+        #expect(Platform.Diagnostics.Route(.briefsEnabled) == .briefsEnabled)
+    }
+
     private static func contentValues(in value: Any) -> [Any] {
         ContentCheck.values(in: value)
     }

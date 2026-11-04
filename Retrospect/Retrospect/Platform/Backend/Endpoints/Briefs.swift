@@ -36,3 +36,34 @@ extension Backend.Endpoints {
         }
     }
 }
+
+extension Backend.Endpoints {
+    /// The brief switch applies immediately; a failed write is never queued or retried.
+    struct SetBriefEnabled: Backend.Endpoint {
+        struct Body: Codable, Sendable {
+            let enabled: Bool
+        }
+
+        struct Response: Decodable, Sendable {
+            let enabled: Bool
+        }
+
+        let body: Body?
+
+        init(enabled: Bool) {
+            body = Body(enabled: enabled)
+        }
+
+        var method: Backend.Method {
+            .put
+        }
+
+        var path: Backend.PathTemplate {
+            .briefsEnabled
+        }
+
+        var retry: Backend.RetryPolicy {
+            .never
+        }
+    }
+}
