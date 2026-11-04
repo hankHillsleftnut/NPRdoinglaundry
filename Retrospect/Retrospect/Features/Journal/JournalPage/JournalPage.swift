@@ -31,6 +31,8 @@ struct JournalPageContainer: View {
     var voice = false
     /// The brief card's sheet when the host has one (JR-2); nil: the text sheet.
     var openBrief: (() -> Void)?
+    /// The thread's long-press "open this entry ›" (JR-4). Nil: the menu offers copy only (add-only, JR.live.entry).
+    var openEntry: ((Flows.Journal.Entry) -> Void)?
     @Environment(\.journalData) private var data
     /// The person's player (nil on the sample page: the play opens the text sheet).
     @Environment(\.playback) private var playback
@@ -58,6 +60,7 @@ extension JournalPageContainer {
         model.openDrawer = openDrawer
         model.firstDay = firstDay
         model.openBrief = openBrief
+        model.openEntry = openEntry
         model.voice = voice
         model.playback = playback
         return model

@@ -6,7 +6,8 @@
 //  or the clock changes, which builds a new page and a new load so yesterday never stays up as "today".
 //  Coming back on the same day refreshes the live journal in place instead (P09.live, `LiveJournalData.refresh`).
 //  The drawer button opens the drawer (JR-3) on the person's real entries (`JournalRootModel`); its foot opens
-//  the account page, the one place to sign out.
+//  the account page, the one place to sign out. A drawer row, or the thread's "open this entry", pushes
+//  JR-4 over the drawer (JR.live.entry).
 //
 import SwiftUI
 
@@ -65,14 +66,27 @@ private struct LiveJournalMount: View {
 
     var body: some View {
         @Bindable var model = model
-        DrawerHost(isOpen: $model.isDrawerOpen) { onHomeIndicator in
-            DrawerPage(model: model.drawer, onHomeIndicator: onHomeIndicator) { [model] in model.openAccount() }
-        } journal: {
-            JournalPageContainer(today: today, openDrawer: { [model] in model.openDrawer() })
+        NavigationStack(path: $model.path) {
+            DrawerHost(isOpen: $model.isDrawerOpen) { onHomeIndicator in
+                DrawerPage(model: model.drawer, onHomeIndicator: onHomeIndicator) { [model] in model.openAccount() }
+            } journal: {
+                JournalPageContainer(
+                    today: today,
+                    openDrawer: { [model] in model.openDrawer() },
+                    openEntry: { [model] in model.open(id: $0.id) }
+                )
                 .environment(\.openAccount, { [model] in model.openAccount() })
                 .environment(\.journalData, journal)
                 // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
                 .environment(\.playback, platform.playback)
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: String.self) { id in
+                // read-only on live data: a save that never reached the server would lose the person's words
+                // (edit arrives with JR.edit-delete)
+                EntryScreen(id: id, data: model.entries, capabilities: EntryCapabilities(), back: model.back)
+                    .toolbar(.hidden, for: .navigationBar)
+            }
         }
         .fullScreenCover(isPresented: $model.accountShown) {
             LiveAccountPage { model.accountShown = false }
