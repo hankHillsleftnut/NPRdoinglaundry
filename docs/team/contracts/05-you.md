@@ -223,6 +223,8 @@ type AnswerRow = {
 ```
 Area titles and each silent area's warm sentence are the app's copy (founder to approve), never the brain's third-person labels ("Who they are").
 
+**As built (BE5.understand):** the 36 second-person question lines live in backend `you/questions-you.ts`, for founder approval in the PR; an unknown question id falls back to the brain's question with its first letter lowercased. Answers are sorted by question id and capped at 12 per area, with answer text cut to 280 characters. Silent areas have no answers; unknown domains are kept together in an appended `unknown` area. The five-minute cache is in memory per user, per process, bounded to 500 users by oldest write. Logs carry counts only (`dropped` for capped extras and silent answers), never questions or answers; cache hits add no counts. `moved.since` is the brain's episode date and `answersChanged` counts its moves since then. Verdict, corrections and delete doors add their `forgetUnderstanding(userId)` calls in their own bites; until then, changes may remain cached for five minutes. The brain's `GET /understanding/:userId` route is a separate bite and deploys first; until it exists, this door answers `not_found`.
+
 ## 8. Errors, limits, idempotency
 
 | Door | Bucket | Idempotency | Errors beyond contract 00 §2 |

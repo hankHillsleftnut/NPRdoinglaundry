@@ -42,6 +42,7 @@
     { "method": "POST", "path": "/v2/waitlist" },
     { "method": "GET", "path": "/v2/you/portrait" },
     { "method": "POST", "path": "/v2/you/search" },
-    { "method": "GET", "path": "/v2/you/sources/:kind/:id" }
+    { "method": "GET", "path": "/v2/you/sources/:kind/:id" },
+    { "method": "GET", "path": "/v2/you/understanding" }
   ]
 }
