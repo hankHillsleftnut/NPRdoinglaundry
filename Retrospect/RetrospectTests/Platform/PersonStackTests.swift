@@ -46,13 +46,14 @@ struct PersonStackTests {
     }
 
     private static func open(
-        on database: Store.LocalDatabase, sender: (any Store.OutboxSending)? = nil
+        on database: Store.LocalDatabase, sender: (any Store.OutboxSending)? = nil,
+        nowPlaying: (any Platform.Media.NowPlayingSink)? = nil
     ) -> (Platform.PersonStack, Platform.AppEnvironment) {
         let environment = Platform.AppEnvironment.preview()
         let stack = Platform.PersonStack.open(
             database: database, userID: "user-a",
             using: .init(client: environment.client, session: environment.session, reachability: environment.reachability, log: environment.log),
-            sender: sender
+            sender: sender, nowPlaying: nowPlaying
         )
         return (stack, environment)
     }
@@ -77,6 +78,18 @@ struct PersonStackTests {
         try await Self.settle { stack.firstRun.isLoaded }
         #expect(await stack.outbox.started, "the outbox is started, so what was left unsent goes out")
         await stack.close()
+    }
+
+    @Test("(PC.nowplaying) the stack's player tells the system what plays, and close clears it")
+    func playerTellsTheLockScreen() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let sink = FakeNowPlaying()
+        let (stack, _) = Self.open(on: database, nowPlaying: sink)
+        await stack.playback.load(Flows.PlaybackItem(id: "b1", kind: .brief, title: "today's brief", parts: [], durationSeconds: 60))
+        try await Self.settle { stack.playback.state != .buffering }
+        await stack.close()
+        let last = try #require(sink.updates.last, "close wrote to the system")
+        #expect(last == nil, "and what it wrote was the clearing")
     }
 
     @Test("(b) close stops the flags, the first run and the journal before the outbox, waits for the outbox's send in flight, and only then unloads the player")
