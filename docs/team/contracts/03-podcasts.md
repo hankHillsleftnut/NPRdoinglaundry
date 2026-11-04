@@ -159,7 +159,7 @@ type EvidenceRow = {
 ```
 - `verdict` optional (`more | less`); `text` optional, 1–2,000 chars trimmed; at least one of them. `given`: `tap | typed | voice` (agent `source`: tap → tap, typed → manual, voice → voice).
 - → `{ "feedback": { "id": "<uuid>", "verdict": "more", "createdAt": "…" } }` (201; a replay returns 200 with the same row; same key with a different body → `idempotency_mismatch`).
-- Stored in `episode_feedback` with `metadata { client_feedback_id, verdict }`; `rating` stays null until the founder agrees how a verdict maps to a rating (appetite reads ratings ≤ 2 as discomfort: a "less like this" isn't necessarily discomfort; founder Q-2b). `text` goes into the next episode's writing through BE3.2a.
+- Stored in `episode_feedback` with `metadata { client_feedback_id, verdict }`; `rating` stays null until the founder agrees how a verdict maps to a rating (appetite reads ratings ≤ 2 as discomfort: a "less like this" isn't necessarily discomfort; founder Q-2b). `text` goes into the next episode's writing through BE3.2a. A verdict-only row is stored `processed` (nothing to fold into the next episode yet) with `rating` null.
 - Sent through the app's outbox (works offline, sent once). Bucket `write`. The text is never logged.
 
 ## 6. A past brief, by id

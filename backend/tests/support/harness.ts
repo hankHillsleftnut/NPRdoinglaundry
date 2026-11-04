@@ -80,11 +80,13 @@ export async function startHarness(opts: {
   keepAppleToken?: AppDeps['keepAppleToken'];
   account?: AppDeps['account'];
   podcasts?: AppDeps['podcasts'];
+  episodeFeedback?: AppDeps['episodeFeedback'];
   onboarding?: AppDeps['onboarding'];
   corrections?: AppDeps['corrections'];
   you?: AppDeps['you'];
   conversation?: AppDeps['conversation'];
   sources?: AppDeps['sources'];
+  devices?: AppDeps['devices'];
   imports?: AppDeps['imports'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
   userLookup?: AppDeps['users'];
@@ -140,9 +142,11 @@ export async function startHarness(opts: {
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
+    ...(opts.episodeFeedback ? { episodeFeedback: opts.episodeFeedback } : {}),
     onboarding: opts.onboarding ?? notConfigured<NonNullable<AppDeps['onboarding']>>('onboarding'),
     imports: opts.imports ?? notConfigured<NonNullable<AppDeps['imports']>>('imports'),
     sources: opts.sources ?? notConfigured<NonNullable<AppDeps['sources']>>('sources'),
+    devices: opts.devices ?? notConfigured<NonNullable<AppDeps['devices']>>('devices'),
     corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
     you: opts.you ?? notConfigured<NonNullable<AppDeps['you']>>('you'),
     conversation: opts.conversation ?? notConfigured<NonNullable<AppDeps['conversation']>>('conversation'),
