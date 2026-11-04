@@ -205,17 +205,60 @@ struct LiveAccountDataTests {
         )
     }
 
-    @Test func twoStacksNeverShareALateAccount() async throws {
-        let release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        let bodyA = try Fixtures.data("06", "account.apple")
-        let stackA = try open("person-a")
-        StubProtocol.register(on: session) { request in
-            _ = release.wait(timeout: .now() + 20)
-            return (HTTPURLResponse.stub(request, status: 200), bodyA)
+    /// Parks every request on its session and answers only when released. It never blocks a thread (a blocked
+    /// handler would stall CFNetwork's one shared custom-protocol thread and every other session with it).
+    private final class HoldingProtocol: URLProtocol, @unchecked Sendable {
+        private static let lock = NSLock()
+        private static var parked: [String: [HoldingProtocol]] = [:]
+        private static var bodies: [String: Data] = [:]
+
+        static func session(answering body: Data) -> (session: URLSession, id: String) {
+            let id = UUID().uuidString
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [HoldingProtocol.self]
+            configuration.httpAdditionalHeaders = [StubProtocol.sessionHeader: id]
+            configuration.urlCache = nil
+            lock.withLock { bodies[id] = body }
+            return (URLSession(configuration: configuration), id)
         }
+
+        static func held(_ id: String) -> Int {
+            lock.withLock { parked[id]?.count ?? 0 }
+        }
+
+        static func release(_ id: String) {
+            let (waiting, body) = lock.withLock { (parked.removeValue(forKey: id) ?? [], bodies[id] ?? Data()) }
+            for item in waiting {
+                DispatchQueue.global().async {
+                    item.client?.urlProtocol(item, didReceive: HTTPURLResponse.stub(item.request), cacheStoragePolicy: .notAllowed)
+                    item.client?.urlProtocol(item, didLoad: body)
+                    item.client?.urlProtocolDidFinishLoading(item)
+                }
+            }
+        }
+
+        override static func canInit(with _: URLRequest) -> Bool { true }
+        override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            guard let id = request.value(forHTTPHeaderField: StubProtocol.sessionHeader) else { return }
+            Self.lock.withLock { Self.parked[id, default: []].append(self) }
+        }
+
+        override func stopLoading() {}
+    }
+
+    @Test func twoStacksNeverShareALateAccount() async throws {
+        let bodyA = try Fixtures.data("06", "account.apple")
+        let (sessionA, holdA) = HoldingProtocol.session(answering: bodyA)
+        defer { HoldingProtocol.release(holdA) }
+        let clientA = Backend.Client(
+            configuration: .resolve(.local, info: [:], isRelease: false), session: sessionA, tokens: Tokens(),
+            reachability: network, clock: TestClock(), log: log
+        )
+        let stackA = try open("person-a", client: clientA)
         let loadingA = Task { await stackA.accountData.load() }
-        try await waitUntil { requests.count == 1 }
+        try await waitUntil { HoldingProtocol.held(holdA) == 1 }
         await stackA.close()
 
         let original = try JSONDecoder.contract.decode(Backend.Account.self, from: Self.payload(bodyA))
@@ -233,7 +276,7 @@ struct LiveAccountDataTests {
         await stackB.accountData.load()
         let shownB = try #require(stackB.accountData.state.account)
         #expect(shownB.memberSince == dateB)
-        release.signal()
+        HoldingProtocol.release(holdA)
         await loadingA.value
         #expect(stackA.accountData.state == .loading)
         #expect(stackB.accountData.state == .content(shownB))
