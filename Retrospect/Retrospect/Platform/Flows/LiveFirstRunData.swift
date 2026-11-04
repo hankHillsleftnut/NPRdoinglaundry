@@ -61,7 +61,10 @@ final class LiveFirstRunData: Flows.FirstRun {
 
     /// The seam on the person's outbox and session (built by `AppEnvironment` with the stack). The access state
     /// is written for `userID` only: a receipt landing after someone else signed in changes nothing.
-    convenience init(outbox: Store.Outbox, session: Session.Manager, userID: String, questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core, listening: LiveListening? = nil) {
+    convenience init(
+        outbox: Store.Outbox, session: Session.Manager, userID: String,
+        questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core, listening: LiveListening? = nil
+    ) {
         self.init(
             outbox: outbox, questions: questions,
             setAccess: { await session.setAccess($0, for: userID) },

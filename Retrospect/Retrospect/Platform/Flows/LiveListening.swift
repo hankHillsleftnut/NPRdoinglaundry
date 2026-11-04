@@ -63,19 +63,7 @@ final class LiveListening: Flows.Listening {
             log.record(.listening(.started))
             for await transcript in recognizer.transcribe() {
                 guard generation == current, !Task.isCancelled else { return }
-                switch transcript {
-                case let .partial(words, _):
-                    self.continuation?.yield(.partial(words))
-                    hasWords = !words.isEmpty
-                    quiet?.cancel()
-                    quiet = nil
-                    if hasWords { waitForQuiet(current) }
-                case .ended:
-                    if hasWords {
-                        endAnswer()
-                        return
-                    }
-                }
+                if handle(transcript, current) { return }
             }
             // A recognizer may finish a final result before the quiet expires. Keep the
             // answer open for that quiet; without words the page owns when to stop.
@@ -83,12 +71,32 @@ final class LiveListening: Flows.Listening {
         return stream
     }
 
+    /// Returns true when the answer ended.
+    private func handle(_ transcript: Platform.Speech.Transcript, _ current: Int) -> Bool {
+        switch transcript {
+        case let .partial(words, _):
+            continuation?.yield(.partial(words))
+            hasWords = !words.isEmpty
+            quiet?.cancel()
+            quiet = nil
+            if hasWords { waitForQuiet(current) }
+            return false
+        case .ended:
+            guard hasWords else { return false }
+            endAnswer()
+            return true
+        }
+    }
+
+    private static func wait<C: Clock>(_ duration: C.Duration, on clock: C) async throws {
+        try await clock.sleep(until: clock.now.advanced(by: duration), tolerance: nil)
+    }
+
     private func waitForQuiet(_ current: Int) {
         let clock = clock
-        let deadline = clock.now.advanced(by: Self.quietAfter)
         quiet = Task { [weak self] in
             do {
-                try await clock.sleep(until: deadline, tolerance: nil)
+                try await Self.wait(Self.quietAfter, on: clock)
             } catch { return }
             guard let self, generation == current, !Task.isCancelled else { return }
             endAnswer()

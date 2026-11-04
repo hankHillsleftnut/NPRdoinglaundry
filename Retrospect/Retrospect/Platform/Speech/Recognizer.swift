@@ -105,22 +105,26 @@ extension Platform.Speech {
                         if failed { self.interrupted() }
                     }
                 }
-                interruption = NotificationCenter.default.addObserver(
-                    forName: AVAudioSession.interruptionNotification, object: session, queue: .main
-                ) { [weak self] notification in
-                    guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                          raw == AVAudioSession.InterruptionType.began.rawValue else { return }
-                    Task { @MainActor in
-                        guard let self, self.generation == current else { return }
-                        self.interrupted()
-                    }
-                }
+                observeInterruptions(of: session, generation: current)
                 engine.prepare()
                 try engine.start()
             } catch {
                 interrupted()
             }
             return stream
+        }
+
+        private func observeInterruptions(of session: AVAudioSession, generation current: Int) {
+            interruption = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+            ) { [weak self] notification in
+                guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+                Task { @MainActor in
+                    guard let self, self.generation == current else { return }
+                    self.interrupted()
+                }
+            }
         }
 
         private func interrupted() {
