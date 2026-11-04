@@ -1,0 +1,110 @@
+import Foundation
+@testable import Retrospect
+import Testing
+
+@MainActor
+struct LiveGoalsRootTests {
+    @Test func liveDoorAndFolder() {
+        #expect(LiveShellRoot.content(for: .goals) == .goals)
+        #expect(GoalsRoutes.darkFolders.isEmpty)
+        #expect(!ApprovedRouteGroups.darkFolders.contains("Features/Goals"))
+    }
+
+    @Test func sourceFence() throws {
+        let scan = ReleaseRouteTableTests.self
+        for name in ["LiveGoalsRoot.swift", "GoalsReadPage.swift", "GoalReadCard.swift"] {
+            let raw = try String(contentsOf: scan.appRoot.appendingPathComponent("Features/Goals/\(name)"), encoding: .utf8)
+            let code = SandboxFenceTests.releaseCode(raw)
+            #expect(code.range(of: #"\bSample\w*|\b(RButton|ProgressView|Toggle|GoalBar|GoalSaidDid)\b"#, options: .regularExpression) == nil)
+        }
+        let callers = scan.swiftFiles(in: scan.appRoot).filter {
+            !SandboxFenceTests.isSandbox($0.path)
+                && SandboxFenceTests.releaseCode($0.text).contains("GoalsReadPage(")
+        }
+        #expect(callers.map(\.path) == ["Features/Goals/LiveGoalsRoot.swift"])
+        let root = try String(contentsOf: scan.appRoot.appendingPathComponent("Features/Goals/LiveGoalsRoot.swift"), encoding: .utf8)
+        #expect(root.contains(".id(ObjectIdentifier(goals))"))
+        #expect(root.contains(".task(id: shellTab.isShown)"))
+        #expect(root.contains("guard shellTab.isShown"))
+    }
+
+    @Test func stateViewsAndGuessAreWired() throws {
+        let root = ReleaseRouteTableTests.appRoot.appendingPathComponent("Features/Goals")
+        let page = try String(contentsOf: root.appendingPathComponent("GoalsReadPage.swift"), encoding: .utf8)
+        for fragment in [
+            "case .loading:",
+            "case let .content(read):",
+            "case .empty:",
+            "case let .offline(kept):",
+            "case .failed:",
+            "REmptyLine(line: GoalReadWords.empty)",
+            "REmptyLine(line: GoalReadWords.failed)",
+            "REmptyLine(line: GoalReadWords.offline)",
+            "RPill(title: GoalReadWords.retry)",
+            "await data.refresh()",
+            "GoalReadCard(line:",
+            "Text(GoalReadWords.footer)",
+        ] {
+            #expect(page.contains(fragment), "missing state view: \(fragment)")
+        }
+        let card = try String(contentsOf: root.appendingPathComponent("GoalReadCard.swift"), encoding: .utf8)
+        #expect(card.contains("if line.isGuess {"))
+        #expect(card.contains("Text(GoalReadWords.guess)"))
+        #expect(card.contains("Text(evidence.text)"))
+    }
+
+    @Test func pagesKeepTheirOwnPersonAndRejectLateReads() async throws {
+        let clientA = ScriptedBackend()
+        let clientB = ScriptedBackend()
+        clientA.script(Backend.Endpoints.GoalsRead.self, [.success(answer("person a")), .success(answer("person a"))])
+        clientB.script(Backend.Endpoints.GoalsRead.self, [.success(answer("person b"))])
+        let a = LiveGoalsData(repository: Platform.Repositories.Goals(client: clientA))
+        let b = LiveGoalsData(repository: Platform.Repositories.Goals(client: clientB))
+        let pageA = GoalsReadPage(data: a)
+        await a.load()
+        #expect(pageA.data.state.read?.lines.map(\.text) == ["person a"])
+        let gate = Gate()
+        clientA.hold(Backend.Endpoints.GoalsRead.self, behind: gate)
+        let late = Task { await a.refresh() }
+        for _ in 0 ..< 500 where gate.waiting == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(gate.waiting == 1)
+        await a.stop()
+        let pageB = GoalsReadPage(data: b)
+        await b.load()
+        #expect(ObjectIdentifier(pageA.data) != ObjectIdentifier(pageB.data))
+        gate.open()
+        await late.value
+        #expect(pageA.data.state == .loading)
+        #expect(pageB.data.state.read?.lines.map(\.text) == ["person b"])
+        await b.stop()
+        #expect(pageB.data.state == .loading)
+    }
+
+    @Test func emptyFailedRetryAndOfflineKeptContent() async {
+        let client = ScriptedBackend()
+        client.script(Backend.Endpoints.GoalsRead.self, [
+            .success(.init(read: nil)), .failure(.init(.internal)), .success(answer("kept")), .failure(.init(.offline)),
+        ])
+        let data = LiveGoalsData(repository: Platform.Repositories.Goals(client: client))
+        let page = GoalsReadPage(data: data)
+        await data.load()
+        #expect(page.data.state == .empty)
+        let failed = LiveGoalsData(repository: Platform.Repositories.Goals(client: client))
+        let failedPage = GoalsReadPage(data: failed)
+        await failed.load()
+        #expect(failedPage.data.state == .failed(.server))
+        await failed.refresh()
+        let kept = failed.state.read
+        await failed.refresh()
+        #expect(failedPage.data.state == .offline(kept))
+        #expect(kept?.lines.map(\.text) == ["kept"])
+    }
+
+    private func answer(_ text: String) -> Backend.Goals.ReadOut {
+        .init(read: .init(asOf: .distantPast, lines: [
+            .init(key: "wants", text: text, guess: false, basedOn: []),
+        ]))
+    }
+}
