@@ -326,6 +326,26 @@ struct GettingReadyModelTests {
         #expect(listening.listens == 2)
     }
 
+    @Test("covered by the tease the page stays mounted but stops listening and keeps its words; uncovered it listens again")
+    func coveredPageStopsListening() async {
+        let listening = HeldListening()
+        let model = make(episode: waiting, listening: listening)
+        let page = Task { await model.run() }
+        await settle { listening.listens == 1 }
+        await model.heard(.partial(["pottery"]))
+        model.setListeningPaused(true)
+        #expect(listening.stops >= 1, "the mic is off while the tease plays")
+        #expect(model.spokenWords == "pottery", "the words are kept")
+        // the composer's corner cannot bring the ear back under the player
+        model.setComposerMode(.muted)
+        model.setComposerMode(.listening)
+        #expect(listening.listens == 1)
+        model.setListeningPaused(false)
+        #expect(listening.listens == 2)
+        model.pageLeft()
+        page.cancel()
+    }
+
     // MARK: The line and the watch
 
     @Test("the line follows the wait against ~2 min: 55% at 66 s, never full while making")

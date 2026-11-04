@@ -174,6 +174,10 @@ extension Platform {
             switch await podcasts.episode(id: item.id) {
             case let .success(found): episode = found
             case let .failure(failure):
+                // a downloaded episode plays without a current signed link (offline, or a saved answer whose link ran out)
+                if failure.kind != .signedOut, let kept = await source.keptFile(id: item.id) {
+                    return kept
+                }
                 switch failure.kind {
                 case .signedOut: throw CancellationError()
                 case .network: throw Platform.Media.Source.Failure.offline

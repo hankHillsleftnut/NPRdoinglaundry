@@ -1,6 +1,6 @@
 import type { Router } from 'express';
 import { z } from 'zod';
-import type { DoorFactory } from '../doors/door.js';
+import type { DoorContext, DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
 import type { ClaimRef, CorrectionStore } from './store.js';
 import { forgetPortrait } from '../you/portrait-cache.js';
@@ -141,6 +141,36 @@ function mapCorrection(r: CreateResult): CorrectionOut {
   }
 }
 
+/**
+ * The confirm door's work, for the door that also needs it (BE5.node's "not right"):
+ * the ownership read (`not_found` for a claim that is not the caller's), the
+ * short-circuit when what they ask already holds, the brain's `/corrections/confirm`
+ * and the portrait drop. Behaviour is the confirm door's, unchanged.
+ */
+export async function confirmClaim(
+  ctx: DoorContext,
+  deps: CorrectionDoorDeps,
+  req: { kind: ClaimKind; id: string; mode: 'wrong' | 'changed'; note?: string | undefined },
+): Promise<{ retired: number; target: z.infer<typeof Target>; repeated: boolean }> {
+  const ref: ClaimRef = { kind: req.kind, id: req.id };
+  const claim = await deps.store.claim(ctx.userId, ref);
+  if (!claim) throw new DoorError('not_found');
+  const target = { ...ref, text: claim.text };
+  // What they ask for already holds (a retry, or the other device): nothing to apply, nothing to record.
+  // "changed" needs the claim gone; "wrong" needs the rejection recorded too, which only the brain writes.
+  const holds = req.mode === 'changed' ? !claim.live : claim.rejected;
+  if (holds) return { retired: 0, target, repeated: true };
+  const r = await ctx.agent.post<{ outcome?: unknown; retired?: unknown }>(
+    '/corrections/confirm',
+    { userId: ctx.userId, kind: req.kind, id: req.id, mode: req.mode, ...(req.note !== undefined ? { note: req.note } : {}) },
+    { timeoutMs: 15_000, retry: 'none' },
+  );
+  if (r?.outcome !== 'applied' || typeof r.retired !== 'number' || !Number.isInteger(r.retired) || r.retired < 0) throw new Error('corrections.confirm: the brain answered without a count');
+  // Applied (a rejection recorded, claims retired): the caller's cached portrait is stale, so the next read asks the brain again.
+  forgetPortrait(ctx.userId);
+  return { retired: r.retired, target, repeated: false };
+}
+
 export function mountCorrectionDoors(router: Router, door: DoorFactory, deps: CorrectionDoorDeps): void {
   router.post('/corrections', door({
     name: 'corrections.create',
@@ -172,25 +202,7 @@ export function mountCorrectionDoors(router: Router, door: DoorFactory, deps: Co
     bucket: 'write',
     request: ConfirmBody,
     owns: async (ctx, req) => (await deps.store.claim(ctx.userId, { kind: req.kind, id: req.id })) !== null,
-    call: async (ctx, req) => {
-      const ref: ClaimRef = { kind: req.kind, id: req.id };
-      const claim = await deps.store.claim(ctx.userId, ref);
-      if (!claim) throw new DoorError('not_found');
-      const target = { ...ref, text: claim.text };
-      // What they ask for already holds (a retry, or the other device): nothing to apply, nothing to record.
-      // "changed" needs the claim gone; "wrong" needs the rejection recorded too, which only the brain writes.
-      const holds = req.mode === 'changed' ? !claim.live : claim.rejected;
-      if (holds) return { retired: 0, target, repeated: true };
-      const r = await ctx.agent.post<{ outcome?: unknown; retired?: unknown }>(
-        '/corrections/confirm',
-        { userId: ctx.userId, kind: req.kind, id: req.id, mode: req.mode, ...(req.note !== undefined ? { note: req.note } : {}) },
-        { timeoutMs: 15_000, retry: 'none' },
-      );
-      if (r?.outcome !== 'applied' || typeof r.retired !== 'number' || !Number.isInteger(r.retired) || r.retired < 0) throw new Error('corrections.confirm: the brain answered without a count');
-      // Applied (a rejection recorded, claims retired): the caller's cached portrait is stale, so the next read asks the brain again.
-      forgetPortrait(ctx.userId);
-      return { retired: r.retired, target, repeated: false };
-    },
+    call: (ctx, req) => confirmClaim(ctx, deps, req),
     map: (r): ConfirmOut => ({ outcome: 'applied', retired: r.retired, target: r.target, echo: echoFor(r.target.text, r.retired) }),
   }));
 }

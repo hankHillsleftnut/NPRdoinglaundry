@@ -2,7 +2,7 @@ import Foundation
 @testable import Retrospect
 import Testing
 
-/// Every file in contracts 00 and 02's fixture folders decodes into its model or matches its
+/// Every file in contracts 00–03's fixture folders decodes into its model or matches its
 /// request shape (testing.md layer 4). The backend's zod schemas check the same files, so a
 /// shape that drifts fails on both sides. A fixture nobody mapped fails here too.
 struct ContractFixtureTests {
@@ -110,12 +110,12 @@ struct ContractFixtureTests {
         "doors": request(DoorList.self, required: ["doors"]),
     ]
 
-    // MARK: - Contracts 01 and 03: the four doors the app learned in FR.doors
+    // MARK: - Contracts 01 and 03
 
     typealias Podcasts = Backend.Podcasts
     typealias FirstRunAnswer = Backend.Endpoints.OnboardingAnswer
 
-    /// Folder 01's fixtures for the answers, complete and first-episode doors (the rest of 01 is mapped as its doors land).
+    /// Every non-error fixture in folder 01, including mirrors for the later doors.
     static let firstRunFixtures: [String: (Data) throws -> Void] = [
         "answer.create.request": request(FirstRunAnswer.Body.self, required: ["questionKey", "text", "given", "clientEntryId", "createdAt"]),
         "answer.create.request.skipped": request(FirstRunAnswer.Body.self, required: ["questionKey", "text", "given", "clientEntryId", "createdAt"]),
@@ -123,6 +123,40 @@ struct ContractFixtureTests {
         "onboarding.complete.response": decodes(Backend.Endpoints.OnboardingComplete.Completed.self),
         "episode.first": decodes(Backend.Endpoints.EpisodeByID.Found.self),
         "episode.first.minimal": decodes(Backend.Endpoints.EpisodeByID.Found.self),
+        "answers.list": decodes(AnswersList.self),
+        "answers.list.empty": decodes(AnswersList.self),
+        "device.register.request": request(DeviceRegister.self, required: ["token", "environment", "appVersion"]),
+        "entitlement.active-monthly": decodes(Entitlement.self),
+        "entitlement.active-trial": decodes(Entitlement.self),
+        "entitlement.inactive": decodes(Entitlement.self),
+        "goals.candidates": decodes(GoalCandidates.self),
+        "goals.candidates.empty": decodes(GoalCandidates.self),
+        "invite.check.request": request(Backend.InviteCodeBody.self, required: ["code"]),
+        "invite.check.alreadyin": decodes(Session.InviteCheck.self),
+        "invite.check.usable": decodes(Session.InviteCheck.self),
+        "invite.check.yours": decodes(Session.InviteCheck.self),
+        "invite.preview.live": decodes(Backend.Endpoints.InvitePreview.Preview.self),
+        "invite.preview.notlive": decodes(Backend.Endpoints.InvitePreview.Preview.self),
+        "invite.redeem.request": request(Backend.InviteCodeBody.self, required: ["code"]),
+        "invite.redeem.response": decodes(Session.Redeemed.self),
+        "job.create.request": request(JobCreate.self, required: ["kind"]),
+        "job.failed": decodes(FirstJob.self),
+        "job.first.none": decodes(FirstJob.self),
+        "job.quiet": decodes(FirstJob.self),
+        "job.reading": decodes(FirstJob.self),
+        "job.ready": decodes(FirstJob.self),
+        "job.voicing": decodes(FirstJob.self),
+        "job.writing": decodes(FirstJob.self),
+        "knows-you.better": decodes(KnowsYou.self),
+        "knows-you.little": decodes(KnowsYou.self),
+        "knows-you.well": decodes(KnowsYou.self),
+        "push.episode-ready": request(EpisodePush.self, required: ["aps", "kind", "id", "noteId", "path"]),
+        "question.keys": request(QuestionKeys.self, required: ["keys"]),
+        "source.connect.account": decodes(SourceAccount.self),
+        "source.connect.ondevice.request": request(SourceGrant.self, required: ["granted"]),
+        "source.connect.ondevice.response": decodes(SourceConnected.self),
+        "sources.list": decodes(SourcesList.self),
+        "sources.list.minimal": decodes(SourcesList.self),
     ]
 
     /// Folder 03's fixtures for the library and episode doors.
@@ -135,18 +169,32 @@ struct ContractFixtureTests {
         "episode.v2": decodes(Backend.Endpoints.EpisodeByID.Found.self),
         "episode.legacy": decodes(Backend.Endpoints.EpisodeByID.Found.self),
         "episode.noaudio": decodes(Backend.Endpoints.EpisodeByID.Found.self),
+        "episode.timed": decodes(Backend.Endpoints.EpisodeByID.Found.self),
+        "brief.byid": decodes(BriefByID.self),
+        "claim.asked.hypothesis": decodes(ClaimBody.self),
+        "claim.asked.why": decodes(ClaimBody.self),
+        "claim.stated": decodes(ClaimBody.self),
+        "feedback.request": request(FeedbackRequest.self, required: ["clientFeedbackId", "verdict", "text", "given"]),
+        "feedback.response": decodes(FeedbackResponse.self),
+        "job.made": decodes(PodcastJob.self),
+        "job.quiet": decodes(PodcastJob.self),
+        "job.running": decodes(PodcastJob.self),
+        "push.episode-ready": request(EpisodePush.self, required: ["aps", "kind", "episodeId", "path"]),
     ]
 
-    @Test("contract 01's answers, complete and first-episode fixtures, and contract 03's library and episode fixtures, all decode")
+    @Test("every non-error fixture in contracts 01 and 03 is mapped and decodes")
     func firstRunAndPodcastFixtures() throws {
         for (folder, checks) in [("01", Self.firstRunFixtures), ("03", Self.podcastFixtures)] {
-            for (name, check) in checks {
-                do {
-                    try check(data(folder, name))
-                } catch {
-                    Issue.record("\(folder)/\(name): \(error)")
-                }
-            }
+            try checkFolder(folder, responses: checks, requests: [:])
+        }
+    }
+
+    @Test("the timed and v2 episodes retain every line's start time")
+    func episodeLineTimes() throws {
+        for name in ["episode.timed", "episode.v2"] {
+            let episode = try envelope(Backend.Endpoints.EpisodeByID.Found.self, "03", name).episode
+            #expect(!episode.lines.isEmpty)
+            #expect(episode.lines.allSatisfy { $0.startSeconds != nil })
         }
     }
 
@@ -281,20 +329,56 @@ struct ContractFixtureTests {
         }
     }
 
-    @Test("every error fixture is a failure envelope with a plain message, named for its code")
+    /// Door-labelled filenames use labels rather than codes; keep their body codes pinned independently.
+    static let doorErrorCodes: [String: String] = [
+        "error.notification.not_found": "not_found",
+        "error.preview.spend_limited": "spend_limited",
+        "error.share.goal_not_found": "not_found",
+        "error.share.idempotency_mismatch": "idempotency_mismatch",
+        "error.share.invalid_url": "invalid_request",
+    ]
+
+    @Test("every numbered folder's errors decode and map to a flow failure, including unknown codes")
     func errorFixtures() throws {
-        for folder in ["00", "02"] {
+        let folders = try FileManager.default.contentsOfDirectory(atPath: Fixtures.root.path)
+            .filter { $0.count == 2 && $0.allSatisfy(\.isNumber) }
+            .sorted()
+        #expect(!folders.isEmpty)
+        for folder in folders {
             let names = try fixtureNames(folder).filter { $0.hasPrefix("error.") }
             #expect(!names.isEmpty)
             for name in names {
                 let failure = try JSONDecoder.contract.decode(FailureEnvelope.self, from: data(folder, name))
                 #expect(!failure.success)
-                #expect(name == "error.\(failure.error.code)")
+                if folder == "07" {
+                    #expect(Self.doorErrorCodes[name] == failure.error.code, "pin every door-labelled error")
+                } else {
+                    #expect(name == "error.\(failure.error.code)")
+                }
                 #expect(!failure.error.message.isEmpty)
-                let limited = ["rate_limited", "spend_limited", "upstream_timeout"].contains(failure.error.code)
+                let timeoutException = ["00", "02"].contains(folder) && failure.error.code == "upstream_timeout"
+                let limited = ["rate_limited", "spend_limited"].contains(failure.error.code) || timeoutException
                 #expect((failure.error.retryAfterSeconds != nil) == limited, "\(folder)/\(name)")
+                let body = try Backend.Coding.decoder.decode(Backend.ErrorBody.self, from: data(folder, name))
+                let mapped = Backend.Failure(body)
+                #expect(mapped.flowFailure.message == body.message)
+                let knownCodes: Set = [
+                    "invalid_request", "invalid_credentials", "unauthenticated", "session_revoked", "invite_required", "suspended",
+                    "not_found", "idempotency_mismatch", "update_required", "rate_limited", "spend_limited", "upstream_timeout",
+                    "upstream_unavailable", "internal", "invite_invalid", "invite_used", "invite_expired",
+                ]
+                if !knownCodes.contains(body.code) {
+                    #expect(mapped.kind == .unknown(code: body.code))
+                    #expect(mapped.flowFailure.kind == .unknown)
+                }
+            }
+            if folder == "07" {
+                #expect(Set(names) == Set(Self.doorErrorCodes.keys))
             }
         }
+        let future = Backend.Failure(Backend.ErrorBody(code: "future_contract_code"))
+        #expect(future.kind == .unknown(code: "future_contract_code"))
+        #expect(future.flowFailure.kind == .unknown)
     }
 
     @Test("the decoded contract 02 fixtures carry what the screens read")

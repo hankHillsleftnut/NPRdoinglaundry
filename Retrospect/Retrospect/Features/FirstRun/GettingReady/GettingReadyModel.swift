@@ -206,6 +206,20 @@ final class GettingReadyModel {
         stopListening()
     }
 
+    /// The page is still mounted but something sits over it (the tease): no listening while it does, and
+    /// the draft and words stay. Off again, the ear comes back if the composer was listening.
+    func setListeningPaused(_ paused: Bool) {
+        if paused {
+            isOnScreen = false
+            stopListening()
+        } else if !isOnScreen {
+            isOnScreen = true
+            if composerMode == .listening {
+                startListening()
+            }
+        }
+    }
+
     /// The composer's corner switched talking and typing. Muted: listening stops and any words heard
     /// but not sent move into the field, so nothing said is lost. Listening again: it listens.
     func setComposerMode(_ mode: RVoiceComposer.Mode) {
