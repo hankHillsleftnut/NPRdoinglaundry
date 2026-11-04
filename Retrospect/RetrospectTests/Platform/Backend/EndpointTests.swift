@@ -4,6 +4,29 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct EndpointTests {
+    @Test("You's seven paths are diagnostic templates, never filled URLs")
+    func youTemplates() {
+        let paths: [Backend.PathTemplate] = [
+            .youPortrait,
+            .youUnderstanding,
+            .youNodeByKindByID,
+            .youClaimVerdict,
+            .youSearch,
+            .youSourceByKindByID,
+            .sources,
+        ]
+        #expect(paths.map(\.rawValue) == [
+            "/v2/you/portrait",
+            "/v2/you/understanding",
+            "/v2/you/nodes/:kind/:id",
+            "/v2/you/claims/:kind/:id/verdict",
+            "/v2/you/search",
+            "/v2/you/sources/:kind/:id",
+            "/v2/sources",
+        ])
+        #expect(paths.allSatisfy { Platform.Diagnostics.Route($0).rawValue == $0.rawValue })
+    }
+
     @Test("meta is a public GET with no body, no key and the default timeout")
     func metaIsAPublicGet() {
         let meta = Backend.Endpoints.Meta()
@@ -169,7 +192,8 @@ struct EndpointTests {
         #expect(answer.idempotencyKey == id, "the key is the answer's own id, so a retry can't make a second answer")
         #expect(answer.retry == .keyedWrite())
         let json = try #require(String(data: Backend.Coding.encoder.encode(answer.body), encoding: .utf8))
-        #expect(json == #"{"clientEntryId":"b1f0c6a2-4c1e-4a57-9d34-0f8f6f2e1a02","createdAt":"2026-10-21T13:09:40.000Z","given":"skipped","questionKey":"high.low","text":""}"#)
+        #expect(json ==
+            #"{"clientEntryId":"b1f0c6a2-4c1e-4a57-9d34-0f8f6f2e1a02","createdAt":"2026-10-21T13:09:40.000Z","given":"skipped","questionKey":"high.low","text":""}"#)
     }
 
     @Test("onboarding complete is an authenticated POST with an empty object as its body and no key")

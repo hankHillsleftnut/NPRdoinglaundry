@@ -121,6 +121,7 @@ extension Platform {
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
             stack.register(podcasts)
+            stack.register(You.open(client: client))
             return stack
         }
 

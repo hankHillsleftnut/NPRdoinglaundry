@@ -344,7 +344,6 @@ const NOT_YET_BUILT = [
   '/v2/notifications/:id/content',
   '/v2/notifications/preferences',
   '/v2/notifications/token',
-  '/v2/shares',
   '/v2/shares/preview',
 ];
 
