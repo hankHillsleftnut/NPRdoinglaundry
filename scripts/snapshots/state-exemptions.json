@@ -33,6 +33,60 @@
     "error": "design: the floor page is static and makes no request that can fail",
     "loading": "design: the floor page is static and makes no request to wait on"
   },
+  "ST-1": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-2": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-3": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-4": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-5": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-6": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-7": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-8": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-9": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
   "account": {
     "empty": "design: the account page always has its own rows",
     "error": "P.state-gaps.account: the account page has no failed-load state yet",
