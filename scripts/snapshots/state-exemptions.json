@@ -1,0 +1,38 @@
+{
+  "AC-1": {
+    "empty": "design: a splash has nothing to be empty of"
+  },
+  "AC-2": {
+    "error": "P.state-gaps.account: a send that fails has no error page yet"
+  },
+  "PI0": {
+    "empty": "design: a splash has nothing to be empty of"
+  },
+  "PI1": {
+    "empty": "design: the invite promise has nothing to list"
+  },
+  "PI2": {
+    "empty": "design: the ticket is always printed with the person's name"
+  },
+  "PX": {
+    "empty": "design: the floor page is static and has nothing to be empty of",
+    "error": "design: the floor page is static and makes no request that can fail",
+    "loading": "design: the floor page is static and makes no request to wait on"
+  },
+  "account": {
+    "empty": "design: the account page always has its own rows",
+    "error": "P.state-gaps.account: the account page has no failed-load state yet",
+    "loading": "P.state-gaps.account: the account page has no loading state yet"
+  },
+  "first-run": {
+    "empty": "design: the questions are fixed; there is nothing to be empty of",
+    "error": "FR.questions: a failed save of an answer has no state yet",
+    "loading": "FR.questions: the questions have no loading state yet"
+  },
+  "player": {
+    "empty": "PC.live.player: no episode to play has no state yet",
+    "error": "PC.live.player: a failed load has no state yet",
+    "loading": "PC.live.player: the loading of an episode has no state yet",
+    "offline": "PC.live.player: playing offline has no state yet"
+  }
+}

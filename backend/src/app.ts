@@ -46,7 +46,9 @@ import type { AccountDeletion } from './account/deletion.js';
 import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
+import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
+import { supabaseYouStore, type YouStore } from './you/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -54,6 +56,7 @@ import { supabaseCorrectionStore, type CorrectionStore } from './corrections/sto
  * (tests/support/harness.ts). server.ts passes the real ones.
  */
 export interface AppDeps {
+  sources?: SourceStore;
   agent: AgentDoorClient;
   /** The one per-user limiter every limited route shares; built here unless a test passes its own. */
   limiter?: Limiter;
@@ -111,6 +114,8 @@ export interface AppDeps {
   onboarding?: OnboardingStore;
   /** "Not right" (BE1.7): the claims a correction names, from the brain's assertions, question_answers and behavior_patterns; tests pass memory or PGlite. */
   corrections?: CorrectionStore;
+  /** Owned You sources from the shared database (BE5.source). */
+  you?: YouStore;
 }
 
 /**
@@ -284,7 +289,9 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
+    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
+    you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 

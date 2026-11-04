@@ -24,6 +24,8 @@ final class LiveFirstRunData: Flows.FirstRun {
     private(set) var kept: [Flows.QuestionKey: String] = [:]
     /// The kept answers have been read from the store (`open()`); until then `answeredKeys` is empty.
     private(set) var isLoaded = false
+    /// The last read of the kept answers failed: not loaded, and never "no answers"; `open()` again is the retry.
+    private(set) var readFailed = false
     /// `finishQuestions` queued `complete` (or found it queued or sent already).
     private(set) var completeQueued = false
     /// The door answered `complete`: the person is a member.
@@ -37,6 +39,8 @@ final class LiveFirstRunData: Flows.FirstRun {
     @ObservationIgnored private var completionWatch: Task<Void, Never>?
     /// After `stop()` nothing more is read, written or shown.
     @ObservationIgnored private var stopped = false
+    /// An `open()` is running: a second one (a quick second "try again") returns, so a late read can't land over the first.
+    @ObservationIgnored private var opening = false
 
     init(
         outbox: Store.Outbox,
@@ -71,27 +75,24 @@ final class LiveFirstRunData: Flows.FirstRun {
     }
 
     /// Reads the answers kept on this phone (resume starts after them) and starts listening for `complete`
-    /// landing. Called once when the stack opens; a host may await it before showing the questions.
+    /// landing. Called once when the stack opens, and again by the retry page; one runs at a time. A host may await it
+    /// before showing the questions.
     func open() async {
+        guard !stopped, !opening else { return }
+        opening = true
+        defer { opening = false }
+        await listenForCompletion()
         guard !stopped else { return }
-        if completionWatch == nil {
-            // registered before the reads below, so a `complete` left from the last session that lands while
-            // they run (the outbox may already be draining) is heard: the stream replays nothing
-            let completions = await outbox.completions()
-            guard !stopped else { return }
-            if completionWatch == nil {
-                completionWatch = Task { [weak self] in
-                    for await access in completions {
-                        guard let self, !stopped else { return }
-                        isComplete = true
-                        await setAccess(access)
-                    }
-                }
+        guard !isLoaded else { return }
+        guard let (rows, sent) = await readKept() else {
+            // a failed read is not "no answers": the questions stay closed (a person past question 1 must not restart and overwrite)
+            if !stopped {
+                readFailed = true
             }
+            return
         }
-        let rows = await (try? outbox.firstRunAnswers()) ?? [:]
-        let sent = await (try? outbox.isCompleteSent()) ?? false
         guard !stopped else { return }
+        readFailed = false
         kept = rows
         answeredKeys = Set(rows.keys)
         if sent {
@@ -103,6 +104,29 @@ final class LiveFirstRunData: Flows.FirstRun {
         // the person a member, so the session says so now rather than at its next refresh
         if sent, await accessNow() == .approved, !stopped {
             await setAccess(.member)
+        }
+    }
+
+    /// Starts listening for `complete` landing, once. Registered before the reads in `open()`, so a `complete` left from the
+    /// last session that lands while they run (the outbox may already be draining) is heard: the stream replays nothing.
+    private func listenForCompletion() async {
+        guard completionWatch == nil else { return }
+        let completions = await outbox.completions()
+        guard !stopped, completionWatch == nil else { return }
+        completionWatch = Task { [weak self] in
+            for await access in completions {
+                guard let self, !stopped else { return }
+                isComplete = true
+                await setAccess(access)
+            }
+        }
+    }
+
+    private func readKept() async -> ([Flows.QuestionKey: String], Bool)? {
+        do {
+            return try await (outbox.firstRunAnswers(), outbox.isCompleteSent())
+        } catch {
+            return nil
         }
     }
 

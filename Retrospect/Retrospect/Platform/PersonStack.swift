@@ -10,8 +10,10 @@ extension Platform {
     /// class's: the environment does that after `close`, by its kept-store rules.
     ///
     /// Later per-person seams (podcasts, the first episode, entries, the transcript) are each an
-    /// `extension PersonStack { … }` in `Platform/PersonStack+<Group>.swift`, registered by one line in `open`,
-    /// so this file stays the core and one group's PR never touches another's.
+    /// `extension PersonStack { … }` in `Platform/PersonStack+<Group>.swift`, registered by one line in `open`
+    /// (group files register here), so this file stays the core and one group's PR never touches another's.
+    /// A group is a `Group` object the stack keeps and closes, last registered first, after the journal's data
+    /// stops and before the outbox does; a group that owns a repository closes it inside its own `close`.
     @MainActor
     final class PersonStack {
         /// The outbox on the person's store, started: what was left unsent goes out.
@@ -27,6 +29,26 @@ extension Platform {
         let mediaSource: Platform.Media.Source
         /// The one player (PLP.1a): plays today's brief from `mediaSource`.
         let playback: Platform.Media.LivePlayback
+
+        /// A later per-person seam (`PersonStack+<Group>.swift`): built in `open`, closed with the stack.
+        protocol Group: AnyObject {
+            func close() async
+        }
+
+        /// The registered groups (an extension can't hold a stored property), in registration order.
+        private var groups: [any Group] = []
+
+        func register(_ group: any Group) {
+            groups.append(group)
+        }
+
+        /// The registered group of type `G`; a group asked for before it was registered is a programmer error.
+        func group<G: Group>(_: G.Type) -> G {
+            for candidate in groups {
+                if let found = candidate as? G { return found }
+            }
+            preconditionFailure("\(G.self) was not registered in PersonStack.open")
+        }
 
         private init(
             outbox: Store.Outbox, personFlags: Store.PersonFlags, repository: Platform.Repositories.Journal,
@@ -79,10 +101,12 @@ extension Platform {
                 log: log
             )
             Task { await outbox.start() }
-            return PersonStack(
+            let stack = PersonStack(
                 outbox: outbox, personFlags: personFlags, repository: repository, journalData: journalData,
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
+            stack.register(Podcasts.open(client: client))
+            return stack
         }
 
         /// Stops everything that reads or writes the person's store, in order, and waits for it: the journal's
@@ -91,6 +115,7 @@ extension Platform {
             await personFlags.close() // first: a late "begin" can't land in a store being erased or kept
             firstRun.stop()
             journalData.stop()
+            for group in groups.reversed() { await group.close() }
             await repository.close()
             await outbox.stop()
             playback.unload()

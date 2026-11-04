@@ -107,8 +107,10 @@ struct JournalPage: View {
         }
         .animation(RMotion.snappy, value: model.isOnline)
         .rOfflineAnnouncement(.page, isOffline: !model.isOnline)
+        // offline is quiet by design: the event is recorded for tests, the haptic is nil
+        .rFeedback(.offline, trigger: !model.isOnline, when: RFeedback.offlineFires)
         // M08's land: the confirm haptic once, for the entry this session watched arrive
-        .sensoryFeedback(RHaptic.confirm, trigger: model.landed) { old, new in old != new && new != nil }
+        .rFeedback(.landed, trigger: model.landed, when: RFeedback.landedFires)
         .rRetroAnnouncement(landed: model.landed, line: model.landedLine)
         .rErrorHaptic(isFailing: model.failure != nil)
         .rErrorAnnouncement(model.failureLine, attempt: model.loadAttempts)
@@ -173,7 +175,7 @@ struct JournalPage: View {
 
     private var thread: some View {
         ScrollView {
-            RLoading(isLoading: model.isLoading) {
+            RLoading(isLoading: model.isLoading, slot: "journal.thread") {
                 threadContent
             } skeleton: {
                 threadSkeleton
@@ -323,8 +325,16 @@ private struct JournalMessageRow: View {
     @State private var menuOpen = false
 
     var body: some View {
-        RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
-            Task { await model.retry(entry) }
+        Group {
+            if RLongText.isLong(entry.text) {
+                RLongTextCard(variant: .message, text: entry.text, delivery: JournalViewModel.delivery(entry), retry: {
+                    Task { await model.retry(entry) }
+                })
+            } else {
+                RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
+                    Task { await model.retry(entry) }
+                }
+            }
         }
         .rMessageMenu(isPresented: $menuOpen, rows: model.menu(for: entry))
         .accessibilityIdentifier("journal.entry.\(entry.id)")

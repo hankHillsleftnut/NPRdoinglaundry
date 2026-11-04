@@ -34,6 +34,7 @@ struct RLabPage: Identifiable {
         RLabPage("guess") { RGuessCardGallery() },
         RLabPage("journal") { JournalLabPage() },
         RLabPage("journaldata") { SampleJournalGallery() },
+        RLabPage("longtext") { RLongTextGallery() },
         RLabPage("menu") { RMenuGallery() },
         RLabPage("message") { RMessageBubbleGallery() },
         RLabPage("miniplayer") { RMiniPlayerGallery() },
@@ -101,4 +102,27 @@ private struct RPartsLabPage: View {
 }
 
 #Preview("design lab") { RDesignLab() }
+
+private struct RLongTextGallery: View {
+    @State private var draft = Array(repeating: "a moment to remember", count: 1050).joined(separator: " \n")
+    @State private var mode: RVoiceComposer.Mode = .muted
+    @State private var delivery: RMessageBubble.Delivery = .notSent
+    private let text = Array(repeating: "a moment to remember", count: 1050).joined(separator: " \n")
+
+    var body: some View {
+        RSheetHost {
+            ScrollView {
+                VStack(alignment: .leading, spacing: RDimension.space6) {
+                    RVoiceComposer(mode: $mode, text: $draft, voice: false)
+                    RLongTextCard(variant: .message, text: text)
+                    RLongTextCard(variant: .message, text: text, kind: "transcript", delivery: .sending)
+                    RLongTextCard(variant: .message, text: text, delivery: .waiting)
+                    RLongTextCard(variant: .message, text: text, delivery: delivery, retry: { delivery = .sent })
+                }
+                .padding(RDimension.spaceScreenMargin)
+            }
+            .background(RColor.backgroundCanvas)
+        }
+    }
+}
 #endif

@@ -83,6 +83,8 @@ export async function startHarness(opts: {
   podcasts?: AppDeps['podcasts'];
   onboarding?: AppDeps['onboarding'];
   corrections?: AppDeps['corrections'];
+  you?: AppDeps['you'];
+  sources?: AppDeps['sources'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
   userLookup?: AppDeps['users'];
   /** The agent client's timer (BE1.7): a test can make every agent timeout fire at once instead of waiting the door's real seconds. */
@@ -139,7 +141,9 @@ export async function startHarness(opts: {
     accountSummary: opts.accountSummary ?? notConfigured<NonNullable<AppDeps['accountSummary']>>('accountSummary'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
     onboarding: opts.onboarding ?? notConfigured<NonNullable<AppDeps['onboarding']>>('onboarding'),
+    sources: opts.sources ?? notConfigured<NonNullable<AppDeps['sources']>>('sources'),
     corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
+    you: opts.you ?? notConfigured<NonNullable<AppDeps['you']>>('you'),
   });
   const appServer = createServer(app);
   const url = await listen(appServer);

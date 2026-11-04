@@ -136,6 +136,7 @@ extension EnvironmentValues {
 /// then "still working" under it after 8s. The content cross-fades in over 140ms.
 struct RLoading<Content: View, Skeleton: View>: View {
     let isLoading: Bool
+    var slot: String?
     @ViewBuilder let content: () -> Content
     @ViewBuilder let skeleton: () -> Skeleton
 
@@ -143,36 +144,92 @@ struct RLoading<Content: View, Skeleton: View>: View {
     @Environment(\.rLoadingClock) private var clock
 
     var body: some View {
+        loadingArea
+            .task(id: isLoading) {
+                guard isLoading else {
+                    timer.reset()
+                    return
+                }
+                await timer.run(on: clock)
+            }
+    }
+
+    private var loadingArea: some View {
         ZStack(alignment: .topLeading) {
             if isLoading {
-                if timer.phase != .waiting {
-                    VStack(alignment: .leading, spacing: RDimension.space2) {
-                        skeleton()
-                        if timer.phase == .stillWorking {
-                            Text("still working")
-                                .rText(.metaLine)
-                                .foregroundStyle(RColor.textLabel)
-                                .rBlurReplace()
-                        }
-                    }
-                    .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
-                }
+                loadingSkeleton
             } else {
-                content()
+                loadedContent
                     .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
             }
         }
-        .task(id: isLoading) {
-            guard isLoading else {
-                timer.reset()
-                return
+    }
+
+    @ViewBuilder
+    private var loadedContent: some View {
+        if let slot {
+            content().rSlot(slot)
+        } else {
+            content()
+        }
+    }
+
+    @ViewBuilder
+    private var loadingSkeleton: some View {
+        #if DEBUG
+        if let slot {
+            RLoadingSlot(phase: timer.phase, slot: slot, skeleton: skeleton)
+                .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
+        } else {
+            delayedSkeleton
+        }
+        #else
+        delayedSkeleton
+        #endif
+    }
+
+    @ViewBuilder
+    private var delayedSkeleton: some View {
+        if timer.phase != .waiting {
+            VStack(alignment: .leading, spacing: RDimension.space2) {
+                skeleton()
+                if timer.phase == .stillWorking {
+                    Text("still working")
+                        .rText(.metaLine)
+                        .foregroundStyle(RColor.textLabel)
+                        .rBlurReplace()
+                }
             }
-            await timer.run(on: clock)
+            .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
         }
     }
 }
 
 #if DEBUG
+/// Keep the measured skeleton present during the delay; the caption never changes its frame.
+struct RLoadingSlot<Skeleton: View>: View {
+    let phase: RLoadingPhase
+    let slot: String
+    @ViewBuilder let skeleton: () -> Skeleton
+
+    var body: some View {
+        skeleton()
+            .opacity(phase == .waiting ? 0 : 1)
+            .rSlot(slot)
+            .overlay(alignment: .bottomLeading) {
+                if phase == .stillWorking {
+                    Text("still working")
+                        .rText(.metaLine)
+                        .foregroundStyle(RColor.textLabel)
+                        .rBlurReplace()
+                        .alignmentGuide(.bottom) { dimensions in
+                            dimensions[.top] - RDimension.space2
+                        }
+                }
+            }
+    }
+}
+
 /// Lab page "skeleton": the brief card's "being made" bars (20M-0), and a load that takes
 /// 0.3s, 2s and 10s. `-DesignLabAutoplay` runs the three loads in turn, for recordings.
 struct RSkeletonGallery: View {
