@@ -1,6 +1,58 @@
 import Foundation
 
 extension Backend {
+    /// Contract 06 §6: the person's account summary. Additive fields may be absent on older answers.
+    struct Account: Decodable, Sendable, Equatable {
+        enum SignedInWith: String, Flows.ContractEnum {
+            case apple, google, unknown
+        }
+
+        struct Plan: Decodable, Sendable, Equatable {
+            enum Period: String, Flows.ContractEnum {
+                case monthly, yearly, unknown
+            }
+
+            enum Store: String, Flows.ContractEnum {
+                case appStore, other, unknown
+            }
+
+            let active: Bool
+            let period: Period
+            let trial: Bool
+            let renews: Bool
+            let renewsOrEndsAt: Date?
+            let billingIssue: Bool
+            let store: Store
+        }
+
+        struct Deletion: Decodable, Sendable, Equatable {
+            let needsAppleConfirmation: Bool
+        }
+
+        let signedInWith: SignedInWith
+        let plan: Plan?
+        let deletion: Deletion
+        let memberSince: Date?
+        let briefEnabled: Bool?
+    }
+}
+
+extension Backend.Endpoints {
+    /// Reads the account without recording the door in diagnostics (`Backend.unrecordedPaths`).
+    struct AccountSummary: Backend.Endpoint {
+        typealias Response = Backend.Account
+
+        var method: Backend.Method {
+            .get
+        }
+
+        var path: Backend.PathTemplate {
+            .account
+        }
+    }
+}
+
+extension Backend {
     /// `DELETE /v2/account`'s body (contract 06 §8, fixture `account.delete.request`): the word "delete" and
     /// Apple's one-time code. The app always sends a fresh code (scope PL3.7g.min: always ask Apple); the server
     /// ignores it when it already holds a token, or while Apple revocation is off.

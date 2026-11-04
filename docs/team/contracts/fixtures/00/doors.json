@@ -38,6 +38,7 @@
     { "method": "POST", "path": "/v2/onboarding/complete" },
     { "method": "GET", "path": "/v2/ping" },
     { "method": "GET", "path": "/v2/podcasts" },
+    { "method": "POST", "path": "/v2/shares" },
     { "method": "GET", "path": "/v2/sources" },
     { "method": "POST", "path": "/v2/sources/:id/batches" },
     { "method": "POST", "path": "/v2/sources/:id/connected" },

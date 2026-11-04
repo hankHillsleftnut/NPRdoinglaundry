@@ -8,6 +8,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { before } from 'node:test';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { kindOf } from '../src/entries/doors.js';
 import { asServiceRole, freshDatabase, type PGlite } from './support/database.js';
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { doorSuite } from './support/door-suite.js';
@@ -41,6 +44,7 @@ async function storeFixtureEntry(): Promise<void> {
   );
 }
 const ingested: string[] = [];
+test('shared_link reads as shared', () => assert.equal(kindOf('shared_link'), 'shared'));
 const stores = () => ({ entries, startIngest: (_u: string, id: string) => { ingested.push(id); } });
 
 doorSuite({

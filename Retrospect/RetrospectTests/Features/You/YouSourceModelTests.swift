@@ -4,6 +4,19 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct YouSourceModelTests {
+    @Test func offlineAndFailedStayDistinctAndSourceKindSurvivesTheRoute() async {
+        let offline = YouSourceModel(sourceID: SampleYou.sleepEntry.id, data: SampleYou(scenario: .offline))
+        await offline.load()
+        #expect(offline.state == .offline(nil))
+        let failed = YouSourceModel(sourceID: "saved:fixture-id", data: SampleYou(scenario: .failed))
+        #expect(failed.sourceKind == "saved")
+        #expect(failed.sourceID == "fixture-id")
+        #expect(String(describing: failed.state) == "loading")
+        let server = YouSourceModel(sourceID: SampleYou.sleepEntry.id, data: SampleYou(scenario: .failed))
+        await server.load()
+        #expect(server.state == .failed(.server))
+    }
+
     @Test("loads Paper's entry once; an unknown id is gone")
     func loads() async {
         let model = YouSourceModel(sourceID: SampleYou.sleepEntry.id, data: SampleYou())
@@ -13,7 +26,7 @@ struct YouSourceModelTests {
         #expect(model.entry == SampleYou.sleepEntry)
         let missing = YouSourceModel(sourceID: "nope", data: SampleYou())
         await missing.load()
-        #expect(missing.state == .gone)
+        #expect(missing.state == .failed(.gone))
     }
 
     @Test("this supports: an answer opens YO-5; a goal (another group) has nothing behind it yet")

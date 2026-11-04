@@ -12,6 +12,7 @@ import type { PodcastDoorDeps } from '../../podcasts/doors.js';
 import type { OnboardingDoorDeps } from '../../onboarding/doors.js';
 import type { CorrectionDoorDeps } from '../../corrections/doors.js';
 import type { YouDoorDeps } from '../../you/doors.js';
+import type { ShareDoorDeps } from '../../shares/doors.js';
 import type { DeviceDoorDeps } from '../../devices/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
 
@@ -20,6 +21,7 @@ import type { ConversationDoorDeps } from '../../conversation/doors.js';
  * router.ts so each group file can name its own slice). app.ts builds it.
  */
 export interface V2RouterDeps {
+  shares?: ShareDoorDeps;
   sources?: SourceDoorDeps;
   imports?: ImportDoorDeps;
   diagnostics: DiagnosticsStore;

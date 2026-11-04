@@ -249,7 +249,7 @@ test('today never lists calendar, mail or another person\'s rows, and equals the
        VALUES (COALESCE($1, uuid_generate_v4()), $2, $3, $4, $5, $6, $7, $5)`,
       [e.id ?? null, user, e.type, e.text, e.at, JSON.stringify(e.clientEntryId ? { client_entry_id: e.clientEntryId } : {}), e.status ?? 'pending']);
     const statusOf = { read: 'completed', reading: 'processing', waiting: 'pending', failed: 'failed' } as const;
-    const typeOf = { typed: 'journal_entry', voice: 'voice_journal', imported: 'shared_link', conversation: 'conversation' } as const;
+    const typeOf = { typed: 'journal_entry', voice: 'voice_journal', imported: 'reference', shared: 'shared_link', conversation: 'conversation' } as const;
     for (const e of want.entries) {
       await insert(sam, { id: e.id, type: typeOf[e.kind as keyof typeof typeOf], text: e.text, at: e.createdAt, status: statusOf[e.reading as keyof typeof statusOf], ...(e.clientEntryId ? { clientEntryId: e.clientEntryId } : {}) });
     }
@@ -278,7 +278,7 @@ test('today lists every kind the person sends, maps the rest to imported, and st
     const sam = await person(h);
     const kinds: Record<string, string> = {
       text_entry: 'typed', journal_entry: 'typed', manual_journal: 'typed', note: 'typed', voice_recording: 'voice', voice_journal: 'voice',
-      conversation: 'conversation', link: 'imported', shared_link: 'imported', reference: 'imported',
+      conversation: 'conversation', link: 'imported', shared_link: 'shared', reference: 'imported',
     };
     assert.deepEqual(Object.keys(kinds).sort(), [...SENT_TYPES].sort(), "every type in the agent's sent set is mapped");
     let i = 0;
