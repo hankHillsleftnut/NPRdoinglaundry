@@ -36,6 +36,7 @@ struct JournalPageContainer: View {
     @Environment(\.journalData) private var data
     /// The person's player (nil on the sample page without one: the play opens no sheet).
     @Environment(\.playback) private var playback
+    @Environment(\.briefShapes) private var shapes
 
     var body: some View {
         if let data {
@@ -56,7 +57,7 @@ struct JournalPageContainer: View {
 
 extension JournalPageContainer {
     private func model(for data: any Flows.JournalData) -> JournalViewModel {
-        let model = JournalViewModel(data: data, today: today)
+        let model = JournalViewModel(data: data, today: today, shapes: shapes)
         model.openDrawer = openDrawer
         model.firstDay = firstDay
         model.openBrief = openBrief
@@ -80,6 +81,10 @@ struct JournalPage: View {
     @Environment(\.rCompactHeight) private var compactHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.shellTab) private var shellTab
+    @State private var activationToken = 0
+    @Namespace private var briefGeometry
 
     init(model: JournalViewModel) {
         _model = State(initialValue: model)
@@ -136,8 +141,35 @@ struct JournalPage: View {
         .onChange(of: model.deliveries) { model.noteDeliveries() }
         // C26.1: the starting ring ends when the player answers the tap
         .onChange(of: model.player) { model.notePlayback() }
-        .task { await model.loadIfNeeded() }
+        .task {
+            if shellTab.isShown {
+                activationToken += 1
+            }
+            await model.loadIfNeeded()
+        }
+        .task(id: model.brief?.id) {
+            await model.readShapeRecord()
+            model.notePlayback()
+        }
+        .task(id: LookIdentity(token: activationToken, briefID: model.brief?.id, shown: shellTab.isShown)) {
+            guard shellTab.isShown, activationToken > 0 else { return }
+            await model.noteLook(token: activationToken)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, shellTab.isShown {
+                activationToken += 1
+            } else if phase == .inactive {
+                model.notePosition(force: true)
+            }
+        }
+        .onChange(of: model.playback?.position) { model.notePosition() }
         .accessibilityIdentifier("screen.JR-1")
+    }
+
+    private struct LookIdentity: Equatable {
+        let token: Int
+        let briefID: String?
+        let shown: Bool
     }
 
     // MARK: - The brief
@@ -162,17 +194,40 @@ struct JournalPage: View {
                     .padding(.top, RDimension.space6)
             }
         } else if let card = model.briefCard {
-            RBriefCard(
-                date: card.date,
-                length: card.length,
-                headline: card.headline,
-                subline: card.subline,
-                state: card.state,
-                collapsed: model.collapsed,
-                play: { Task { await model.play() } },
-                open: { Task { await model.open() } },
-                retry: { Task { await model.load() } }
-            )
+            Group {
+                switch model.shape {
+                case .mini:
+                    let mini = model.briefMini
+                    RMiniPlayer(
+                        title: mini.title, subline: mini.subline, artwork: RArtworkRecipes.morning,
+                        phase: mini.phase, progress: mini.progress,
+                        open: { Task { await model.open() } },
+                        well: { Task { await model.play() } }
+                    )
+                    .overlay { BriefMiniGeometry() }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(mini.spoken)
+                    .accessibilityHint("double-tap to open")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { Task { await model.open() } }
+                    .accessibilityAction(named: mini.phase.wellLabel) { Task { await model.play() } }
+                case .big, .compact, .done:
+                    RBriefCard(
+                        date: card.date,
+                        length: card.length,
+                        headline: card.headline,
+                        subline: card.subline,
+                        state: card.state,
+                        collapsed: model.briefCollapsed,
+                        play: { Task { await model.play() } },
+                        open: { Task { await model.open() } },
+                        retry: { Task { await model.load() } }
+                    )
+                }
+            }
+            .environment(\.briefShapeNamespace, briefGeometry)
+            .transition(.opacity) // motion-ok: scope requires one slot animation below, including the Reduce Motion crossfade
+            .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.shape)
             .padding(.horizontal, margin)
             .padding(.top, RDimension.space3)
             .padding(.bottom, RDimension.space3)

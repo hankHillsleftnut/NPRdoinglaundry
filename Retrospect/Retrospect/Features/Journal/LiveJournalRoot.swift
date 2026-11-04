@@ -37,6 +37,7 @@ struct LiveJournalRoot: View {
         }
         .environment(\.openAccount) { [account] in account.show() }
         .environment(\.journalData, platform.journalData)
+        .environment(\.briefShapes, platform.person?.briefShapes)
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {

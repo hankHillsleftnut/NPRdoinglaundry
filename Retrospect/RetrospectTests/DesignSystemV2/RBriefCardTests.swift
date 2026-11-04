@@ -3,6 +3,11 @@ import Testing
 
 /// C26: the panel's corner line, when the card has a play, and what VoiceOver reads, per state.
 struct RBriefCardTests {
+    @Test("the collapsed played subline says played instead of its length")
+    func collapsedPlayed() {
+        #expect(RBriefCard.collapsedLine(length: "2 min", state: .played) == "today's brief · played")
+    }
+
     @Test("the corner line carries the length when ready and 'played' once heard")
     func cornerLine() {
         #expect(RBriefCard.label(date: "tue 21 oct", length: "2 min", state: .rest) == "tue 21 oct · 2 min")
