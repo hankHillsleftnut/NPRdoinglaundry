@@ -191,6 +191,10 @@ extension Platform {
         /// kept in memory. The session starts signed out and nothing it does
         /// reaches the old app.
         static func preview(
+            makeClient: (@Sendable (
+                Backend.Configuration, any Backend.TokenProviding, any Backend.Reachability, any Platform.LogSink,
+                (any Platform.Diagnostics.Sink)?, @escaping @Sendable () -> Void
+            ) -> Backend.Client)? = nil,
             log: any Platform.LogSink = Log.Recorder(),
             backgroundTasks: Platform.BackgroundTasks = .uiKit,
             openDatabase: @escaping @Sendable (String) throws -> Store.LocalDatabase = { try Store.LocalDatabase.inMemory(ownerUserID: $0) },
@@ -212,7 +216,9 @@ extension Platform {
             let reachability = Backend.PathReachability(monitor: nil)
             let floor = VersionFloor(runningVersion: configuration.appVersion, log: log)
             let diagnostics = Platform.Diagnostics.Recorder(log: log)
-            let client = Backend.Client(
+            let client = makeClient?(
+                configuration, session, reachability, log, diagnostics, { Task { @MainActor in floor.serverRequiresUpdate() } }
+            ) ?? Backend.Client(
                 configuration: configuration, tokens: session, reachability: reachability, log: log,
                 diagnostics: diagnostics,
                 onUpdateRequired: { Task { @MainActor in floor.serverRequiresUpdate() } }
