@@ -4,7 +4,7 @@ import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
 import { ACCESS_STATES } from '../access/store.js';
 import { CLOCK_SKEW_MS } from '../entries/doors.js';
-import { AnswerCreateBody, GIVEN, MAX_ANSWER_AGE_MS, QUESTION_KEYS, composeProfile, profileKey } from './profile.js';
+import { ACCEPTED_QUESTION_KEYS, AnswerCreateBody, GIVEN, MAX_ANSWER_AGE_MS, composeProfile, profileKey } from './profile.js';
 import type { OnboardingStore, StoredAnswer } from './store.js';
 
 /**
@@ -33,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Contract 01 §1's Answer (fixture 01/answer.create.response.json). */
 export const Answer = z.object({
   id: z.string().regex(UUID),
-  questionKey: z.enum([...QUESTION_KEYS, 'unknown'] as const),
+  questionKey: z.enum([...ACCEPTED_QUESTION_KEYS, 'unknown'] as const),
   text: z.string(),
   given: z.enum([...GIVEN, 'unknown'] as const),
   createdAt: z.string().datetime(),

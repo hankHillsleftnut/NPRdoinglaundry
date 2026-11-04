@@ -44,8 +44,12 @@ struct QuestionKeysTests {
         let source = try String(contentsOf: profile, encoding: .utf8)
         let range = try #require(source.range(of: #"QUESTION_KEYS = \[[^\]]*\]"#, options: .regularExpression))
         let declaration = String(source[range])
-        let backendKeys: Set<String> = Set(declaration.matches(of: #/'([a-z.]+)'/#).map { String($0.output.1) })
-        #expect(backendKeys.count >= 12)
+        var backendKeys: Set<String> = Set(declaration.matches(of: #/'([a-z.]+)'/#).map { String($0.output.1) })
+        #expect(backendKeys.count >= 10)
+        let retiredRange = try #require(source.range(of: #"RETIRED_QUESTION_KEYS = \[[^\]]*\]"#, options: .regularExpression))
+        let retiredDeclaration = String(source[retiredRange])
+        // BE.questions: old app builds still name retired keys until FR.questions removes them.
+        backendKeys.formUnion(retiredDeclaration.matches(of: #/'([a-z.]+)'/#).map { String($0.output.1) })
         // every backend key decodes to an app key that maps back to the same name, and every mapped app key is a backend key
         let names: Set<String> = backendKeys.union(Flows.FirstRunQuestion.core.map(\.key.rawValue))
         let flowKeys: [Flows.QuestionKey] = names.compactMap { Flows.QuestionKey(rawValue: $0) }.filter { $0 != Flows.QuestionKey.unknown }
