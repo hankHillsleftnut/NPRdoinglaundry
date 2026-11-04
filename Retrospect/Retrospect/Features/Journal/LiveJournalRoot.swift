@@ -16,6 +16,8 @@ struct LiveJournalRoot: View {
     @State private var account = AccountPresenter()
     @State private var doneDay: String?
     @State private var tease: TeaseModel?
+    /// Set by the tab shell: false while another tab is up, so the first-home player collapses (FR.b7b.shell).
+    @Environment(\.shellTab) private var shellTab
     var celebrate = false
 
     var body: some View {
@@ -25,7 +27,7 @@ struct LiveJournalRoot: View {
                 FirstHomePage(
                     recap: recap, celebrate: celebrate, today: today,
                     canPlay: canPlay, openDrawer: { [account] in account.isShown = true },
-                    makePlayer: makePlayer, isShown: !account.isShown
+                    makePlayer: makePlayer, isShown: !account.isShown && shellTab.isShown
                 )
             } else {
                 JournalPageContainer(today: today, openDrawer: { [account] in account.isShown = true })
@@ -35,7 +37,9 @@ struct LiveJournalRoot: View {
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {
+            // a cover is its own presentation: the shell's sheet host can't reach it, so sign-out's sheet needs its own host
             LiveAccountPage { account.isShown = false }
+                .environment(\.rSheetHostAbove, false)
         }
         .task(id: platform.personFlags.map { ObjectIdentifier($0) }) {
             doneDay = nil

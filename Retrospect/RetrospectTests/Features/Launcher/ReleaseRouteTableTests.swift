@@ -38,7 +38,12 @@ struct ReleaseRouteTableTests {
     /// Debug-only surfaces that may name a dark screen: the launcher (and its group registry), the lab, and
     /// the sandbox (`Sandbox/`: the full-app demo, `-Flow demo`, DECISIONS 27 Oct), whose files are wholly
     /// DEBUG-only (SandboxFenceTests).
-    static let allowedToNameDark = ["Features/Launcher/", "DesignSystemV2/RLabPages", "Sandbox/"]
+    static let allowedToNameDark = [
+        "Features/Launcher/", "DesignSystemV2/RLabPages", "Sandbox/",
+        // FR.b7b.shell: the route table's destination files name the other groups' dark types; the table is
+        // reachable only through ShellPage's present path, which releaseNeverSeesTheTable keeps off the root
+        "Features/Shell/Routes/Destinations/",
+    ]
 
     // MARK: guard 1: the pinned tables
 
@@ -126,6 +131,13 @@ struct ReleaseRouteTableTests {
             unnamed.isEmpty,
             "a dark folder adds an init/subscript to an outside type (release code could reach a dark screen through it):\n\(unnamed.joined(separator: "\n"))"
         )
+    }
+
+    @Test("FR.b7b.shell: the shell group is light; its destinations folder is the one allowance to name dark types")
+    func shellFolderIsLit() {
+        #expect(ShellRoutes.darkFolders.isEmpty)
+        #expect(!Self.darkFolders.contains { $0.hasPrefix("Features/Shell") })
+        #expect(Self.allowedToNameDark == ["Features/Launcher/", "DesignSystemV2/RLabPages", "Sandbox/", "Features/Shell/Routes/Destinations/"])
     }
 
     @Test("the fence itself works: mounts and back doors are caught; comments, strings and private helpers are not")

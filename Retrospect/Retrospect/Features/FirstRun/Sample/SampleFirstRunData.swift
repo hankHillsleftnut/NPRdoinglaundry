@@ -105,7 +105,7 @@ final class SampleFirstRunData: Flows.FirstRun {
         .struggle: ["sleep.", "i", "keep", "pushing", "bedtime", "past", "one."],
         .workingOn: ["retrospect.", "it's", "going,", "slower", "than", "i'd", "like."],
         .keepMeaning: ["running", "in", "the", "mornings.", "work", "keeps", "winning."],
-        .highLow: ["high:", "the", "first", "demo.", "low:", "losing", "a", "client."],
+        .yesterday: ["a", "long", "day.", "demo", "prep,", "lunch", "with", "maya,", "too", "many", "calls."],
         .people: ["maya.", "and", "my", "brother;", "i", "should", "call", "him", "more."],
     ]
 
