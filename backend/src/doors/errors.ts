@@ -36,8 +36,8 @@ export const DOOR_ERRORS = {
 export type DoorErrorCode = keyof typeof DOOR_ERRORS;
 export const DOOR_ERROR_CODES = Object.keys(DOOR_ERRORS) as DoorErrorCode[];
 
-/** Only these two carry retryAfterSeconds (contract 00 §2). */
-const RETRYABLE: ReadonlySet<DoorErrorCode> = new Set(['rate_limited', 'spend_limited']);
+/** Only these carry retryAfterSeconds (contract 00 §2); `upstream_timeout` does when a send is still in flight (BE.conversation). */
+const RETRYABLE: ReadonlySet<DoorErrorCode> = new Set(['rate_limited', 'spend_limited', 'upstream_timeout']);
 
 export class DoorError extends Error {
   readonly code: DoorErrorCode;

@@ -12,7 +12,7 @@ type SourceRef = {
   label?: string;                                                     // a short plain line, when the door can give one cheaply
 };
 
-// (A Turn type for Retro's replies arrives with the v2 conversation.)
+// A Turn type is not needed yet: a conversation reply is `{ text, intent, used: SourceRef[] }` (§2); its `used` kinds map the same way.
 ```
 
 ## 2. The journal thread: sending into your bank
@@ -29,7 +29,26 @@ type SourceRef = {
 
 **The acknowledgement** is not from the server. The app shows one short line from a fixed set after each send (copy to be written with the founder, lowercase, in Retro's voice, never pretending to have understood: for example "got it." / "saved." / "it's in."), picked so the same line doesn't repeat twice in a row. Offline, the line waits until the entry is actually sent; until then your bubble shows "waiting to send".
 
-*Deferred to v2:* `POST /v2/conversation` (buffered reply) and `POST /v2/conversation/stream` (streamed reply), as designed in the plan's deferred bytes.
+**Writing to Retro: `POST /v2/conversation`** (BE.conversation) — what you write reaches Retro once, and you get its reply. **Founder, 2 Nov:** "Yes, all at once." The reply arrives whole and blurs in; no streaming for now.
+
+`Idempotency-Key: <clientTurnId>` is required and equal to the body's `clientTurnId` (compared lowercased; else `invalid_request`). The body is strict (no `userId`; the person is the token's):
+```json
+{ "text": "dentist went fine, but why am i still dreading things like this?", "clientTurnId": "<uuid>", "createdAt": "2026-10-21T15:40:02.118Z" }
+```
+`text` is 1–4,000 UTF-16 code units after trimming; `createdAt` is ISO 8601 UTC with a `Z` and is not part of the idempotency fingerprint. Bucket `expensive`.
+
+→ `200 { "reply": { "text": string, "intent": "fyi" | "question" | "correction" | "chat", "used": SourceRef[] } }`. `text: ""` is a valid **silent** reply (Retro may say nothing). `used` is what the reply rests on, through §1's SourceRef rules (`item`→`entry`, `said_today`→`turn`; a kind the contract has no name for is dropped, never passed raw). The sentences Retro's own check removed (`cut`) never leave the server. Fixtures: `conversation.request.json`, `conversation.response.json`, `conversation.response.silent.json`.
+
+**Exactly once per (person, `clientTurnId`).** The brain is not idempotent, so the server is, for 48 hours (it keeps a hash of the text and the reply, never the text):
+- a new key calls the brain once and stores the reply; repeating the key returns that same reply with `200` and no second call;
+- the same key with different (trimmed) `text` → `409 idempotency_mismatch`, no call;
+- the same key while the first send is still in flight (under 75 s) → `504 upstream_timeout` with `retryAfterSeconds`; keep the message queued and retry after it;
+- the same key after a timeout or lost answer: the server first looks in the shared database for the words having landed. If they did, it answers the reply that followed them (or the silent reply) without calling the brain again; if not, it calls the brain once more;
+- a send the brain refused before saving anything (spend cap, a bad request, no connection and nothing saved) is forgotten, so the retry is a fresh send; the spend cap answers `429 spend_limited`.
+
+Errors: `invalid_request`, `idempotency_mismatch`, `spend_limited`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal` (plus the usual `unauthenticated`, `invite_required`, `suspended`).
+
+*Deferred to v2:* `POST /v2/conversation/stream` (streamed reply). Streaming tokens would show sentences the guard later removes, so it waits for a brain change that streams only the sentences that passed.
 
 ## 3. Today's brief
 

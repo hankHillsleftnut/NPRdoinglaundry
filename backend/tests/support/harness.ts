@@ -83,6 +83,7 @@ export async function startHarness(opts: {
   onboarding?: AppDeps['onboarding'];
   corrections?: AppDeps['corrections'];
   you?: AppDeps['you'];
+  conversation?: AppDeps['conversation'];
   sources?: AppDeps['sources'];
   goals?: AppDeps['goals'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
@@ -144,6 +145,7 @@ export async function startHarness(opts: {
     sources: opts.sources ?? notConfigured<NonNullable<AppDeps['sources']>>('sources'),
     corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
     you: opts.you ?? notConfigured<NonNullable<AppDeps['you']>>('you'),
+    conversation: opts.conversation ?? notConfigured<NonNullable<AppDeps['conversation']>>('conversation'),
   });
   const appServer = createServer(app);
   const url = await listen(appServer);
