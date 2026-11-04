@@ -43,6 +43,7 @@ import { findOrCreateAppleAccount, type UsersClient } from './services/users.js'
 import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessions/store.js';
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
+import type { AccessRpcClient } from './access/store.js';
 import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
 import { supabaseFeedbackStore, type FeedbackStore } from './podcasts/feedback.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
