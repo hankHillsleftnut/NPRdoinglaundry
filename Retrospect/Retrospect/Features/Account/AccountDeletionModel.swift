@@ -14,6 +14,15 @@ final class AccountDeletionModel {
     enum Problem: Equatable {
         case offline, differentAppleAccount, appleRefused, noAnswer, notNow
 
+        init(_ problem: Session.DeletionProblem) {
+            switch problem {
+            case .differentAppleAccount: self = .differentAppleAccount
+            case .appleRefused: self = .appleRefused
+            case .noAnswer: self = .noAnswer
+            case .notNow: self = .notNow
+            }
+        }
+
         /// Provisional words (A-2: the founder approves the wording from a still).
         var line: String {
             switch self {
@@ -101,12 +110,7 @@ final class AccountDeletionModel {
         case .offline:
             state = .problem(.offline)
         case let .failed(problem):
-            state = .problem(switch problem {
-            case .differentAppleAccount: .differentAppleAccount
-            case .appleRefused: .appleRefused
-            case .noAnswer: .noAnswer
-            case .notNow: .notNow
-            })
+            state = .problem(Problem(problem))
         }
     }
 }
