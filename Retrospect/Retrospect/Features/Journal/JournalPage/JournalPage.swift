@@ -74,6 +74,9 @@ private struct PageIdentity: Hashable {
 
 struct JournalPage: View {
     @State private var model: JournalViewModel
+    @State private var composerHeight: CGFloat = 0
+
+    static let composerBottomPadding = RDimension.space4
     @Environment(\.rCompactHeight) private var compactHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -89,7 +92,7 @@ struct JournalPage: View {
     var body: some View {
         RSheetHost {
             VStack(spacing: RDimension.space0) {
-                RTopBar(variant: .journal(title: "journal", collapsed: model.collapsed, openDrawer: model.openDrawer))
+                RTopBar(variant: .journal(title: "journal", collapsed: model.titleCollapsed, openDrawer: model.openDrawer))
                 if !model.isOnline {
                     ROfflineLine(copy: .page)
                         .padding(.horizontal, margin - RDimension.space3)
@@ -174,6 +177,17 @@ struct JournalPage: View {
     // MARK: - The thread
 
     private var thread: some View {
+        VStack(spacing: RDimension.space0) {
+            threadScroll
+            Color.clear.frame(height: composerHeight)
+        }
+        .overlay(alignment: .bottom) {
+            composer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        }
+    }
+
+    private var threadScroll: some View {
         ScrollView {
             RLoading(isLoading: model.isLoading, slot: "journal.thread") {
                 threadContent
@@ -188,8 +202,8 @@ struct JournalPage: View {
         .scrollDismissesKeyboard(.interactively)
         // the distance to the bottom anchor, in 8pt steps, so scrolling never re-renders per frame
         .onScrollGeometryChange(for: Int.self) { geometry in
-            // at rest the thread sits on its bottom anchor: the composer's inset is already
-            // inside the offset, so it isn't added again
+            // at rest the thread sits on its bottom anchor; the measured viewport
+            // already ends above the composer, so its height is not added again
             let distance = geometry.contentSize.height - geometry.contentOffset.y - geometry.containerSize.height
             return Swift.max(0, Int((distance / RDimension.space2).rounded(.down)))
         } action: { _, steps in
@@ -199,10 +213,8 @@ struct JournalPage: View {
             }
         }
         .rProgressiveBlur(topEdge, active: model.collapsed)
-        .rProgressiveBlur(.tabEdge)
-        .safeAreaInset(edge: .bottom) {
-            composer
-        }
+        .scrollClipDisabled()
+        .rProgressiveBlur(.tabEdge, bottomInset: composerHeight)
         .accessibilityIdentifier("journal.thread")
     }
 
@@ -285,10 +297,10 @@ struct JournalPage: View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
-        // the inset proposes the scroll view's height; the bar keeps its own
+        // the overlay proposes the page height; the bar keeps its own
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, margin)
-        .padding(.bottom, RDimension.space2)
+        .padding(.bottom, Self.composerBottomPadding)
         .accessibilityIdentifier("journal.composer")
     }
 

@@ -21,8 +21,9 @@ struct RealEnginePlaybackTests {
     }
 
     func wait(_ p: Platform.Media.LivePlayback, _ want: Flows.PlaybackState, secs: Double = 30) async -> Bool {
-        let end = Date().addingTimeInterval(secs)
-        while Date() < end {
+        let clock = ContinuousClock()
+        let end = clock.now.advanced(by: .seconds(secs))
+        while clock.now < end {
             if p.state == want {
                 return true
             }
@@ -34,24 +35,34 @@ struct RealEnginePlaybackTests {
     @Test("the real engine plays to the end, replay from ended plays again, unload silences")
     func replay() async throws {
         let url = try wav()
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Exercise the real item timeline and end notifications without the simulator speaker
+        // clock: its AudioQueue can fail to start even after timeControlStatus reports playing.
+        let avPlayer = AVPlayer()
+        avPlayer.sourceClock = CMClockGetHostTimeClock()
+        avPlayer.isMuted = true
         let p = Platform.Media.LivePlayback(
-            engine: Platform.Media.AVPlayerEngine(),
+            engine: Platform.Media.AVPlayerEngine(player: avPlayer),
             session: Platform.Media.SystemAudioSession(),
             resolve: { _, _ in url },
             log: Platform.Log.Recorder()
         )
+        defer { p.unload() }
         let item = Flows.PlaybackItem(id: "x", kind: .brief, title: "t", parts: [], durationSeconds: 3)
         await p.load(item)
         p.play()
         let played = await wait(p, .playing)
+        try #require(played, "plays; state: \(p.state), position: \(p.position)")
         let ended = await wait(p, .ended)
+        try #require(ended, "reaches the end; state: \(p.state), position: \(p.position)")
         p.play()
         let again = await wait(p, .playing)
+        try #require(again, "replay from the end plays again; state: \(p.state), position: \(p.position)")
         let ended2 = await wait(p, .ended)
+        try #require(ended2, "and reaches the end again; state: \(p.state), position: \(p.position)")
         p.unload()
-        #expect(played, "plays")
-        #expect(ended, "reaches the end")
-        #expect(again, "replay from the end plays again")
-        #expect(ended2, "and reaches the end again")
+        #expect(p.state == .idle)
+        #expect(avPlayer.currentItem == nil)
+        #expect(avPlayer.rate == 0)
     }
 }

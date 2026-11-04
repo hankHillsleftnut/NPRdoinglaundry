@@ -9,6 +9,27 @@ import Testing
 /// Tokens are additive: the tab screens' own edge is unchanged for the pages outside the shell.
 @MainActor
 struct ShellTabBlendTests {
+    @Test("the journal fade spans the composer inset to the tabs and the last reply rests above it")
+    func journalComposerInset() throws {
+        #expect(JournalPage.composerBottomPadding == RDimension.space4)
+        for composerHeight in [RDimension.sizeTouchTarget, RDimension.sizeTouchTarget * 2] {
+            let inset = composerHeight + JournalPage.composerBottomPadding
+            let layout = RBottomBlurLayout(band: RDimension.blurTabBlendRise, inset: inset)
+            // Coordinates relative to the scroll viewport bottom; tabs start at `inset`.
+            #expect(layout.offset == inset)
+            #expect(layout.height - layout.offset == RDimension.blurTabBlendRise)
+            let covered = RProgressiveBlurStyle.tabBarBlend.coveringBottomInset(inset)
+            #expect(covered.tint?.endOpacity == 1)
+            let fadeEnd = try #require(covered.tint?.solidFrom.resolved(in: layout.height)) * layout.height
+            #expect(abs(fadeEnd - RDimension.blurTabBlendRise) < 0.001)
+            let lastRowBottom = -layout.restMargin - RDimension.space6
+            let composerTop = inset - JournalPage.composerBottomPadding - composerHeight
+            #expect(lastRowBottom < composerTop)
+            #expect(inset - lastRowBottom >= RDimension.space4)
+            #expect(lastRowBottom <= layout.offset - layout.height)
+        }
+    }
+
     @Test("the blend rises 90 above the bar (72 on a short phone) to the tab screens' blur, colour kept")
     func rise() {
         let blend = RProgressiveBlurStyle.tabBarBlend

@@ -55,8 +55,13 @@ final class JournalViewModel {
 
     var draft = ""
     var composerMode: RVoiceComposer.Mode = .muted
-    /// The thread has been scrolled up past the threshold: the bar and the card compact.
+    /// The thread has been scrolled up past the threshold: the brief card compacts.
     var collapsed = false
+    /// The journal keeps its large title independently of the brief card.
+    var titleCollapsed: Bool {
+        false
+    }
+
     /// How far the thread sits above its bottom, in 8pt steps, for the top edge's blur band.
     var scrollSteps = 0
     /// The text sheet (P10's placeholder): the card's body, and the play when there is no sound to play.
@@ -559,7 +564,7 @@ final class JournalViewModel {
         }
     }
 
-    /// Scrolled up past 8pt from the bottom anchor: the bar and the card compact (the card's
+    /// Scrolled up past 8pt from the bottom anchor: the brief card compacts (the card's
     /// "compute collapsed from the distance to the bottom anchor").
     static func collapsed(distanceToBottom: CGFloat) -> Bool {
         distanceToBottom > RDimension.space2
