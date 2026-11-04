@@ -61,6 +61,7 @@ const PINNED_TEMPLATES = [
   '/v2/onboarding/complete',
   '/v2/onboarding/goals',
   '/v2/podcasts',
+  '/v2/shares',
   '/v2/sources',
   '/v2/sources/:id/connect',
   '/v2/waitlist',
@@ -99,8 +100,8 @@ test('(a) router.ts imports no mount*Doors: the groups are the only way a door r
 });
 
 test('(b) each group mounts exactly the routes it declares, as /v2 templates with ids.ts param names', () => {
-  assert.equal(groups.length, 13, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation, imports, devices');
-  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you', 'sources', 'conversation', 'imports', 'devices'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
+  assert.equal(groups.length, 14, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation, imports, devices, shares');
+  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you', 'sources', 'conversation', 'imports', 'devices', 'shares'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
   for (const group of groups) {
     const router = Router();
     group.mount(router, fakeDoor, noDeps);
@@ -125,9 +126,9 @@ test('(b) the whole router is the groups plus its own two doors, in order, and t
   assert.equal((last.handle as { stack?: unknown }).stack, undefined, 'the tail is not a router');
 });
 
-test('(c) the union of every group, the router and planned equals the pinned 47 templates, sorted, no duplicates', () => {
+test('(c) the union of every group, the router and planned equals the pinned 48 templates, sorted, no duplicates', () => {
   const union = allRouteTemplates();
-  assert.equal(union.length, 47);
+  assert.equal(union.length, 48);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
   assert.deepEqual(allTemplatesIncludingImports(), [...PINNED_TEMPLATES, ...IMPORT_TEMPLATES].sort());
   assert.deepEqual([...V2_ROUTE_TEMPLATES], allTemplatesIncludingImports(), 'ids.ts is the union, nothing hand-kept');

@@ -1,0 +1,15 @@
+{
+  "success": true,
+  "data": {
+    "entry": {
+      "id": "0d1e2f3a-4b5c-4d6e-9f70-8192a3b4c5d7",
+      "kind": "shared",
+      "text": "a line copied from a test note",
+      "createdAt": "2026-10-21T13:05:00.000Z",
+      "day": "2026-10-21",
+      "reading": "waiting",
+      "clientEntryId": "5f0c2b1e-7a43-4c1d-9e2a-0b6d8f1a3c02"
+    },
+    "thing": null
+  }
+}

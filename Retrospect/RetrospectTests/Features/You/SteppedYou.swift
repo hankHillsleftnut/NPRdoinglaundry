@@ -5,8 +5,8 @@
 final class SteppedYou: YouData {
     private var pending: [CheckedContinuation<Flows.Answer, Never>?] = []
 
-    func ask(_: String) async -> Flows.Answer {
-        await withCheckedContinuation { pending.append($0) }
+    func ask(_: String) async -> Result<Flows.Answer, Flows.Failure> {
+        await .success(withCheckedContinuation { pending.append($0) })
     }
 
     /// Yields until `count` questions are waiting.
@@ -22,20 +22,20 @@ final class SteppedYou: YouData {
         pending[index] = nil
     }
 
-    func atRest() async -> Flows.YouAtRest {
-        Flows.YouAtRest(questionAbout: nil)
+    func atRest() async -> Flows.YouState<Flows.YouAtRest> {
+        .content(Flows.YouAtRest(questionAbout: nil))
     }
 
-    func whatIKnow() async -> Flows.WhatIKnow {
-        Flows.WhatIKnow(changedThisWeek: nil, areas: [])
+    func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> {
+        .content(Flows.WhatIKnow(changedThisWeek: nil, areas: []))
     }
 
-    func source(id _: String) async -> Flows.SourceEntry? {
-        nil
+    func source(kind _: String, id _: String) async -> Flows.YouState<Flows.SourceEntry> {
+        .failed(.gone)
     }
 
-    func node(named _: String) async -> Flows.Node? {
-        nil
+    func node(_: Flows.NodeRef) async -> Flows.YouState<Flows.Node> {
+        .failed(.gone)
     }
 
     func answer(_: Flows.NodeAnswer, node _: String) async {}

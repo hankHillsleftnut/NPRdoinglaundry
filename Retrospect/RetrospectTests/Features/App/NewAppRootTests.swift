@@ -4,6 +4,13 @@ import Testing
 
 /// APP-ROOT: which page each session lands on, and that a release build opens the new root.
 struct NewAppRootTests {
+    @Test("only arriving from a first run in this launch celebrates")
+    func celebratesOnlyLanded() {
+        #expect(NewAppRoot.celebrates(after: .landed(done)))
+        #expect(!NewAppRoot.celebrates(after: .failed))
+        #expect(!NewAppRoot.celebrates(after: .stale))
+    }
+
     private typealias Flags = Store.PersonFlags.FirstRun
     /// The flags of a person whose first run is over: the rows below that are about the journal, not the first run.
     private let done = Flags(started: true, done: true)
