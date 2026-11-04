@@ -15,9 +15,76 @@ struct LiveFirstRunHostTests {
         try #require(condition(), "did not settle")
     }
 
-    @Test("this bite hosts the questions only")
+    @Test("after the last question the live host shows privacy, and privacy's advance ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions])
+        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy])
+        #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
+        #expect(LiveFirstRunHost.Step.next(after: .privacy) == nil)
+        #expect(LiveFirstRunHost.next(after: .questions) == .privacy)
+        #expect(LiveFirstRunHost.next(after: .privacy) == nil)
+    }
+
+    @Test("the last live answer hands on to privacy before the run can finish")
+    func lastAnswerHandsOnToPrivacy() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
+        let seam = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
+        defer { seam.stop() }
+        await seam.open()
+        for question in seam.questions.dropLast() {
+            #expect(await seam.answer(question.key, text: "a kept answer.", given: .typed) == .saved)
+        }
+        let model = QuestionsModel(data: seam, kept: seam.kept)
+        var step: LiveFirstRunHost.Step? = .questions
+        model.onDone = { step = LiveFirstRunHost.next(after: .questions) }
+        await model.send("the last answer.")
+        #expect(seam.completeQueued)
+        #expect(step == .privacy)
+
+        var done = 0
+        let privacy = PrivacyModel(readAloud: TimedReadAloud(clock: TestClock()), onAdvance: {
+            step = LiveFirstRunHost.next(after: .privacy)
+            if step == nil {
+                done += 1
+            }
+        }, onBack: {})
+        #expect(done == 0)
+        privacy.tapAnywhere()
+        privacy.moveOn()
+        #expect(step == nil)
+        #expect(done == 1)
+    }
+
+    @Test("kept answers reopen straight onto privacy; back opens the last question without handing on")
+    func keptAnswersResumeAndBack() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
+        let seam = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
+        await seam.open()
+        for question in seam.questions {
+            #expect(await seam.answer(question.key, text: "a kept answer.", given: .typed) == .saved)
+        }
+        await seam.finishQuestions()
+        seam.stop()
+
+        let reopened = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
+        defer { reopened.stop() }
+        await reopened.open()
+        var step: LiveFirstRunHost.Step? = .questions
+        let resumed = QuestionsModel(data: reopened, kept: reopened.kept, seamFinished: reopened.completeQueued)
+        resumed.onDone = { step = LiveFirstRunHost.next(after: .questions) }
+        await resumed.appear()
+        #expect(step == .privacy)
+        #expect(reopened.kept == seam.kept)
+
+        var handedOn = false
+        let back = QuestionsModel(data: reopened, kept: reopened.kept, cameBack: true, seamFinished: reopened.completeQueued)
+        back.onDone = { handedOn = true }
+        await back.appear()
+        #expect(back.question?.key == reopened.questions.last?.key)
+        #expect(back.draft == "a kept answer.")
+        #expect(!handedOn)
+        back.disappear()
     }
 
     @Test(
@@ -39,7 +106,9 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.Content.choose(seam: environment.firstRun) == .storeFailed)
     }
 
-    @Test("a failed read of the kept answers is not 'no answers': the host shows the retry page, never question 1, and a retry that succeeds resumes after the saved answers")
+    @Test(
+        "a failed read of the kept answers is not 'no answers': the host shows the retry page, never question 1, and a retry that succeeds resumes after the saved answers"
+    )
     func failedReadThenRetryResumes() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
@@ -126,7 +195,18 @@ struct LiveFirstRunHostTests {
         try await settle { seam.isLoaded }
         #expect(await seam.answer(.namePlace, text: "sam.", given: .typed) == .saved)
 
+        let clock = TestClock()
+        var advances = 0
+        let privacy = PrivacyModel(readAloud: TimedReadAloud(clock: clock), onAdvance: { advances += 1 }, onBack: {})
+        let run = Task { await privacy.run() }
+        defer { run.cancel() }
+        try await settle { clock.pendingSleeps == 1 }
         await environment.sessionWillChange().value
+        // The root unmounts the page, whose onDisappear stops the timer.
+        privacy.pageLeft()
+        clock.advance(by: .seconds(8))
+        await run.value
+        #expect(advances == 0)
         await environment.sessionDidChange(to: "user-a").value
 
         #expect(await environment.personFlags?.firstRun() == Store.PersonFlags.FirstRun(started: false, done: false))
