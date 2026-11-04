@@ -23,16 +23,21 @@ import { z } from 'zod';
  * keep it one array literal of single-quoted keys.
  */
 export const QUESTION_KEYS = [
-  'name.place', 'year.from.now', 'care.most', 'on.your.mind', 'struggle', 'working.on', 'keep.meaning', 'high.low',
-  'people', 'how.straight', 'yesterday', 'reading.watching', 'this.week',
+  'name.place', 'year.from.now', 'care.most', 'on.your.mind', 'struggle', 'working.on', 'keep.meaning',
+  'yesterday', 'people', 'this.week',
 ] as const;
-export type QuestionKey = (typeof QUESTION_KEYS)[number];
+/** Founder, 2 Nov: retired questions are never asked, but old builds and outbox rows stay accepted and compose last. */
+export const RETIRED_QUESTION_KEYS = [
+  'high.low', 'how.straight', 'reading.watching',
+] as const;
+export const ACCEPTED_QUESTION_KEYS = [...QUESTION_KEYS, ...RETIRED_QUESTION_KEYS] as const;
+export type QuestionKey = (typeof ACCEPTED_QUESTION_KEYS)[number];
 
 /**
  * The line each question is asked with, for the profile only: the app owns the
- * copy it shows and never sends it. The 9 core lines are the app's
- * (Platform/Flows/FirstRun.swift, P02.min; `struggle` added by the founder on
- * 26 Oct, BE.struggle); `this.week` is ON-10's
+ * copy it shows and never sends it. The nine approved core lines retain the
+ * original wording (Platform/Flows/FirstRun.swift, P02.min;
+ * `struggle` added by the founder on 26 Oct, BE.struggle); `this.week` is ON-10's
  * (docs/team/flows/first-run/views.md); the rest are
  * docs/second-brain/brief-onboarding-questions.md's, lower-cased the same way.
  */
@@ -47,6 +52,7 @@ export const QUESTION_LINES: Readonly<Record<QuestionKey, string>> = {
   'high.low': 'a high point and a low point from the last few months?',
   people: 'who would you call if something went wrong? anyone you wish you saw more?',
   'how.straight': 'how should i talk to you: straight or gentle, push you or let you be?',
+  // Asked for everyone in 0.1: no connect step in the first run.
   yesterday: "walk me through yesterday: what you did, who you saw, what you'd have skipped.",
   'reading.watching': 'what have you been reading, watching or learning lately, by choice?',
   'this.week': "while i get your first episode ready: what's one thing you want this week to go well?",
@@ -78,7 +84,7 @@ const noNul = (s: string) => !s.includes('\u0000');
  * skipped answer carries no words.
  */
 export const AnswerCreateBody = z.object({
-  questionKey: z.enum(QUESTION_KEYS),
+  questionKey: z.enum(ACCEPTED_QUESTION_KEYS),
   text: z.string().transform((s) => s.trim()).pipe(z.string().max(MAX_ANSWER_UNITS).refine(noNul)),
   given: z.enum(GIVEN),
   clientEntryId: z.string().regex(UUID),
@@ -135,7 +141,7 @@ function fairCap(lengths: readonly number[], room: number): number {
 }
 
 /**
- * The person's profile: for each key in QUESTION_KEYS order, the question line
+ * The person's profile: for each approved key, then each retired key, the question line
  * and their answer, as two lines; blocks apart by a blank line; fitted to
  * PROFILE_BUDGET_UNITS (a clipped answer ends in "…"). `latest` must already be
  * the latest answer per key (the store's job); a skipped or empty answer is
@@ -149,7 +155,7 @@ function fairCap(lengths: readonly number[], room: number): number {
 export function composeProfile(latest: readonly ProfileAnswer[]): { text: string; answerIds: string[]; seenIds: string[]; newestArrival: string | null } {
   const byKey = new Map(latest.map((a) => [a.questionKey, a]));
   const used: { key: QuestionKey; text: string; a: ProfileAnswer }[] = [];
-  for (const key of QUESTION_KEYS) {
+  for (const key of ACCEPTED_QUESTION_KEYS) {
     const a = byKey.get(key);
     if (!a || a.given === 'skipped' || a.text.trim() === '') continue;
     used.push({ key, text: a.text.trim(), a });
@@ -161,7 +167,7 @@ export function composeProfile(latest: readonly ProfileAnswer[]): { text: string
     const text = u.text.length <= cap ? u.text : `${clipUnits(u.text, Math.max(0, cap - CLIPPED.length))}${CLIPPED}`;
     return `${QUESTION_LINES[u.key]}\n${text}`;
   });
-  const seen = QUESTION_KEYS.flatMap((key) => { const a = byKey.get(key); return a ? [a] : []; });
+  const seen = ACCEPTED_QUESTION_KEYS.flatMap((key) => { const a = byKey.get(key); return a ? [a] : []; });
   const arrivals = seen.map((a) => a.arrivedAt).filter((t): t is string => typeof t === 'string').sort();
   return { text: blocks.join('\n\n'), answerIds: used.map((u) => u.a.id), seenIds: seen.map((a) => a.id), newestArrival: arrivals[arrivals.length - 1] ?? null };
 }

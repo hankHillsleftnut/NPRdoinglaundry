@@ -14,6 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
+import { GoalsReadOut } from '../src/goals/doors.js';
 import {
   AnswerQuestionIn, AnswerQuestionOut, CreateGoalIn, GoalDetailOut, GoalWriteOut, GoalsEndedOut, GoalsListOut, PatchGoalIn, assertNoVerdict,
 } from '../src/goals/map.js';
@@ -23,6 +24,8 @@ const read = (file: string) => JSON.parse(readFileSync(join(FIXTURES, file), 'ut
 
 /** Success fixtures (the `data` object) and the door output they must be exactly. */
 const RESPONSES: Record<string, z.ZodTypeAny> = {
+  'goals.read.json': GoalsReadOut,
+  'goals.read.empty.json': GoalsReadOut,
   'goals.list.json': GoalsListOut,
   'goals.list.minimal.json': GoalsListOut,
   'goals.list.checkin.json': GoalsListOut,

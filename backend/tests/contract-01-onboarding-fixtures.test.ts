@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { AnswerCreateBody, QUESTION_KEYS, QUESTION_LINES } from '../src/onboarding/profile.js';
+import { AnswerCreateBody, QUESTION_KEYS, QUESTION_LINES, RETIRED_QUESTION_KEYS } from '../src/onboarding/profile.js';
 import { Answer, AnswerResponse, CompleteResponse } from '../src/onboarding/doors.js';
 import type { OnboardingStore } from '../src/onboarding/store.js';
 import { startHarness } from './support/harness.js';
@@ -41,15 +41,30 @@ test('the answer and complete response fixtures are the doors\' output shapes', 
 });
 
 test('every question key has a line for the profile; the key list is contract 01 §1 without unknown', () => {
-  assert.deepEqual([...QUESTION_KEYS].sort(), Object.keys(QUESTION_LINES).sort());
-  assert.equal(QUESTION_KEYS.length, 13);
+  assert.equal(QUESTION_KEYS.length, 10);
+  assert.deepEqual([...QUESTION_KEYS, ...RETIRED_QUESTION_KEYS].sort(), Object.keys(QUESTION_LINES).sort());
   assert.ok(!(QUESTION_KEYS as readonly string[]).includes('unknown'));
 });
 
 test('the key list is the fixture, in order', () => {
-  // BE.struggle: fixtures/01/question.keys.json is the one list the app's QuestionKeysTests reads (FR.b2.struggle).
+  // The founder's 2 Nov set: nine questions plus ON-10's this.week.
+  assert.deepEqual([...QUESTION_KEYS], ['name.place', 'year.from.now', 'care.most', 'on.your.mind', 'struggle', 'working.on', 'keep.meaning', 'yesterday', 'people', 'this.week']);
   assert.deepEqual(read('question.keys.json').keys, [...QUESTION_KEYS]);
   assert.equal(QUESTION_KEYS[QUESTION_KEYS.indexOf('on.your.mind') + 1], 'struggle', 'struggle is asked right after on.your.mind');
+  assert.equal(QUESTION_KEYS[QUESTION_KEYS.indexOf('people') - 1], 'yesterday');
+  assert.equal(QUESTION_KEYS[QUESTION_KEYS.length - 1], 'this.week');
+  assert.ok(!(QUESTION_KEYS as readonly string[]).includes('high.low'));
+});
+
+test('retired keys stay accepted separately from the asked set', () => {
+  assert.deepEqual([...RETIRED_QUESTION_KEYS], ['high.low', 'how.straight', 'reading.watching']);
+  assert.deepEqual(read('question.keys.retired.json').keys, [...RETIRED_QUESTION_KEYS]);
+  assert.ok(RETIRED_QUESTION_KEYS.every((key) => !(QUESTION_KEYS as readonly string[]).includes(key)));
+  for (const questionKey of RETIRED_QUESTION_KEYS) {
+    assert.ok(AnswerCreateBody.safeParse({ ...read('answer.create.request.json'), questionKey }).success);
+    const response = read('answer.create.response.json').data as { answer: Record<string, unknown> };
+    assert.ok(Answer.safeParse({ ...response.answer, questionKey }).success);
+  }
 });
 
 test('the doors\' invalid_request, unauthenticated, invite_required and idempotency_mismatch answers are the fixtures', async () => {
