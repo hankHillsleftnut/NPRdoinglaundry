@@ -53,12 +53,13 @@ type QuestionKey =
   | "struggle"          // "what's one thing you're really struggling with these days that could be really important?" (founder, 26 Oct; accepted by the door since BE.struggle)
   | "working.on"        // what you're working on, and how it's going
   | "keep.meaning"      // the change you keep meaning to make
-  | "high.low"          // a high point and a low point
+  | "yesterday"         // asked for everyone in 0.1; no connect step in the first run
   | "people"            // who you'd call
-  | "how.straight"      // ON-9, with Retro's recommendation
-  | "yesterday"         // fallback, only when no calendar or health source is connected
-  | "reading.watching"  // fallback, only when no screen time or YouTube source is connected
   | "this.week"         // ON-10's one more warm question
+  // retired (accepted, never asked, composed last), in this order:
+  | "high.low"          // a high point and a low point
+  | "how.straight"      // ON-9, with Retro's recommendation
+  | "reading.watching"  // what you've been reading, watching or learning by choice
   | "unknown";
 
 type SourceState = "available" | "connecting" | "connected" | "problem" | "hidden" | "unknown";
@@ -189,6 +190,8 @@ The app decides the first screen from what it already has (PL1.9); one door help
 ---
 
 ## 4. The questions (ON-3–9, ON-10's warm question)
+
+The founder's set of 2 Nov: 9 + `this.week`, in §1's approved order (`yesterday` before `people`; `this.week` stays on getting ready). `on.your.mind` keeps "what's been taking up most of your head lately?". Retired keys stay accepted for old builds and outbox rows; their existing question lines and answers compose after all approved blocks, in the retired order. No existing answers are deleted or re-composed by this change.
 
 `POST /v2/onboarding/answers` — `Idempotency-Key: <clientEntryId>`, bucket `write`, no model call (BE2.2b). Goes through the outbox (PL3.3a): every answer is a write, and none may be lost.
 ```json
@@ -372,7 +375,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 4. **The paid gate.** Lean: no door refuses reading; new episodes and briefs stop when the free period ends, with a new `subscription_required` (402) on the later jobs door (kind weekly, later) and brief generation. First run itself is never gated.
 5. **Push timing.** Lean: ask on ON-10 while waiting, with Apple's prompt only after the person taps "tell me"; the ask promises what the founder decided (every note is written for you, never a generic ping). The notes themselves are contract 07's.
 6. **Goals in onboarding.** Lean: not in first run; the candidates appear later as Goals' question cards (contract 04).
-7. **Which questions** (the v2 set in `docs/second-brain/brief-onboarding-questions.md`, 8 core + 2 fallbacks; the founder added a 9th, `struggle`, on 26 Oct: accepted by the door since BE.struggle; the app asks it live from FR.b2.struggle) and **one model-written follow-up per answer** (lean: no follow-ups in the first build; they add a model call and a wait to every answer).
+7. **Which questions:** the founder's set of 2 Nov: 9 + `this.week`, in §1's approved order. `high.low`, `how.straight`, and `reading.watching` are retired (accepted, never asked, composed last); `yesterday` is asked for everyone. **One model-written follow-up per answer** (lean: no follow-ups in the first build; they add a model call and a wait to every answer).
 8. **Inviter's name before sign-in** (§2.1). Lean: yes, only for a live code, exactly like the link page.
 9. **The ticket's number** (`serial`). Lean: the invite's place in the order invites were made, printed "no. 0412". Alternatives: your member number (only known after the tear), or no number.
 10. **Who a founder invite is "from".** Lean: your first name, since you send it personally. Review invites (App Review) print "an invitation" with no name.
@@ -382,7 +385,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 `fixtures/01/` (invented, obviously fake content; responses are full envelopes, requests are bodies):
 - invite: `invite.preview.live.json`, `invite.preview.notlive.json`, `invite.check.request.json`, `invite.check.usable.json`, `invite.check.yours.json`, `invite.check.alreadyin.json`, `invite.redeem.request.json`, `invite.redeem.response.json`
 - launch: `onboarding.complete.response.json`
-- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`, `question.keys.json` (the accepted `QuestionKey` list in the asking order; the backend test holds it equal to `QUESTION_KEYS`, the app reads it)
+- answers: `answer.create.request.json`, `answer.create.request.skipped.json`, `answer.create.response.json`, `answers.list.json`, `answers.list.empty.json`, `question.keys.json` (the approved `QuestionKey` list in the asking order; the backend test holds it equal to `QUESTION_KEYS`, the app reads it), `question.keys.retired.json` (the retired keys, accepted but never asked and composed last; held equal to `RETIRED_QUESTION_KEYS` for the app's fence)
 - goals: `goals.candidates.json`, `goals.candidates.empty.json`
 - sources: `sources.list.json`, `sources.list.minimal.json`, `source.connect.account.json`, `source.connect.ondevice.request.json`, `source.connect.ondevice.response.json`
 - knows-you: `knows-you.little.json`, `knows-you.better.json`, `knows-you.well.json`
