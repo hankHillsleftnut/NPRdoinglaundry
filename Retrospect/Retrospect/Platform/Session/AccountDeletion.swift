@@ -141,8 +141,9 @@ extension Session {
 
         /// What a failure after sending means. `session_revoked` is the first request's own lock (QA #187); a plain
         /// 401 is checked with one refresh. A `session_revoked` here comes from the DELETE's own response, because the
-    /// token was made good before sending (`prepare`); a revocation from some other cause in that instant can't be
-    /// told apart from the deletion's lock, and the session is dead either way, so it reads as under way. No answer, or a 5xx (which can come after the server locked the account,
+        /// token was made good before sending (`prepare`); a revocation from some other cause in that instant can't be
+        /// told apart from the deletion's lock, and the session is dead either way, so it reads as under way. No answer,
+        /// or a 5xx (which can come after the server locked the account,
         /// checker m2 on #188), keeps the flag for the next launch's question.
         private func answered(_ failure: Backend.Failure) async -> DeletionOutcome {
             switch failure.kind {
