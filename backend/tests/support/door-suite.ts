@@ -52,7 +52,7 @@ export interface DoorSuiteSpec {
   /** Doors a suspended person may use (account summary and deletion). */
   openToSuspended?: boolean;
   /** Stores the door needs (e.g. access and invites on a test database). */
-  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'imports' | 'devices' | 'accountSummary' | 'sources' | 'you' | 'conversation'>;
+  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'imports' | 'devices' | 'accountSummary' | 'shares' | 'sources' | 'you' | 'conversation'>;
 }
 
 /** Where another user's thing is named: in the path, or in the body sent to a path. */
