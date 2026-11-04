@@ -187,3 +187,25 @@ export const AGENT_PODCAST_COLUMNS_SQL = `
 export async function createAgentPodcastColumns(db: PGlite): Promise<void> {
   await db.exec(AGENT_PODCAST_COLUMNS_SQL);
 }
+
+/** Brain migration 100's `episode_feedback`, copied (BE.episode-feedback). Needs podcast_episodes and users. */
+export const AGENT_FEEDBACK_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS episode_feedback (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    episode_id UUID NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE,
+    feedback_text TEXT NOT NULL,
+    rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+    source TEXT DEFAULT 'manual' CHECK (source IN ('manual', 'voice', 'tap')),
+    processed BOOLEAN DEFAULT false,
+    metadata JSONB DEFAULT '{}',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_episode_feedback_user ON episode_feedback(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_episode_feedback_episode ON episode_feedback(episode_id);
+CREATE INDEX IF NOT EXISTS idx_episode_feedback_unprocessed ON episode_feedback(user_id, processed) WHERE processed = false;
+`;
+
+export async function createAgentFeedbackTable(db: PGlite): Promise<void> {
+  await db.exec(AGENT_FEEDBACK_TABLE_SQL);
+}
