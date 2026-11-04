@@ -22,8 +22,12 @@ final class LiveFirstRunData: Flows.FirstRun {
     private(set) var answeredKeys: Set<Flows.QuestionKey> = []
     /// The words kept on this phone for each question answered (resume shows them, the recap reads them). Never logged.
     private(set) var kept: [Flows.QuestionKey: String] = [:]
+    /// Questions whose answer the door refused for good, with the words to send again. They are not in `answeredKeys` or `kept`.
+    private(set) var refused: [Flows.QuestionKey: String] = [:]
     /// The kept answers have been read from the store (`open()`); until then `answeredKeys` is empty.
     private(set) var isLoaded = false
+    /// The last read of the kept answers failed: not loaded, and never "no answers"; `open()` again is the retry.
+    private(set) var readFailed = false
     /// `finishQuestions` queued `complete` (or found it queued or sent already).
     private(set) var completeQueued = false
     /// The door answered `complete`: the person is a member.
@@ -35,8 +39,14 @@ final class LiveFirstRunData: Flows.FirstRun {
     @ObservationIgnored private let accessNow: @Sendable () async -> Session.AccessState?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var completionWatch: Task<Void, Never>?
+    @ObservationIgnored private var refusalWatch: Task<Void, Never>?
+    /// Every kept answer, refused ones too; `kept`, `refused` and `answeredKeys` are split from it.
+    @ObservationIgnored private var allWords: [Flows.QuestionKey: String] = [:]
+    @ObservationIgnored private var refusedKeys: Set<Flows.QuestionKey> = []
     /// After `stop()` nothing more is read, written or shown.
     @ObservationIgnored private var stopped = false
+    /// An `open()` is running: a second one (a quick second "try again") returns, so a late read can't land over the first.
+    @ObservationIgnored private var opening = false
 
     init(
         outbox: Store.Outbox,
@@ -71,29 +81,30 @@ final class LiveFirstRunData: Flows.FirstRun {
     }
 
     /// Reads the answers kept on this phone (resume starts after them) and starts listening for `complete`
-    /// landing. Called once when the stack opens; a host may await it before showing the questions.
+    /// landing. Called once when the stack opens, and again by the retry page; one runs at a time. A host may await it
+    /// before showing the questions.
     func open() async {
+        guard !stopped, !opening else { return }
+        opening = true
+        defer { opening = false }
+        await listenForCompletion()
         guard !stopped else { return }
-        if completionWatch == nil {
-            // registered before the reads below, so a `complete` left from the last session that lands while
-            // they run (the outbox may already be draining) is heard: the stream replays nothing
-            let completions = await outbox.completions()
-            guard !stopped else { return }
-            if completionWatch == nil {
-                completionWatch = Task { [weak self] in
-                    for await access in completions {
-                        guard let self, !stopped else { return }
-                        isComplete = true
-                        await setAccess(access)
-                    }
-                }
+        listenForRefusals()
+        guard !isLoaded else { return }
+        guard let read = await readKept() else {
+            // a failed read is not "no answers": the questions stay closed (a person past question 1 must not restart and overwrite)
+            if !stopped {
+                readFailed = true
             }
+            return
         }
-        let rows = await (try? outbox.firstRunAnswers()) ?? [:]
-        let sent = await (try? outbox.isCompleteSent()) ?? false
         guard !stopped else { return }
-        kept = rows
-        answeredKeys = Set(rows.keys)
+        readFailed = false
+        let (rows, sent, refusedNow) = (read.words, read.sent, read.refused)
+        allWords = rows
+        // known before `isLoaded`, so the page never sees a refused answer as accepted
+        refusedKeys = Set(refusedNow.compactMap(Flows.QuestionKey.init(rawValue:)))
+        splitRefused()
         if sent {
             completeQueued = true
             isComplete = true
@@ -106,11 +117,65 @@ final class LiveFirstRunData: Flows.FirstRun {
         }
     }
 
+    /// Starts listening for `complete` landing, once. Registered before the reads in `open()`, so a `complete` left from the
+    /// last session that lands while they run (the outbox may already be draining) is heard: the stream replays nothing.
+    private func listenForCompletion() async {
+        guard completionWatch == nil else { return }
+        let completions = await outbox.completions()
+        guard !stopped, completionWatch == nil else { return }
+        completionWatch = Task { [weak self] in
+            for await access in completions {
+                guard let self, !stopped else { return }
+                isComplete = true
+                await setAccess(access)
+            }
+        }
+    }
+
+    /// Starts watching for refused answers, once (the stream starts with the current set, then follows every change).
+    private func listenForRefusals() {
+        guard refusalWatch == nil else { return }
+        let refusals = outbox.firstRunRefusals()
+        refusalWatch = Task { [weak self] in
+            for await keys in refusals {
+                guard let self, !stopped else { return }
+                refusedKeys = Set(keys.compactMap(Flows.QuestionKey.init(rawValue:)))
+                if isLoaded {
+                    splitRefused()
+                }
+            }
+        }
+    }
+
+    /// A refused question leaves `answeredKeys` and `kept`; its words wait in `refused`.
+    private func splitRefused() {
+        let split = allWords.filter { refusedKeys.contains($0.key) }
+        refused = split
+        kept = allWords.filter { split[$0.key] == nil }
+        answeredKeys = Set(kept.keys)
+    }
+
+    private struct KeptRead {
+        let words: [Flows.QuestionKey: String]
+        let sent: Bool
+        let refused: Set<String>
+    }
+
+    private func readKept() async -> KeptRead? {
+        do {
+            return try await KeptRead(words: outbox.firstRunAnswers(), sent: outbox.isCompleteSent(), refused: outbox.refusedKeysNow())
+        } catch {
+            return nil
+        }
+    }
+
     /// The person signed out: nothing more is read or written, and no late receipt changes the session.
     func stop() {
         stopped = true
         completionWatch?.cancel()
         completionWatch = nil
+        refusalWatch?.cancel()
+        refusalWatch = nil
     }
 
     // MARK: Flows.FirstRun
@@ -129,8 +194,10 @@ final class LiveFirstRunData: Flows.FirstRun {
             return .failedKept(.unknown)
         }
         guard !stopped else { return .failedKept(.signedOut) }
-        kept[key] = words
-        answeredKeys.insert(key)
+        // a new row is queued for the key: the refusal ends here, the stream confirms it
+        allWords[key] = words
+        refusedKeys.remove(key)
+        splitRefused()
         return .saved
     }
 

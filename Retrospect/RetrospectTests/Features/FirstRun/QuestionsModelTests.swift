@@ -168,6 +168,35 @@ struct QuestionsModelTests {
         #expect(model.question?.key == .yearFromNow)
     }
 
+    @Test("a refused answer opens its question with the words in the composer and the refused line; a send clears it and moves on")
+    func refusedAnswerOpensOnItsQuestion() async {
+        let data = ScriptedFirstRun()
+        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .yearFromNow: "a year"], refused: [.careMost: "words"])
+        #expect(model.question?.key == .careMost)
+        #expect(model.draft == "words")
+        #expect(model.offline)
+        #expect(model.failureLine == QuestionsModel.refusedLine)
+
+        await model.send(model.draft)
+
+        #expect(!model.offline)
+        #expect(model.failureLine == QuestionsModel.offlineLine)
+        #expect(model.question?.key == .onYourMind)
+    }
+
+    @Test("two refused answers each keep their own words: the second comes up with them after the first is sent")
+    func twoRefusedAnswersKeepTheirWords() async {
+        let data = ScriptedFirstRun()
+        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .yearFromNow: "a year"], refused: [.careMost: "first words", .onYourMind: "second words"])
+        #expect(model.question?.key == .careMost)
+        #expect(model.draft == "first words")
+
+        await model.send(model.draft)
+
+        #expect(model.question?.key == .onYourMind)
+        #expect(model.draft == "second words")
+    }
+
     @Test("the offline sample keeps the words and never advances")
     func offlineSample() async {
         let model = QuestionsModel(data: SampleFirstRunData(scenario: .questionsOffline, clock: ImmediateTestClock()))

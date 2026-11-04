@@ -62,6 +62,9 @@ const PINNED_TEMPLATES = [
   '/v2/waitlist',
   // BE5.know (after the split): the first You door.
   '/v2/you/portrait',
+  // BE5.ask.
+  '/v2/you/search',
+  '/v2/you/sources/:kind/:id',
 ];
 
 /** A door factory that registers a plain pass-through handler: the test only reads what was mounted. */
@@ -115,9 +118,9 @@ test('(b) the whole router is the groups plus its own two doors, in order, and t
   assert.equal((last.handle as { stack?: unknown }).stack, undefined, 'the tail is not a router');
 });
 
-test('(c) the union of every group, the router and planned equals the pinned 42 templates, sorted, no duplicates', () => {
+test('(c) the union of every group, the router and planned equals the pinned 44 templates, sorted, no duplicates', () => {
   const union = allRouteTemplates();
-  assert.equal(union.length, 42);
+  assert.equal(union.length, 44);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
   assert.deepEqual([...V2_ROUTE_TEMPLATES], union, 'ids.ts is the union, nothing hand-kept');
   const everyList = [...ROUTER_ROUTES, ...PLANNED_ROUTES, ...groups.flatMap((g) => [...g.routes])];

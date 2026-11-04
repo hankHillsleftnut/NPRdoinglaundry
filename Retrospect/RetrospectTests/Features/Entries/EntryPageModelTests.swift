@@ -54,10 +54,17 @@ struct EntryPageModelTests {
 
     @Test("a retry shows the entry waiting at once, so a second tap sends nothing")
     func retryShowsSendingAtOnce() async {
-        let model = EntryPageModel(id: SampleEntries.trainID, data: SampleEntriesData(scenario: .offline, sendBeat: .milliseconds(50)))
+        let model = EntryPageModel(id: SampleEntries.trainID, data: SampleEntriesData(scenario: .offline, sendBeat: .seconds(1)))
         await model.load()
         async let first: Void = model.retry()
-        await Task.yield()
+        // wait for the real event (the entry leaving "didn't send"), not one scheduler turn; the long
+        // beat keeps the send in flight while a slow runner catches up
+        let deadline = ContinuousClock.now + .seconds(40)
+        while model.state != .shown(words: "the train is stuck again, writing this underground", meta: "today · 9:40 · waiting to send", standing: .waiting),
+              ContinuousClock.now < deadline
+        {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         #expect(model.state == .shown(
             words: "the train is stuck again, writing this underground",
             meta: "today · 9:40 · waiting to send",

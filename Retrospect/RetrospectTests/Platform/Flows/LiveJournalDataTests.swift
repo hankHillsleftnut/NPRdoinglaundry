@@ -81,6 +81,15 @@ struct LiveJournalDataTests {
         try database.writer.write { try $0.execute(sql: sql, arguments: arguments) }
     }
 
+    @Test("a 4,200-word note over the unchanged door limit fails without enqueueing")
+    func longNoteKeepsTheDoorLimit() async throws {
+        let text = Array(repeating: "words", count: 4200).joined(separator: " ")
+        #expect(text.utf16.count > 20000)
+        #expect(await data.send(text: text) == .failed(Flows.Failure(.unknown)))
+        #expect(try rowCount() == 0)
+        #expect(try await database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0)
+    }
+
     // MARK: Today
 
     @Test("today is the server's list, oldest first, every entry sent")
