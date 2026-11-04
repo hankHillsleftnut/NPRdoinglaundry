@@ -34,5 +34,11 @@
     "error": "PC.live.player: a failed load has no state yet",
     "loading": "PC.live.player: the loading of an episode has no state yet",
     "offline": "PC.live.player: playing offline has no state yet"
+  },
+  "shell": {
+    "empty": "FR.b7b.shell: the shell is only the tab bar and its pages; each tab page owns this state",
+    "error": "FR.b7b.shell: the shell is only the tab bar and its pages; each tab page owns this state",
+    "loading": "FR.b7b.shell: the shell is only the tab bar and its pages; each tab page owns this state",
+    "offline": "FR.b7b.shell: the shell is only the tab bar and its pages; each tab page owns this state"
   }
 }
