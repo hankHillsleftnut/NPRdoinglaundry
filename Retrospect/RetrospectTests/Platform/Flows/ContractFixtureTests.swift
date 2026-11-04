@@ -178,6 +178,7 @@ struct ContractFixtureTests {
         "knows-you.well": decodes(KnowsYou.self),
         "push.episode-ready": request(EpisodePush.self, required: ["aps", "kind", "id", "noteId", "path"]),
         "question.keys": request(QuestionKeys.self, required: ["keys"]),
+        "question.keys.retired": request(QuestionKeys.self, required: ["keys"]),
         "source.connect.account": decodes(SourceAccount.self),
         "source.connect.ondevice.request": request(SourceGrant.self, required: ["granted"]),
         "source.connect.ondevice.response": decodes(SourceConnected.self),
