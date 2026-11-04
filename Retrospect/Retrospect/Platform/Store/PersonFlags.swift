@@ -33,14 +33,16 @@ extension Store {
 
         private let database: LocalDatabase
         private let now: @Sendable () -> Date
+        private let timeZone: TimeZone
         /// Set by the close path before the store is erased or handed on: from
         /// then on nothing is read or written, so a late "begin" can't land in
         /// an erased store.
         private var closed = false
 
-        init(database: LocalDatabase, now: @escaping @Sendable () -> Date = Date.init) {
+        init(database: LocalDatabase, now: @escaping @Sendable () -> Date = Date.init, timeZone: TimeZone = .current) {
             self.database = database
             self.now = now
+            self.timeZone = timeZone
         }
 
         /// Whether `key` is set. Throws when the store can't be read or is closed.
@@ -95,6 +97,14 @@ extension Store {
         @discardableResult
         func markFirstRunDone() -> Bool {
             (try? set(.firstRunDone)) != nil
+        }
+
+        /// The completion mark's local day; absent, unreadable and closed stores have no first day.
+        func firstRunDoneDay() -> String? {
+            guard !closed, let stamp = try? database.writer.read({ db in
+                try String.fetchOne(db, sql: "SELECT set_at FROM flags WHERE key = ?", arguments: [Key.firstRunDone.rawValue])
+            }), let date = Store.Timestamp.date(stamp) else { return nil }
+            return Store.Outbox.day(of: date, in: timeZone)
         }
 
         /// FR.b5.tease: the tease ended. False when nothing was written.
