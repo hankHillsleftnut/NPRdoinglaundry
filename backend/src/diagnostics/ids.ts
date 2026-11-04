@@ -9,8 +9,8 @@ import { allRouteTemplates } from '../doors/groups/index.js';
  * The app records from the same lists: `docs/team/contracts/fixtures/00/
  * diagnostics.ids.json` is this file as JSON, a backend test holds the two
  * equal, and DG.3/DG.4 decode the fixture so the app's enums can't drift.
- * Adding a screen, sheet, control or route is a change here and in the
- * fixture, reviewed like any contract change.
+ * Edit the lists here, then run `npm --prefix backend run gen:ids` to write
+ * the fixture and the app's Swift enums, reviewed like any contract change.
  */
 
 /**
@@ -21,8 +21,8 @@ import { allRouteTemplates } from '../doors/groups/index.js';
  * `groups/planned.ts`, never hand-kept here. A test reads all eight contracts
  * and fails when a route is named there and is neither here nor on its
  * explicit not-yet-built list (tests/diagnostics.test.ts), so a new door
- * updates its group, the fixture and the app's `Diagnostics.Route` together
- * (DG.ids-00; plan §2).
+ * updates its group, then runs gen:ids for the fixture and the app's
+ * `Diagnostics.Route` (DG.ids-00; plan §2).
  */
 export const V2_ROUTE_TEMPLATES = allRouteTemplates() as [string, ...string[]];
 

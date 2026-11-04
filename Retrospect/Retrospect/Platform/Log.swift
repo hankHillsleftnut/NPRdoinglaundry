@@ -15,6 +15,10 @@ extension Platform {
 }
 
 extension Platform.Log {
+    enum Listening: Equatable, Sendable {
+        case started, ended, unavailable
+    }
+
     enum Outbox: Equatable, Sendable {
         case enqueued(operation: Store.OutboxOperation)
         /// One drain finished: how many items landed, how many were refused for good.
@@ -29,6 +33,7 @@ extension Platform.Log {
     }
 
     enum Event: Equatable, Sendable {
+        case listening(Listening)
         /// The session was refreshed.
         case refreshed
         /// The outbox (PL2.2): what was queued, sent, retried, refused or paused. No text, no ids.
@@ -107,6 +112,8 @@ extension Platform.Log {
 
         func record(_ event: Event) {
             switch event {
+            case let .listening(state):
+                record(state)
             case .refreshed:
                 logger.info("session refreshed")
             case let .outbox(event):
@@ -126,6 +133,14 @@ extension Platform.Log {
             case .inviteReceived, .inviteChecked, .inviteTorn, .versionFloor, .versionUnreadable, .routeUnknown, .playbackTrouble,
                  .accountDeletion:
                 recordGate(event)
+            }
+        }
+
+        private func record(_ state: Listening) {
+            switch state {
+            case .started: logger.info("listening started")
+            case .ended: logger.info("listening ended")
+            case .unavailable: logger.info("listening unavailable")
             }
         }
 
@@ -238,6 +253,8 @@ extension Platform.Log {
         /// One fixed line per door: the template is never interpolated.
         private func record(sent path: Backend.PathTemplate, status: Int, ms: Int) {
             switch path {
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+                record(sentYou: path, status: status, ms: ms)
             case .meta: logger.info("request /v2/meta: status \(status), \(ms) ms")
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
             case .entries: logger.info("request /v2/entries: status \(status), \(ms) ms")
@@ -338,6 +355,8 @@ extension Platform.Log {
 
         private func record(unknownCodeFrom path: Backend.PathTemplate) {
             switch path {
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+                record(unknownCodeFromYou: path)
             case .meta: logger.error("unknown error code from /v2/meta")
             case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
             case .entries: logger.error("unknown error code from /v2/entries")
@@ -433,6 +452,8 @@ extension Platform.Log {
 
         private func record(replayed path: Backend.PathTemplate) {
             switch path {
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+                record(replayedYou: path)
             case .meta: logger.info("401 on /v2/meta: refreshed and replayed once")
             case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
             case .entries: logger.info("401 on /v2/entries: refreshed and replayed once")
@@ -457,6 +478,7 @@ extension Platform.Log {
             case .invitePreview: logger.info("401 on /public/invites/:code: refreshed and replayed once")
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
             case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: record(replayedFirstRun: path)
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID: break
             case .sources, .sourceConnect, .knowsYou: record(replayedSources: path)
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID: break
             }
@@ -592,3 +614,48 @@ extension Platform.Log.SystemSink {
         }
     }
 }
+
+/// HOT add-only lease: all seven You doors land together.
+/// You doors: fixed templates only; query text and filled parameters never reach the logger.
+extension Platform.Log.SystemSink {
+    private func record(sentYou path: Backend.PathTemplate, status: Int, ms: Int) {
+        switch path {
+        case .youPortrait: logger.info("request /v2/you/portrait: status \(status), \(ms) ms")
+        case .youUnderstanding: logger.info("request /v2/you/understanding: status \(status), \(ms) ms")
+        case .youNodeByKindByID: logger.info("request /v2/you/nodes/:kind/:id: status \(status), \(ms) ms")
+        case .youClaimVerdict: logger.info("request /v2/you/claims/:kind/:id/verdict: status \(status), \(ms) ms")
+        case .youSearch: logger.info("request /v2/you/search: status \(status), \(ms) ms")
+        case .youSourceByKindByID: logger.info("request /v2/you/sources/:kind/:id: status \(status), \(ms) ms")
+        case .sources: logger.info("request /v2/sources: status \(status), \(ms) ms")
+        default: break
+        }
+    }
+
+    private func record(unknownCodeFromYou path: Backend.PathTemplate) {
+        switch path {
+        case .youPortrait: logger.error("unknown error code from /v2/you/portrait")
+        case .youUnderstanding: logger.error("unknown error code from /v2/you/understanding")
+        case .youNodeByKindByID: logger.error("unknown error code from /v2/you/nodes/:kind/:id")
+        case .youClaimVerdict: logger.error("unknown error code from /v2/you/claims/:kind/:id/verdict")
+        case .youSearch: logger.error("unknown error code from /v2/you/search")
+        case .youSourceByKindByID: logger.error("unknown error code from /v2/you/sources/:kind/:id")
+        case .sources: logger.error("unknown error code from /v2/sources")
+        default: break
+        }
+    }
+
+    private func record(replayedYou path: Backend.PathTemplate) {
+        switch path {
+        case .youPortrait: logger.info("401 on /v2/you/portrait: refreshed and replayed once")
+        case .youUnderstanding: logger.info("401 on /v2/you/understanding: refreshed and replayed once")
+        case .youNodeByKindByID: logger.info("401 on /v2/you/nodes/:kind/:id: refreshed and replayed once")
+        case .youClaimVerdict: logger.info("401 on /v2/you/claims/:kind/:id/verdict: refreshed and replayed once")
+        case .youSearch: logger.info("401 on /v2/you/search: refreshed and replayed once")
+        case .youSourceByKindByID: logger.info("401 on /v2/you/sources/:kind/:id: refreshed and replayed once")
+        case .sources: logger.info("401 on /v2/sources: refreshed and replayed once")
+        default: break
+        }
+    }
+}
+
+// swiftlint:disable:this file_length

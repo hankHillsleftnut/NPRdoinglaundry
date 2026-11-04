@@ -47,18 +47,62 @@ extension Platform.Media {
         /// there's no connection, `.unavailable` when there is no audio to get.
         func playableFile(for brief: Flows.Journal.Brief, rate: Double) async throws -> URL {
             guard let audio = brief.audio else { throw Failure.unavailable }
-            let file = fileURL(brief.id)
-            if keptDuration(brief.id) == audio.durationSeconds, FileManager.default.fileExists(atPath: file.path) {
+            let refetch = refetch
+            return try await keepAndPlay(
+                id: brief.id, link: Link(url: audio.url, expiresAt: audio.expiresAt, durationSeconds: audio.durationSeconds), rate: rate
+            ) {
+                guard let fresh = try await refetch(), fresh.id == brief.id, let freshAudio = fresh.audio else { return nil }
+                return Link(url: freshAudio.url, expiresAt: freshAudio.expiresAt, durationSeconds: freshAudio.durationSeconds)
+            }
+        }
+
+        /// The file to play for an episode by its id (FR.b5.tease), under the same rules as a brief's: kept under the id,
+        /// a link that would run out before the episode ends at `rate` is fetched again first (`refetch` answers the
+        /// episode's new signed audio), an empty download is never kept.
+        func playableFile(
+            id: String, audio: Backend.Podcasts.Audio, durationSeconds: Double, rate: Double,
+            refetch: @Sendable () async throws -> Backend.Podcasts.Audio?
+        ) async throws -> URL {
+            let length = audio.durationSeconds ?? durationSeconds
+            return try await keepAndPlay(
+                id: id, link: Link(url: audio.url, expiresAt: audio.expiresAt, durationSeconds: length), rate: rate
+            ) {
+                guard let fresh = try await refetch() else { return nil }
+                return Link(url: fresh.url, expiresAt: fresh.expiresAt, durationSeconds: fresh.durationSeconds ?? length)
+            }
+        }
+
+        /// The episode's file already on the phone, for when its signed link cannot be had (offline, or a saved
+        /// answer whose link ran out). Only a whole kept download counts: the length it was fetched for is on disk
+        /// and the file is not empty. No link is needed to play what is already here.
+        func keptFile(id: String) -> URL? {
+            let file = fileURL(id)
+            guard !erased, keptDuration(id) != nil, FileManager.default.fileExists(atPath: file.path), Self.isUsable(file) else {
+                return nil
+            }
+            return file
+        }
+
+        /// A signed audio link and the length of what it plays.
+        private struct Link {
+            let url: URL
+            let expiresAt: Date
+            let durationSeconds: Double
+        }
+
+        /// The one body: the kept file if it is the right length, else (online) download, with the link fetched again
+        /// first when it would run out before the audio has played.
+        private func keepAndPlay(id: String, link: Link, rate: Double, fresh: () async throws -> Link?) async throws -> URL {
+            let file = fileURL(id)
+            if keptDuration(id) == link.durationSeconds, FileManager.default.fileExists(atPath: file.path) {
                 return file
             }
             guard await isOnline() else { throw Failure.offline }
-            var current = audio
-            let needed = audio.durationSeconds / max(rate, 0.1) + Self.linkMargin
-            if audio.expiresAt.timeIntervalSince(now()) < needed {
-                guard let fresh = try await refetch(), fresh.id == brief.id, let freshAudio = fresh.audio else {
-                    throw Failure.unavailable
-                }
-                current = freshAudio
+            var current = link
+            let needed = link.durationSeconds / max(rate, 0.1) + Self.linkMargin
+            if link.expiresAt.timeIntervalSince(now()) < needed {
+                guard let renewed = try await fresh() else { throw Failure.unavailable }
+                current = renewed
             }
             let temporary: URL
             do {
@@ -66,12 +110,12 @@ extension Platform.Media {
             } catch {
                 throw Failure.unavailable
             }
-            // an empty download is never kept as the brief's audio
+            // an empty download is never kept as the audio
             guard Self.isUsable(temporary), !erased else {
                 try? FileManager.default.removeItem(at: temporary)
                 throw Failure.unavailable
             }
-            try store(temporary, as: brief.id, duration: current.durationSeconds)
+            try store(temporary, as: id, duration: current.durationSeconds)
             return file
         }
 

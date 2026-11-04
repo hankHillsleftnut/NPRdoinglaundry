@@ -30,6 +30,10 @@ test('every mounted /v2 route is in the fixture, and nothing else is', async () 
   }
 });
 
+test('the fixture includes the account summary read door', () => {
+  assert.ok(fixture().some((d) => d.method === 'GET' && d.path === '/v2/account'));
+});
+
 test('the fixture is sorted, each door once, every segment a template', () => {
   const doors = fixture();
   const keys = doors.map((d) => `${d.method} ${d.path}`);

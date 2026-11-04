@@ -14,6 +14,9 @@ struct PaywallPage: View {
     @State private var model: PaywallModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @Environment(\.openURL) private var openURL
+    private let legal = LegalLinks.main
+
     init(model: PaywallModel) {
         _model = State(initialValue: model)
     }
@@ -130,17 +133,30 @@ struct PaywallPage: View {
             : AnyLayout(HStackLayout(spacing: RDimension.space2))
         return row {
             ForEach(Self.links, id: \.self) { word in
-                Text(word)
-                    .rText(.metaLine)
-                    .foregroundStyle(RColor.textLabel)
-                    .fixedSize()
-                    .padding(.horizontal, RDimension.space2)
-                    .frame(minHeight: RDimension.sizeTouchTarget)
-                    .accessibilityLabel(word)
-                    .accessibilityValue(Self.notYet)
+                linkWord(word)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func linkWord(_ word: String) -> some View {
+        let label = Text(word)
+            .rText(.metaLine)
+            .foregroundStyle(RColor.textLabel)
+            .fixedSize()
+            .padding(.horizontal, RDimension.space2)
+            .frame(minHeight: RDimension.sizeTouchTarget)
+        if let url = Self.url(for: word, in: legal) {
+            Button { openURL(url) } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.spokenLabel(for: word))
+                .accessibilityAddTraits(.isLink)
+        } else {
+            label
+                .accessibilityLabel(word)
+                .accessibilityValue(Self.notYet)
+        }
     }
 
     private func choose(_ choice: PaywallModel.Choice) {
@@ -155,7 +171,25 @@ struct PaywallPage: View {
     /// So the well's own press haptic is off here (nil), or a tap would give two.
     static let playTapPressHaptic: SensoryFeedback? = nil
     static let links = ["restore", "privacy", "terms"]
+    /// The words that stay inert (restore); privacy and terms open their URL when the plist has one.
+    static let inertLinks = ["restore"]
     static let notYet = "not available yet"
+
+    static func url(for word: String, in legal: LegalLinks) -> URL? {
+        switch word {
+        case "privacy": legal.privacy
+        case "terms": legal.terms
+        default: nil
+        }
+    }
+
+    static func spokenLabel(for word: String) -> String {
+        switch word {
+        case "privacy": "privacy policy"
+        case "terms": "terms of use"
+        default: word
+        }
+    }
 }
 
 #if DEBUG

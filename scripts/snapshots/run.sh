@@ -20,7 +20,7 @@ DD="${DERIVED_DATA:-$OUT/dd}"
 mkdir -p "$OUT/after"
 
 node "$HERE/matrix.mjs" "$BASE" "$HEAD" $SMOKE --out "$OUT/matrix.json"
-CASES=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$OUT/matrix.json','utf8')).cases.length)")
+CASES=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).cases.length)' "$OUT/matrix.json")
 if [ "$CASES" = 0 ]; then
   echo "snapshots: no cases to shoot (no app change)"; echo '{}' > "$OUT/after/frames.json"
   # compare still runs for the report; with --matrix it lists as "removed" only cases the matrix selected (none here)
@@ -37,6 +37,7 @@ else UDID=$(pick preview-17pro "iPhone 17 Pro"); fi
 xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
 xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
   --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+trap 'xcrun simctl status_bar "$UDID" clear || true' EXIT
 
 cd "$ROOT"
 export TEST_RUNNER_SNAPSHOT_MATRIX="$OUT/matrix.json" TEST_RUNNER_SNAPSHOT_OUT="$OUT/after"
@@ -51,7 +52,6 @@ xcodebuild test-without-building "${X[@]}" -disableAutomaticPackageResolution \
 RC=$?
 set -e
 grep -E "Test Case|error:|failed|TEST EXECUTE" "$OUT/xcodebuild-test.log" || true
-xcrun simctl status_bar "$UDID" clear || true
 [ -f "$OUT/after/frames.json" ] || echo '{}' > "$OUT/after/frames.json"
 ENFORCE=()
 [ -n "$SMOKE" ] || ENFORCE=(--enforce)

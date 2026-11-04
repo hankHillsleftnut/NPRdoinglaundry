@@ -1,8 +1,9 @@
 //
 //  LiveFirstRunHost.swift
 //  FR.b1.root (founder go 28 Oct, pipeline/screens/DECISIONS.md): the first run on the live root, between
-//  "begin" and the journal. This bite hosts one step, the questions (ON-3–9), on the live seam the stack
-//  built (`platform.firstRun`, FR.b1.data); later bites add privacy, getting ready, the tease, the paywall
+//  "begin" and the journal. The questions (ON-3–9) use the live seam the stack built
+//  (`platform.firstRun`, FR.b1.data), then privacy (ON-5) advances silently after 8 s or a tap.
+//  Later bites add getting ready, the tease, the paywall
 //  and first home here, in the order `FlowPlan.edges` draws (a DEBUG test pins `Step` to that plan, so there
 //  is no second route table). The seam's kept words are the page's `kept` (resume shows them); when the
 //  seam is still reading them the canvas waits; when there is no seam (the store couldn't be opened) the
@@ -15,6 +16,30 @@ struct LiveFirstRunHost: View {
     enum Step: String, CaseIterable {
         /// ON-3–9.
         case questions
+        /// ON-5.
+        case privacy
+        /// ON-10.
+        case gettingReady
+        /// ON-11.
+        case tease
+        /// ON-12: fixed prices that charge nothing (FR.b6.paywall). Ends the run.
+        case paywall
+
+        static func next(after step: Step) -> Step? {
+            switch step {
+            case .questions: .privacy
+            case .privacy: .gettingReady
+            case .gettingReady: .tease
+            case .tease: .paywall
+            case .paywall: nil
+            }
+        }
+
+        /// Where the host starts: a relaunch after the tease lands on the paywall and never replays the questions.
+        /// `true` is the person's tease-heard marker (FR.b5.tease); `false` and unreadable (nil) start at the questions.
+        static func startStep(teaseHeard: Bool?) -> Step {
+            teaseHeard == true ? .paywall : .questions
+        }
     }
 
     /// What the host shows for the seam it finds (pure, so the branches are tested).
@@ -38,13 +63,51 @@ struct LiveFirstRunHost: View {
     /// The first run is over: the root marks it done and shows the journal.
     let onDone: () -> Void
     @Environment(Platform.AppEnvironment.self) private var platform
+    /// nil until the tease-heard marker has been read (the canvas shows meanwhile).
+    @State private var step: Step?
+    @State private var cameBack = false
+    @State private var tease: TeaseModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func next(after step: Step) -> Step? {
+        Step.next(after: step)
+    }
 
     var body: some View {
+        content
+            .task {
+                guard step == nil else { return }
+                let heard = await platform.personFlags?.teaseHeard()
+                step = Step.startStep(teaseHeard: heard)
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch Content.choose(seam: platform.firstRun) {
         case .questions:
-            if let seam = platform.firstRun {
-                QuestionsPageContainer(data: seam, kept: seam.kept, seamFinished: seam.completeQueued, refused: seam.refused, onDone: onDone)
+            if let seam = platform.firstRun, let current = step {
+                switch current {
+                case .questions:
+                    QuestionsPageContainer(
+                        data: seam, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued, refused: seam.refused,
+                        onDone: { advance() }
+                    )
                     .accessibilityIdentifier("firstrun.questions")
+                case .privacy:
+                    LivePrivacyVisit(onAdvance: { advance() }, onBack: {
+                        cameBack = true
+                        step = .questions
+                    })
+                case .gettingReady, .tease:
+                    // one identity for both steps: getting ready stays mounted under the tease, so nothing typed
+                    // there is lost when the sheet rises
+                    gettingReady(seam: seam)
+                case .paywall:
+                    LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
+                }
+            } else {
+                RColor.backgroundCanvas.ignoresSafeArea()
             }
         case .loading:
             // the kept answers are being read: the canvas, never the first question for a person who is past it. The seam is
@@ -58,9 +121,137 @@ struct LiveFirstRunHost: View {
         }
     }
 
+    @ViewBuilder
+    private func gettingReady(seam: LiveFirstRunData) -> some View {
+        if let episode = platform.person?.firstEpisode {
+            GettingReadyPageContainer(
+                firstRun: seam, episode: episode, listening: seam.listening(for: .thisWeek), kept: seam.kept[.thisWeek],
+                onAnswered: { _, _ in },
+                onReady: { gettingReadyFinished(episode: episode) },
+                onLeave: { onDone() },
+                // the ear is off from the moment the tease starts, behind the player too
+                listeningPaused: tease != nil
+            )
+            .accessibilityIdentifier("firstrun.gettingReady")
+            .accessibilityHidden(tease?.sheet != nil)
+            .disabled(tease?.sheet != nil)
+            .overlay {
+                if let tease, let sheet = tease.sheet {
+                    PlayerSheetScreen { PlayerSheet(model: sheet) }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAddTraits(.isModal)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                }
+            }
+            .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheet, value: tease?.sheet != nil)
+            .onDisappear { tease?.pageLeft() }
+        } else {
+            StoreFailedView { platform.retryOpeningStore() }
+        }
+    }
+
+    /// The episode is ready: it rises as the tease; with no audio the tease is skipped, never a dead play button.
+    private func gettingReadyFinished(episode: LiveFirstEpisode) {
+        guard step == .gettingReady, tease == nil else { return }
+        guard case let .ready(item, title, _) = episode.state, let podcasts = platform.person?.podcastsData,
+              let playback = platform.playback
+        else {
+            teaseFinished()
+            return
+        }
+        step = .tease
+        let model = TeaseModel(
+            episodeID: item.id, title: title, podcasts: podcasts, playback: playback, onEnded: { teaseFinished() }
+        )
+        tease = model
+        Task { await model.load() }
+    }
+
+    /// The tease is over (or skipped): best-effort mark, then on (to the paywall).
+    private func teaseFinished() {
+        let flags = platform.personFlags
+        Task {
+            _ = await flags?.markTeaseHeard()
+            step = .tease
+            advance()
+        }
+    }
+
+    /// The tease line for the paywall's mini-player: the first episode's title and length when it is ready, else plain words.
+    static func paywallTease(title: String?, durationSeconds: Int?) -> PaywallModel.Tease {
+        guard let title, !title.isEmpty else {
+            return PaywallModel.Tease(title: "your first episode", subline: "your first episode", progress: 10.0 / 100.0)
+        }
+        let length = Double(durationSeconds ?? 0)
+        let progress = length > 0 ? min(1, TeaseModel.teaseLength / length) : 10.0 / 100.0
+        return PaywallModel.Tease(title: title, subline: "your first episode", progress: progress)
+    }
+
+    private static func paywallTease(for state: Flows.FirstEpisodeState?) -> PaywallModel.Tease {
+        if case let .ready(_, title, duration)? = state {
+            return paywallTease(title: title, durationSeconds: duration)
+        }
+        return paywallTease(title: nil, durationSeconds: nil)
+    }
+
+    private func advance() {
+        guard let current = step else { return }
+        if let next = Self.next(after: current) {
+            if next == .gettingReady {
+                // the wait is timed from here, not from when the person stack was built
+                platform.person?.firstEpisode.beginWaiting()
+            }
+            step = next
+        } else {
+            onDone()
+        }
+    }
+
     /// Reads the kept answers again; the questions open only once the read succeeds.
     private func retryRead() {
         guard let seam = platform.firstRun else { return }
         Task { await seam.open() }
+    }
+}
+
+/// A fresh model for each visit, kept until the privacy page leaves.
+private struct LivePrivacyVisit: View {
+    let onAdvance: () -> Void
+    let onBack: () -> Void
+    @State private var model: PrivacyModel?
+
+    var body: some View {
+        if let model {
+            PrivacyPage(model: model, progress: PrivacyModel.progress)
+        } else {
+            RColor.backgroundCanvas
+                .ignoresSafeArea()
+                .onAppear {
+                    model = PrivacyModel(
+                        readAloud: TimedReadAloud(clock: ContinuousClock()),
+                        onAdvance: onAdvance,
+                        onBack: onBack
+                    )
+                }
+        }
+    }
+}
+
+/// The paywall: fixed prices that charge nothing; either button moves on, no back.
+private struct LivePaywallVisit: View {
+    let tease: PaywallModel.Tease
+    let onDone: () -> Void
+    @State private var model: PaywallModel?
+
+    var body: some View {
+        if let model {
+            PaywallPage(model: model)
+        } else {
+            RColor.backgroundCanvas
+                .ignoresSafeArea()
+                .task {
+                    model = PaywallModel(paywall: FixedPricePaywall(), tease: tease, onDone: { _ in onDone() })
+                }
+        }
     }
 }

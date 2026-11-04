@@ -15,5 +15,5 @@ const accountNotConfigured: AccountDoorDeps = {
 export const account: DoorGroup = {
   name: 'account',
   routes: ['/v2/account'],
-  mount: (router, door, deps) => mountAccountDoors(router, door, deps.account ?? accountNotConfigured),
+  mount: (router, door, deps) => mountAccountDoors(router, door, { ...accountNotConfigured, ...deps.account }),
 };
