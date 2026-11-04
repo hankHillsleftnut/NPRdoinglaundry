@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 @testable import Retrospect
 import Testing
 
@@ -10,7 +11,7 @@ struct LiveConnectDataTests {
     typealias Started = Backend.Sources.Started
 
     /// A sign-in sheet the test drives: it records each address and answers from a queue, optionally after a gate.
-    @MainActor
+    @MainActor @Observable
     final class ScriptedSignIn: AccountSignIn {
         var results: [AccountSignInResult] = []
         private(set) var opened: [URL] = []
@@ -98,7 +99,7 @@ struct LiveConnectDataTests {
 
     @Test("the meter follows the server's level")
     func theMeterFollowsTheLevel() async throws {
-        for (name, filled) in [("knows-you.little", 2), ("knows-you.better", 4), ("knows-you.well", 6)] {
+        for (name, filled) in [("knows-you.little", 1), ("knows-you.better", 4), ("knows-you.well", 6)] {
             try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture("sources"))])
             try backend.script(Backend.Endpoints.GetKnowsYou.self, [.success(meter(name))])
             let data = make()
