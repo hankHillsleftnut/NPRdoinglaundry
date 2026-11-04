@@ -4,6 +4,16 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct WhatIKnowModelTests {
+    @Test func offlineAndFailedStayDistinct() async {
+        let offline = WhatIKnowModel(data: SampleYou(scenario: .offline))
+        await offline.load()
+        #expect(offline.state == .offline(nil))
+        let failed = WhatIKnowModel(data: SampleYou(scenario: .failed))
+        await failed.load()
+        #expect(failed.state == .failed(.server))
+        #expect(String(describing: failed.state) == "failed")
+    }
+
     @Test("loads the sample: loading, then Paper's three areas in order")
     func loads() async {
         let model = WhatIKnowModel(data: SampleYou())
@@ -46,7 +56,7 @@ struct WhatIKnowModelTests {
     @Test("YO-5 is registered in the you group, dark, with its state")
     func registered() {
         #expect(YouScreens.screens.map(\.id).contains("YO-5"))
-        #expect(ScreenRegistry.screen("YO-5")?.states == ["rest"])
+        #expect(ScreenRegistry.screen("YO-5")?.states == ["rest", "offline", "failed"])
     }
 
     @Test("inert controls say 'not available yet'; one string for every You screen")

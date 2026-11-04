@@ -7,6 +7,32 @@ import Testing
 /// own database: kept for them, erased with them, never inherited.
 @Suite(.timeLimit(.minutes(1)))
 struct PersonFlagsTests {
+    @Test("first-run completion keeps the mark's local day across UTC midnight")
+    func firstRunDoneLocalDay() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let mark = try #require(Store.Timestamp.date("2026-11-03T01:00:00.000Z"))
+        let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let flags = Store.PersonFlags(database: database, now: { mark }, timeZone: zone)
+        #expect(await flags.firstRunDoneDay() == nil)
+        #expect(await flags.markFirstRunDone())
+        #expect(await flags.firstRunDoneDay() == "2026-11-02")
+        let reopened = Store.PersonFlags(database: database, timeZone: zone)
+        #expect(await reopened.firstRunDoneDay() == "2026-11-02")
+        try await database.writer.write { db in
+            try db.execute(sql: "UPDATE flags SET set_at = 'unreadable' WHERE key = 'first_run_done'")
+        }
+        #expect(await flags.firstRunDoneDay() == nil)
+    }
+
+    @Test("a closed flags object has no first-home day even when completion was marked")
+    func closedFirstRunDoneDay() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let flags = Store.PersonFlags(database: database)
+        #expect(await flags.markFirstRunDone())
+        await flags.close()
+        #expect(await flags.firstRunDoneDay() == nil)
+    }
+
     private func temporaryDirectory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("flags-\(UUID().uuidString)", isDirectory: true)
     }
