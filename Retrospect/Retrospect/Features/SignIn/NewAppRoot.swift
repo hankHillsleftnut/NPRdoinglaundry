@@ -224,7 +224,8 @@ struct NewAppRoot: View {
                 LiveFirstRunHost { finishFirstRun() }
                     .accessibilityIdentifier("newapp.firstrun")
             case .journal:
-                LiveJournalRoot(celebrate: celebrate)
+                // FR.b7b.shell: the journal screen is the tab shell (`mounts(.journal) == "shell"`), its journal tab the live journal
+                LiveShellRoot(celebrate: celebrate)
                     .accessibilityIdentifier("newapp.signedin")
             case .locked:
                 Text("retrospect can't read your sign-in yet. unlock your phone and open it again.")
