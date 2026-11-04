@@ -403,6 +403,19 @@ extension Platform {
             return sessionDidChange(to: userID)
         }
 
+        /// "Try again" for a store that is open but can't be read: closes it keeping the rows (same person), then opens it
+        /// again. A store that failed to open is asked for again, as `retryOpeningStore` does.
+        @discardableResult
+        func reopenStore() -> Task<Void, Never>? {
+            if let userID = openUserID {
+                return enqueueDiagnostics { [self] in
+                    await closeStore(erasing: false)
+                    await openStore(for: userID)
+                }
+            }
+            return retryOpeningStore()
+        }
+
         /// Entries not yet sent, for the sign-out question (0 when no store is open).
         func unsentEntryCount() async -> Int {
             await Self.unsentCount(in: unsentSource)

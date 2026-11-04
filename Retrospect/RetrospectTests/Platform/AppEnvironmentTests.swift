@@ -375,6 +375,22 @@ struct AppEnvironmentTests {
         #expect(try await Self.networkCount(in: second) == 0, "user-a's waiting row is dropped, not written for user-b")
     }
 
+    @Test("reopenStore on an open store closes and opens the same person's store, rows kept")
+    func reopenStoreKeepsRows() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "a")
+        let environment = Platform.AppEnvironment.preview(openDatabase: { _ in database })
+        await environment.sessionDidChange(to: "a").value
+        let first = try #require(environment.person)
+        try await #require(environment.outbox).enqueueEntry(#require(Store.EntryDraft(kind: .typed, text: "kept words", createdAt: Date())))
+
+        await environment.reopenStore()?.value
+
+        let second = try #require(environment.person)
+        #expect(second !== first, "a new stack on the same store")
+        #expect(await environment.unsentEntryCount() == 1, "rows kept, never erased")
+        #expect(!environment.storeOpenFailed)
+    }
+
     private static func settle(_ condition: @MainActor () -> Bool) async throws {
         for _ in 0 ..< 500 where !condition() {
             try await Task.sleep(for: .milliseconds(10))
