@@ -43,12 +43,14 @@ export interface DoorSuiteSpec {
   v2Router?: AppDeps['v2Router'];
   /** Headers every request carries (e.g. an Idempotency-Key the door requires). */
   headers?: Record<string, string>;
+  /** The agent client's timer, for a door whose real timeout is long (BE.conversation's 60 s): a hung agent then times out at once. */
+  agentTimer?: NonNullable<Parameters<typeof startHarness>[0]>['agentTimer'];
   /** The harness clock at the start of every test (milliseconds), when the fixture carries a date. */
   now?: number;
   /** Doors a waitlisted person may use (access, waitlist, redeem). */
   openToWaitlisted?: boolean;
   /** Stores the door needs (e.g. access and invites on a test database). */
-  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'imports' | 'sources' | 'you'>;
+  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'imports' | 'sources' | 'you' | 'conversation'>;
 }
 
 /** Where another user's thing is named: in the path, or in the body sent to a path. */
@@ -64,6 +66,7 @@ async function withHarness(spec: DoorSuiteSpec, fn: (h: Harness, auth: Record<st
     ...(spec.diagnostics ? { diagnostics: spec.diagnostics() } : {}),
     ...(spec.stores ? spec.stores() : {}),
     ...(spec.now !== undefined ? { now: spec.now } : {}),
+    ...(spec.agentTimer ? { agentTimer: spec.agentTimer } : {}),
   });
   try {
     const auth = { Authorization: `Bearer ${h.asUser(USER)}` };

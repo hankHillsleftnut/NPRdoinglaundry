@@ -2,8 +2,10 @@ name: Quality
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  # Main is checked every 3 hours, not on each push: a push-triggered run took hosted macOS slots from PRs.
+  schedule:
+    - cron: '0 */3 * * *'
+  workflow_dispatch:
 
 concurrency:
   # A newer push to the same PR cancels its older run. Pushes to main are keyed by commit, so
