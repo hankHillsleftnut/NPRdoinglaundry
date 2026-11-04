@@ -152,10 +152,14 @@ type DataExport = {
     billingIssue: boolean;
     store: "appStore" | "other" | "unknown";
   };
+  memberSince: string | null;
+  briefEnabled: boolean;
   deletion: { needsAppleConfirmation: boolean } }
 ```
-- `plan` comes from the entitlement mirror (BE2.8). **Prices never come from the server**: the app shows Apple's localized price from StoreKit/RevenueCat for the product (D6). `plan: null` = never subscribed (or a grandfathered account): ST-9 shows "become a member ›" to the paywall (P07).
-- `deletion.needsAppleConfirmation` is true when the person signed in with Apple and the server holds no Apple refresh token for them (every account that signed in before BE0.5 shipped, or whose code exchange failed). The app then asks Apple for a fresh authorization code before deleting (§8, BE6.6a).
+- Today `signedInWith` is always `"apple"` and `plan` is always `null`, until the entitlement mirror (BE2.8). The app must not show "become a member" from `plan: null` while no paywall is live. **Prices never come from the server**: the app shows Apple's localized price from StoreKit/RevenueCat for the product (D6).
+- `memberSince` is `users.created_at` as an ISO timestamp with milliseconds, or `null` when absent.
+- `briefEnabled` is the person's `users.daily_brief_enabled` switch.
+- `deletion.needsAppleConfirmation` is true only when Apple revocation is enabled, the server holds no kept Apple token, and the account has no locked deletion. The read-only deletion prepare RPC supplies these facts without selecting ciphertext. The app then asks Apple for a fresh authorization code before deleting (§8, BE6.6a).
 
 ## 7. The subscription: manage and restore
 

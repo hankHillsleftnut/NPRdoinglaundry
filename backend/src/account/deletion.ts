@@ -181,6 +181,11 @@ export interface AccountDeletionDeps {
 }
 
 export interface AccountDeletion {
+  /**
+   * Whether a person with no kept Apple token must bring an authorization code (DELETE answers 409 without one).
+   * The one fact `GET /v2/account` reads for needsAppleConfirmation. Optional so a stand-in need not carry it.
+   */
+  readonly appleRequired?: boolean;
   /** The door's call: answers the deletion id once the account is locked; throws a DoorError otherwise. */
   request(input: { userId: string; appleAuthorizationCode?: string }): Promise<{ id: string }>;
   /** Starts the finish of one deletion in the background (no-op if another worker holds it). */
@@ -413,7 +418,7 @@ export function createAccountDeletion(deps: AccountDeletionDeps): AccountDeletio
     return rows.length;
   }
 
-  return { request, start, runNow, sweep };
+  return { appleRequired: apple !== undefined, request, start, runNow, sweep };
 }
 
 /**
