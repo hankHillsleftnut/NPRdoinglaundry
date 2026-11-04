@@ -9,7 +9,11 @@ const { connectSource } = require('../src/sources/connect.js') as typeof import(
 
 test('missing Google credentials return upstream_unavailable without saving or readiness text', async () => {
   let saves = 0;
-  const h = await startHarness({ sources: { connections: async () => [], markConnected: async () => {}, jobByKey: async () => false }, oauthStates: { save: async () => { saves++; } } });
+  const h = await startHarness({ sources: {
+    connections: async () => [],
+    markConnected: async () => { assert.fail('connect must not mark connections'); },
+    jobByKey: async () => { assert.fail('connect must not read jobs'); },
+  }, oauthStates: { save: async () => { saves++; } } });
   try {
     const res = await h.request('POST', '/v2/sources/google_calendar/connect', {}, {
       Authorization: `Bearer ${h.asUser('11111111-1111-4111-8111-111111111111')}`,
