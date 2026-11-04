@@ -10,11 +10,12 @@ struct NewAppRootTests {
 
     private func screen(
         _ state: Session.State?, code: Bool? = false, held: Bool = false, failed: Bool = false, seen: Bool? = true,
-        flags: Store.PersonFlags.FirstRun? = Flags(started: true, done: true), flagsPending: Bool = false, updateRequired: Bool = false
+        flags: Store.PersonFlags.FirstRun? = Flags(started: true, done: true), flagsPending: Bool = false, flagsRead: Bool = false,
+        updateRequired: Bool = false
     ) -> NewAppRoot.Screen {
         NewAppRoot.screen(
             for: state, pendingCode: code, gateHeld: held, storeOpenFailed: failed, youreInSeen: seen, firstRun: flags, flagsPending: flagsPending,
-            updateRequired: updateRequired
+            flagsRead: flagsRead, updateRequired: updateRequired
         )
     }
 
@@ -83,6 +84,17 @@ struct NewAppRootTests {
     func readWithNoStoreDoesNotCount() {
         #expect(!NewAppRoot.readCounts(forStore: nil))
         #expect(NewAppRoot.readCounts(forStore: ObjectIdentifier(NSObject())))
+    }
+
+    @Test("FR.youre-in: an approved person whose open store's flags are unreadable after the read gets the moment, never a blank page")
+    func approvedWithUnreadableFlags() {
+        let approved = signedIn(.approved)
+        #expect(screen(approved, seen: nil, flags: nil, flagsRead: true) == .inviteGate, "read finished with nothing: the moment again")
+        #expect(screen(approved, seen: nil, flags: nil, flagsRead: false) == .blank, "read in flight: blank, as before")
+        #expect(screen(approved, seen: true, flags: nil, flagsRead: true) == .firstRun, "seen, first-run flags unreadable: the questions")
+        #expect(screen(approved, seen: true, flags: nil, flagsRead: false) == .blank)
+        #expect(screen(approved, failed: true, seen: nil, flags: nil, flagsRead: true) == .storeFailed, "a failed store keeps its retry page")
+        #expect(screen(signedIn(.member), flags: nil, flagsPending: false) == .journal, "members are unchanged")
     }
 
     @Test("FR.b1.root: an existing member never sees the first run; one made member mid-flow finishes it")
