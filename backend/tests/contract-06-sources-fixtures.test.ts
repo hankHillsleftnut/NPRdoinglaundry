@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { BatchResponse, ConnectedIn, ConnectedResponse, DeviceBatchIn } from '../src/sources/batch.js';
 import { SourcesResponse } from '../src/sources/map.js';
 import { SOURCE_COPY, DRAFT_IDS } from '../src/sources/copy.js';
 import { INTEGRATION_CATALOG } from '../src/services/integration-catalog.js';
@@ -22,4 +23,12 @@ test('the fifteen draft copy rows are marked per row and never sent as a field',
   assert.deepEqual([...DRAFT_IDS].sort(), ['apple_music', 'calendar', 'claude', 'contacts', 'gmail', 'google_docs', 'grok', 'linkedin', 'netflix', 'photos', 'reddit', 'screen_time', 'spotify', 'tiktok', 'x']);
   for (const id of ['google_calendar', 'healthkit', 'youtube', 'chatgpt']) assert.equal(SOURCE_COPY[id]!.draft, false);
   for (const text of ['google_docs', 'gmail'].map((id) => SOURCE_COPY[id]!.reads!)) assert.doesNotMatch(text, /choose/);
+});
+
+test('the four device-door fixtures decode against the door schemas', () => {
+  const read = (name: string) => JSON.parse(readFileSync(join(__dirname, '../../docs/team/contracts/fixtures/06', name), 'utf8'));
+  assert.deepEqual(DeviceBatchIn.parse(read('source.batch.request.json')), read('source.batch.request.json'));
+  assert.deepEqual(BatchResponse.parse(read('source.batch.response.json').data), read('source.batch.response.json').data);
+  assert.deepEqual(ConnectedIn.parse(read('source.connected.request.json')), read('source.connected.request.json'));
+  assert.deepEqual(ConnectedResponse.parse(read('source.connected.response.json').data), read('source.connected.response.json').data);
 });
