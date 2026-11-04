@@ -95,15 +95,25 @@ final class JournalViewModel {
     /// Today has finished loading once for this model; coming back to the page doesn't reload.
     @ObservationIgnored private var hasLoaded = false
 
+    @ObservationIgnored let shapes: (any Flows.BriefShapeStore)?
+    var record: Flows.BriefShapeRecord?
+    @ObservationIgnored var recordID: String?
+    @ObservationIgnored var reading: (id: String, task: Task<Flows.BriefShapeRecord?, Never>)?
+    @ObservationIgnored var shapeNotes: Task<Void, Never>?
+    @ObservationIgnored var lookToken: Int?
+    @ObservationIgnored var positionStep = 0
+    @ObservationIgnored var previousPlayer: Player?
+
     /// What the page shows and announces when a failed load has no message of its own.
     static let loadFailureLine = "retro couldn't be reached. try again."
     /// What the guess card says when a failed answer has no message of its own.
     static let sendFailureLine = "couldn't save that. your words are still in the box."
     static let answerFailureLine = "couldn't send your answer. try again."
 
-    init(data: any Flows.JournalData, today: String) {
+    init(data: any Flows.JournalData, today: String, shapes: (any Flows.BriefShapeStore)? = nil) {
         self.data = data
         self.today = today
+        self.shapes = shapes
     }
 
     // MARK: - What the page reads
@@ -140,7 +150,7 @@ final class JournalViewModel {
     var briefCard: BriefCard? {
         guard let card = Self.briefCard(data.brief, today: today, online: data.isOnline) else { return nil }
         guard card.state == .rest else { return card }
-        let state = Self.playState(starting: starting != nil, player: player?.state)
+        let state: RBriefCard.State = shape == .done ? .played : Self.playState(starting: starting != nil, player: player?.state)
         return BriefCard(date: card.date, length: card.length, headline: card.headline, subline: card.subline, state: state)
     }
 
@@ -261,6 +271,7 @@ final class JournalViewModel {
     /// turns until it plays); a tap while it plays pauses it, another resumes it. With no player (the
     /// sample) or no audio, or when the player can't get the sound (offline, failed), the sheet opens.
     func play() async {
+        await readShapeRecord()
         guard let brief, let audio = brief.audio, let playback else {
             await showBrief()
             return
@@ -271,7 +282,9 @@ final class JournalViewModel {
             playback.pause()
             return
         }
-        if toggle(playback, briefID: brief.id) {
+        let replay = shape == .done
+        if !replay, toggle(playback, briefID: brief.id) {
+            notePlayback()
             return
         }
         starting = .loading
@@ -279,6 +292,7 @@ final class JournalViewModel {
         // a tap during the load stopped it, or another person's sign-out unloaded the player
         guard starting == .loading else { return }
         if player?.state == .paused {
+            resumeShapePosition(playback, duration: audio.durationSeconds, replay: replay)
             starting = .asked
             playback.play()
         }
@@ -305,6 +319,7 @@ final class JournalViewModel {
     /// itself (a call, the headphones out) or gives up; giving up opens the sheet on the brief's words instead. Nothing here
     /// ever starts the sound again: only the person's tap does (the player's rule).
     func notePlayback() {
+        noteShapePlayback()
         guard let start = starting else { return }
         guard let player else {
             // the brief left the player (another item, or the sign-out unload)
