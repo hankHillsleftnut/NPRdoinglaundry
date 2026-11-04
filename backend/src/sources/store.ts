@@ -13,7 +13,13 @@ export interface SourceConnection {
   integration_jobs: { status: string }[];
   hasData: boolean;
 }
-export interface SourceStore { connections(userId: string): Promise<SourceConnection[]> }
+export interface SourceStore {
+  connections(userId: string): Promise<SourceConnection[]>;
+  /** The on-phone half of connect: permission was granted, so the row reads `connected` (not the legacy `action_required`). */
+  markConnected(userId: string, providerId: string, nowIso: string): Promise<void>;
+  /** True when this person's connection already has a job under the brain's key (a replayed batch). */
+  jobByKey(userId: string, providerId: string, brainKey: string): Promise<boolean>;
+}
 interface Result { data: unknown; error: { code?: string } | null }
 export interface SourceFilter extends PromiseLike<Result> {
   eq(column: string, value: unknown): SourceFilter;
@@ -21,7 +27,12 @@ export interface SourceFilter extends PromiseLike<Result> {
   is(column: string, value: null): SourceFilter;
   limit(count: number): SourceFilter;
 }
-export interface SourceDbClient { from(table: string): { select(columns: string): SourceFilter } }
+export interface SourceDbClient {
+  from(table: string): {
+    select(columns: string): SourceFilter;
+    upsert(row: Record<string, unknown>, options: { onConflict: string }): PromiseLike<Result>;
+  };
+}
 
 function rows(result: Result): Record<string, unknown>[] {
   if (result.error) throw new Error('sources read failed');
@@ -49,6 +60,18 @@ export function supabaseSourceStore(db: SourceDbClient): SourceStore {
         integration_sync_states: (Array.isArray(c.integration_sync_states) ? c.integration_sync_states[0] : c.integration_sync_states) ?? null,
         hasData: withData.has(String(c.id)),
       }) as unknown as SourceConnection);
+    },
+    async markConnected(userId, providerId, nowIso) {
+      const result = await db.from('integration_connections').upsert({
+        user_id: userId, provider_id: providerId, collection_mode: 'native_ios', status: 'connected',
+        connected_at: nowIso, last_verified_at: nowIso, disconnected_at: null,
+      }, { onConflict: 'user_id,provider_id' });
+      if (result.error) throw new Error('sources write failed');
+    },
+    async jobByKey(userId, providerId, brainKey) {
+      const connection = rows(await db.from('integration_connections').select('id').eq('user_id', userId).eq('provider_id', providerId).limit(1))[0];
+      if (!connection) return false;
+      return rows(await db.from('integration_jobs').select('id').eq('connection_id', String(connection.id)).eq('idempotency_key', brainKey).limit(1)).length > 0;
     },
   };
 }
