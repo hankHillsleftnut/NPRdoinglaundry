@@ -45,7 +45,11 @@ function store() {
     } };
   } });
 }
-const sources = { connections: async () => { throw new Error('connect must not read or change connections'); } };
+const sources = {
+  connections: async () => { throw new Error('connect must not read or change connections'); },
+  markConnected: async () => { throw new Error('connect must not mark connections'); },
+  jobByKey: async () => { throw new Error('connect must not read jobs'); },
+};
 const rows = async (user: string) => (await db.query<OAuthStateRow & { consumed_at: null }>(
   'SELECT * FROM integration_oauth_states WHERE user_id=$1', [user])).rows;
 
@@ -165,7 +169,9 @@ test('direct: mounted door enforces empty bodies, auth, logs and write limits', 
     log: { door: (line) => { logs.push({ ...line }); } },
     reportBug: () => assert.fail('unexpected door bug'),
   });
-  mountSourceDoors({ post: (_path: string, fn: RequestHandler) => { handler = fn; }, get: () => {} } as unknown as Router,
+  mountSourceDoors({ post: (path: string, fn: RequestHandler) => {
+    if (path === '/sources/:id/connect') handler = fn;
+  }, get: () => {} } as unknown as Router,
     door, { sources, oauthStates: store(), onboarding: {
       latestAnswers: async () => { throw new Error('connect must not read onboarding'); },
     } });
