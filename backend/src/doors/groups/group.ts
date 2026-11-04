@@ -33,7 +33,7 @@ export interface V2RouterDeps {
   onboarding?: OnboardingDoorDeps;
   /** "Not right" (BE1.7). Absent, the doors answer `internal` (and report it): never a silent 404. */
   corrections?: CorrectionDoorDeps;
-  /** The You tab: sources use the shared store; the portrait uses the process's one cache (no override). */
+  /** The You tab: sources and search use the shared store; the portrait uses the process's one cache (no override). */
   you?: YouDoorDeps;
 }
 

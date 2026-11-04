@@ -63,6 +63,8 @@ const PINNED_TEMPLATES = [
   '/v2/waitlist',
   // BE5.know (after the split): the first You door.
   '/v2/you/portrait',
+  // BE5.ask.
+  '/v2/you/search',
   '/v2/you/sources/:kind/:id',
 ];
 

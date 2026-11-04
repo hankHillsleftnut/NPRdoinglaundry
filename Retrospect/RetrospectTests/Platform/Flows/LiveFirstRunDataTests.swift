@@ -332,7 +332,9 @@ struct LiveFirstRunDataTests {
     }
 
     private func settle(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0 ..< 500 where !condition() {
+        // a bounded deadline, not a count of sleeps: a slow hosted runner stretches each sleep
+        let deadline = ContinuousClock.now + .seconds(40)
+        while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(condition(), "did not settle")
@@ -350,7 +352,9 @@ struct LiveFirstRunEnvironmentTests {
     }
 
     private func settle(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0 ..< 500 where !condition() {
+        // a bounded deadline, not a count of sleeps: a slow hosted runner stretches each sleep
+        let deadline = ContinuousClock.now + .seconds(40)
+        while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(condition(), "the stack did not settle")
