@@ -107,6 +107,39 @@ extension Store.Outbox {
         }) { first, _ in first }
     }
 
+    /// The questions whose newest answer row was refused for good (dead), by question key: the person's words
+    /// for each are still in `first_run_answers`. Never text. A newer row for the key (a re-answer) ends the refusal.
+    static func refusedAnswers(_ db: GRDB.Database) throws -> Set<String> {
+        struct Keyed: Decodable {
+            let questionKey: String
+        }
+        let rows = try Store.OutboxRow
+            .filter(Column("operation") == Store.OutboxOperation.onboardingAnswer.rawValue)
+            .order(Column("created_at"), Column.rowID)
+            .fetchAll(db)
+        var newest: [String: Store.OutboxStatus] = [:]
+        for row in rows {
+            guard let keyed = try? JSONDecoder().decode(Keyed.self, from: row.payload) else { continue }
+            newest[keyed.questionKey] = row.status
+        }
+        return Set(newest.filter { $0.value == .dead }.keys)
+    }
+
+    /// The refused question keys now, then again after each change (the `states()` pattern). Ends if the database fails.
+    nonisolated func firstRunRefusals() -> AsyncStream<Set<String>> {
+        let observation = ValueObservation.tracking(Self.refusedAnswers).removeDuplicates()
+        let writer = database.writer
+        return AsyncStream { continuation in
+            let cancellable = observation.start(
+                in: writer,
+                scheduling: .async(onQueue: DispatchQueue(label: "com.shauryanarang.Retrospect.outbox.refusals")),
+                onError: { _ in continuation.finish() },
+                onChange: { continuation.yield($0) }
+            )
+            continuation.onTermination = { _ in cancellable.cancel() }
+        }
+    }
+
     /// Whether `onboarding.complete` has been delivered.
     func isCompleteSent() throws -> Bool {
         try database.writer.read { db in

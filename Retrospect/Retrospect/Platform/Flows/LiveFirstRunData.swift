@@ -22,6 +22,8 @@ final class LiveFirstRunData: Flows.FirstRun {
     private(set) var answeredKeys: Set<Flows.QuestionKey> = []
     /// The words kept on this phone for each question answered (resume shows them, the recap reads them). Never logged.
     private(set) var kept: [Flows.QuestionKey: String] = [:]
+    /// Questions whose answer the door refused for good, with the words to send again. They are not in `answeredKeys` or `kept`.
+    private(set) var refused: [Flows.QuestionKey: String] = [:]
     /// The kept answers have been read from the store (`open()`); until then `answeredKeys` is empty.
     private(set) var isLoaded = false
     /// The last read of the kept answers failed: not loaded, and never "no answers"; `open()` again is the retry.
@@ -37,6 +39,10 @@ final class LiveFirstRunData: Flows.FirstRun {
     @ObservationIgnored private let accessNow: @Sendable () async -> Session.AccessState?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var completionWatch: Task<Void, Never>?
+    @ObservationIgnored private var refusalWatch: Task<Void, Never>?
+    /// Every kept answer, refused ones too; `kept`, `refused` and `answeredKeys` are split from it.
+    @ObservationIgnored private var allWords: [Flows.QuestionKey: String] = [:]
+    @ObservationIgnored private var refusedKeys: Set<Flows.QuestionKey> = []
     /// After `stop()` nothing more is read, written or shown.
     @ObservationIgnored private var stopped = false
     /// An `open()` is running: a second one (a quick second "try again") returns, so a late read can't land over the first.
@@ -83,6 +89,7 @@ final class LiveFirstRunData: Flows.FirstRun {
         defer { opening = false }
         await listenForCompletion()
         guard !stopped else { return }
+        listenForRefusals()
         guard !isLoaded else { return }
         guard let (rows, sent) = await readKept() else {
             // a failed read is not "no answers": the questions stay closed (a person past question 1 must not restart and overwrite)
@@ -93,8 +100,8 @@ final class LiveFirstRunData: Flows.FirstRun {
         }
         guard !stopped else { return }
         readFailed = false
-        kept = rows
-        answeredKeys = Set(rows.keys)
+        allWords = rows
+        splitRefused()
         if sent {
             completeQueued = true
             isComplete = true
@@ -122,6 +129,29 @@ final class LiveFirstRunData: Flows.FirstRun {
         }
     }
 
+    /// Starts watching for refused answers, once (the stream starts with the current set, then follows every change).
+    private func listenForRefusals() {
+        guard refusalWatch == nil else { return }
+        let refusals = outbox.firstRunRefusals()
+        refusalWatch = Task { [weak self] in
+            for await keys in refusals {
+                guard let self, !stopped else { return }
+                refusedKeys = Set(keys.compactMap(Flows.QuestionKey.init(rawValue:)))
+                if isLoaded {
+                    splitRefused()
+                }
+            }
+        }
+    }
+
+    /// A refused question leaves `answeredKeys` and `kept`; its words wait in `refused`.
+    private func splitRefused() {
+        let split = allWords.filter { refusedKeys.contains($0.key) }
+        refused = split
+        kept = allWords.filter { split[$0.key] == nil }
+        answeredKeys = Set(kept.keys)
+    }
+
     private func readKept() async -> ([Flows.QuestionKey: String], Bool)? {
         do {
             return try await (outbox.firstRunAnswers(), outbox.isCompleteSent())
@@ -135,6 +165,8 @@ final class LiveFirstRunData: Flows.FirstRun {
         stopped = true
         completionWatch?.cancel()
         completionWatch = nil
+        refusalWatch?.cancel()
+        refusalWatch = nil
     }
 
     // MARK: Flows.FirstRun
@@ -153,8 +185,10 @@ final class LiveFirstRunData: Flows.FirstRun {
             return .failedKept(.unknown)
         }
         guard !stopped else { return .failedKept(.signedOut) }
-        kept[key] = words
-        answeredKeys.insert(key)
+        // a new row is queued for the key: the refusal ends here, the stream confirms it
+        allWords[key] = words
+        refusedKeys.remove(key)
+        splitRefused()
         return .saved
     }
 

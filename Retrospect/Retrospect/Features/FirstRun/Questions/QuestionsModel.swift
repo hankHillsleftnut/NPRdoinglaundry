@@ -75,6 +75,9 @@ final class QuestionsModel {
     /// ON-4a's offline frame (05b): the words are kept, nothing is lost.
     static let offlineLine = "you're offline. your answer is kept; we'll pick up here."
 
+    /// A refused answer's question: the page opened on it with its words (the door refused them for good).
+    static let refusedLine = "that one didn't go through. send it again?"
+
     /// This page's part of the first run's progress bar (the host may pass its own).
     let flowRange: ClosedRange<Double>
 
@@ -84,6 +87,8 @@ final class QuestionsModel {
     @ObservationIgnored private let cameBack: Bool
     /// The seam's `finishQuestions()` already ran on an earlier pass of this first run (the host knows).
     @ObservationIgnored private let seamFinished: Bool
+    /// Questions the door refused, until they are sent again.
+    @ObservationIgnored private var refusedKeys: Set<Key> = []
 
     /// `kept`: words sent for these questions before this page opened (a host resuming after a relaunch):
     /// they count as answered, and going back shows them, exactly as this session's answers do.
@@ -96,7 +101,8 @@ final class QuestionsModel {
         flowRange: ClosedRange<Double> = QuestionsModel.flowProgress,
         kept: [Key: String] = [:],
         cameBack: Bool = false,
-        seamFinished: Bool = false
+        seamFinished: Bool = false,
+        refused: [Key: String] = [:]
     ) {
         self.data = data
         self.flowRange = flowRange
@@ -108,6 +114,13 @@ final class QuestionsModel {
         index = cameBack ? last : Self.firstUnanswered(questions, answered: data.answeredKeys.union(kept.keys)) ?? last
         if cameBack, questions.indices.contains(index) {
             draft = kept[questions[index].key] ?? ""
+        }
+        // a refused answer: open on the first such question with its words, ready to send again
+        if !cameBack, let at = questions.firstIndex(where: { refused[$0.key] != nil }), let words = refused[questions[at].key] {
+            index = at
+            draft = words
+            failedKey = questions[at].key
+            refusedKeys = Set(refused.keys)
         }
     }
 
@@ -177,6 +190,11 @@ final class QuestionsModel {
     /// The offline line, while the question on screen holds words that weren't kept.
     var offline: Bool {
         failedKey != nil && failedKey == question?.key
+    }
+
+    /// What the failed question says: the refusal's line for a refused answer, else the offline line.
+    var failureLine: String {
+        question.map { refusedKeys.contains($0.key) } == true ? Self.refusedLine : Self.offlineLine
     }
 
     private var answered: Set<Key> {
@@ -318,6 +336,7 @@ final class QuestionsModel {
         switch outcome {
         case .saved:
             answers[key] = words
+            refusedKeys.remove(key)
             onAnswered(key, words)
             drafts[key] = nil
             if failedKey == key {
@@ -325,6 +344,7 @@ final class QuestionsModel {
             }
             await advance(from: key)
         case .failedKept:
+            refusedKeys.remove(key)
             failedKey = key
             failures += 1
             if question?.key == key {
