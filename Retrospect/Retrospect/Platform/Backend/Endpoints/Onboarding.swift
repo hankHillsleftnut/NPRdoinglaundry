@@ -16,10 +16,13 @@ extension Backend.Endpoints {
             case struggle
             case workingOn = "working.on"
             case keepMeaning = "keep.meaning"
+            /// Retired, never asked (BE.questions).
             case highLow = "high.low"
             case people
+            /// Retired, never asked (BE.questions).
             case howStraight = "how.straight"
             case yesterday
+            /// Retired, never asked (BE.questions).
             case readingWatching = "reading.watching"
             case thisWeek = "this.week"
             case unknown
