@@ -22,6 +22,6 @@ struct LiveSettingsRoot: View {
                 GoodbyeView().transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.25), value: goodbye)
+        .animation(RMotion.standard(RNumber.motionDurationBase), value: goodbye)
     }
 }
