@@ -93,6 +93,7 @@ extension Platform.Diagnostics {
         case entriesToday = "/v2/entries/today"
         case episodesById = "/v2/episodes/:id"
         case goals = "/v2/goals"
+        case goalsRead = "/v2/goals/read"
         case guesses = "/v2/guesses"
         case guessesById = "/v2/guesses/:id"
         case guessesByIdWhy = "/v2/guesses/:id/why"

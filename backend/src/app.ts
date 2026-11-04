@@ -35,6 +35,7 @@ import { createPublicInviteRouter } from './invites/public.js';
 import { supabaseBriefStore, type BriefDbClient, type BriefStore } from './briefs/store.js';
 import { supabaseSignAudio, type SignAudio } from './briefs/audio.js';
 import { supabaseGuessStore, type GuessStore } from './guesses/store.js';
+import { supabaseGoalStore, type GoalStore, type GoalDbClient } from './goals/store.js';
 import { log, type DoorLogLine } from './utils/log.js';
 import { supabaseAdmin } from './utils/supabase.js';
 import { createSessionRouter, type SessionRouteDeps } from './sessions/routes.js';
@@ -84,6 +85,7 @@ export interface AppDeps {
   signAudio?: SignAudio;
   /** Guesses (BE1.4): ownership and status from the agent's hypotheses rows; tests pass PGlite. */
   guesses?: GuessStore;
+  goals?: GoalStore;
   /** Journal entries (BE1.1): migration 022's functions; tests pass PGlite. */
   entries: EntryStore;
   /** Starts the brain's read of a stored entry after the response; the agent's /ingest/run by default (tests record calls). */
@@ -245,6 +247,7 @@ export function createApp(deps: AppDeps): express.Express {
       runTimeUtc: config.briefs.runTimeUtc,
     },
     guesses: { guesses: deps.guesses ?? supabaseGuessStore(supabaseAdmin as unknown as BriefDbClient) },
+    goals: { goals: deps.goals ?? supabaseGoalStore(supabaseAdmin as unknown as GoalDbClient) },
     entries: {
       entries: deps.entries,
       // Same hand-off as /content (the agent's /ingest/run, one row), through the
