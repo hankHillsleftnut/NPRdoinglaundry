@@ -15,7 +15,7 @@ final class FixedPricePaywall: Flows.Paywall {
     }
 
     /// Either plan moves on at once; nothing is charged, sent or kept.
-    func choose(_ plan: Flows.Plan) async -> Flows.Purchase {
+    func choose(_: Flows.Plan) async -> Flows.Purchase {
         .subscribed
     }
 }
