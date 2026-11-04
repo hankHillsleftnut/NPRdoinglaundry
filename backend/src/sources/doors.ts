@@ -1,20 +1,23 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
+import type { OnboardingStore } from '../onboarding/store.js';
 import { INTEGRATION_CATALOG } from '../services/integration-catalog.js';
 import type { SourceStore } from './store.js';
 import { DoorError } from '../doors/errors.js';
 import { BatchResponse, brainKey, ConnectedIn, ConnectedResponse, DeviceBatchIn, toBrainBatch } from './batch.js';
 import { order, SourcesResponse, toSource } from './map.js';
+import { mountKnowsYouDoor } from './knows-you.js';
 
 /** The only sources an on-phone door accepts: offered, read on the phone. An unknown id and a not-yet-offered one are the same answer. */
 const onPhone = (id: string) => INTEGRATION_CATALOG.find((e) => e.id === id && e.collectionMode === 'native_ios' && e.availability === 'available');
 const IdParam = { id: z.string().max(100) };
 const KEY_LENGTH = { min: 8, max: 200 };
 
-export interface SourceDoorDeps { sources: SourceStore }
+export interface SourceDoorDeps { sources: SourceStore; onboarding: Pick<OnboardingStore, 'latestAnswers'> }
 
 export function mountSourceDoors(router: Router, door: DoorFactory, deps: SourceDoorDeps): void {
+  mountKnowsYouDoor(router, door, deps);
   router.get('/sources', door({
     name: 'sources.list', bucket: 'read', request: z.object({}).strict(),
     call: async (ctx) => {
