@@ -204,4 +204,18 @@ struct NewAppRootTests {
         let oldHome = NewAppRoot.isDefault(arguments: ["-OldHome"], debug: true)
         #expect(RetrospectApp.oldHooksActive(usesNewApp: oldHome), "debug -OldHome behaves exactly as before")
     }
+
+    @Test("FR.b7b.shell: the journal screen mounts the shell; every other case keeps its own tag")
+    func mountsTags() {
+        #expect(NewAppRoot.mounts(.journal) == "shell")
+        let others: [(NewAppRoot.Screen, String)] = [
+            (.blank, "blank"), (.locked, "locked"), (.signIn(returning: false, endedByServer: false), "signIn"),
+            (.signIn(returning: true, endedByServer: true), "signIn"), (.inviteGate, "inviteGate"), (.paused, "paused"),
+            (.storeFailed, "storeFailed"), (.firstRun, "firstRun"), (.updateRequired, "updateRequired"),
+        ]
+        for (screen, tag) in others {
+            #expect(NewAppRoot.mounts(screen) == tag)
+        }
+        #expect(Set(others.map(\.1)).count == 8, "tags are stable words, one per case")
+    }
 }
