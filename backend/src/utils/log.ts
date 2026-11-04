@@ -8,6 +8,7 @@
  *     counts a door may add (`sizeBytes`, `events`, `requests`, `failures`,
  *     `crashes`, `nulledFields`, `dropped`); `reuse` is written only as `true`;
  *   - `code` must be one of the contract's error codes (a closed list);
+ *   - `dbCode` (internal errors from the database) must look like a Postgres error code, capitals and digits only;
  *   - `userId` must be a UUID, or null on public doors (sign-in, waitlist);
  *   - `appVersion` must be digits and dots, like `1.0 (42)`;
  *   - anything that fails its check is written as "invalid";
@@ -64,6 +65,9 @@ export interface DoorLogLine {
 
   /** auth.refresh only: a rotated refresh token was used again (a possible stolen copy). Written only when true. */
   reuse?: boolean;
+
+  /** Internal errors from the database only: its error code (five characters like `42883`, or `PGRST202`), never a message or a value. */
+  dbCode?: string;
 }
 
 /** The numeric size and count fields a door may add to its line (DoorSpec.logCounts). */
@@ -73,7 +77,7 @@ export const DOOR_LOG_COUNT_FIELDS = ['sizeBytes', 'events', 'requests', 'failur
 /** The only fields a door log line can have, in output order. */
 export const DOOR_LOG_FIELDS = [
   'door', 'userId', 'status', 'code', 'ms', 'agentMs', 'costUsd', 'appVersion', 'sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields',
-  'dropped', 'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse',
+  'dropped', 'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse', 'dbCode',
 ] as const;
 
 // Compile-time: DOOR_LOG_FIELDS and DoorLogLine name exactly the same keys.
@@ -89,6 +93,9 @@ const PATTERNS: Record<'door' | 'userId' | 'appVersion', RegExp> = {
   userId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   appVersion: APP_VERSION_PATTERN,
 };
+
+/** A Postgres error code (SQLSTATE) or a PostgREST one: capitals and digits, 5 to 8 characters. */
+export const DB_CODE_PATTERN = /^[A-Z0-9]{5,8}$/;
 
 const INVALID = 'invalid';
 
@@ -118,6 +125,7 @@ export function doorLogLine(entry: DoorLogLine): Record<string, string | number 
     if (entry[field] !== undefined) line[field] = safeNumber(entry[field]);
   }
   if (entry.reuse === true) line.reuse = true;
+  if (entry.dbCode !== undefined) line.dbCode = typeof entry.dbCode === 'string' && DB_CODE_PATTERN.test(entry.dbCode) ? entry.dbCode : INVALID;
   return line;
 }
 
