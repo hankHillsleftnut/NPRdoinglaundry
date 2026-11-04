@@ -18,11 +18,17 @@ struct LiveFirstRunHost: View {
         case questions
         /// ON-5.
         case privacy
+        /// ON-10.
+        case gettingReady
+        /// ON-11.
+        case tease
 
         static func next(after step: Step) -> Step? {
             switch step {
             case .questions: .privacy
-            case .privacy: nil
+            case .privacy: .gettingReady
+            case .gettingReady: .tease
+            case .tease: nil
             }
         }
     }
@@ -50,6 +56,8 @@ struct LiveFirstRunHost: View {
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var step: Step = .questions
     @State private var cameBack = false
+    @State private var tease: TeaseModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func next(after step: Step) -> Step? {
         Step.next(after: step)
@@ -71,6 +79,10 @@ struct LiveFirstRunHost: View {
                         cameBack = true
                         step = .questions
                     })
+                case .gettingReady, .tease:
+                    // one identity for both steps: getting ready stays mounted under the tease, so nothing typed
+                    // there is lost when the sheet rises
+                    gettingReady(seam: seam)
                 }
             }
         case .loading:
@@ -82,6 +94,60 @@ struct LiveFirstRunHost: View {
             StoreFailedView { retryRead() }
         case .storeFailed:
             StoreFailedView { platform.retryOpeningStore() }
+        }
+    }
+
+    @ViewBuilder
+    private func gettingReady(seam: LiveFirstRunData) -> some View {
+        if let episode = platform.person?.firstEpisode {
+            GettingReadyPageContainer(
+                firstRun: seam, episode: episode, listening: seam.listening(for: .thisWeek), kept: seam.kept[.thisWeek],
+                onAnswered: { _, _ in },
+                onReady: { gettingReadyFinished(episode: episode) },
+                onLeave: { onDone() }
+            )
+            .accessibilityIdentifier("firstrun.gettingReady")
+            .accessibilityHidden(tease?.sheet != nil)
+            .disabled(tease?.sheet != nil)
+            .overlay {
+                if let tease, let sheet = tease.sheet {
+                    PlayerSheetScreen { PlayerSheet(model: sheet) }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAddTraits(.isModal)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                }
+            }
+            .animation(RMotion.sheet, value: tease?.sheet != nil)
+            .onDisappear { tease?.pageLeft() }
+        } else {
+            StoreFailedView { platform.retryOpeningStore() }
+        }
+    }
+
+    /// The episode is ready: it rises as the tease; with no audio the tease is skipped, never a dead play button.
+    private func gettingReadyFinished(episode: LiveFirstEpisode) {
+        guard step == .gettingReady, tease == nil else { return }
+        guard case let .ready(item, title, _) = episode.state, let podcasts = platform.person?.podcastsData,
+              let playback = platform.playback
+        else {
+            teaseFinished()
+            return
+        }
+        step = .tease
+        let model = TeaseModel(
+            episodeID: item.id, title: title, podcasts: podcasts, playback: playback, onEnded: { teaseFinished() }
+        )
+        tease = model
+        Task { await model.load() }
+    }
+
+    /// The tease is over (or skipped): best-effort mark, then on (to the journal until the paywall step exists).
+    private func teaseFinished() {
+        let flags = platform.personFlags
+        Task {
+            _ = await flags?.markTeaseHeard()
+            step = .tease
+            advance()
         }
     }
 

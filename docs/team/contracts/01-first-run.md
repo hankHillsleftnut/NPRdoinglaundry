@@ -268,9 +268,9 @@ What starts it: nothing creates a job. `upcoming` is derived (BE.first-status): 
 ```json
 { "token": "0000000000000000000000000000000000000000000000000000000000000001", "environment": "sandbox", "appVersion": "1.0 (42)" }
 ```
-→ `204`. A token registered to someone else moves to this person. Called on every launch once permission is granted (it refreshes `lastSeenAt`). Validation: hex, 64–200 characters; `environment` `sandbox | production`.
+→ `200 { "success": true, "data": {} }` (the door kit always writes the envelope; treat any 2xx as done). A token registered to someone else moves to this person. The table is `devices` (migration 030), keyed by `(token, environment)`. Called on every launch once permission is granted (it refreshes `lastSeenAt`). Validation: hex, 64–200 characters; `environment` `sandbox | production`.
 
-`DELETE /v2/devices/:token` → `204` (on sign-out; idempotent, never `404`).
+`DELETE /v2/devices/:token` → `200 { "success": true, "data": {} }` (on sign-out; idempotent, never `404`; it removes only the caller's own row, so another person's token is untouched and still `200`).
 
 **Founder decision (21 Oct): every notification is custom-written for the person and the moment; no generic copy, including the first-run "episode ready" push.** The outside-the-app plan (contract 07) owns the writer and the delivery through a Notification Service Extension. First run only decides *when* its push is sent and *what it's about*; the words come from that writer. What passes through Apple stays content-free: the payload carries `mutable-content: 1`, a neutral fallback alert that is never shown when the extension succeeds, and a reference the extension uses to fetch the written text over HTTPS (contract 07 defines that door and the fallback rule).
 ```json
