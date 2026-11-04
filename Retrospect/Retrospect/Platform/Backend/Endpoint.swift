@@ -53,6 +53,7 @@ extension Backend {
         case sourceConnected = "/v2/sources/:id/connected"
         /// Contract 06 §4 (BE.sources.device): days of what the phone read, in batches.
         case sourceBatches = "/v2/sources/:id/batches"
+        case goalsRead = "/v2/goals/read"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out
