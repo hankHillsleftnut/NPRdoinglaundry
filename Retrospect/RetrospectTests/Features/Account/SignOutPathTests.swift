@@ -27,7 +27,7 @@ struct SignOutPathTests {
 
     @Test("exactly one file outside the sandbox mounts LiveAccountPage")
     func oneAccountPageMount() {
-        #expect(Self.files(naming: "LiveAccountPage(") == [Self.accountPageMount])
+        #expect(Self.files(naming: "LiveAccountPage {") == [Self.accountPageMount])
     }
 
     @Test("LiveSignOutFlow.make is built by LiveAccountPage only")
