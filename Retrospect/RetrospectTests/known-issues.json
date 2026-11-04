@@ -17,18 +17,6 @@
     { "repo": "brain", "glob": "tests/migrations.test.ts" },
     { "names": "(?i)outbox|double.?send|second.?tap|idempot|session|deletion|forget" }
   ],
-  "openFixBites": ["FR.b2.struggle"],
-  "issues": [
-    {
-      "test": "every core key is one the answers door knows (struggle is pending the attach phase)",
-      "file": "RetrospectTests/Features/FirstRun/QuestionsModelTests.swift",
-      "repo": "app",
-      "area": "features",
-      "tier": "other",
-      "action": "tag",
-      "fixBite": "FR.b2.struggle",
-      "since": "2026-10-27",
-      "evidence": []
-    }
-  ]
+  "openFixBites": [],
+  "issues": []
 }

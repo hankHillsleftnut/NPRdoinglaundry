@@ -16,4 +16,5 @@ extension EnvironmentValues {
     @Entry var podcastsData: (any Flows.PodcastsData)?
     /// The first run's questions: `SampleFirstRunData` or `LiveFirstRunData` (FR.b1.data).
     @Entry var firstRun: (any Flows.FirstRun)?
+    @Entry var briefShapes: (any Flows.BriefShapeStore)?
 }

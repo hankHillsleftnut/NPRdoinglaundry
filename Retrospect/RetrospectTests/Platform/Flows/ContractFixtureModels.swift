@@ -100,6 +100,23 @@ extension ContractFixtureTests {
         let note: String?
     }
 
+    struct ConversationSend: Decodable {
+        let text: String
+        let clientTurnId: String
+        let createdAt: Date
+    }
+
+    /// `POST /v2/conversation`'s answer (BE.conversation): a mirror until the chat seam (JR.chat.data) brings its own type.
+    struct ConversationAnswer: Decodable {
+        struct Reply: Decodable {
+            let text: String
+            let intent: String
+            let used: [About]
+        }
+
+        let reply: Reply
+    }
+
     // Contract 00 responses (mirrors, until PL1.7's invite types land)
 
     struct Received: Decodable {

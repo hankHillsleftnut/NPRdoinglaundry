@@ -105,6 +105,7 @@ extension Platform.Log.Event {
     static var everyCase: [Self] {
         Kind.allCases.flatMap { kind -> [Self] in
             switch kind {
+            case .listening: [.listening(.started)]
             case .refreshed: [.refreshed]
             case .outbox: Platform.Log.Outbox.everyCase.map { .outbox($0) }
             case .requestSent: [.requestSent(path: .meta, status: 200, ms: 12)]
@@ -140,7 +141,7 @@ extension Platform.Log.Event {
     }
 
     fileprivate enum Kind: CaseIterable {
-        case refreshed, outbox, requestSent, unknownErrorCode, launchOptionIgnored, signedIn, nonceUnavailable, installChecked,
+        case listening, refreshed, outbox, requestSent, unknownErrorCode, launchOptionIgnored, signedIn, nonceUnavailable, installChecked,
              installCheckFailed, installCheckErrored, refreshRetried, refreshFailed, sessionRevoked, signedOut, requestReplayed,
              keychainWriteFailed, sessionLocked, sessionNotConnected, appleCredentialRevoked, legacyRefresh, stagingResolvedToLocal,
              inviteReceived, inviteChecked, inviteTorn, versionFloor, versionUnreadable, diagnosticsWriteFailed, routeUnknown, playbackTrouble,
@@ -149,6 +150,7 @@ extension Platform.Log.Event {
 
     fileprivate var kind: Kind {
         switch self {
+        case .listening: .listening
         case .refreshed: .refreshed
         case .outbox: .outbox
         case .requestSent: .requestSent

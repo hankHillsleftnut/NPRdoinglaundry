@@ -1,5 +1,27 @@
 import type { PGlite } from '@electric-sql/pglite' with { 'resolution-mode': 'import' };
 
+/** The archive rows owned by the brain's migration 108; no backend migration. */
+export const AGENT_IMPORT_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS integration_imports (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    connection_id UUID NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+    storage_path TEXT NOT NULL,
+    original_filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    byte_size BIGINT NOT NULL,
+    sha256 TEXT,
+    status TEXT NOT NULL DEFAULT 'awaiting_upload'
+        CHECK (status IN ('awaiting_upload', 'uploaded', 'queued', 'processing', 'completed', 'failed', 'deleted')),
+    uploaded_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (connection_id, sha256)
+);
+`;
+
 /** Brain migration 106 columns, only the source_payloads FK omitted. Production also has 108 (integration_jobs.user_id and idempotency_key NOT NULL, dead_letter status), which these inserts do not model; see pipeline/followups.md. */
 export const AGENT_INTEGRATION_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS integration_connections (
@@ -186,6 +208,28 @@ export const AGENT_PODCAST_COLUMNS_SQL = `
 
 export async function createAgentPodcastColumns(db: PGlite): Promise<void> {
   await db.exec(AGENT_PODCAST_COLUMNS_SQL);
+}
+
+/** Brain migration 100's `episode_feedback`, copied (BE.episode-feedback). Needs podcast_episodes and users. */
+export const AGENT_FEEDBACK_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS episode_feedback (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    episode_id UUID NOT NULL REFERENCES podcast_episodes(id) ON DELETE CASCADE,
+    feedback_text TEXT NOT NULL,
+    rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+    source TEXT DEFAULT 'manual' CHECK (source IN ('manual', 'voice', 'tap')),
+    processed BOOLEAN DEFAULT false,
+    metadata JSONB DEFAULT '{}',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_episode_feedback_user ON episode_feedback(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_episode_feedback_episode ON episode_feedback(episode_id);
+CREATE INDEX IF NOT EXISTS idx_episode_feedback_unprocessed ON episode_feedback(user_id, processed) WHERE processed = false;
+`;
+
+export async function createAgentFeedbackTable(db: PGlite): Promise<void> {
+  await db.exec(AGENT_FEEDBACK_TABLE_SQL);
 }
 
 /** The shared spend ledger from the brain's migration 153. */
