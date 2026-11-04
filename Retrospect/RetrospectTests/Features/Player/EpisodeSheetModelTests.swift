@@ -89,6 +89,25 @@ struct EpisodeSheetModelTests {
         }
     }
 
+    @Test("PC.feedback: the live sheet's verdict taps reach the closure the host gave; without one the menu is as it was")
+    func feedbackReachesTheHost() async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        var given: [Backend.Podcasts.FeedbackVerdict] = []
+        let wired = EpisodeSheetModel(
+            episodeID: "ep", title: nil, podcasts: ScriptedPodcasts(.success(episode)), playback: RecordingPlayback(), onCollapse: {},
+            feedback: { given.append($0) }
+        )
+        await wired.load()
+        let sheet = try #require(wired.sheet)
+        #expect(sheet.menuItems.count == 4)
+        sheet.give(.less)
+        #expect(given == [.less])
+
+        let plain = model(.success(episode), playback: RecordingPlayback())
+        await plain.load()
+        #expect(try #require(plain.sheet).menuItems.count == 2)
+    }
+
     @Test("a second load of the same rise does nothing")
     func loadsOnce() async throws {
         let playback = RecordingPlayback()

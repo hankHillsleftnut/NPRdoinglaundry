@@ -36,6 +36,7 @@ private struct EpisodeRouteSheet: View {
     let context: AppRouteContext
     @Environment(\.podcastsData) private var podcasts
     @Environment(\.playback) private var playback
+    @Environment(Platform.AppEnvironment.self) private var platform: Platform.AppEnvironment?
     @State private var model: EpisodeSheetModel?
 
     var body: some View {
@@ -55,7 +56,12 @@ private struct EpisodeRouteSheet: View {
             }
             let made = EpisodeSheetModel(
                 episodeID: id, title: Self.title(of: id, in: podcasts.state.library),
-                podcasts: podcasts, playback: playback, onCollapse: context.back
+                podcasts: podcasts, playback: playback, onCollapse: context.back,
+                feedback: { [platform, id] verdict in
+                    // signed out: no person, nothing to send (and the shell is gone)
+                    guard let outbox = platform?.person?.outbox else { return }
+                    Task { _ = try? await outbox.enqueueEpisodeFeedback(episodeID: id, verdict: verdict) }
+                }
             )
             model = made
             await made.load()

@@ -21,6 +21,8 @@ final class EpisodeSheetModel {
     private let podcasts: any Flows.PodcastsData
     private let playback: any Flows.Playback
     @ObservationIgnored private let onCollapse: () -> Void
+    /// PC.feedback: handed to the player sheet; nil leaves the "…" menu as it was.
+    @ObservationIgnored private let feedback: ((Backend.Podcasts.FeedbackVerdict) -> Void)?
     private var started = false
 
     init(
@@ -28,13 +30,15 @@ final class EpisodeSheetModel {
         title: String?,
         podcasts: any Flows.PodcastsData,
         playback: any Flows.Playback,
-        onCollapse: @escaping () -> Void
+        onCollapse: @escaping () -> Void,
+        feedback: ((Backend.Podcasts.FeedbackVerdict) -> Void)? = nil
     ) {
         self.episodeID = episodeID
         self.title = title
         self.podcasts = podcasts
         self.playback = playback
         self.onCollapse = onCollapse
+        self.feedback = feedback
     }
 
     /// Runs once per rise.
@@ -70,6 +74,6 @@ final class EpisodeSheetModel {
     }
 
     private func makeSheet(transcript: Flows.Transcript) -> PlayerSheetModel {
-        PlayerSheetModel(playback: playback, transcript: transcript, onCollapse: { [weak self] in self?.collapse() })
+        PlayerSheetModel(playback: playback, transcript: transcript, onCollapse: { [weak self] in self?.collapse() }, feedback: feedback)
     }
 }
