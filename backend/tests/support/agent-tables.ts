@@ -187,3 +187,19 @@ export const AGENT_PODCAST_COLUMNS_SQL = `
 export async function createAgentPodcastColumns(db: PGlite): Promise<void> {
   await db.exec(AGENT_PODCAST_COLUMNS_SQL);
 }
+
+/** The shared spend ledger from the brain's migration 153. */
+export async function createAgentSpendLedger(db: PGlite): Promise<void> {
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS spend_ledger (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      kind TEXT NOT NULL,
+      usd NUMERIC(10,6) NOT NULL,
+      model TEXT,
+      is_test BOOLEAN NOT NULL DEFAULT false
+    );
+    CREATE INDEX IF NOT EXISTS idx_spend_ledger_user_at ON spend_ledger(user_id, at);
+  `);
+}

@@ -2,6 +2,8 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
+import { BrainSourceResponse, mapSource } from './source-map.js';
+import type { YouStore } from './store.js';
 import { portraitCache as cache } from './portrait-cache.js';
 import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
 import { understandingCache } from './understanding-cache.js';
@@ -11,8 +13,8 @@ import { BrainUnderstanding, mapUnderstanding, type Understanding } from './unde
  * The You doors (contract 05). Today:
  *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
  *   GET /v2/you/understanding   { understanding }   by area (§7; BE5.understand)
- * BE5.ask (§6 search) and BE5.source (§6 open a source) add theirs here, one
- * route each, and the store they need as a dep.
+ *   GET /v2/you/sources/:kind/:id   { source }   one owned source (§6; BE5.source)
+ * BE5.ask (§6 search) adds its route here.
  *
  * The portrait is a read over the brain's `GET /portrait/:userId` (no model
  * call, no store), always under the token's user: the request is the empty
@@ -23,14 +25,18 @@ import { BrainUnderstanding, mapUnderstanding, type Understanding } from './unde
  * line carries the door kit's counts only.
  */
 // No cache override: `forgetPortrait` (the corrections doors) drops from the process's one cache, so a second cache would keep a corrected portrait.
-export interface YouDoorDeps {}
+export interface YouDoorDeps { store?: YouStore }
 
 const Empty = z.object({}).strict();
 const AGENT = { timeoutMs: 10_000, retry: 'read' } as const;
 
 const NO_COUNTS: PortraitCounts = { sections: 0, lines: 0, evidence: 0, empty: 0, dropped: 0, unknownSlots: 0, unknownVia: 0, unknownSourceKinds: 0, noRef: 0 };
 
-export function mountYouDoors(router: Router, door: DoorFactory, _deps: YouDoorDeps = {}): void {
+export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDeps = {}): void {
+  const store = (): YouStore => {
+    if (!deps.store) throw new Error('you.source: store is not configured');
+    return deps.store;
+  };
   router.get('/you/understanding', (req, _res, next) => {
     // The kit validates GET queries; this read also refuses client fields in a JSON body.
     if (!Empty.safeParse(req.body ?? {}).success) return next(new DoorError('invalid_request'));
@@ -54,6 +60,23 @@ export function mountYouDoors(router: Router, door: DoorFactory, _deps: YouDoorD
     logCounts: (r) => (r.dropped > 0 ? { dropped: r.dropped } : {}),
   }));
 
+  router.get('/you/sources/:kind/:id', door({
+    name: 'you.source',
+    bucket: 'read',
+    request: z.object({ kind: z.enum(['entry', 'saved']), id: z.string().uuid() }).strict(),
+    owns: async (ctx, req) => (await store().owner(req.kind, req.id))?.user_id === ctx.userId,
+    call: async (ctx, req) => {
+      const owner = await store().owner(req.kind, req.id);
+      if (!owner || owner.user_id !== ctx.userId) throw new DoorError('not_found');
+      const brainKind = req.kind === 'entry' ? 'item' : 'saved';
+      const answer = await ctx.agent.get<unknown>(`/search/${ctx.userId}/source/${brainKind}/${req.id}`, AGENT);
+      const brain = BrainSourceResponse.safeParse(answer);
+      if (!brain.success) throw new Error('you.source: the brain answered an unexpected shape');
+      return mapSource(brain.data, req.kind, req.id, owner.content_type);
+    },
+    map: (r) => r,
+    logCounts: (r) => ({ sizeBytes: Buffer.byteLength(r.source.body), ...(r.source.via === 'unknown' ? { dropped: 1 } : {}) }),
+  }));
   router.get('/you/portrait', door({
     name: 'you.portrait',
     bucket: 'read',
