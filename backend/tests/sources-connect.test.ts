@@ -45,7 +45,7 @@ function store() {
     } };
   } });
 }
-const sources = { connections: async () => { throw new Error('connect must not read or change connections'); } };
+const sources = { connections: async () => { throw new Error('connect must not read or change connections'); }, markConnected: async () => {}, jobByKey: async () => false };
 const rows = async (user: string) => (await db.query<OAuthStateRow & { consumed_at: null }>(
   'SELECT * FROM integration_oauth_states WHERE user_id=$1', [user])).rows;
 
@@ -165,8 +165,8 @@ test('direct: mounted door enforces empty bodies, auth, logs and write limits', 
     log: { door: (line) => { logs.push({ ...line }); } },
     reportBug: () => assert.fail('unexpected door bug'),
   });
-  mountSourceDoors({ post: (_path: string, fn: RequestHandler) => { handler = fn; }, get: () => {} } as unknown as Router,
-    door, { sources, oauthStates: store() });
+  mountSourceDoors({ post: (path: string, fn: RequestHandler) => { if (path === '/sources/:id/connect') handler = fn; }, get: () => {} } as unknown as Router,
+    door, { sources, oauthStates: store(), onboarding: { latestAnswers: async () => [] } });
   const send = (body: unknown, authenticated = true) => new Promise<{ status: number; body: { data: unknown; error: { code: string } } }>((resolve) => {
     const req = { method: 'POST', params: { id: 'google_calendar' }, body,
       user: authenticated ? { id: user } : undefined, header: () => undefined } as unknown as Request;

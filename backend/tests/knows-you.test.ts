@@ -16,7 +16,7 @@ const fixture = (level: string) => JSON.parse(readFileSync(join(__dirname, `../.
 
 // The production source store reads, backed by real SQL.
 function sourceDb(db: PGlite): SourceDbClient {
-  return { from(table) { return { select(columns) {
+  return { from(table) { return { upsert() { throw new Error('knows-you reads only'); }, select(columns) {
     const clauses: string[] = [];
     const params: unknown[] = [];
     let active: string[] = [];
@@ -89,7 +89,7 @@ async function seed(user: string, sources: number, answers: number, syncing = fa
 async function expectMeter(user: string, expected: unknown) {
   const deps = stores();
   let reads = 0;
-  const h = await startHarness({ ...deps, sources: { connections: (id) => { reads++; return deps.sources.connections(id); } } });
+  const h = await startHarness({ ...deps, sources: { ...deps.sources, connections: (id) => { reads++; return deps.sources.connections(id); } } });
   try {
     const res = await h.request('GET', '/v2/knows-you', undefined, { Authorization: `Bearer ${h.asUser(user)}` });
     assert.equal(res.status, 200);
