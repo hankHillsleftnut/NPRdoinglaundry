@@ -7,7 +7,7 @@ import type { SourceStore } from './store.js';
 import { DoorError } from '../doors/errors.js';
 import { BatchResponse, brainKey, ConnectedIn, ConnectedResponse, DeviceBatchIn, toBrainBatch } from './batch.js';
 import { order, SourcesResponse, toSource } from './map.js';
-import { connectSource } from './connect.js';
+import { connectable, connectSource } from './connect.js';
 import type { OAuthStateStore } from './oauth-state-store.js';
 import { mountKnowsYouDoor } from './knows-you.js';
 
@@ -31,7 +31,7 @@ export function mountSourceDoors(router: Router, door: DoorFactory, deps: Source
     name: 'sources.list', bucket: 'read', request: z.object({}).strict(),
     call: async (ctx) => {
       const connections = await deps.sources.connections(ctx.userId);
-      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC'))) });
+      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC', connectable(entry.id)))) });
     },
     map: (r) => r,
     logCounts: (r) => ({
