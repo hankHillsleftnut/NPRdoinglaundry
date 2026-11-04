@@ -16,17 +16,23 @@ import SwiftUI
 struct GettingReadyPageContainer: View {
     let firstRun: any Flows.FirstRun
     let episode: any Flows.FirstEpisode
-    let listening: any Flows.Listening
+    /// Nil until the live ear exists: the page is then a typed page.
+    var listening: (any Flows.Listening)?
     /// The `this.week` answer kept from an earlier launch (the sample flow's resume).
     var kept: String?
     var onAnswered: (Flows.QuestionKey, String) -> Void = { _, _ in }
     var onReady: () -> Void = {}
+    /// "go to my journal" (after 15 minutes of waiting, or a quiet week).
+    var onLeave: () -> Void = {}
+    /// The page stays mounted under the tease but must not listen: true turns the ear off, false back on.
+    var listeningPaused = false
 
     @State private var model: GettingReadyModel?
 
     var body: some View {
         if let model {
             GettingReadyPage(model: model)
+                .onChange(of: listeningPaused) { _, paused in model.setListeningPaused(paused) }
         } else {
             // the model is made once, with the page (SwiftUI may build this view more than once)
             RColor.backgroundCanvas
@@ -39,6 +45,7 @@ struct GettingReadyPageContainer: View {
         let model = GettingReadyModel(firstRun: firstRun, episode: episode, listening: listening, kept: kept)
         model.onAnswered = onAnswered
         model.onReady = onReady
+        model.onLeave = onLeave
         return model
     }
 }
@@ -104,9 +111,9 @@ struct GettingReadyPage: View {
             AccessibilityNotification.Announcement(GettingReadyModel.arrival).post()
         }
         .onDisappear { model.pageLeft() }
-        .onChange(of: model.phase) { _, phase in
-            if phase == .ready {
-                AccessibilityNotification.Announcement(GettingReadyModel.readyAnnouncement).post()
+        .onChange(of: model.phase) { _, _ in
+            if let announcement = model.announcement {
+                AccessibilityNotification.Announcement(announcement).post()
             }
         }
         .accessibilityIdentifier("screen.ON-10")
@@ -152,9 +159,15 @@ struct GettingReadyPage: View {
             RBriefCard(
                 date: "",
                 headline: GettingReadyModel.cardTitle,
-                state: .firstEpisodeMaking(line: GettingReadyModel.cardLine, progress: model.episodeProgress),
+                state: .firstEpisodeMaking(line: model.cardLine, progress: model.episodeProgress),
                 play: {}
             )
+            if model.canLeave {
+                RPill(title: GettingReadyModel.journalPill, style: .neutral, size: .medium, action: { model.leaveTapped() })
+                    .frame(maxWidth: .infinity)
+                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
+                    .accessibilityIdentifier("gettingReady.journal")
+            }
             Text(GettingReadyModel.keepTalking)
                 .rText(.metaLine)
                 .foregroundStyle(RColor.textLabel)
@@ -167,6 +180,7 @@ struct GettingReadyPage: View {
         .padding(.top, RDimension.space4)
         .padding(.bottom, RDimension.space2)
         .animation(motion, value: model.goingIn == nil)
+        .animation(motion, value: model.canLeave)
     }
 
     // MARK: - The composer
@@ -176,6 +190,7 @@ struct GettingReadyPage: View {
         RVoiceComposer(
             mode: Binding(get: { model.composerMode }, set: { model.setComposerMode($0) }),
             text: $model.draft,
+            voice: model.hasEar,
             placeholder: "type your answer…",
             fieldLabel: "your answer"
         ) { text in

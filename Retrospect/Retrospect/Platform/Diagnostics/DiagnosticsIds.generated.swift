@@ -1,9 +1,8 @@
-// written by P.gen-ids; do not edit (until P.gen-ids lands, door bites add their ids here by hand)
+// written by P.gen-ids from backend/src/diagnostics/ids.ts; do not edit;
+// run `npm --prefix backend run gen:ids`
 //
-// The closed id lists a report may name (`Platform.Diagnostics`): screens, sheets, controls and routes.
-// They mirror the backend's `fixtures/00/diagnostics.ids.json`; a test holds them equal. A door bite adds
-// its ids here (until P.gen-ids writes this file from the fixture) and never touches `Diagnostics.swift`.
-// `Route.init(_:)`, the map from `Backend.PathTemplate`, lives in `Diagnostics+RouteMapping.swift`.
+// The closed id lists a report may name (`Platform.Diagnostics`).
+// `Route.init(_:)` lives in `Diagnostics+RouteMapping.swift`.
 
 extension Platform.Diagnostics {
     /// A screen the report may name: Beta 1's screens, the old ones as one id each.
@@ -13,17 +12,21 @@ extension Platform.Diagnostics {
         case waitlist
         case youreIn = "youre_in"
         case updateRequired = "update_required"
-        case journal, brief, entries, entry, settings
+        case journal
+        case brief
+        case entries
+        case entry
+        case settings
         case legacyOnboarding = "legacy.onboarding"
         case legacyPodcasts = "legacy.podcasts"
         case legacyGoals = "legacy.goals"
         case legacyYou = "legacy.you"
         case legacySettings = "legacy.settings"
-        /// First run's questions and its first episode (FR.doors).
         case firstRun = "first_run"
         case firstEpisode = "first_episode"
     }
 
+    /// A sheet the report may name.
     enum Sheet: String, CaseIterable, Codable, Sendable {
         case player
         case messageMenu = "message_menu"
@@ -77,6 +80,7 @@ extension Platform.Diagnostics {
         case authRefresh = "/v2/auth/refresh"
         case authSignout = "/v2/auth/signout"
         case briefs = "/v2/briefs"
+        case briefsById = "/v2/briefs/:id"
         case briefsEnabled = "/v2/briefs/enabled"
         case briefsLatest = "/v2/briefs/latest"
         case conversation = "/v2/conversation"
@@ -92,10 +96,15 @@ extension Platform.Diagnostics {
         case entriesByIdTook = "/v2/entries/:id/took"
         case entriesToday = "/v2/entries/today"
         case episodesById = "/v2/episodes/:id"
+        case episodesByIdClaimsByClaimId = "/v2/episodes/:id/claims/:claimId"
+        case episodesByIdFeedback = "/v2/episodes/:id/feedback"
         case goals = "/v2/goals"
         case guesses = "/v2/guesses"
         case guessesById = "/v2/guesses/:id"
         case guessesByIdWhy = "/v2/guesses/:id/why"
+        case imports = "/v2/imports"
+        case importsById = "/v2/imports/:id"
+        case importsByIdComplete = "/v2/imports/:id/complete"
         case invitesCheck = "/v2/invites/check"
         case invitesMine = "/v2/invites/mine"
         case invitesRedeem = "/v2/invites/redeem"
@@ -104,14 +113,13 @@ extension Platform.Diagnostics {
         case onboardingAnswers = "/v2/onboarding/answers"
         case onboardingComplete = "/v2/onboarding/complete"
         case onboardingGoals = "/v2/onboarding/goals"
+        case podcasts = "/v2/podcasts"
         case sources = "/v2/sources"
         case sourcesByIdConnect = "/v2/sources/:id/connect"
         case waitlist = "/v2/waitlist"
         case youPortrait = "/v2/you/portrait"
-        // Contract 03's doors (FR.doors).
-        case briefsById = "/v2/briefs/:id"
-        case episodesByIdClaimsByClaimId = "/v2/episodes/:id/claims/:claimId"
-        case episodesByIdFeedback = "/v2/episodes/:id/feedback"
-        case podcasts = "/v2/podcasts"
+        case youSearch = "/v2/you/search"
+        case youSourcesByKindById = "/v2/you/sources/:kind/:id"
+        case youUnderstanding = "/v2/you/understanding"
     }
 }

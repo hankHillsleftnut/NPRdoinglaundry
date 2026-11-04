@@ -180,6 +180,7 @@ Header `Idempotency-Key: <clientSearchId>` (a UUID per submitted query): the doo
 - **Abstaining:** `outcome: "abstained"`, `sentences: []`, `guessCount: 0`. `reason`: `nothingFound` (no sources: "nothing in your bank speaks to this yet."), `notAnswered` (sources exist but none answers it; the app shows "the closest:" and the sources), `couldNotWrite` (the writer failed twice; sources shown), `ownWordsOnly` (a judgement about the inner state with nothing in their own words; `why` carries the model's one plain sentence, lowercased by the door). The app owns the copy for the first three.
 - **All sentences cut by the guard** → `abstained` with `notAnswered` (the agent's own rule, `answer.ts:110`).
 - `matches`: computed in the door: each query word of 3+ letters, case- and diacritic-insensitive, all occurrences. Semantic hits may have none; that's fine.
+- **As built (BE5.ask):** every sentence is `sure: "unknown"` and `guessCount` is 0 until BE5.4a; the replay map is per process (one server instance); the log line carries counts only (`dropped`), never the query, a snippet or `why`. `fixtures/05/search.found.v1.json` is exactly what the door answers today for the `search.found` scene; `search.found.json` stays the target shape (after BE5.4a).
 
 `GET /v2/you/sources/:kind/:id` (`kind` ∈ `entry | saved`; bucket `read`; ownership) → used for records and saved links (own-words entries open JR-4 through contract 02):
 ```ts
@@ -191,6 +192,7 @@ Header `Idempotency-Key: <clientSearchId>` (a UUID per submitted query): the doo
   "yourReason"?: string                       // saved links: why you saved it, in your words
 } }
 ```
+**As built (BE5.source):** an entry's title is its `via` word (an unknown via uses the brain's title lowercased); owned journal, voice and conversation entries are also answered here; the log carries counts only.
 Facts and answers from search open YO-4 through §3.
 
 ## 7. What Retro knows, by area (YO-5)
@@ -220,6 +222,8 @@ type AnswerRow = {
 };
 ```
 Area titles and each silent area's warm sentence are the app's copy (founder to approve), never the brain's third-person labels ("Who they are").
+
+**As built (BE5.understand):** the 36 second-person question lines live in backend `you/questions-you.ts`, for founder approval in the PR; an unknown question id falls back to the brain's question with its first letter lowercased. Answers are sorted by question id and capped at 12 per area, with answer text cut to 280 characters. Silent areas have no answers; unknown domains are kept together in an appended `unknown` area. The five-minute cache is in memory per user, per process, bounded to 500 users by oldest write. Logs carry counts only (`dropped` for capped extras and silent answers), never questions or answers; cache hits add no counts. `moved.since` is the brain's episode date and `answersChanged` counts its moves since then. Verdict, corrections and delete doors add their `forgetUnderstanding(userId)` calls in their own bites; until then, changes may remain cached for five minutes. The brain's `GET /understanding/:userId` route is a separate bite and deploys first; until it exists, this door answers `not_found`.
 
 ## 8. Errors, limits, idempotency
 
@@ -251,4 +255,4 @@ Each has a lean; the plan proceeds on the lean. Full options in `../flows/you/RE
 
 ## 10. Fixtures
 
-`fixtures/05/`: `map.json`, `map.empty.json`, `node.person.json`, `node.person.nofact.json`, `node.theme.json`, `node.answer.guess.json`, `verdict.request.json`, `verdict.response.json`, `portrait.v1.json` (what BE5.know answers today), `portrait.json` (the target, after BE5.2a), `portrait.empty.json`, `questions.json`, `question.answer.request.json`, `question.answer.response.json`, `search.request.json`, `search.found.json`, `search.found.certain-only.json`, `search.abstained.nothing.json`, `search.abstained.closest.json`, `source.record.json`, `source.saved.json`, `understanding.json`, `understanding.dayone.json`, `error.not_found.json`, `error.spend_limited.json`, `error.rate_limited.json`, `error.upstream_timeout.json`, `error.idempotency_mismatch.json`, `error.invalid_request.json`. All content is invented ("sam", "priya", "the half marathon"), never a real person's.
+`fixtures/05/`: `map.json`, `map.empty.json`, `node.person.json`, `node.person.nofact.json`, `node.theme.json`, `node.answer.guess.json`, `verdict.request.json`, `verdict.response.json`, `portrait.v1.json` (what BE5.know answers today), `portrait.json` (the target, after BE5.2a), `portrait.empty.json`, `questions.json`, `question.answer.request.json`, `question.answer.response.json`, `search.request.json`, `search.found.v1.json` (what BE5.ask answers today), `search.found.json` (the target, after BE5.4a), `search.found.certain-only.json`, `search.abstained.nothing.json`, `search.abstained.closest.json`, `source.record.json`, `source.saved.json`, `understanding.json`, `understanding.dayone.json`, `error.not_found.json`, `error.spend_limited.json`, `error.rate_limited.json`, `error.upstream_timeout.json`, `error.idempotency_mismatch.json`, `error.invalid_request.json`. All content is invented ("sam", "priya", "the half marathon"), never a real person's.

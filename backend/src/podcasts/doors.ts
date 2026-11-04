@@ -3,9 +3,10 @@ import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
 import type { BriefStore } from '../briefs/store.js';
-import type { PodcastStore } from './store.js';
+import type { FirstEpisode, PodcastStore } from './store.js';
 import { beforeFor, decodeCursor, libraryResponse, mergePage } from './map.js';
 import { episodeResponse } from './episode-map.js';
+import { FeedbackRequest, feedbackHash, toFeedback, type FeedbackStore } from './feedback.js';
 
 /**
  * The podcasts tab (BE3.x.lib; contract 03 §2, Paper PC-1):
@@ -20,10 +21,18 @@ import { episodeResponse } from './episode-map.js';
  * Only the caller's own `ready` episode; anything else (another person's id,
  * a missing id, a row still being made or failed) is `not_found`, so an id
  * never tells whether it exists. The log carries the line count, never a word.
+ *
+ * Feedback on an episode (BE.episode-feedback; contract 03 §5):
+ *   POST /v2/episodes/:id/feedback   { feedback: { id, verdict, createdAt } }
+ * Written straight into `episode_feedback` by one SQL function (migration 032),
+ * once per clientFeedbackId: 201 new, 200 replay, 409 a different body. The log
+ * carries `events: 1`, never the text.
  */
 export interface PodcastDoorDeps {
   podcasts: PodcastStore;
   briefs: Pick<BriefStore, 'listBeforeCreated'>;
+  /** Thumbs and a note (BE.episode-feedback); a missing store fails closed. */
+  feedback?: FeedbackStore;
 }
 
 const LibraryQuery = z.object({
@@ -53,12 +62,23 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
       // The hero is the newest ready episode: the first row of a first page, else asked for.
       const hero = cursor === null ? (episodes[0] ?? null) : ((await deps.podcasts.library(ctx.userId, null, 1))[0] ?? null);
       const { page, nextCursor } = mergePage(episodes.filter((e) => e.id !== hero?.id), briefs, limit);
-      return libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null);
+      let upcoming: FirstEpisode | undefined;
+      let firstEpisodeFailures = 0;
+      if (cursor === null && hero === null) {
+        try {
+          upcoming = await deps.podcasts.firstEpisode?.(ctx.userId, ctx.now);
+        } catch {
+          upcoming = { state: 'none' };
+          firstEpisodeFailures = 1;
+        }
+      }
+      return { ...libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null, upcoming), firstEpisodeFailures };
     },
     map: (r) => r.library,
     logCounts: (r) => ({
       events: r.library.items.length + (r.library.hero ? 1 : 0),
       ...(r.unknownKinds ? { nulledFields: r.unknownKinds } : {}),
+      ...(r.firstEpisodeFailures ? { failures: r.firstEpisodeFailures } : {}),
     }),
   }));
 
@@ -78,5 +98,28 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
       events: r.episode.lines.length,
       ...(r.unknown ? { nulledFields: 1 } : {}),
     }),
+  }));
+
+  router.post('/episodes/:id/feedback', door({
+    name: 'episodes.feedback',
+    bucket: 'write',
+    request: FeedbackRequest,
+    call: async (ctx, req) => {
+      if (!deps.feedback) throw new Error('episode feedback is not configured');
+      const clientFeedbackId = req.clientFeedbackId.toLowerCase();
+      if (ctx.idempotencyKey?.toLowerCase() !== clientFeedbackId) throw new DoorError('invalid_request');
+      const verdict = req.verdict ?? null;
+      const text = req.text ?? null;
+      const r = await deps.feedback.give({
+        userId: ctx.userId, episodeId: req.id.toLowerCase(), clientFeedbackId, verdict, text, given: req.given,
+        requestHash: feedbackHash(req.id, verdict, text, req.given),
+      });
+      if (r.outcome === 'not_found') throw new DoorError('not_found');
+      if (r.outcome === 'mismatch') throw new DoorError('idempotency_mismatch');
+      return { created: r.outcome === 'created', feedback: r.feedback };
+    },
+    map: (r) => toFeedback(r.feedback),
+    status: (r) => (r.created ? 201 : 200),
+    logCounts: () => ({ events: 1 }),
   }));
 }

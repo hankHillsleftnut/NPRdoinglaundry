@@ -18,6 +18,8 @@ extension Flows {
         /// Made, but its audio isn't there: the page shows the title and "continue", never a dead
         /// play button. (Widened from the scope's bare `.unavailable` so the title can show.)
         case unavailable(title: String)
+        /// The week ended quiet, so no episode is coming: the server's own line, shown as written.
+        case quiet(line: String)
     }
 
     /// The first episode, as the page sees it.
@@ -38,6 +40,7 @@ extension Flows.FirstEpisodeState: CustomStringConvertible, CustomDebugStringCon
         case .waiting: "waiting"
         case .ready: "ready"
         case .unavailable: "unavailable"
+        case .quiet: "quiet"
         }
     }
 

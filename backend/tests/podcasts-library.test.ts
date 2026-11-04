@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { before } from 'node:test';
 import { applyMigration, freshDatabase, type PGlite } from './support/database.js';
-import { createAgentBriefTables, createAgentPodcastColumns } from './support/agent-tables.js';
+import { createAgentBriefTables, createAgentPodcastColumns, createAgentSpendLedger } from './support/agent-tables.js';
 import { pgliteQuery } from './support/pglite-query.js';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness, type Harness } from './support/harness.js';
@@ -66,6 +66,9 @@ before(async () => {
   db = await freshDatabase();
   await createAgentBriefTables(db);
   await createAgentPodcastColumns(db);
+  await createAgentSpendLedger(db);
+  // Exercise legacy null access as well as today's NOT NULL schema.
+  await db.exec('ALTER TABLE users ALTER COLUMN access DROP NOT NULL');
   podcasts = supabasePodcastStore(pgliteQuery(db));
   briefs = supabaseBriefStore(pgliteQuery(db));
   for (const id of [USER, OTHER]) await db.query(`INSERT INTO users (id, apple_user_id) VALUES ($1, $2)`, [id, `apple-${id}`]);
@@ -101,9 +104,10 @@ doorSuite({
 const code = (body: unknown) => (body as { error?: { code?: string } }).error?.code;
 const data = (body: unknown) => LibraryOut.parse((body as { data: unknown }).data);
 let uid = 0;
-async function person(): Promise<{ id: string; auth: Record<string, string> }> {
+async function person(access: string | null = 'member'): Promise<{ id: string; auth: Record<string, string> }> {
   const id = `44444444-4444-4444-8444-${String(++uid).padStart(12, '0')}`;
   await db.query(`INSERT INTO users (id, apple_user_id) VALUES ($1, $2)`, [id, `apple-${id}`]);
+  await db.query('UPDATE users SET access = $2 WHERE id = $1', [id, access]);
   return { id, auth: { Authorization: `Bearer ${h.asUser(id)}` } };
 }
 const library = async (auth: Record<string, string>, query = '') => {
@@ -112,6 +116,162 @@ const library = async (auth: Record<string, string>, query = '') => {
   return data(res.body);
 };
 const idOf = (item: Library['items'][number]) => (item.kind === 'episode' ? item.episode.id : item.kind === 'brief' ? item.brief.id : 'unknown');
+
+async function mark(userId: string, model: string, ageDays = 0, kind = 'first_episode_try'): Promise<void> {
+  await db.query(`INSERT INTO spend_ledger (user_id, at, kind, usd, model)
+    VALUES ($1, $2, $3, 0, $4)`, [userId, new Date(h.clock.now - ageDays * 86_400_000).toISOString(), kind, model]);
+}
+
+async function material(userId: string, type = 'text', d = db): Promise<void> {
+  await d.query(`INSERT INTO raw_content (user_id, content_type, content, created_at, content_date) VALUES ($1, $2, $3, $4, $5)`,
+    [userId, type, SECRET, new Date(h.clock.now - 30 * 86_400_000).toISOString(), '2020-01-01T00:00:00Z']);
+}
+
+test('first episode: member, staff and null access without ready episodes are making', async () => {
+  for (const access of ['member', 'staff', null]) {
+    const p = await person(access);
+    await material(p.id);
+    await insertEpisode(p.id, { status: 'generating', created: '2027-01-01T00:00:00Z' });
+    assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+  }
+});
+
+test('first episode: both quiet models produce a lowercase line without nextAt', async () => {
+  for (const model of ['quiet_week', 'nothing_safe_to_say']) {
+    const p = await person();
+    await mark(p.id, model);
+    const lib = await library(p.auth);
+    assert.ok(lib.upcoming?.state === 'quietWeek');
+    assert.ok(lib.upcoming.line.trim().length > 0);
+    assert.equal(lib.upcoming.line, lib.upcoming.line.toLowerCase());
+    assert.deepEqual(Object.keys(lib.upcoming).sort(), ['line', 'state']);
+  }
+});
+
+test('first episode: quiet shows for seven days, then none; a newer arrival goes back to making', async () => {
+  const arrival = async (userId: string, ageDays: number) => db.query(
+    `INSERT INTO raw_content (user_id, content_type, content, created_at, content_date)
+     VALUES ($1, 'text', $2, $3, $4)`,
+    [userId, SECRET, new Date(h.clock.now - ageDays * 86_400_000).toISOString(), '2020-01-01T00:00:00Z'],
+  );
+  const state = async (auth: Record<string, string>) => (await library(auth)).upcoming?.state;
+  // Boundaries: under seven days, exactly seven days (still quiet), just over (none, never making).
+  for (const [ageDays, want] of [[6.9, 'quietWeek'], [7, 'quietWeek'], [7.01, 'none'], [30, 'none']] as const) {
+    const p = await person();
+    await material(p.id);
+    await mark(p.id, 'quiet_week', ageDays);
+    assert.equal(await state(p.auth), want, `mark ${ageDays} days old`);
+  }
+  const p = await person();
+  await mark(p.id, 'quiet_week', 3);
+  const other = await person();
+  await arrival(other.id, 0);
+  await arrival(p.id, 4);
+  assert.equal(await state(p.auth), 'quietWeek', 'earlier and other-person arrivals do not clear quiet');
+  await arrival(p.id, 3);
+  assert.equal(await state(p.auth), 'quietWeek', 'an arrival at the mark stays quiet');
+  await arrival(p.id, 2);
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+  // An old mark followed by an arrival falls through to making; old with nothing newer is none.
+  const old = await person();
+  await mark(old.id, 'quiet_week', 10);
+  await arrival(old.id, 1);
+  assert.deepEqual((await library(old.auth)).upcoming, { state: 'making' });
+  await mark(p.id, 'nothing_safe_to_say', 1);
+  assert.equal(await state(p.auth), 'quietWeek');
+  await insertEpisode(p.id, { created: '2027-01-01T00:00:00Z' });
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+});
+
+test('first episode: no material (only onboarding answers, all skipped) is none, not making', async () => {
+  const p = await person();
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+  await material(p.id, 'onboarding_answer');
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+  await material(p.id, 'onboarding_profile');
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+});
+
+test('first episode: waitlisted, approved and suspended access have no upcoming episode', async () => {
+  for (const access of ['waitlisted', 'approved', 'suspended']) {
+    const p = await person(access);
+    assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+    await mark(p.id, 'quiet_week');
+    assert.deepEqual((await library(p.auth)).upcoming, { state: 'none' });
+  }
+});
+
+test('first episode: reaching the daily retry cap stays making', async () => {
+  const p = await person(), other = await person();
+  await material(p.id);
+  for (let i = 0; i < 3; i++) await mark(other.id, 'failed');
+  await mark(other.id, 'quiet_week');
+  await mark(p.id, 'failed', 2);
+  await mark(p.id, 'quiet_week', 0, 'another_kind');
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+  await mark(p.id, 'failed');
+  await mark(p.id, 'failed');
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+  await mark(p.id, 'failed');
+  assert.deepEqual((await library(p.auth)).upcoming, { state: 'making' });
+});
+
+test('first episode: legacy 42703 access lookup falls back to an existing member', async () => {
+  const legacyDb = await freshDatabase();
+  try {
+    await createAgentSpendLedger(legacyDb);
+    await legacyDb.query('INSERT INTO users (id, apple_user_id) VALUES ($1, $2)', [USER, 'legacy-test']);
+    await material(USER, 'text', legacyDb);
+    await legacyDb.exec('ALTER TABLE users DROP COLUMN access');
+    const client = pgliteQuery(legacyDb);
+    const missing = await client.from('users').select('access').eq('id', USER).maybeSingle();
+    assert.equal(missing.error?.code, '42703');
+    assert.deepEqual(await supabasePodcastStore(client).firstEpisode?.(USER, h.clock.now), { state: 'making' });
+  } finally {
+    await legacyDb.close();
+  }
+});
+
+test('first episode: rejecting stores and ledger failures preserve the page and count the fallback', async () => {
+  const p = await person();
+  const brief = await insertBrief(p.id, { date: '2027-01-01', created: '2027-01-01T08:00:00Z' });
+  const client = pgliteQuery(db);
+  const brokenLedger = supabasePodcastStore({ from: (table) => client.from(table === 'spend_ledger' ? 'missing_spend_ledger' : table) });
+  for (const store of [
+    { ...podcasts, firstEpisode: async () => { throw new Error(SECRET); } },
+    brokenLedger,
+  ]) {
+    const local = await startHarness({ podcasts: store, briefs });
+    try {
+      const res = await local.request('GET', '/v2/podcasts', undefined, { Authorization: `Bearer ${local.asUser(p.id)}` });
+      assert.equal(res.status, 200);
+      const lib = data(res.body);
+      assert.deepEqual(lib.upcoming, { state: 'none' });
+      assert.deepEqual(lib.items.map(idOf), [brief]);
+      const logs = local.logLines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.door === 'podcasts.library');
+      assert.equal(logs.length, 1);
+      assert.equal(logs[0]!.failures, 1);
+      assert.ok(!local.logLines.join('\n').includes(SECRET));
+    } finally {
+      await local.close();
+    }
+  }
+});
+
+test('first episode: page two omits upcoming even without a hero', async () => {
+  const p = await person();
+  await material(p.id);
+  for (const day of ['01', '02']) await insertBrief(p.id, { date: `2027-01-${day}`, created: `2027-01-${day}T08:00:00Z` });
+  const first = await library(p.auth, 'limit=1');
+  assert.deepEqual(first.upcoming, { state: 'making' });
+  assert.ok(first.nextCursor);
+  const next = await library(p.auth, `limit=1&cursor=${encodeURIComponent(first.nextCursor)}`);
+  assert.equal('upcoming' in next, false);
+});
+
+test('making and quiet fixtures share the LibraryOut shape', () => {
+  for (const name of ['podcasts.library.making.json', 'podcasts.library.quiet.json']) LibraryOut.parse(fixture(name).data);
+});
 
 /** Every page from the first, by following nextCursor. */
 async function walk(auth: Record<string, string>, limit: number): Promise<{ hero: string | null; ids: string[]; pages: Library[] }> {
@@ -237,10 +397,11 @@ test('the store asks for named columns only: never the embedding, script, outlin
   assert.ok(!JSON.stringify(res.body).includes(SECRET), 'no script, outline, description or brief words in the answer');
 });
 
-test('an empty account is the empty fixture', async () => {
+test('a member with material and no episode is making its first episode', async () => {
   const p = await person();
+  await material(p.id);
   const res = await h.request('GET', '/v2/podcasts', undefined, p.auth);
-  assert.deepEqual(res.body, fixture('podcasts.library.empty.json'));
+  assert.deepEqual(data(res.body), { hero: null, upcoming: { state: 'making' }, items: [], nextCursor: null });
 });
 
 test('an unknown generation type is kind unknown and counted in the log; the log has no words', async () => {

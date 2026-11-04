@@ -43,10 +43,17 @@ import { findOrCreateAppleAccount, type UsersClient } from './services/users.js'
 import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessions/store.js';
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
+import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
+import { supabaseFeedbackStore, type FeedbackStore } from './podcasts/feedback.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
+import { supabaseImportStore, supabaseSignUpload, type ImportStore, type SignUpload, type ImportDbClient } from './imports/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
+import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
+import type { AccessRpcClient } from './access/store.js';
+import { supabaseYouStore, type YouStore } from './you/store.js';
+import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -55,6 +62,8 @@ import { supabaseCorrectionStore, type CorrectionStore } from './corrections/sto
  */
 export interface AppDeps {
   sources?: SourceStore;
+  imports?: ImportStore;
+  signUpload?: SignUpload;
   agent: AgentDoorClient;
   /** The one per-user limiter every limited route shares; built here unless a test passes its own. */
   limiter?: Limiter;
@@ -104,12 +113,22 @@ export interface AppDeps {
    * answers `internal`.
    */
   account?: AccountDeletion;
+  /** Account summary (BE.account.get): read-only users and deletion preparation by default. */
+  accountSummary?: AccountSummary;
   /** Episodes for the podcasts library (BE3.x.lib): podcast_episodes in the shared database by default; tests pass PGlite. */
   podcasts?: PodcastStore;
+  /** Thumbs and a note on an episode (BE.episode-feedback): the give_episode_feedback function by default; tests pass PGlite. */
+  episodeFeedback?: FeedbackStore;
   /** First run's answers and complete (BE2.2b.min): raw_content and users in the shared database by default; tests pass PGlite. */
   onboarding?: OnboardingStore;
   /** "Not right" (BE1.7): the claims a correction names, from the brain's assertions, question_answers and behavior_patterns; tests pass memory or PGlite. */
   corrections?: CorrectionStore;
+  /** Push tokens (BE.devices): migration 030's functions; tests pass PGlite. */
+  devices?: DeviceStore;
+  /** The You tab's reads from the shared database (BE5.source owners, BE5.ask content types); tests pass a fake. */
+  you?: YouStore;
+  /** Writing to Retro, once per clientTurnId (BE.conversation; migration 031): the shared database by default; tests pass PGlite. */
+  conversation?: ConversationStore;
 }
 
 /**
@@ -258,10 +277,18 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
-    ...(deps.account ? { account: { deletion: deps.account } } : {}),
+    account: {
+      ...(deps.account ? { deletion: deps.account } : {}),
+      summary: deps.accountSummary ?? supabaseAccountSummary(supabaseAdmin as unknown as AccountSummaryDbClient, {
+        // The deletion service's own answer, so the summary cannot promise what DELETE won't do;
+        // the config flag only stands in when no service is wired (the flag also gates the service's tools).
+        appleRevokeEnabled: deps.account?.appleRequired ?? config.apple.revokeEnabled,
+      }),
+    },
     podcasts: {
       podcasts: deps.podcasts ?? supabasePodcastStore(supabaseAdmin as unknown as PodcastDbClient),
       briefs: deps.briefs ?? supabaseBriefStore(supabaseAdmin as unknown as BriefDbClient),
+      feedback: deps.episodeFeedback ?? supabaseFeedbackStore(supabaseAdmin as unknown as AccessRpcClient),
     },
     onboarding: {
       onboarding,
@@ -277,8 +304,12 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
+    imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
+    devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
+    you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
+    conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 
