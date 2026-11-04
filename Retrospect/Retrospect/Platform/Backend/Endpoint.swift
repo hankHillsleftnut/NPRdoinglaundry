@@ -33,6 +33,8 @@ extension Backend {
         case podcasts = "/v2/podcasts"
         /// Contract 03 §3 (and 01 §6, the first episode): one episode with its signed audio link.
         case episodeByID = "/v2/episodes/:id"
+        /// Contract 03 §5: "more like this" / "less like this" on an episode (PC.feedback), through the outbox.
+        case episodeFeedback = "/v2/episodes/:id/feedback"
         /// Contract 01 §4: one first-run answer, keyed by its `clientEntryId`.
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).

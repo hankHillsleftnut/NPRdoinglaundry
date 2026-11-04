@@ -144,22 +144,22 @@ struct OutboxSourcesTests {
         #expect(try rows().first?.status == .done)
     }
 
-    @Test("a refused batch is dead, counted, never retried, and the cursor stays where it was")
-    func aDeadBatchStaysDead() async throws {
+    @Test("a refused batch is dead, counted, never retried, and the cursor stays where it was", arguments: [
+        Backend.Failure.Kind.invalidRequest, .notFound,
+    ])
+    func aDeadBatchStaysDead(code: Backend.Failure.Kind) async throws {
         let outbox = outbox()
         let key = try #require(try await outbox.enqueueBatch(
             sourceID: "healthkit", runType: .incrementalSync, items: items(["2026-11-02"]), cursorBefore: "2026-11-01", cursorAfter: "2026-11-02"
         )).uuidString.lowercased()
-        for code in [Backend.Failure.Kind.invalidRequest, .notFound] {
-            sender.script(key, [.failure(Backend.Failure(code))])
-            try await database.writer.write { db in
-                try db.execute(sql: "UPDATE outbox SET status = 'pending', attempts = 0 WHERE id = ?", arguments: [key])
-            }
-            await outbox.drain(reason: .manual)
-            #expect(try rows().first?.status == .dead)
-        }
+        sender.script(key, [.failure(Backend.Failure(code))])
+        await outbox.drain(reason: .manual)
+        #expect(try rows().first?.status == .dead)
+        #expect(try rows().first?.lastErrorCode == code.storedCode.rawValue)
+        now.advance(seconds: Store.Outbox.crashedSendAfter + 1)
         await outbox.drain(reason: .retryTimer)
-        #expect(sender.sends.filter { $0.id == key }.count == 2, "a dead row is not sent again")
+        #expect(try rows().first?.status == .dead)
+        #expect(sender.sends.filter { $0.id == key }.count == 1, "a dead row is not sent again")
         #expect(try await outbox.sourceCursor("healthkit")?.lastDay == "2026-11-02")
         #expect(recorder.events.contains(.outbox(.drained(sent: 0, failed: 1))))
     }
