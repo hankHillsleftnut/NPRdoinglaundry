@@ -18,8 +18,8 @@ struct DrawerPage: View {
     @Bindable var model: DrawerModel
     /// The screen has a home indicator (the foot sits on its safe area).
     var onHomeIndicator = true
-    /// The foot's "settings" (ST-1, or the account page until ST-1 exists: founder-review 37).
-    let openSettings: () -> Void
+    /// The foot's "settings" row: opens the account page (Log Out lives there; ST.live.mount makes it the hub).
+    let openAccount: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space4) {
@@ -36,7 +36,7 @@ struct DrawerPage: View {
         .overlay(alignment: .bottom) {
             // Paper 1FOR-0: the foot stands on its own backing, 48 of clear easing into the underlay
             // (solid from 38%) and running to the screen's bottom edge, so the last rows fade under it
-            DrawerFoot(onHomeIndicator: onHomeIndicator, openSettings: openSettings)
+            DrawerFoot(onHomeIndicator: onHomeIndicator, openAccount: openAccount)
                 .padding(.top, RDimension.space12)
                 .background(alignment: .bottom) {
                     LinearGradient(

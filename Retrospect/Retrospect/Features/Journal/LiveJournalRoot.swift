@@ -17,7 +17,8 @@ struct LiveJournalRoot: View {
 
     var body: some View {
         @Bindable var account = account
-        JournalPageContainer(today: today, openDrawer: { [account] in account.isShown = true })
+        JournalPageContainer(today: today, openDrawer: { [account] in account.show() })
+            .environment(\.openAccount, { [account] in account.show() })
             .environment(\.journalData, platform.journalData)
             // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
             .environment(\.playback, platform.playback)
@@ -44,11 +45,4 @@ struct LiveJournalRoot: View {
     static func day(now: Date = Date(), timeZone: TimeZone = .current) -> String {
         Store.Outbox.day(of: now, in: timeZone)
     }
-}
-
-/// Whether the account page is up. A class, so the journal's drawer button (built once with the page) always
-/// reaches the same state.
-@MainActor @Observable
-final class AccountPresenter {
-    var isShown = false
 }
