@@ -1,5 +1,27 @@
 import type { PGlite } from '@electric-sql/pglite' with { 'resolution-mode': 'import' };
 
+/** The archive rows owned by the brain's migration 108; no backend migration. */
+export const AGENT_IMPORT_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS integration_imports (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    connection_id UUID NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+    storage_path TEXT NOT NULL,
+    original_filename TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    byte_size BIGINT NOT NULL,
+    sha256 TEXT,
+    status TEXT NOT NULL DEFAULT 'awaiting_upload'
+        CHECK (status IN ('awaiting_upload', 'uploaded', 'queued', 'processing', 'completed', 'failed', 'deleted')),
+    uploaded_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (connection_id, sha256)
+);
+`;
+
 /** Brain migration 106 columns, only the source_payloads FK omitted. Production also has 108 (integration_jobs.user_id and idempotency_key NOT NULL, dead_letter status), which these inserts do not model; see pipeline/followups.md. */
 export const AGENT_INTEGRATION_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS integration_connections (
