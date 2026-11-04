@@ -43,6 +43,8 @@ struct QuestionsPageContainer: View {
     var cameBack = false
     /// The seam's `finishQuestions()` already ran (the sample flow's earlier pass).
     var seamFinished = false
+    /// Answers the door refused, with their words: the page opens on the first, ready to send again.
+    var refused: [Flows.QuestionKey: String] = [:]
     var onDone: () -> Void = {}
 
     var body: some View {
@@ -51,7 +53,7 @@ struct QuestionsPageContainer: View {
     }
 
     private func model() -> QuestionsModel {
-        let model = QuestionsModel(data: data, flowRange: flowRange, kept: kept, cameBack: cameBack, seamFinished: seamFinished)
+        let model = QuestionsModel(data: data, flowRange: flowRange, kept: kept, cameBack: cameBack, seamFinished: seamFinished, refused: refused)
         model.onAnswered = onAnswered
         model.onDone = onDone
         return model
@@ -97,7 +99,7 @@ struct QuestionsPage: View {
         .background(RColor.backgroundCanvas)
         // a send that wasn't kept: the error haptic and the offline line read out, once each
         .rErrorHaptic(isFailing: model.offline)
-        .rErrorAnnouncement(model.offline ? QuestionsModel.offlineLine : nil, attempt: model.failures)
+        .rErrorAnnouncement(model.offline ? model.failureLine : nil, attempt: model.failures)
         // a new question replaced the last: VoiceOver hears it (not on open; the screen reads itself)
         .onChange(of: model.question?.key) {
             if let announcement = model.announcement {
@@ -179,7 +181,7 @@ struct QuestionsPage: View {
                     quickAnswers
                 }
                 if model.offline {
-                    Text(QuestionsModel.offlineLine)
+                    Text(model.failureLine)
                         .rText(.textMd)
                         .foregroundStyle(RColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

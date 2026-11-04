@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
 import { PortraitResponse } from '../src/you/portrait-map.js';
+import { SearchResponse } from '../src/you/search-map.js';
 import { UnderstandingResponse } from '../src/you/understanding-map.js';
 import { SourceResponse } from '../src/you/source-map.js';
 
@@ -26,14 +27,20 @@ const responses: Record<string, z.ZodTypeAny> = {
   // The target shape after BE5.2a (people and changed filled); `evidence` absent decodes as [].
   'portrait.json': PortraitResponse,
   'portrait.empty.json': PortraitResponse,
+  // BE5.ask: what the search door answers today (every sure unknown) and the target shapes (after BE5.4a).
+  'search.found.v1.json': SearchResponse,
+  'search.found.json': SearchResponse,
+  'search.found.certain-only.json': SearchResponse,
+  'search.abstained.nothing.json': SearchResponse,
+  'search.abstained.closest.json': SearchResponse,
   'understanding.json': UnderstandingResponse,
   'understanding.dayone.json': UnderstandingResponse,
   'source.record.json': SourceResponse,
   'source.saved.json': SourceResponse,
 };
 
-test('every portrait, understanding and source fixture in fixtures/05 is mapped here', () => {
-  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|understanding|source\.)/.test(f)).sort();
+test('every portrait, understanding, search and source response fixture in fixtures/05 is mapped here', () => {
+  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|understanding|source\.|search)/.test(f) && f !== 'search.request.json').sort();
   assert.deepEqual(files, Object.keys(responses).sort());
 });
 
@@ -47,4 +54,10 @@ test('the schema is strict: a line with a field the contract does not name is re
   const data = envelope('portrait.v1.json') as { portrait: { sections: Array<{ lines: Array<Record<string, unknown>> }> } };
   data.portrait.sections[0]!.lines[0]!.note = 'x';
   assert.throws(() => PortraitResponse.parse(data));
+});
+
+test('the search schema is strict: a sentence with a field the contract does not name is refused', () => {
+  const data = envelope('search.found.v1.json') as { search: { sentences: Array<Record<string, unknown>> } };
+  data.search.sentences[0]!.note = 'x';
+  assert.throws(() => SearchResponse.parse(data));
 });
