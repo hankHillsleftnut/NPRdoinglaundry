@@ -354,6 +354,33 @@ struct LivePlaybackTests {
         #expect(p.position == 42)
     }
 
+    @Test("lock-screen chapter changes on natural playback ticks, without publishing every tick")
+    func naturalChapterChangesPublish() async {
+        let sink = FakeNowPlaying()
+        let p = Platform.Media.LivePlayback(
+            engine: engine, session: session, resolve: { [file] _, _ in file }, log: log, clock: clock, nowPlaying: sink
+        )
+        let episode = Flows.PlaybackItem(
+            id: "ep", kind: .episode, title: "episode",
+            parts: [
+                .init(id: 0, title: "first", text: "one", startSeconds: 0),
+                .init(id: 1, title: "second", text: "two", startSeconds: 30),
+            ], durationSeconds: 90
+        )
+        await p.load(episode)
+        engine.feed.yield(.playing)
+        await settle { p.state == .playing }
+        let count = sink.updates.count
+        engine.feed.yield(.time(12))
+        await settle { p.position == 12 }
+        #expect(sink.updates.count == count)
+        engine.feed.yield(.time(31))
+        await settle { p.position == 31 }
+        #expect(sink.updates.last??.subtitle == "chapter 2 of 2 · second")
+        #expect(sink.updates.last??.position == 31)
+        #expect(sink.updates.count == count + 1)
+    }
+
     // MARK: Calls, self-pauses and retries (QA, PR 161 threads)
 
     @Test("after a call the next tap takes the session again: iOS gave it away when the call began", arguments: [false, true])

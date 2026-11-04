@@ -1,4 +1,5 @@
 import Foundation
+import MediaPlayer
 @testable import Retrospect
 import Testing
 
@@ -89,5 +90,28 @@ struct NowPlayingInfoTests {
         for state in [Flows.PlaybackState.idle, .failed(Flows.Failure(.network)), .offline] {
             #expect(Info.make(item: Self.episode, state: state, position: 0, duration: 600, currentPart: 0, rate: 1) == nil)
         }
+    }
+}
+
+/// The system centre is shared across person stacks, including stacks retained while signing out.
+@MainActor
+@Suite(.serialized)
+struct SystemNowPlayingOwnershipTests {
+    @Test("an idle stack and an old stack's unload or deinit cannot disable the current stack's controls")
+    func onlyTheOwnerChangesTheCenter() {
+        var old: Platform.Media.SystemNowPlaying? = Platform.Media.SystemNowPlaying()
+        let info = Platform.Media.NowPlayingInfo(title: "episode", position: 0, rate: 1)
+        old?.update(info)
+        let current = Platform.Media.SystemNowPlaying()
+        let center = MPRemoteCommandCenter.shared()
+        #expect(center.playCommand.isEnabled)
+        current.update(info)
+        old?.update(nil)
+        old = nil
+        #expect(center.playCommand.isEnabled)
+        #expect(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "episode")
+        current.update(nil)
+        #expect(!center.playCommand.isEnabled)
+        #expect(MPNowPlayingInfoCenter.default().nowPlayingInfo == nil)
     }
 }

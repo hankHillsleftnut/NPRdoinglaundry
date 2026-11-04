@@ -25,6 +25,8 @@ final class EpisodeSheetModel {
     /// PC.feedback: handed to the player sheet; nil leaves the "…" menu as it was.
     @ObservationIgnored private let feedback: ((Backend.Podcasts.FeedbackVerdict) -> Void)?
     private var started = false
+    private var needsTranscript = false
+    private var recoveringTranscript = false
     /// The words of the episode last opened, so re-opening it from the mini-player needs no second request.
     private static var lastTranscript: Flows.Transcript?
 
@@ -46,26 +48,34 @@ final class EpisodeSheetModel {
 
     /// Runs once per rise.
     func load() async {
-        guard !started else { return }
+        guard !started, !hasCollapsed, !Task.isCancelled else { return }
         started = true
         if alreadyLoaded {
             attachToLoaded()
+            watchRecovery()
+            await recoverTranscript()
             return
         }
-        switch await podcasts.episode(id: episodeID) {
+        let answer = await podcasts.episode(id: episodeID)
+        guard !hasCollapsed, !Task.isCancelled else { return }
+        switch answer {
         case let .success(episode):
             Self.lastTranscript = episode.transcript
             sheet = makeSheet(transcript: episode.transcript)
             await playback.load(episode.playbackItem)
+            guard !hasCollapsed, !Task.isCancelled, playback.item?.id == episode.id else { return }
             playback.play()
         case let .failure(failure):
             if failure.kind == .signedOut {
                 finish()
                 return
             }
+            needsTranscript = true
             sheet = makeSheet(transcript: Flows.Transcript(itemID: episodeID, lines: []))
             await playback.load(Flows.PlaybackItem(id: episodeID, kind: .episode, title: title ?? "", parts: [], durationSeconds: nil))
         }
+        watchRecovery()
+        await recoverTranscript()
     }
 
     /// Live episodes can have no chapters; a failed open must request the episode again.
@@ -84,6 +94,8 @@ final class EpisodeSheetModel {
         guard !started else { return }
         started = true
         attachToLoaded()
+        watchRecovery()
+        Task { [weak self] in await self?.recoverTranscript() }
     }
 
     private func attachToLoaded() {
@@ -91,10 +103,39 @@ final class EpisodeSheetModel {
         if let kept = Self.lastTranscript, kept.itemID == episodeID {
             sheet = makeSheet(transcript: kept)
         } else {
+            needsTranscript = true
             // the words were not kept: the chapters' own text, else none (the sheet still rises on the title)
             let lines = item.parts.filter { !$0.text.isEmpty }.map { Flows.TranscriptLine(id: $0.id, text: $0.text, startSeconds: $0.startSeconds) }
             sheet = makeSheet(transcript: Flows.Transcript(itemID: episodeID, lines: lines))
         }
+    }
+
+    /// A transport retry resolves audio independently. Once it recovers, fetch the missing words without
+    /// loading or playing the item again. Observation also covers retries from the mini-player.
+    private func watchRecovery() {
+        guard !hasCollapsed, needsTranscript else { return }
+        withObservationTracking {
+            _ = playback.state
+            _ = playback.item
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                watchRecovery()
+                await recoverTranscript()
+            }
+        }
+    }
+
+    private func recoverTranscript() async {
+        guard needsTranscript, !recoveringTranscript, !hasCollapsed, !Task.isCancelled, alreadyLoaded else { return }
+        recoveringTranscript = true
+        defer { recoveringTranscript = false }
+        let answer = await podcasts.episode(id: episodeID)
+        guard !hasCollapsed, !Task.isCancelled, playback.item?.id == episodeID,
+              case let .success(episode) = answer else { return }
+        needsTranscript = false
+        Self.lastTranscript = episode.transcript
+        sheet?.updateTranscript(episode.transcript)
     }
 
     /// Hands the collapse on, once. The audio goes on: the mini-player controls it.
