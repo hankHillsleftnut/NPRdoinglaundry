@@ -16,6 +16,7 @@ struct PodcastsPage: View {
     let model: PodcastsModel
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.appRouter) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overflows = false
     /// Set inside the shell, whose edge owns the bottom margin and inset.
@@ -67,6 +68,15 @@ struct PodcastsPage: View {
     /// first load stays the canvas.
     enum Fallback: Equatable {
         case canvas, empty, failed, offline
+    }
+
+    /// The sheet a tile opens: the episode's player. A brief square stays inert (JR-2 has no live source here yet).
+    static func sheet(for hero: EpisodeHero) -> AppSheet? {
+        .episode(id: hero.id)
+    }
+
+    static func sheet(for square: EpisodeSquare) -> AppSheet? {
+        square.art == .brief ? nil : .episode(id: square.id)
     }
 
     static let emptyLine = "your episodes will land here."
@@ -140,7 +150,7 @@ struct PodcastsPage: View {
 
     @ViewBuilder private func libraryRows(_ library: PodcastsContent) -> some View {
         if let hero = library.hero {
-            EpisodeHeroTile(hero: hero)
+            EpisodeHeroTile(hero: hero, open: Self.sheet(for: hero).flatMap(router.presenter))
         }
         if !library.earlier.isEmpty {
             // Paper 1FTX-0: 12 from "earlier" to the squares; RSectionLabel brings 4 of it
@@ -148,7 +158,7 @@ struct PodcastsPage: View {
                 RSectionLabel(title: "earlier")
                 LazyVGrid(columns: columns, alignment: .leading, spacing: RDimension.space3) {
                     ForEach(library.earlier) { square in
-                        EpisodeSquareTile(square: square)
+                        EpisodeSquareTile(square: square, open: Self.sheet(for: square).flatMap(router.presenter))
                     }
                 }
             }
