@@ -1,16 +1,19 @@
 // node --test scripts/snapshots/compare.test.mjs   (Linux CI, no simulator, no ImageMagick needed)
 // Pixel diffs inform; loading/content slot frames enforce layout stability.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, rmSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { compareDirs, renderReport, slotReport, slotJudge } from './compare.mjs';
 
 const png = (seed) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]);
+const fixtures = [];
+after(() => { for (const root of fixtures) rmSync(root, { recursive: true, force: true }); });
 const setup = (before, after) => {
   const root = mkdtempSync(join(tmpdir(), 'snap-'));
+  fixtures.push(root);
   const b = join(root, 'before');
   const a = join(root, 'after');
   const out = join(root, 'out');
@@ -47,6 +50,26 @@ test('no before folder: every case is new, nothing fails', async () => {
   assert.deepEqual(r.added, ['PI0__splash__light']);
   assert.deepEqual(r.changed, []);
   assert.equal(r.exitCode, 0);
+});
+
+test('ImageMagick counts differing pixels and creates a side-by-side strip', () => {
+  const fixture = setup({ 'JR-1__full__light.png': 1 }, { 'JR-1__full__light.png': 2 });
+  const bin = join(fixture.root, 'bin');
+  mkdirSync(bin);
+  // Isolate the command contract from the optional ImageMagick installation.
+  for (const [name, script] of Object.entries({
+    compare: '#!/bin/sh\n[ "$1" = "-version" ] && exit 0\n[ "$5" = "null:" ] || exit 2\nprintf 7 >&2\nexit 1\n',
+    convert: '#!/bin/sh\n[ "$3" = "+append" ] || exit 2\nprintf strip > "$4"\n',
+  })) {
+    const file = join(bin, name);
+    writeFileSync(file, script);
+    chmodSync(file, 0o755);
+  }
+  const result = spawnSync(process.execPath, [new URL('./compare.mjs', import.meta.url).pathname,
+    fixture.b, fixture.a, '--out', fixture.out], { encoding: 'utf8', env: { PATH: bin } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(join(fixture.out, 'report.md'), 'utf8'), /7 px/);
+  assert.equal(readFileSync(join(fixture.out, 'diff/JR-1__full__light.png'), 'utf8'), 'strip');
 });
 
 test('the report names the counts, the cut and the missing states, and is informational', async () => {

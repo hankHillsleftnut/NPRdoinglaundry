@@ -95,7 +95,7 @@ struct YouModelTests {
 
     @Test("only the journal source opens a page (YO-3); the others open nothing yet")
     func sourcePages() {
-        #expect(SampleYou.sleepAnswer.sources.map(\.sourceID) == [nil, SampleYou.sleepEntry.id, nil])
+        #expect(SampleYou.sleepAnswer.sources.map(\.open) == [nil, .entry(id: SampleYou.sleepEntry.id), nil])
     }
 
     @Test("citations: unicode superscripts as Paper writes them, words not links (the source rows are the way in)")
@@ -115,7 +115,7 @@ struct YouModelTests {
     func node() async {
         let data = SampleYou()
         let model = YouModel(data: data)
-        await model.openNode(named: "work")
+        await model.openNode(ref: SampleYou.priya.ref)
         #expect(model.sheetOpen)
         #expect(model.node == SampleYou.priya)
         #expect(model.node?.header == "person · priya")
