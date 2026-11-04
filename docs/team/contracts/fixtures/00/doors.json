@@ -12,6 +12,8 @@
     { "method": "POST", "path": "/v2/conversation" },
     { "method": "POST", "path": "/v2/corrections" },
     { "method": "POST", "path": "/v2/corrections/confirm" },
+    { "method": "POST", "path": "/v2/devices" },
+    { "method": "DELETE", "path": "/v2/devices/:token" },
     { "method": "POST", "path": "/v2/diagnostics" },
     { "method": "GET", "path": "/v2/entries" },
     { "method": "POST", "path": "/v2/entries" },
