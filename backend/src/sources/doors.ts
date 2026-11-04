@@ -1,15 +1,18 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
+import type { OnboardingStore } from '../onboarding/store.js';
 import { INTEGRATION_CATALOG } from '../services/integration-catalog.js';
 import type { SourceStore } from './store.js';
 import { order, SourcesResponse, toSource } from './map.js';
 import { connectSource } from './connect.js';
 import type { OAuthStateStore } from './oauth-state-store.js';
+import { mountKnowsYouDoor } from './knows-you.js';
 
-export interface SourceDoorDeps { sources: SourceStore; oauthStates?: OAuthStateStore }
+export interface SourceDoorDeps { sources: SourceStore; oauthStates?: OAuthStateStore; onboarding: Pick<OnboardingStore, 'latestAnswers'> }
 
 export function mountSourceDoors(router: Router, door: DoorFactory, deps: SourceDoorDeps): void {
+  mountKnowsYouDoor(router, door, deps);
   router.post('/sources/:id/connect', (req, res, next) => door({
     name: 'sources.connect', bucket: 'write',
     // Path params are merged over the body by the kit; also reject a body-supplied id.
