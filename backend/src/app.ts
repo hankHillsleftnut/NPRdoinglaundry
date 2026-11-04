@@ -27,7 +27,7 @@ import { v2ErrorHandler } from './doors/errors.js';
 import { MemoryLimiter, type Limiter } from './doors/limits.js';
 import { createV2Router, MAX_REPORT_BYTES, type V2RouterDeps } from './doors/router.js';
 import type { DiagnosticsStore } from './diagnostics/store.js';
-import type { AccessStore, AccessRpcClient } from './access/store.js';
+import type { AccessStore } from './access/store.js';
 import type { InviteStore } from './invites/store.js';
 import { supabaseShareStore, type ShareStore, type ShareDbClient } from './shares/store.js';
 import type { EntryStore } from './entries/store.js';
