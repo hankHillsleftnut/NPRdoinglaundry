@@ -329,8 +329,6 @@ const NOT_YET_BUILT = [
   '/v2/account/data',
   '/v2/account/export',
   '/v2/account/export/latest',
-  '/v2/imports',
-  '/v2/imports/:id/complete',
   '/v2/settings',
   '/v2/settings/ambient',
   '/v2/settings/brief',

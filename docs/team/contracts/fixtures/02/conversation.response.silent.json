@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "data": {
+    "reply": {
+      "text": "",
+      "intent": "fyi",
+      "used": []
+    }
+  }
+}

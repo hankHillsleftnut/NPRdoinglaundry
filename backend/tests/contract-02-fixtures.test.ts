@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
-import { Entry, EntryCreateBody, EntryResponse, ListResponse, TodayResponse, decodeCursor } from '../src/entries/doors.js';
+import { DeleteResponse, Entry, EntryCreateBody, EntryResponse, ListResponse, TodayResponse, decodeCursor } from '../src/entries/doors.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '02');
 const read = (file: string) => JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')) as unknown;
@@ -19,7 +19,6 @@ const envelope = (file: string) => {
 };
 
 /** Schemas BE1.5b will answer with; their fixtures already exist, so they are held to the Entry shape now. */
-const DeleteResponse = z.object({ deleted: z.literal(true) }).strict();
 const EditBody = z.object({ text: z.string().min(1) }).strict();
 
 const responses: Record<string, z.ZodTypeAny> = {
