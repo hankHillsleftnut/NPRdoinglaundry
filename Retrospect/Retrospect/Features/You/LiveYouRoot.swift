@@ -14,7 +14,7 @@ struct LiveYouRoot: View {
     }
 
     static func makeModel(data: any YouData) -> YouModel {
-        YouModel(data: data, showsAsk: false)
+        YouModel(data: data)
     }
 }
 

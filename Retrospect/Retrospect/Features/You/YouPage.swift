@@ -5,7 +5,7 @@
 //  either the map (1G6Z-0) and the two rows (1G6L-0), 24 apart, or, once you ask, what was found, its
 //  sources and "only what's certain" (1G9Y-0, 1G97-0, 1G91-0), 32 apart. The change is in place: the map
 //  gives way with the blur replace (Reduce Motion: a cross-fade). "list" (1G81-0) and your picture are
-//  drawn as Paper in the launcher. The live tab hides the list and search, and its picture is information
+//  drawn as Paper in the launcher. The live tab hides the list, and its picture is information
 //  (YO.mount); settings lives at the drawer foot. The page ends at the tab bar's progressive blur.
 //  A named orb opens its sheet (YO-4) through the RSheetHost the tab sits in.
 //
@@ -37,7 +37,7 @@ struct YouPage: View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(
                 title: "you",
-                trailing: .content(model.showsAsk ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))])
+                trailing: .content(!model.nodeRefs.isEmpty ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))])
             ))
             ScrollView {
                 VStack(alignment: .leading, spacing: model.answer == nil ? RDimension.space6 : RDimension.space8) {
@@ -51,10 +51,13 @@ struct YouPage: View {
                         )
                     }
                     Group {
-                        if let answer = model.answer {
+                        if case let .failed(failure, _) = model.phase {
+                            REmptyLine(
+                                line: failure.searchLine,
+                                action: failure.canRetrySearch ? .init(title: "try again") { Task { await model.retry() } } : nil
+                            )
+                        } else if let answer = model.answer {
                             found(answer)
-                        } else if case .failed = model.phase {
-                            REmptyLine(line: "search isn't available yet.")
                         } else {
                             rest
                         }
@@ -138,7 +141,7 @@ struct YouPage: View {
 
     private var rest: some View {
         VStack(alignment: .leading, spacing: RDimension.space6) {
-            if model.showsAsk {
+            if !model.nodeRefs.isEmpty {
                 YouMap(open: openOrb)
             } else {
                 YouMap(open: openOrb, labels: false)
@@ -182,7 +185,11 @@ struct YouPage: View {
 
     private func found(_ answer: Flows.Answer) -> some View {
         VStack(alignment: .leading, spacing: RDimension.space8) {
-            AnswerCard(answer: answer, secondLine: model.secondLine)
+            if answer.kind == .abstained, let reason = answer.abstainReason {
+                REmptyLine(line: reason.words)
+            } else {
+                AnswerCard(answer: answer, secondLine: model.secondLine)
+            }
             if !model.sources.isEmpty {
                 SourceList(sources: model.sources) { destination in
                     switch destination {

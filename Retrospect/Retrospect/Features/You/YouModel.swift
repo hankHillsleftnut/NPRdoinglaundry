@@ -15,7 +15,7 @@ final class YouModel {
         /// map back). Nothing is drawn for waiting; the sample answers at once.
         case asking(previous: Flows.Answer?)
         case answered(Flows.Answer)
-        case failed(Flows.Failure)
+        case failed(Flows.Failure, previous: Flows.Answer?)
         var description: String {
             switch self {
             case .rest: "rest"
@@ -50,9 +50,16 @@ final class YouModel {
     /// words were asked twice.
     private var submission = 0
     private let data: any YouData
+    private let now: () -> ContinuousClock.Instant
+    private var lastSubmittedAt: ContinuousClock.Instant?
+    private var submittedQuestion: String?
+    private var inFlightQuestion: String?
+    private var searchTask: Task<Result<Flows.Answer, Flows.Failure>, Never>?
+    private static let debounce: Duration = .milliseconds(600)
 
-    init(data: any YouData, nodeRefs: [String: Flows.NodeRef] = [:], showsAsk: Bool = true) {
+    init(data: any YouData, nodeRefs: [String: Flows.NodeRef] = [:], showsAsk: Bool = true, now: @escaping () -> ContinuousClock.Instant = { .now }) {
         self.data = data
+        self.now = now
         self.nodeRefs = nodeRefs
         self.showsAsk = showsAsk
     }
@@ -95,21 +102,55 @@ final class YouModel {
     func ask() async {
         let question = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
+        let instant = now()
+        guard inFlightQuestion != question,
+              lastSubmittedAt.map({ $0.duration(to: instant) >= Self.debounce }) ?? true
+        else { return }
+        await submit(question, at: instant)
+    }
+
+    private func submit(_ question: String, at instant: ContinuousClock.Instant) async {
+        let previous = answer
+        searchTask?.cancel()
         onlyCertain = false
         submission += 1
         let mine = submission
-        phase = .asking(previous: answer)
-        let answer = await data.ask(question)
-        // a newer submission or a clear wins: drop an answer that is no longer the latest
-        guard mine == submission, case .asking = phase else { return }
-        switch answer {
-        case let .success(answer): phase = .answered(answer)
-        case let .failure(failure): phase = .failed(failure)
+        lastSubmittedAt = instant
+        submittedQuestion = question
+        inFlightQuestion = question
+        phase = .asking(previous: previous)
+        let data = data
+        let task = Task { await data.ask(question) }
+        searchTask = task
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
         }
+        guard mine == submission, !task.isCancelled, !Task.isCancelled, !data.isStopped else { return }
+        searchTask = nil
+        inFlightQuestion = nil
+        switch result {
+        case let .success(answer): phase = .answered(answer)
+        case let .failure(failure):
+            guard failure != .signedOut else { return }
+            phase = .failed(failure, previous: previous)
+        }
+    }
+
+    func retry() async {
+        guard case let .failed(failure, _) = phase, failure.canRetrySearch,
+              let question = submittedQuestion else { return }
+        await submit(question, at: now())
     }
 
     /// The field was emptied (× or by hand): back to the map.
     func clear() {
+        searchTask?.cancel()
+        searchTask = nil
+        inFlightQuestion = nil
+        submittedQuestion = nil
+        lastSubmittedAt = nil
         query = ""
         onlyCertain = false
         submission += 1
@@ -120,7 +161,8 @@ final class YouModel {
     /// brings the map back).
     var answer: Flows.Answer? {
         switch phase {
-        case .rest, .failed: nil
+        case .rest: nil
+        case let .failed(_, previous): previous
         case let .asking(previous): previous
         case let .answered(answer): answer
         }

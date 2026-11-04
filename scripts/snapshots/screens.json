@@ -282,7 +282,9 @@
     "id": "YO-2",
     "states": [
       "found",
-      "nothing"
+      "nothing",
+      "offline",
+      "spent"
     ]
   },
   {

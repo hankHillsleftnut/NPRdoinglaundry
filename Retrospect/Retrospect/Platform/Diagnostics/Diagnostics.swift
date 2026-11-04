@@ -344,7 +344,7 @@ extension Flows.Failure.Kind {
         case .inviteInvalid: .inviteInvalid
         case .inviteUsed: .inviteUsed
         case .inviteExpired: .inviteExpired
-        case .invalid: .invalid
+        case .invalid, .tooLong: .invalid
         case .unknown: .unknown
         }
     }

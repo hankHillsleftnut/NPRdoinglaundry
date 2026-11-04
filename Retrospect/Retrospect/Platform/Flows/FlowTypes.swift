@@ -48,6 +48,8 @@ extension Flows {
             /// The app sent something the server refused as malformed: a bug state
             /// (contract 00: invalid_request, idempotency_mismatch). Logged as a count.
             case invalid
+            /// A submitted You question exceeds the door's character limit.
+            case tooLong
             /// Anything the app doesn't recognise yet.
             case unknown
         }
@@ -68,7 +70,7 @@ extension Flows {
             case .network, .server, .rateLimited, .unknown:
                 true
             case .notFound, .spendLimited, .updateRequired, .signedOut, .inviteRequired, .suspended, .invalid, .invalidCredentials,
-                 .inviteInvalid, .inviteUsed, .inviteExpired:
+                 .inviteInvalid, .inviteUsed, .inviteExpired, .tooLong:
                 false
             }
         }

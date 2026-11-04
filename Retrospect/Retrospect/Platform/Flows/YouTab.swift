@@ -50,6 +50,19 @@ extension Flows {
         let open: SourceOpen?
     }
 
+    enum AbstainReason: String, Hashable, Sendable {
+        case nothingFound, notAnswered, couldNotWrite, ownWordsOnly, unknown
+
+        /// Provisional K24-0 copy for the founder's next batch.
+        var words: String {
+            switch self {
+            case .nothingFound: "nothing in your bank speaks to this yet."
+            case .notAnswered: "the closest:"
+            case .couldNotWrite, .ownWordsOnly, .unknown: "retro couldn't put that into words. try asking another way."
+            }
+        }
+    }
+
     /// What asking about yourself gives back (YO-2).
     struct Answer: Hashable, Sendable {
         enum Kind: Hashable, Sendable {
@@ -67,5 +80,6 @@ extension Flows {
         /// The second line is a guess, which "only what's certain" hides.
         let secondLineIsGuess: Bool
         let sources: [SourceResult]
+        var abstainReason: AbstainReason?
     }
 }

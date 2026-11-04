@@ -40,9 +40,9 @@ struct LiveYouRootTests {
         #expect(row.action == nil)
     }
 
-    @Test func liveHidesAskWhileDefaultKeepsPaperControls() {
+    @Test func liveShowsAskAndKeepsRealNodeRefsOnly() {
         let data = SampleYou()
-        #expect(!LiveYouRoot.makeModel(data: data).showsAsk)
+        #expect(LiveYouRoot.makeModel(data: data).showsAsk)
         #expect(LiveYouRoot.makeModel(data: data).nodeRefs.isEmpty)
         #expect(YouModel(data: data).showsAsk)
     }

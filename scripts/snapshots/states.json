@@ -135,6 +135,9 @@
       ]
     },
     "YO-2": {
+      "error": [
+        "spent"
+      ],
       "content": [
         "found"
       ],
