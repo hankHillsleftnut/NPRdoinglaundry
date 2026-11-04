@@ -5,6 +5,20 @@
   "AC-2": {
     "error": "P.state-gaps.account: a send that fails has no error page yet"
   },
+  "JR-2": {
+    "error": "JR.states-gaps: a brief that fails to load has no state yet",
+    "loading": "JR.states-gaps: the brief sheet has no loading state yet",
+    "offline": "JR.states-gaps: the brief sheet has no offline state yet"
+  },
+  "JR-3": {
+    "error": "JR.states-gaps: the drawer's failed-load line is drawn but has no launcher state yet",
+    "loading": "JR.states-gaps: the drawer's loading has no launcher state yet"
+  },
+  "JR-4": {
+    "empty": "design: an entry that is opened always has words",
+    "error": "JR.states-gaps: the entry page's failed line has no launcher state yet",
+    "loading": "JR.states-gaps: the entry page's loading has no launcher state yet"
+  },
   "PI0": {
     "empty": "design: a splash has nothing to be empty of"
   },

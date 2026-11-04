@@ -152,4 +152,10 @@ struct JournalRootModelTests {
         }
         person.data.stop()
     }
+
+    @Test("the entries folder is lit: nothing in it is fenced, and the route table has no dark folder for it")
+    func entriesFolderIsLit() {
+        #expect(EntriesRoutes.darkFolders.isEmpty)
+        #expect(!ApprovedRouteGroups.darkFolders.contains("Features/Entries"))
+    }
 }
