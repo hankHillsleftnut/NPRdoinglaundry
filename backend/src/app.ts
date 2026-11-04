@@ -47,6 +47,8 @@ import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from '.
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
+import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
+import type { AccessRpcClient } from './access/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -110,6 +112,8 @@ export interface AppDeps {
   onboarding?: OnboardingStore;
   /** "Not right" (BE1.7): the claims a correction names, from the brain's assertions, question_answers and behavior_patterns; tests pass memory or PGlite. */
   corrections?: CorrectionStore;
+  /** Push tokens (BE.devices): migration 030's functions; tests pass PGlite. */
+  devices?: DeviceStore;
 }
 
 /**
@@ -278,6 +282,7 @@ export function createApp(deps: AppDeps): express.Express {
     },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
+    devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 
