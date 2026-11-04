@@ -4,10 +4,19 @@ import type { DoorFactory } from '../doors/door.js';
 import { INTEGRATION_CATALOG } from '../services/integration-catalog.js';
 import type { SourceStore } from './store.js';
 import { order, SourcesResponse, toSource } from './map.js';
+import { connectSource } from './connect.js';
+import type { OAuthStateStore } from './oauth-state-store.js';
 
-export interface SourceDoorDeps { sources: SourceStore }
+export interface SourceDoorDeps { sources: SourceStore; oauthStates?: OAuthStateStore }
 
 export function mountSourceDoors(router: Router, door: DoorFactory, deps: SourceDoorDeps): void {
+  router.post('/sources/:id/connect', (req, res, next) => door({
+    name: 'sources.connect', bucket: 'write',
+    // Path params are merged over the body by the kit; also reject a body-supplied id.
+    request: z.object({ id: z.string() }).strict().refine(() => z.object({}).strict().safeParse(req.body ?? {}).success),
+    call: (ctx, req) => connectSource(req.id, ctx.userId, ctx.now, deps.oauthStates),
+    map: (r) => r,
+  })(req, res, next));
   router.get('/sources', door({
     name: 'sources.list', bucket: 'read', request: z.object({}).strict(),
     call: async (ctx) => {
