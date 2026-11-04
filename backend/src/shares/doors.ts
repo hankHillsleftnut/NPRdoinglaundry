@@ -57,6 +57,8 @@ export function mountShareDoors(router: Router, door: DoorFactory, deps: ShareDo
         nowIso: new Date(ctx.now).toISOString(),
         extra: { ...(url ? { url } : {}), ...(body.goalId ? { goal_id: body.goalId } : {}), goal_choice: body.goalChoice },
       });
+      // The person deleted this entry: the outbox drops the send (a 4xx), nothing is created.
+      if (result.outcome === 'deleted') throw new DoorError('not_found');
       if (result.outcome === 'mismatch') throw new DoorError('idempotency_mismatch');
       if (result.outcome === 'no_user') throw new DoorError('unauthenticated');
       if (result.outcome === 'created') deps.startIngest(ctx.userId, result.entry.id);
