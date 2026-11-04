@@ -41,7 +41,8 @@
     "/v2/sources",
     "/v2/sources/:id/connect",
     "/v2/waitlist",
-    "/v2/you/portrait"
+    "/v2/you/portrait",
+    "/v2/you/search"
   ],
   "screens": [
     "sign_in",

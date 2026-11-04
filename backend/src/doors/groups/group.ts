@@ -31,7 +31,7 @@ export interface V2RouterDeps {
   onboarding?: OnboardingDoorDeps;
   /** "Not right" (BE1.7). Absent, the doors answer `internal` (and report it): never a silent 404. */
   corrections?: CorrectionDoorDeps;
-  /** The You tab (BE5.know): the portrait needs no store and uses the process's one cache (no override). */
+  /** The You tab: the portrait (BE5.know) needs no store and uses the process's one cache; search (BE5.ask) reads content types through `store`. */
   you?: YouDoorDeps;
 }
 

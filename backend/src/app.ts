@@ -47,6 +47,7 @@ import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from '.
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
+import { supabaseYouStore, type YouDbClient, type YouStore } from './you/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -110,6 +111,8 @@ export interface AppDeps {
   onboarding?: OnboardingStore;
   /** "Not right" (BE1.7): the claims a correction names, from the brain's assertions, question_answers and behavior_patterns; tests pass memory or PGlite. */
   corrections?: CorrectionStore;
+  /** The You tab's reads (BE5.ask: content types for search sources): raw_content in the shared database by default; tests pass a fake. */
+  you?: YouStore;
 }
 
 /**
@@ -278,6 +281,7 @@ export function createApp(deps: AppDeps): express.Express {
     },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
+    you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as YouDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 

@@ -1,14 +1,18 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
+import { DoorError, sendError } from '../doors/errors.js';
 import { portraitCache as cache } from './portrait-cache.js';
 import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
+import { BrainSearch, entryIds, mapSearch, type Search, type SearchCounts } from './search-map.js';
+import { searchReplay } from './search-replay.js';
+import type { YouStore } from './store.js';
 
 /**
  * The You doors (contract 05). Today:
  *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
- * BE5.ask (§6 search) and BE5.source (§6 open a source) add theirs here, one
- * route each, and the store they need as a dep.
+ *   POST /v2/you/search    { search }     ask Retro (§6; BE5.ask)
+ * BE5.source (§6 open a source) adds its route here, and its method on the store.
  *
  * The portrait is a read over the brain's `GET /portrait/:userId` (no model
  * call, no store), always under the token's user: the request is the empty
@@ -19,14 +23,26 @@ import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from '
  * line carries the door kit's counts only.
  */
 // No cache override: `forgetPortrait` (the corrections doors) drops from the process's one cache, so a second cache would keep a corrected portrait.
-export interface YouDoorDeps {}
+export interface YouDoorDeps {
+  /** Owner-scoped reads for the search door (content types) and, later, sources. Absent, the search door answers `internal` (and reports it). */
+  store?: YouStore;
+}
 
 const Empty = z.object({}).strict();
 const AGENT = { timeoutMs: 10_000, retry: 'read' } as const;
 
 const NO_COUNTS: PortraitCounts = { sections: 0, lines: 0, evidence: 0, empty: 0, dropped: 0, unknownSlots: 0, unknownVia: 0, unknownSourceKinds: 0, noRef: 0 };
 
-export function mountYouDoors(router: Router, door: DoorFactory, _deps: YouDoorDeps = {}): void {
+const SearchRequest = z.object({ query: z.string().trim().min(1).max(200), clientSearchId: z.string().uuid() }).strict();
+const SEARCH_AGENT = { timeoutMs: 30_000, retry: 'none' } as const; // a retry would pay twice
+
+interface SearchResult { search: Search; counts: SearchCounts; replayed: boolean }
+const NO_SEARCH_COUNTS = (search: Search): SearchCounts => ({
+  sources: search.sources.length, sentences: search.sentences.length, outcome: search.outcome === 'abstained' ? 'abstained' : 'found',
+  reason: search.abstain?.reason ?? '', droppedSentences: 0, droppedSources: 0, unknownSourceKinds: 0, unknownVia: 0, dropped: 0,
+});
+
+export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDeps = {}): void {
   router.get('/you/portrait', door({
     name: 'you.portrait',
     bucket: 'read',
@@ -50,6 +66,41 @@ export function mountYouDoors(router: Router, door: DoorFactory, _deps: YouDoorD
     },
     map: (r) => ({ portrait: r.portrait }),
     // The kit's log line has a closed field list (utils/log.ts): `dropped` is the one count it can carry.
+    logCounts: (r) => (r.counts.dropped > 0 ? { dropped: r.counts.dropped } : {}),
+  }));
+
+  // The search is idempotent on its key (contract 05 §6): the key must equal the body's clientSearchId, as on /v2/diagnostics.
+  router.post('/you/search', (req, res, next) => {
+    const key = req.header('Idempotency-Key');
+    const searchId = (req.body as { clientSearchId?: unknown } | undefined)?.clientSearchId;
+    if (key === undefined || key !== searchId) {
+      sendError(res, new DoorError('invalid_request'));
+      return;
+    }
+    next();
+  }, door({
+    name: 'you.search',
+    bucket: 'expensive',
+    request: SearchRequest,
+    call: async (ctx, req): Promise<SearchResult> => {
+      const replay = searchReplay.get(ctx.userId, req.clientSearchId, ctx.now);
+      if (replay) {
+        if (replay.query !== req.query) throw new DoorError('idempotency_mismatch');
+        return { search: replay, counts: NO_SEARCH_COUNTS(replay), replayed: true };
+      }
+      const answer = await ctx.agent.post<unknown>('/search/answer', { userId: ctx.userId, q: req.query }, SEARCH_AGENT);
+      const brain = BrainSearch.safeParse(answer);
+      // Our bug or the brain's, never a half-mapped answer: the kit answers `internal` and reports it. No content in the message.
+      if (!brain.success) throw new Error('you.search: the brain answered an unexpected shape');
+      if (!deps.store) throw new Error('you.search: no store');
+      const ids = entryIds(brain.data);
+      const contentTypes = ids.length ? await deps.store.contentTypes(ctx.userId, ids) : new Map<string, string | null>();
+      const { search, counts } = mapSearch(brain.data, { clientSearchId: req.clientSearchId, query: req.query, contentTypes });
+      searchReplay.set(ctx.userId, req.clientSearchId, search, ctx.now);
+      return { search, counts, replayed: false };
+    },
+    map: (r) => ({ search: r.search }),
+    // Counts only (the kit's closed field list): never the query, a snippet, `why` or the brain's `cut` list.
     logCounts: (r) => (r.counts.dropped > 0 ? { dropped: r.counts.dropped } : {}),
   }));
 }
