@@ -152,7 +152,7 @@ struct OutboxSourcesTests {
         )).uuidString.lowercased()
         for code in [Backend.Failure.Kind.invalidRequest, .notFound] {
             sender.script(key, [.failure(Backend.Failure(code))])
-            try database.writer.write { db in
+            try await database.writer.write { db in
                 try db.execute(sql: "UPDATE outbox SET status = 'pending', attempts = 0 WHERE id = ?", arguments: [key])
             }
             await outbox.drain(reason: .manual)
@@ -170,12 +170,16 @@ struct OutboxSourcesTests {
         await outbox.stop()
         #expect(try await outbox.enqueueConnected(sourceID: "healthkit", startingAfter: "2026-10-20") == false)
         #expect(try await outbox.enqueueBatches(sourceID: "healthkit", runType: .initialBackfill, items: items(["2026-11-01"]), cursorBefore: nil).isEmpty)
-        #expect(try await rows().isEmpty && (outbox.sourceCursor("healthkit")) == nil)
+        let noRows = try await rows().isEmpty
+        let noCursor = try await outbox.sourceCursor("healthkit") == nil
+        #expect(noRows && noCursor)
 
         let other = try Store.LocalDatabase.inMemory()
         let second = Store.Outbox(database: other, sender: sender, now: { Date(timeIntervalSince1970: 1_793_620_800) }, log: recorder)
         try await second.enqueueConnected(sourceID: "healthkit", startingAfter: "2026-10-20")
-        #expect(try await second.sourceCursor("healthkit") != nil && (self.outbox().sourceCursor("healthkit")) == nil)
+        let secondHasOne = try await second.sourceCursor("healthkit") != nil
+        let firstHasNone = try await self.outbox().sourceCursor("healthkit") == nil
+        #expect(secondHasOne && firstHasNone)
     }
 
     @Test("the new tables and operations are in the schema, and the rule that holds a batch is exact")

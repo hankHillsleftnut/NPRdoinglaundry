@@ -70,7 +70,7 @@ struct HealthConnectorTests {
     @Test("connect with access queues connected then one batch of the last 14 completed days, and the requests go in that order")
     func connectQueuesTheBackfill() async throws {
         #expect(await connector.connect() == .connected)
-        #expect(try database.writer.read { try Store.OutboxRow.order(Column("created_at"), Column.rowID).fetchAll($0) }.map(\.operation) == [
+        #expect(try await database.writer.read { try Store.OutboxRow.order(Column("created_at"), Column.rowID).fetchAll($0) }.map(\.operation) == [
             .sourceConnected,
             .sourceBatch,
         ])
@@ -116,7 +116,7 @@ struct HealthConnectorTests {
         let second = Store.Outbox(database: other, sender: Store.ClientSender(client: backend), now: { now.value }, log: recorder)
         let empty = HealthConnector(source: ScriptedHealth(days: []), outbox: second, calendar: calendar, now: { now.value })
         #expect(await empty.connect() == .connected)
-        let batches = try other.writer.read { try Store.OutboxRow.filter(Column("operation") == "source.batch").fetchCount($0) }
+        let batches = try await other.writer.read { try Store.OutboxRow.filter(Column("operation") == "source.batch").fetchCount($0) }
         #expect(batches == 0)
         #expect(try await second.sourceCursor("healthkit")?.initialDone == false)
     }
