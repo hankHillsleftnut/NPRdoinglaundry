@@ -96,6 +96,32 @@ struct PrivacyModelTests {
         run.cancel()
     }
 
+    @Test("the live timer advances once at 8 s, or once on a tap at 3 s with no later advance")
+    func timedReadingAdvancesOnce() async throws {
+        for tapEarly in [false, true] {
+            let clock = TestClock()
+            var advances = 0
+            let model = PrivacyModel(readAloud: TimedReadAloud(clock: clock), onAdvance: { advances += 1 }, onBack: {})
+            let run = Task { await model.run() }
+            defer { run.cancel() }
+            await settle { clock.pendingSleeps == 1 }
+            try #require(clock.pendingSleeps == 1)
+            clock.advance(by: .seconds(3))
+            #expect(advances == 0)
+            if tapEarly {
+                model.tapAnywhere()
+                model.moveOn()
+                #expect(advances == 1)
+            }
+            clock.advance(by: .seconds(5))
+            await run.value
+            #expect(advances == 1)
+            model.moveOn()
+            model.readAloudFinished()
+            #expect(advances == 1)
+        }
+    }
+
     // MARK: A tap anywhere
 
     @Test("a tap anywhere moves on early, stops Retro, and the reading's later end adds nothing")

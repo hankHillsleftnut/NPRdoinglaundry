@@ -64,7 +64,7 @@ struct PersonStackTests {
         try #require(condition(), "did not settle")
     }
 
-    @Test("(a) open builds all seven per-person objects on the person's store, opens the first run and starts the outbox")
+    @Test("(a) open builds all eight per-person objects on the person's store, opens the first run and starts the outbox")
     func openBuildsTheStack() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let (stack, _) = Self.open(on: database)
@@ -104,6 +104,9 @@ struct PersonStackTests {
 
         #expect(closed.value == false, "close waits for the send in flight")
         #expect(await stack.personFlags.youreInSeen() == nil, "the flags closed before the outbox")
+        await stack.briefShapes.note(.look, briefID: "late")
+        #expect(await stack.briefShapes.record(for: "late") == nil, "the shapes closed before the outbox")
+        #expect(try await database.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM brief_shapes") } == 0)
         #expect(await stack.firstRun.answer(.careMost, text: "my sister.", given: .typed) == .failedKept(.signedOut), "the first run stopped before the outbox")
         #expect(stack.journalData.stopped, "the journal's data stopped before the outbox")
         #expect(await stack.repository.closed, "the repository closed before the outbox")
@@ -139,6 +142,20 @@ struct PersonStackTests {
         #expect(try await database.writer.read { try Store.CachedDocument.fetchCount($0) } == 0, "nothing cached after close")
         #expect(try await database.writer.read { try Store.FirstRunAnswerRow.fetchCount($0) } == 0, "no answer kept after close")
         #expect(try await database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0, "nothing queued after close")
+    }
+
+    @Test("close drops later brief shape notes")
+    func closesBriefShapes() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+        await stack.briefShapes.note(.look, briefID: "a")
+        #expect(await stack.briefShapes.record(for: "a")?.looks == 1)
+
+        await stack.close()
+        await stack.briefShapes.note(.look, briefID: "b")
+
+        #expect(await stack.briefShapes.record(for: "a") == nil)
+        #expect(try await database.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM brief_shapes") } == 1)
     }
 
     /// An environment whose person's outbox sends through `sender`, with their store open and one entry held in
@@ -216,5 +233,82 @@ struct PersonStackTests {
         sender.release()
         await watching.value
         #expect(closed.value)
+    }
+
+    // MARK: Episodes (FR.b5.tease)
+
+    private struct EpisodeTokens: Backend.TokenProviding {
+        func accessToken() async throws -> String { "token" }
+        func refreshAfterUnauthorized(failedToken _: String) async throws -> String { "token" }
+    }
+
+    private final class Downloads: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var urls: [URL] = []
+
+        func add(_ url: URL) {
+            lock.withLock { urls.append(url) }
+        }
+    }
+
+    @Test("(g) an episode item resolves through the person's podcasts data to its signed link, keeps the file under the episode id, and a second load asks for nothing")
+    func anEpisodeResolvesThroughPodcastsData() async throws {
+        let session = URLSession.stubbed()
+        let body = try Fixtures.data("03", "episode.v2")
+        StubProtocol.register(on: session) { request in (HTTPURLResponse.stub(request), body) }
+        let client = Backend.Client(
+            configuration: .resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false),
+            session: session, tokens: EpisodeTokens(), reachability: ManualReachability(), clock: TestClock(), log: Platform.Log.Recorder()
+        )
+        let podcasts = LivePodcastsData(repository: Platform.Repositories.Podcasts(client: client), now: { Date(timeIntervalSince1970: 1_792_569_604) })
+        let downloads = Downloads()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tease-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = Platform.Media.Source(
+            directory: directory, now: { Date(timeIntervalSince1970: 1_792_569_604) }, isOnline: { true },
+            download: { url in
+                downloads.add(url)
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try Data("audio".utf8).write(to: file)
+                return file
+            },
+            refetch: { nil }
+        )
+        let repository = try Platform.Repositories.Journal(database: Store.LocalDatabase.inMemory(ownerUserID: "user-a"), client: client)
+        let id = "0b6f3a52-6c1e-4d0a-9b1e-2f7c0d4e9a01"
+        let item = Flows.PlaybackItem(id: id, kind: .episode, title: "x", parts: [], durationSeconds: 612.4)
+
+        let file = try await Platform.PersonStack.audioFile(for: item, rate: 1, repository: repository, source: source, podcasts: podcasts)
+        #expect(file.lastPathComponent == "\(id).mp3")
+        #expect(StubProtocol.requests(on: session).filter { $0.url?.path == "/v2/episodes/\(id)" }.count == 1)
+        #expect(downloads.urls.count == 1)
+
+        // the second load asks the data again for the link (the kept file is the one played) and downloads nothing
+        let again = try await Platform.PersonStack.audioFile(for: item, rate: 1, repository: repository, source: source, podcasts: podcasts)
+        #expect(again == file)
+        #expect(downloads.urls.count == 1)
+
+        // after the person is gone nothing is fetched or kept
+        await podcasts.stop()
+        let requests = StubProtocol.requests(on: session).count
+        await #expect(throws: CancellationError.self) {
+            try await Platform.PersonStack.audioFile(for: item, rate: 1, repository: repository, source: source, podcasts: podcasts)
+        }
+        #expect(StubProtocol.requests(on: session).count == requests)
+        #expect(downloads.urls.count == 1)
+    }
+
+    @Test("(h) after close an episode load never reaches a file, and nothing is fetched or kept")
+    func afterCloseAnEpisodeDoesNotLoad() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+        await stack.close()
+        await stack.playback.load(Flows.PlaybackItem(id: "e1", kind: .episode, title: "x", parts: [], durationSeconds: 60))
+        // a signed-out resolve ends quietly (a CancellationError, as the player expects), so the load never reaches a file
+        try await Task.sleep(for: .milliseconds(200))
+        switch stack.playback.state {
+        case .paused, .playing, .ended: Issue.record("an episode must not load after close, got \(stack.playback.state)")
+        default: break
+        }
     }
 }

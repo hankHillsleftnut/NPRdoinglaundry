@@ -375,6 +375,39 @@ struct AppEnvironmentTests {
         #expect(try await Self.networkCount(in: second) == 0, "user-a's waiting row is dropped, not written for user-b")
     }
 
+    @Test("reopenStore on an open store closes and opens the same person's store, rows kept")
+    func reopenStoreKeepsRows() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "a")
+        let environment = Platform.AppEnvironment.preview(openDatabase: { _ in database })
+        await environment.sessionDidChange(to: "a").value
+        let first = try #require(environment.person)
+        try await #require(environment.outbox).enqueueEntry(#require(Store.EntryDraft(kind: .typed, text: "kept words", createdAt: Date())))
+
+        await environment.reopenStore()?.value
+
+        let second = try #require(environment.person)
+        #expect(second !== first, "a new stack on the same store")
+        #expect(await environment.unsentEntryCount() == 1, "rows kept, never erased")
+        #expect(!environment.storeOpenFailed)
+    }
+
+    @Test("reopenStore queued behind a switch from A to B reopens B's store, never A's")
+    func reopenStoreActsForTheCurrentPerson() async throws {
+        let databaseA = try Store.LocalDatabase.inMemory(ownerUserID: "a")
+        let databaseB = try Store.LocalDatabase.inMemory(ownerUserID: "b")
+        let environment = Platform.AppEnvironment.preview(openDatabase: { $0 == "a" ? databaseA : databaseB })
+        await environment.sessionDidChange(to: "a").value
+
+        environment.sessionDidChange(to: "b") // queued ahead of the reopen, not awaited
+        let reopen = environment.reopenStore()
+        await reopen?.value
+        await environment.lifecycleSettled()
+
+        try await #require(environment.outbox).enqueueEntry(#require(Store.EntryDraft(kind: .typed, text: "b words", createdAt: Date())))
+        #expect(try await databaseB.writer.read { try Store.EntryRow.fetchCount($0) } == 1, "the open store is B's")
+        #expect(try await databaseA.writer.read { try Store.EntryRow.fetchCount($0) } == 0)
+    }
+
     private static func settle(_ condition: @MainActor () -> Bool) async throws {
         for _ in 0 ..< 500 where !condition() {
             try await Task.sleep(for: .milliseconds(10))
