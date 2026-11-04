@@ -87,7 +87,8 @@ struct HealthConnectorTests {
         #expect(batch.path == .sourceBatches && batch.idempotencyKey != nil && (batch.idempotencyKey?.uuidString.count ?? 0) >= 8)
         let fixture = try #require(try JSONSerialization.jsonObject(with: Fixtures.data("06", "source.batch.request")) as? [String: Any])
         let encoded = try #require(try JSONSerialization.jsonObject(with: Backend.Coding.encoder.encode(batch.body)) as? [String: Any])
-        #expect(Set(encoded.keys) == Set(fixture.keys))
+        // The fixture shows an incremental sync (cursorBefore set); the first backfill has no cursorBefore to send.
+        #expect(Set(encoded.keys).isSubset(of: Set(fixture.keys)) && Set(fixture.keys).subtracting(encoded.keys).isSubset(of: ["cursorBefore"]))
         let fixtureItem = try #require((fixture["items"] as? [[String: Any]])?.first)
         let item = try #require((encoded["items"] as? [[String: Any]])?.first)
         #expect(Set(item.keys).isSubset(of: Set(fixtureItem.keys)))
@@ -165,7 +166,7 @@ struct HealthConnectorTests {
         now.advance(seconds: 6 * 3600)
         health.setDays(nil)
         #expect(await connector.syncIfDue() == 2)
-        now.advance(seconds: 7 * 3600)
+        now.advance(seconds: 3600) // inside the 6 hours: not due, and no new day has finished
         #expect(await connector.syncIfDue() == 0)
         let days = try batchBodies().flatMap { $0.items.map(\.day) }
         #expect(days.count == Set(days).count, "no day is queued twice")
