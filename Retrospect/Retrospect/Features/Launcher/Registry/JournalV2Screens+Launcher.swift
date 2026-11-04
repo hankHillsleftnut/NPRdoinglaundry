@@ -138,7 +138,7 @@ struct EntriesLaunch: View {
             AccountSettingsPage(
                 plan: data.plan,
                 flow: SampleSignOutFlow(unsent: 0),
-                delete: { try await data.deleteAccount() },
+                deletion: .sample(),
                 back: { showsSettings = false }
             )
         }

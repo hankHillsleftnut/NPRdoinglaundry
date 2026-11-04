@@ -46,7 +46,7 @@ struct AccountLaunch: View {
 
     var body: some View {
         let data = SampleSettings()
-        AccountSettingsPage(plan: data.plan, flow: flow, delete: { try await data.deleteAccount() }, back: {})
+        AccountSettingsPage(plan: data.plan, flow: flow, deletion: .sample(), back: {})
             .environment(\.reportSender, reportSender)
     }
 }

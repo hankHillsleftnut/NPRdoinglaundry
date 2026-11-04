@@ -36,10 +36,10 @@ final class SeenStates {
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct AccountDeletionTests {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("delete-\(UUID().uuidString)", isDirectory: true)
-    private let userID = SessionHarness.signedIn.userID
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("delete-\(UUID().uuidString)", isDirectory: true)
+    let userID = SessionHarness.signedIn.userID
 
-    private func environment(_ h: SessionHarness) -> Platform.AppEnvironment {
+    func environment(_ h: SessionHarness) -> Platform.AppEnvironment {
         let folder = folder
         let store = h.store
         return Platform.AppEnvironment(
@@ -53,13 +53,13 @@ struct AccountDeletionTests {
         )
     }
 
-    private func rows() throws -> Int {
+    func rows() throws -> Int {
         let database = try Store.LocalDatabase.onDisk(ownerUserID: userID, directory: folder)
         return try database.writer.read { try Store.OutboxRow.fetchCount($0) }
     }
 
     /// Signed in, the store open on disk with one unsent entry, a pending invite and Apple's kept first authorization.
-    private func signedInWithWords(_ h: SessionHarness, _ env: Platform.AppEnvironment) async throws {
+    func signedInWithWords(_ h: SessionHarness, _ env: Platform.AppEnvironment) async throws {
         try h.keychain.write(Data("7KQ2".utf8), account: "pending_invite_code")
         await h.store.keep(Session.KeptFirstAuthorization(appleUser: "001234.invented", givenName: "sam", familyName: nil, email: nil))
         env.startSession()

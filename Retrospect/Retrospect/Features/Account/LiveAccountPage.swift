@@ -12,16 +12,20 @@ struct LiveAccountPage: View {
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var flow: LiveSignOutFlow?
     @State private var reportSender: Platform.Diagnostics.LiveReportSender?
+    @State private var deletion: AccountDeletionModel?
+    @Environment(\.accountGoodbye) private var goodbye
 
     var body: some View {
         Group {
             if let flow {
-                AccountSettingsPage(account: platform.person?.accountData.state.account, flow: flow, back: back)
+                AccountSettingsPage(account: platform.person?.accountData.state.account, flow: flow, deletion: deletion, back: back)
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }
         }
         .environment(\.reportSender, reportSender)
+        .onAppear { deletion = deletion ?? AccountDeletionModel.make(platform: platform) }
+        .onChange(of: deletion?.state == .goodbye) { _, shown in goodbye.wrappedValue = shown }
         .onChange(of: reportKey, initial: true) {
             reportSender = LiveReportMount.sender(for: platform)
         }
@@ -43,5 +47,22 @@ struct LiveAccountPage: View {
     private struct ReportKey: Equatable {
         let outbox: ObjectIdentifier?
         let signedIn: Bool
+    }
+}
+
+extension AccountDeletionModel {
+    /// The live ports: Apple's sheet, the platform's deletion, and the platform's finish. This file is the one place
+    /// that names them (`SignOutPathTests` (v)); the arguments exist so tests fake Apple and the goodbye's clock.
+    static func make(
+        platform: Platform.AppEnvironment,
+        apple: @escaping () -> any Session.AppleReauthorizing = { Session.SystemAppleReauthorizer() },
+        sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) -> AccountDeletionModel {
+        AccountDeletionModel(ports: .init(
+            delete: { await platform.deleteAccount(apple: $0) },
+            finish: { await platform.finishAccountDeletion() },
+            apple: apple,
+            sleep: sleep
+        ))
     }
 }
