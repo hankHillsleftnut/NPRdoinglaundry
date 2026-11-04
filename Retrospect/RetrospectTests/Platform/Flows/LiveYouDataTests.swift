@@ -265,7 +265,11 @@ struct LiveYouDataTests {
         let body = try Backend.Coding.decoder.decode(Backend.You.Search.Body.self, from: #require(request.httpBody))
         #expect(body.query == "fixture question")
         #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == body.clientSearchId.uuidString.lowercased())
-        for (name, reason) in [("search.abstained.nothing", Flows.AbstainReason.nothingFound), ("search.abstained.closest", .notAnswered)] {
+        for (name, reason) in [
+            ("search.abstained.nothing", Flows.AbstainReason.nothingFound),
+            ("search.abstained.closest", .ownWordsOnly),
+            ("search.abstained.not-answered", .notAnswered),
+        ] {
             try serve(name)
             guard case let .success(value) = await data.ask("fixture question") else {
                 Issue.record("missing abstention")
