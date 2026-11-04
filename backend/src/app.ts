@@ -52,6 +52,7 @@ import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from '.
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
 import { supabaseImportStore, supabaseSignUpload, type ImportStore, type SignUpload, type ImportDbClient } from './imports/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
+import { supabaseOAuthStateStore, type OAuthStateDbClient, type OAuthStateStore } from './sources/oauth-state-store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
@@ -64,6 +65,7 @@ import { supabaseConversationStore, type ConversationDbClient, type Conversation
  */
 export interface AppDeps {
   sources?: SourceStore;
+  oauthStates?: OAuthStateStore;
   imports?: ImportStore;
   signUpload?: SignUpload;
   agent: AgentDoorClient;
@@ -312,7 +314,7 @@ export function createApp(deps: AppDeps): express.Express {
       }),
     },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
-    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), onboarding },
+    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
