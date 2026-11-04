@@ -59,6 +59,36 @@ final class PlayerSheetModel {
         }
     }
 
+    /// PC.feedback: the two verdict rows the live sheet puts first in the "…" menu (only when `feedback` is given).
+    enum FeedbackItem: String, CaseIterable {
+        case moreLikeThis = "more like this"
+        case lessLikeThis = "less like this"
+
+        var title: String {
+            rawValue
+        }
+
+        var symbol: String {
+            switch self {
+            case .moreLikeThis: "hand.thumbsup"
+            case .lessLikeThis: "hand.thumbsdown"
+            }
+        }
+
+        var verdict: Backend.Podcasts.FeedbackVerdict {
+            switch self {
+            case .moreLikeThis: .more
+            case .lessLikeThis: .less
+            }
+        }
+    }
+
+    /// A row of the "…" menu, in the order drawn.
+    enum MenuItem: Hashable {
+        case feedback(FeedbackItem)
+        case more(MoreItem)
+    }
+
     /// What VoiceOver adds to anything drawn before its destination exists.
     static let notAvailableYet = "not available yet"
 
@@ -67,11 +97,32 @@ final class PlayerSheetModel {
     @ObservationIgnored private let onCollapse: () -> Void
     /// The collapse is handed over once; a second tap while the sheet leaves does nothing.
     private(set) var hasCollapsed = false
+    /// PC.feedback: where a verdict tap goes; nil (the tease, the launcher) keeps the menu exactly as it was.
+    @ObservationIgnored private let feedback: ((Backend.Podcasts.FeedbackVerdict) -> Void)?
+    /// The verdict the person gave on this sheet, the latest one.
+    private(set) var givenVerdict: Backend.Podcasts.FeedbackVerdict?
 
-    init(playback: any Flows.Playback, transcript: Flows.Transcript, onCollapse: @escaping () -> Void) {
+    init(
+        playback: any Flows.Playback, transcript: Flows.Transcript, onCollapse: @escaping () -> Void,
+        feedback: ((Backend.Podcasts.FeedbackVerdict) -> Void)? = nil
+    ) {
         self.playback = playback
         self.transcript = transcript
         self.onCollapse = onCollapse
+        self.feedback = feedback
+    }
+
+    /// The "…" menu's rows: the two verdicts first when feedback is wired, then chapters and download.
+    var menuItems: [MenuItem] {
+        (feedback == nil ? [] : FeedbackItem.allCases.map(MenuItem.feedback)) + MoreItem.allCases.map(MenuItem.more)
+    }
+
+    /// A tap on "more like this" / "less like this": handed on once per tap (a second tap with the other verdict is the
+    /// person changing their mind). Nothing happens without a `feedback` closure.
+    func give(_ verdict: Backend.Podcasts.FeedbackVerdict) {
+        guard let feedback else { return }
+        givenVerdict = verdict
+        feedback(verdict)
     }
 
     /// The header's line: the episode's title (26PP-0), read live so a late `load(_:)` still fills it.

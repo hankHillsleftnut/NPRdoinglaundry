@@ -1,0 +1,200 @@
+import Foundation
+import Observation
+@testable import Retrospect
+import Testing
+
+private typealias Podcasts = Flows.Podcasts
+
+/// PC.live.player: a tap on an episode opens the sheet on its words and plays it.
+@MainActor
+@Observable
+private final class ScriptedPodcasts: Flows.PodcastsData {
+    var state: Podcasts.LibraryState = .loading
+    let answer: Result<Podcasts.Episode, Flows.Failure>
+    private(set) var asked: [String] = []
+
+    init(_ answer: Result<Podcasts.Episode, Flows.Failure>) {
+        self.answer = answer
+    }
+
+    func library() async -> Podcasts.LibraryState { state }
+    func refresh() async {}
+    func episode(id: String) async -> Result<Podcasts.Episode, Flows.Failure> {
+        asked.append(id)
+        return answer
+    }
+}
+
+@MainActor
+@Observable
+private final class RecordingPlayback: Flows.Playback {
+    private(set) var item: Flows.PlaybackItem?
+    private(set) var state: Flows.PlaybackState = .idle
+    var position: Double = 0
+    var duration: Double?
+    var buffered: Double?
+    var currentPart: Int?
+    var rate: Double = 1
+    @ObservationIgnored private(set) var plays = 0
+    @ObservationIgnored private(set) var pauses = 0
+    /// What `load` ends in for an item with no parts (the resolve path's answer).
+    var failLoadWithoutParts = false
+
+    func load(_ item: Flows.PlaybackItem) async {
+        self.item = item
+        state = failLoadWithoutParts && item.parts.isEmpty ? .offline : .paused
+    }
+
+    func play() { plays += 1; state = .playing }
+    func pause() { pauses += 1; state = .paused }
+    func seek(to seconds: Double) { position = seconds }
+    func skip(by seconds: Double) { position += seconds }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct EpisodeSheetModelTests {
+    private func model(
+        _ answer: Result<Podcasts.Episode, Flows.Failure>,
+        playback: RecordingPlayback,
+        title: String? = "the week",
+        onCollapse: @escaping () -> Void = {}
+    ) -> EpisodeSheetModel {
+        EpisodeSheetModel(episodeID: "ep", title: title, podcasts: ScriptedPodcasts(answer), playback: playback, onCollapse: onCollapse)
+    }
+
+    @Test("a tap on an episode opens the sheet on its words and plays it")
+    func opensAndPlays() async throws {
+        for name in ["episode.v2", "episode.timed", "episode.legacy"] {
+            let episode = try EpisodePlayableTests.episode(name)
+            let playback = RecordingPlayback()
+            let sheet = model(.success(episode), playback: playback)
+            await sheet.load()
+            let words = try #require(sheet.sheet).transcript
+            #expect(words.lines.count == max(episode.lines.count, 1))
+            #expect(playback.item?.id == episode.id)
+            #expect(playback.item?.kind == .episode)
+            #expect(playback.plays == 1)
+            #expect(playback.state == .playing)
+            if name == "episode.timed" {
+                #expect(words.isTimed)
+                let model = try #require(sheet.sheet)
+                playback.position = 4
+                let lit = try #require(model.currentLine)
+                #expect(lit == words.lineIndex(at: 4))
+            }
+            if name == "episode.legacy" {
+                #expect(try #require(sheet.sheet).currentLine == nil)
+            }
+        }
+    }
+
+    @Test("PC.feedback: the live sheet's verdict taps reach the closure the host gave; without one the menu is as it was")
+    func feedbackReachesTheHost() async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        var given: [Backend.Podcasts.FeedbackVerdict] = []
+        let wired = EpisodeSheetModel(
+            episodeID: "ep", title: nil, podcasts: ScriptedPodcasts(.success(episode)), playback: RecordingPlayback(), onCollapse: {},
+            feedback: { given.append($0) }
+        )
+        await wired.load()
+        let sheet = try #require(wired.sheet)
+        #expect(sheet.menuItems.count == 4)
+        sheet.give(.less)
+        #expect(given == [.less])
+
+        let plain = model(.success(episode), playback: RecordingPlayback())
+        await plain.load()
+        #expect(try #require(plain.sheet).menuItems.count == 2)
+    }
+
+    @Test("a second load of the same rise does nothing")
+    func loadsOnce() async throws {
+        let playback = RecordingPlayback()
+        let sheet = try model(.success(EpisodePlayableTests.episode("episode.v2")), playback: playback)
+        await sheet.load()
+        await sheet.load()
+        #expect(playback.plays == 1)
+    }
+
+    @Test("a refused episode still rises with its title and no lines; the player ends offline")
+    func networkFailure() async {
+        let playback = RecordingPlayback()
+        playback.failLoadWithoutParts = true
+        let sheet = model(.failure(Flows.Failure(.network)), playback: playback)
+        await sheet.load()
+        #expect(sheet.sheet?.transcript.lines.isEmpty == true)
+        #expect(playback.item?.title == "the week")
+        #expect(playback.item?.parts.isEmpty == true)
+        #expect(playback.state == .offline)
+        #expect(playback.plays == 0)
+    }
+
+    @Test("signed out collapses the sheet once and loads nothing")
+    func signedOut() async {
+        let playback = RecordingPlayback()
+        var collapses = 0
+        let sheet = model(.failure(Flows.Failure(.signedOut)), playback: playback, onCollapse: { collapses += 1 })
+        await sheet.load()
+        #expect(collapses == 1)
+        #expect(sheet.sheet == nil)
+        #expect(playback.item == nil)
+        #expect(playback.pauses == 0)
+    }
+
+    @Test("collapse hands on once and the audio goes on playing (the mini-player controls it)")
+    func collapseKeepsPlaying() async throws {
+        let playback = RecordingPlayback()
+        var collapses = 0
+        let sheet = try model(.success(EpisodePlayableTests.episode("episode.v2")), playback: playback, onCollapse: { collapses += 1 })
+        await sheet.load()
+        sheet.collapse()
+        sheet.collapse()
+        try #require(sheet.sheet).collapse()
+        #expect(collapses == 1)
+        #expect(playback.pauses == 0)
+        #expect(playback.state == .playing)
+    }
+
+    @Test("opening the episode that is already loaded attaches: no request, no reload, no restart")
+    func attachesToTheLoadedItem() async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        // the first rise loads and plays
+        let first = model(.success(episode), playback: playback)
+        await first.load()
+        first.collapse()
+        #expect(playback.plays == 1)
+        playback.position = 30
+
+        let podcasts = ScriptedPodcasts(.success(episode))
+        let again = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: podcasts, playback: playback, onCollapse: {})
+        #expect(again.alreadyLoaded)
+        await again.load()
+        #expect(podcasts.asked.isEmpty)
+        #expect(playback.plays == 1)
+        #expect(playback.position == 30)
+        #expect(playback.state == .playing)
+        // the words come back with the sheet
+        #expect(try #require(again.sheet).transcript.lines.count == max(episode.lines.count, 1))
+    }
+
+    @Test("another episode, or one that failed to open, still asks and loads")
+    func otherEpisodeLoads() async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        await playback.load(Flows.PlaybackItem(
+            id: "other",
+            kind: .episode,
+            title: "x",
+            parts: [.init(id: 0, title: nil, text: "", startSeconds: 0)],
+            durationSeconds: 60
+        ))
+        let podcasts = ScriptedPodcasts(.success(episode))
+        let sheet = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: podcasts, playback: playback, onCollapse: {})
+        #expect(!sheet.alreadyLoaded)
+        await sheet.load()
+        #expect(podcasts.asked == [episode.id])
+        #expect(playback.item?.id == episode.id)
+    }
+}

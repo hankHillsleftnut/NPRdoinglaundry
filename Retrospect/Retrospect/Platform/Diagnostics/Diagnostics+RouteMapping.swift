@@ -15,7 +15,7 @@ extension Platform.Diagnostics.Route {
         case .authSignout: .authSignout
         case .guessByID: .guessesById
         case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-             .onboardingAnswers, .onboardingComplete:
+             .episodeFeedback, .onboardingAnswers, .onboardingComplete:
             Self.gate(path)
         }
     }
@@ -49,6 +49,7 @@ extension Platform.Diagnostics.Route {
         switch path {
         case .podcasts: .podcasts
         case .episodeByID: .episodesById
+        case .episodeFeedback: .episodesByIdFeedback
         case .onboardingAnswers: .onboardingAnswers
         case .onboardingComplete: .onboardingComplete
         default: preconditionFailure("not a first-run door: \(path.rawValue)")
@@ -68,7 +69,7 @@ extension Platform.Diagnostics.Route {
         case .invitePreview: .invitesCheck
         // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
         case .account: .account
-        case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: firstRun(path)
+        case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete: firstRun(path)
         case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
             preconditionFailure("not a gate door")
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID:

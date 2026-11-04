@@ -6,10 +6,11 @@ import Testing
 /// new files that stay out of the debug world (no sample, no `#if DEBUG`, none of the route table's names).
 @MainActor
 struct LiveShellRootTests {
-    @Test("the journal tab is the live journal; the other three are empty tabs; all four are available")
+    @Test("the journal tab is the live journal, podcasts the live library; goals and you are empty tabs; all four are available")
     func contentTags() {
         #expect(LiveShellRoot.content(for: .journal) == .journal)
-        for tab in [RTab.podcasts, .goals, .you] {
+        #expect(LiveShellRoot.content(for: .podcasts) == .podcasts)
+        for tab in [RTab.goals, .you] {
             #expect(LiveShellRoot.content(for: tab) == .empty(tab))
         }
         #expect(LiveShellRoot.available == Set(RTab.allCases))
