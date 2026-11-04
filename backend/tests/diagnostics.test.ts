@@ -326,7 +326,6 @@ const NOT_YET_BUILT = [
   '/v2/you/questions',
   '/v2/you/questions/:id',
   '/v2/you/search',
-  '/v2/you/sources/:kind/:id',
   '/v2/you/understanding',
   // 06-settings.md
   '/v2/account/data',

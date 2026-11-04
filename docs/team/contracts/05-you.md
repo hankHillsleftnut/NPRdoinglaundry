@@ -191,6 +191,7 @@ Header `Idempotency-Key: <clientSearchId>` (a UUID per submitted query): the doo
   "yourReason"?: string                       // saved links: why you saved it, in your words
 } }
 ```
+**As built (BE5.source):** an entry's title is its `via` word (an unknown via uses the brain's title lowercased); owned journal, voice and conversation entries are also answered here; the log carries counts only.
 Facts and answers from search open YO-4 through §3.
 
 ## 7. What Retro knows, by area (YO-5)
