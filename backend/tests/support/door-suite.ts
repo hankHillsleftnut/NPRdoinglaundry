@@ -49,8 +49,10 @@ export interface DoorSuiteSpec {
   now?: number;
   /** Doors a waitlisted person may use (access, waitlist, redeem). */
   openToWaitlisted?: boolean;
+  /** Doors a suspended person may use (account summary and deletion). */
+  openToSuspended?: boolean;
   /** Stores the door needs (e.g. access and invites on a test database). */
-  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'imports' | 'devices' | 'shares' | 'sources' | 'you' | 'conversation'>;
+  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'imports' | 'devices' | 'accountSummary' | 'shares' | 'sources' | 'you' | 'conversation'>;
 }
 
 /** Where another user's thing is named: in the path, or in the body sent to a path. */
@@ -122,11 +124,11 @@ export function doorSuite(spec: DoorSuiteSpec): void {
     }));
   }
 
-  test(`${name}: a suspended user is a 403`, () => withHarness(spec, async (h, auth) => {
+  test(`${name}: a suspended user is a ${spec.openToSuspended ? 200 : 403}`, () => withHarness(spec, async (h, auth) => {
     h.users.set(USER, { ...h.users.get(USER)!, access: 'suspended' });
     const res = await send(h, auth);
-    assert.equal(res.status, 403);
-    assert.equal(code(res.body), 'suspended');
+    assert.equal(res.status, spec.openToSuspended ? 200 : 403);
+    if (!spec.openToSuspended) assert.equal(code(res.body), 'suspended');
     assert.equal(h.agentCalls.length, 0);
   }));
 
