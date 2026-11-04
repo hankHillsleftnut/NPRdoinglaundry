@@ -15,13 +15,21 @@ struct LiveFirstRunHostTests {
         try #require(condition(), "did not settle")
     }
 
+    @Test("a relaunch after the tease starts on the paywall; false and unreadable start at the questions")
+    func startStep() {
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true) == .paywall)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: false) == .questions)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil) == .questions)
+    }
+
     @Test("after the last question the live host shows privacy, and privacy's advance ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy])
+        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .paywall])
         #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.Step.next(after: .privacy) == nil)
+        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .paywall)
+        #expect(LiveFirstRunHost.Step.next(after: .paywall) == nil)
         #expect(LiveFirstRunHost.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.next(after: .privacy) == nil)
+        #expect(LiveFirstRunHost.next(after: .paywall) == nil)
     }
 
     @Test("the last live answer hands on to privacy before the run can finish")

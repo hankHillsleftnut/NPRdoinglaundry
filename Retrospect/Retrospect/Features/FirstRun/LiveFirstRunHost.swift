@@ -18,12 +18,21 @@ struct LiveFirstRunHost: View {
         case questions
         /// ON-5.
         case privacy
+        /// ON-12: fixed prices that charge nothing (FR.b6.paywall). Ends the run.
+        case paywall
 
         static func next(after step: Step) -> Step? {
             switch step {
             case .questions: .privacy
-            case .privacy: nil
+            case .privacy: .paywall
+            case .paywall: nil
             }
+        }
+
+        /// Where the host starts: a relaunch after the tease lands on the paywall and never replays the questions.
+        /// `true` is the person's tease-heard marker (FR.b5.tease); `false` and unreadable (nil) start at the questions.
+        static func startStep(teaseHeard: Bool?) -> Step {
+            teaseHeard == true ? .paywall : .questions
         }
     }
 
@@ -68,6 +77,8 @@ struct LiveFirstRunHost: View {
                         cameBack = true
                         step = .questions
                     })
+                case .paywall:
+                    LivePaywallVisit(onDone: onDone)
                 }
             }
         case .loading:
@@ -118,4 +129,25 @@ private struct LivePrivacyVisit: View {
                 }
         }
     }
+}
+
+/// The paywall: fixed prices that charge nothing; either button moves on, no back.
+private struct LivePaywallVisit: View {
+    let onDone: () -> Void
+    @State private var model: PaywallModel?
+
+    var body: some View {
+        if let model {
+            PaywallPage(model: model)
+        } else {
+            RColor.backgroundCanvas
+                .ignoresSafeArea()
+                .task {
+                    model = PaywallModel(paywall: FixedPricePaywall(), tease: Self.tease, onDone: { _ in onDone() })
+                }
+        }
+    }
+
+    /// The first episode's title and length are not on this host yet (FR.b5.tease), so the plain words.
+    static let tease = PaywallModel.Tease(title: "your first episode", subline: "your first episode", progress: 10.0 / 100.0)
 }
