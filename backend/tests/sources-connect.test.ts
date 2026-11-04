@@ -14,7 +14,14 @@ import { DOOR_LIMITS, MemoryLimiter } from '../src/doors/limits.js';
 import type { AgentDoorClient } from '../src/doors/agent.js';
 
 // Providers snapshot config at module load; use invented credentials before loading the app.
-Object.assign(config.integrations, { googleClientId: 'test-google-client', googleClientSecret: 'test-google-secret' });
+Object.assign(config.integrations, {
+  googleClientId: 'test-google-client', googleClientSecret: 'test-google-secret',
+  spotifyClientId: 'test-spotify-client', spotifyClientSecret: 'test-spotify-secret',
+  redditClientId: 'test-reddit-client', redditClientSecret: 'test-reddit-secret',
+  tiktokClientKey: 'test-tiktok-key', tiktokClientSecret: 'test-tiktok-secret',
+  linkedinClientId: 'test-linkedin-client', linkedinClientSecret: 'test-linkedin-secret',
+  xClientId: 'test-x-client', xClientSecret: 'test-x-secret',
+});
 const { startHarness } = require('./support/harness.js') as typeof import('./support/harness.js');
 const { doorSuite } = require('./support/door-suite.js') as typeof import('./support/door-suite.js');
 const { SourceConnectResponse, connectSource } = require('../src/sources/connect.js') as typeof import('../src/sources/connect.js');
@@ -192,6 +199,93 @@ test('direct: mounted door enforces empty bodies, auth, logs and write limits', 
   const limited = await send({});
   assert.equal(limited.status, 429);
   assert.equal(limited.body.error.code, 'rate_limited');
+});
+
+// BE.sources.oauth: the extra account sources are OFF until their SOURCE_CONNECT_* name is `true`.
+const FLAGS = ['SOURCE_CONNECT_SPOTIFY', 'SOURCE_CONNECT_REDDIT', 'SOURCE_CONNECT_YOUTUBE', 'SOURCE_CONNECT_TIKTOK',
+  'SOURCE_CONNECT_X', 'SOURCE_CONNECT_LINKEDIN', 'SOURCE_CONNECT_GMAIL'];
+async function withFlags<T>(on: string[], run: () => Promise<T>): Promise<T> {
+  const saved = FLAGS.map((name) => [name, process.env[name]] as const);
+  for (const name of FLAGS) delete process.env[name];
+  for (const name of on) process.env[name] = 'true';
+  try { return await run(); } finally {
+    for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
+}
+const SECRETS = /test-(google|spotify|reddit|tiktok|linkedin|x)-(client|secret|key)/;
+
+test('oauth switch: every flag unset keeps all extra sources not_found and saves nothing', async () => {
+  const user = await insertUser(db);
+  await withFlags([], async () => {
+    for (const id of ['spotify', 'reddit', 'youtube', 'tiktok', 'x', 'linkedin', 'gmail']) {
+      await assert.rejects(connectSource(id, user, NOW, store()), { code: 'not_found' });
+    }
+  });
+  assert.equal((await rows(user)).length, 0);
+});
+
+test('oauth switch: spotify on with credentials starts the browser flow with its own scopes', async () => {
+  const user = await insertUser(db);
+  await withFlags(['SOURCE_CONNECT_SPOTIFY'], async () => {
+    const h = await startHarness({ sources, oauthStates: store() });
+    try {
+      const res = await h.request('POST', '/v2/sources/spotify/connect', {}, { Authorization: `Bearer ${h.asUser(user)}` });
+      assert.equal(res.status, 200);
+      const data = SourceConnectResponse.parse((res.body as { data: unknown }).data);
+      assert.equal(data.mode, 'browser');
+      const url = new URL(data.authorizationUrl);
+      assert.equal(url.hostname, 'accounts.spotify.com');
+      const { getOAuthProvider } = require('../src/services/oauth-providers.js') as typeof import('../src/services/oauth-providers.js');
+      assert.equal(url.searchParams.get('scope'), getOAuthProvider('spotify').scopes.join(' '));
+      const saved = await rows(user);
+      assert.equal(saved.length, 1);
+      assert.equal(saved[0]!.provider_id, 'spotify');
+      assert.ok(h.logLines.every((line) => !SECRETS.test(line) && !line.includes(url.searchParams.get('state')!)));
+    } finally { await h.close(); }
+  });
+});
+
+test('oauth switch: each provider is sent to its own host; TikTok uses client_key', async () => {
+  const user = await insertUser(db);
+  const hosts: Record<string, string[]> = {
+    reddit: ['www.reddit.com'], tiktok: ['www.tiktok.com'], x: ['twitter.com', 'x.com', 'api.x.com'],
+    linkedin: ['www.linkedin.com'], youtube: ['accounts.google.com'],
+  };
+  await withFlags(Object.keys(hosts).map((id) => `SOURCE_CONNECT_${id.toUpperCase()}`), async () => {
+    for (const [id, allowed] of Object.entries(hosts)) {
+      const url = new URL(SourceConnectResponse.parse(await connectSource(id, user, NOW, store())).authorizationUrl);
+      assert.ok(allowed.includes(url.hostname), `${id} host`);
+      if (id === 'tiktok') {
+        assert.ok(url.searchParams.get('client_key'));
+        assert.equal(url.searchParams.get('client_id'), null);
+      } else assert.ok(url.searchParams.get('client_id'));
+    }
+  });
+});
+
+test('oauth switch: healthkit, chatgpt and nope stay not_found with every flag on', async () => {
+  const user = await insertUser(db);
+  await withFlags(FLAGS, async () => {
+    for (const id of ['healthkit', 'chatgpt', 'nope', 'pinterest', '__proto__', 'constructor']) {
+      await assert.rejects(connectSource(id, user, NOW, store()), { code: 'not_found' });
+    }
+  });
+});
+
+test('oauth switch: GET /v2/sources shows spotify notConnected when on, comingSoon when off', async () => {
+  const user = await insertUser(db);
+  const statusOf = async (on: string[]) => withFlags(on, async () => {
+    const h = await startHarness({ sources: { connections: async () => [] }, oauthStates: store() });
+    try {
+      const res = await h.request('GET', '/v2/sources', undefined, { Authorization: `Bearer ${h.asUser(user)}` });
+      assert.equal(res.status, 200);
+      const list = (res.body as { data: { sources: { id: string; status: string }[] } }).data.sources;
+      assert.ok(h.logLines.every((line) => !SECRETS.test(line)));
+      return list.find((source) => source.id === 'spotify')!.status;
+    } finally { await h.close(); }
+  });
+  assert.equal(await statusOf([]), 'comingSoon');
+  assert.equal(await statusOf(['SOURCE_CONNECT_SPOTIFY']), 'notConnected');
 });
 
 doorSuite({
