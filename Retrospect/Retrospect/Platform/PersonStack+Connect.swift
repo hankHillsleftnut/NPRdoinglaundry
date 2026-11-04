@@ -18,7 +18,7 @@ extension Platform.PersonStack {
         /// Health row is then shown). The sync for the days since the last look starts here, when the stack opens.
         static func open(
             client: any Backend.Sending, reachability: any Backend.Reachability, outbox: Store.Outbox,
-            signIn: any AccountSignIn = SystemAccountSignIn(), health: (any HealthSource)? = SystemHealthSource(),
+            signIn: (any AccountSignIn)? = nil, health: (any HealthSource)? = SystemHealthSource(),
             deviceConnectors: [any OnDeviceConnector] = []
         ) -> Connect {
             let connector = health.map { HealthConnector(source: $0, outbox: outbox) }
@@ -27,7 +27,7 @@ extension Platform.PersonStack {
                 Task { await connector.syncIfDue() }
             }
             return Connect(
-                data: LiveConnectData(client: client, signIn: signIn, reachability: reachability, deviceConnectors: connectors), health: connector
+                data: LiveConnectData(client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: connectors), health: connector
             )
         }
 
