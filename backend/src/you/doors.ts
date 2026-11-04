@@ -2,6 +2,7 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError, sendError } from '../doors/errors.js';
+import { BrainSourceResponse, mapSource } from './source-map.js';
 import { portraitCache as cache } from './portrait-cache.js';
 import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
 import { BrainSearch, entryIds, mapSearch, type Search, type SearchCounts } from './search-map.js';
@@ -11,8 +12,8 @@ import type { YouStore } from './store.js';
 /**
  * The You doors (contract 05). Today:
  *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
+ *   GET /v2/you/sources/:kind/:id   { source }   one owned source (§6; BE5.source)
  *   POST /v2/you/search    { search }     ask Retro (§6; BE5.ask)
- * BE5.source (§6 open a source) adds its route here, and its method on the store.
  *
  * The portrait is a read over the brain's `GET /portrait/:userId` (no model
  * call, no store), always under the token's user: the request is the empty
@@ -23,10 +24,7 @@ import type { YouStore } from './store.js';
  * line carries the door kit's counts only.
  */
 // No cache override: `forgetPortrait` (the corrections doors) drops from the process's one cache, so a second cache would keep a corrected portrait.
-export interface YouDoorDeps {
-  /** Owner-scoped reads for the search door (content types) and, later, sources. Absent, the search door answers `internal` (and reports it). */
-  store?: YouStore;
-}
+export interface YouDoorDeps { store?: YouStore }
 
 const Empty = z.object({}).strict();
 const AGENT = { timeoutMs: 10_000, retry: 'read' } as const;
@@ -43,6 +41,27 @@ const NO_SEARCH_COUNTS = (search: Search): SearchCounts => ({
 });
 
 export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDeps = {}): void {
+  const store = (): YouStore => {
+    if (!deps.store) throw new Error('you.source: store is not configured');
+    return deps.store;
+  };
+  router.get('/you/sources/:kind/:id', door({
+    name: 'you.source',
+    bucket: 'read',
+    request: z.object({ kind: z.enum(['entry', 'saved']), id: z.string().uuid() }).strict(),
+    owns: async (ctx, req) => (await store().owner(req.kind, req.id))?.user_id === ctx.userId,
+    call: async (ctx, req) => {
+      const owner = await store().owner(req.kind, req.id);
+      if (!owner || owner.user_id !== ctx.userId) throw new DoorError('not_found');
+      const brainKind = req.kind === 'entry' ? 'item' : 'saved';
+      const answer = await ctx.agent.get<unknown>(`/search/${ctx.userId}/source/${brainKind}/${req.id}`, AGENT);
+      const brain = BrainSourceResponse.safeParse(answer);
+      if (!brain.success) throw new Error('you.source: the brain answered an unexpected shape');
+      return mapSource(brain.data, req.kind, req.id, owner.content_type);
+    },
+    map: (r) => r,
+    logCounts: (r) => ({ sizeBytes: Buffer.byteLength(r.source.body), ...(r.source.via === 'unknown' ? { dropped: 1 } : {}) }),
+  }));
   router.get('/you/portrait', door({
     name: 'you.portrait',
     bucket: 'read',
@@ -92,9 +111,8 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
       const brain = BrainSearch.safeParse(answer);
       // Our bug or the brain's, never a half-mapped answer: the kit answers `internal` and reports it. No content in the message.
       if (!brain.success) throw new Error('you.search: the brain answered an unexpected shape');
-      if (!deps.store) throw new Error('you.search: no store');
       const ids = entryIds(brain.data);
-      const contentTypes = ids.length ? await deps.store.contentTypes(ctx.userId, ids) : new Map<string, string | null>();
+      const contentTypes = ids.length ? await store().contentTypes(ctx.userId, ids) : new Map<string, string | null>();
       const { search, counts } = mapSearch(brain.data, { clientSearchId: req.clientSearchId, query: req.query, contentTypes });
       searchReplay.set(ctx.userId, req.clientSearchId, search, ctx.now);
       return { search, counts, replayed: false };

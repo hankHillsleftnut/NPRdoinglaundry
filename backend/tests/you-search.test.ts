@@ -50,6 +50,7 @@ const abstainScene = (summary: string, sources: unknown[] = []) => ({ query: req
 const CONTENT_TYPES = new Map<string, string | null>([[id(606), 'journal_entry'], [id(605), 'calendar'], [id(608), 'journal_entry']]);
 const fakeStore = (): YouStore & { calls: number } => ({
   calls: 0,
+  async owner() { return null; },
   async contentTypes(_userId, ids) {
     this.calls++;
     return new Map(ids.filter((i) => CONTENT_TYPES.has(i)).map((i) => [i, CONTENT_TYPES.get(i)!]));

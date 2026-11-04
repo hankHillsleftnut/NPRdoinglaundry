@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { BriefRow, CreatedBefore } from '../briefs/store.js';
 import { hasReadyAudio, textParts } from '../briefs/map.js';
-import type { EpisodeRow } from './store.js';
+import type { EpisodeRow, FirstEpisode } from './store.js';
 
 /**
  * The podcasts library as contract 03 §2 shows it (BE3.x.lib). Pure: the
@@ -192,8 +192,10 @@ export function mergePage(
   return { page, nextCursor: all.length > limit && last ? encodeCursor(position(last)) : null };
 }
 
+export const FIRST_EPISODE_QUIET_LINE = "i don't have enough to make it true yet. keep talking; it all goes in.";
+
 /** The contract's answer for one page. `first` = no cursor was sent. */
-export function libraryResponse(hero: EpisodeRow | null, page: Entry[], nextCursor: string | null, first: boolean): { library: Library; unknownKinds: number } {
+export function libraryResponse(hero: EpisodeRow | null, page: Entry[], nextCursor: string | null, first: boolean, upcoming: FirstEpisode = { state: 'none' }): { library: Library; unknownKinds: number } {
   let unknownKinds = 0;
   const episode = (row: EpisodeRow): EpisodeSummary => {
     const { summary, unknown } = episodeSummary(row);
@@ -206,7 +208,7 @@ export function libraryResponse(hero: EpisodeRow | null, page: Entry[], nextCurs
   return {
     library: {
       hero: hero ? episode(hero) : null,
-      ...(first ? { upcoming: { state: 'none' as const } } : {}),
+      ...(first ? { upcoming: upcoming.state === 'quiet' ? { state: 'quietWeek' as const, line: FIRST_EPISODE_QUIET_LINE } : upcoming } : {}),
       items,
       nextCursor,
     },

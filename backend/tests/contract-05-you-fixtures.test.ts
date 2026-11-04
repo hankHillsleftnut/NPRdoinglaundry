@@ -1,8 +1,7 @@
 /**
- * Contract 05 fixtures, backend side (testing.md layer 4): every portrait
- * fixture validates against the door's zod schema (src/you/portrait-map.ts).
- * The app decodes the same files. BE5.ask and BE5.source add their fixtures
- * here as they land.
+ * Contract 05 fixtures, backend side (testing.md layer 4): portrait and source
+ * fixtures validate against the doors' zod schemas. The app decodes the same
+ * files. BE5.ask adds its fixtures here as it lands.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -11,6 +10,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { PortraitResponse } from '../src/you/portrait-map.js';
 import { SearchResponse } from '../src/you/search-map.js';
+import { SourceResponse } from '../src/you/source-map.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '05');
 const read = (file: string) => JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')) as unknown;
@@ -32,10 +32,12 @@ const responses: Record<string, z.ZodTypeAny> = {
   'search.found.certain-only.json': SearchResponse,
   'search.abstained.nothing.json': SearchResponse,
   'search.abstained.closest.json': SearchResponse,
+  'source.record.json': SourceResponse,
+  'source.saved.json': SourceResponse,
 };
 
-test('every portrait and search response fixture in fixtures/05 is mapped here', () => {
-  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|search)/.test(f) && f !== 'search.request.json').sort();
+test('every portrait, search and source response fixture in fixtures/05 is mapped here', () => {
+  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|source\.|search)/.test(f) && f !== 'search.request.json').sort();
   assert.deepEqual(files, Object.keys(responses).sort());
 });
 
