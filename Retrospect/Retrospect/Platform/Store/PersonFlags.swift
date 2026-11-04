@@ -27,6 +27,8 @@ extension Store {
             case firstRunStarted = "first_run_started"
             /// FR.b1: the first run ended on this phone; the root never shows it again.
             case firstRunDone = "first_run_done"
+            /// FR.b5: the first episode's tease played (or was skipped); the paywall resumes on it.
+            case teaseHeard = "tease_heard"
         }
 
         private let database: LocalDatabase
@@ -93,6 +95,17 @@ extension Store {
         @discardableResult
         func markFirstRunDone() -> Bool {
             (try? set(.firstRunDone)) != nil
+        }
+
+        /// FR.b5.tease: the tease ended. False when nothing was written.
+        @discardableResult
+        func markTeaseHeard() -> Bool {
+            (try? set(.teaseHeard)) != nil
+        }
+
+        /// Whether the tease ended on this phone; nil when closed or unreadable.
+        func teaseHeard() -> Bool? {
+            try? isSet(.teaseHeard)
         }
 
         @discardableResult

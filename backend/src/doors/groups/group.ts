@@ -13,6 +13,7 @@ import type { OnboardingDoorDeps } from '../../onboarding/doors.js';
 import type { CorrectionDoorDeps } from '../../corrections/doors.js';
 import type { YouDoorDeps } from '../../you/doors.js';
 import type { ShareDoorDeps } from '../../shares/doors.js';
+import type { DeviceDoorDeps } from '../../devices/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
 
 /**
@@ -38,6 +39,8 @@ export interface V2RouterDeps {
   corrections?: CorrectionDoorDeps;
   /** The You tab: sources and search use the shared store; the portrait uses the process's one cache (no override). */
   you?: YouDoorDeps;
+  /** Push tokens (BE.devices). Absent, the doors answer `internal` (and report it): never a silent 404. */
+  devices?: DeviceDoorDeps;
   /** Writing to Retro, once per clientTurnId (BE.conversation). Absent, the door answers `internal` (and reports it): never a silent 404. */
   conversation?: ConversationDoorDeps;
 }
