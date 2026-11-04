@@ -3,7 +3,7 @@ name: snapshots
 # diffed against main's baseline. Informational: the report lands in the job summary and the artifact
 # `snapshots-pr-<n>`; nothing here is a required check (continue-on-error). The Mac job runs AFTER the
 # `Quality` workflow finishes (workflow_run), so it queues behind the `ios` job on the single self-hosted
-# Mac and never runs in parallel with it or shares its derived data mid-build. A push to main refreshes the
+# Mac and never runs in parallel with it or shares its derived data mid-build. The scheduled Quality run on main (every 3 hours) refreshes the
 # baseline artifact `snapshots-main` (kept 14 days): the smoke set plus every screen that merge touched.
 # Note: workflow_run uses this file from main, so this workflow first runs for PRs after it is merged.
 # Job names are prefixed `snapshots-`: quality.yml's `changes` is a required check and the gate resolves
@@ -69,8 +69,9 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           main=false; base=""
-          if [ "$EVENT" = push ] && [ "$HEAD_BRANCH" = main ]; then
-            main=true; base=$(git rev-parse "$HEAD^1")
+          if { [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; } && [ "$HEAD_BRANCH" = main ]; then
+            # Quality runs on main every 3 hours (and on demand), not per push: cover everything merged since the last run.
+            main=true; base=$(git rev-list -n1 --before="4 hours ago" "$HEAD" || true); [ -n "$base" ] || base=$(git rev-parse "$HEAD^1")
           elif [ "$EVENT" = pull_request ] && [ -n "$PR" ]; then
             base="$PR_BASE"
           fi

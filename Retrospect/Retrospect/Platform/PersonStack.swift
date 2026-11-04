@@ -20,6 +20,7 @@ extension Platform {
         let outbox: Store.Outbox
         /// The person's small flags ("you're in" seen, INVITE-FLAGS).
         let personFlags: Store.PersonFlags
+        let briefShapes: Store.BriefShapes
         let repository: Platform.Repositories.Journal
         /// The journal's live data (PL3.1a).
         let journalData: LiveJournalData
@@ -51,12 +52,13 @@ extension Platform {
         }
 
         private init(
-            outbox: Store.Outbox, personFlags: Store.PersonFlags, repository: Platform.Repositories.Journal,
+            outbox: Store.Outbox, personFlags: Store.PersonFlags, briefShapes: Store.BriefShapes, repository: Platform.Repositories.Journal,
             journalData: LiveJournalData, firstRun: LiveFirstRunData, mediaSource: Platform.Media.Source,
             playback: Platform.Media.LivePlayback
         ) {
             self.outbox = outbox
             self.personFlags = personFlags
+            self.briefShapes = briefShapes
             self.repository = repository
             self.journalData = journalData
             self.firstRun = firstRun
@@ -87,6 +89,7 @@ extension Platform {
                 database: database, sender: sender ?? Store.ClientSender(client: client), reachability: reachability, log: log
             )
             let personFlags = Store.PersonFlags(database: database)
+            let briefShapes = Store.BriefShapes(database: database)
             let repository = Platform.Repositories.Journal(database: database, client: client)
             let journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability)
             let firstRun = LiveFirstRunData(outbox: outbox, session: session, userID: userID)
@@ -102,7 +105,7 @@ extension Platform {
             )
             Task { await outbox.start() }
             let stack = PersonStack(
-                outbox: outbox, personFlags: personFlags, repository: repository, journalData: journalData,
+                outbox: outbox, personFlags: personFlags, briefShapes: briefShapes, repository: repository, journalData: journalData,
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
             stack.register(Podcasts.open(client: client))
@@ -113,6 +116,7 @@ extension Platform {
         /// loads, the outbox's send in flight, late writes. The store itself is left to the environment.
         func close() async {
             await personFlags.close() // first: a late "begin" can't land in a store being erased or kept
+            await briefShapes.close()
             firstRun.stop()
             journalData.stop()
             for group in groups.reversed() { await group.close() }
