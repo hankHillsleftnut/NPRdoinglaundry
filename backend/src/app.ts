@@ -36,6 +36,7 @@ import { createPublicInviteRouter } from './invites/public.js';
 import { supabaseBriefStore, type BriefDbClient, type BriefStore } from './briefs/store.js';
 import { supabaseSignAudio, type SignAudio } from './briefs/audio.js';
 import { supabaseGuessStore, type GuessStore } from './guesses/store.js';
+import { supabaseGoalStore, type GoalStore, type GoalDbClient } from './goals/store.js';
 import { log, type DoorLogLine } from './utils/log.js';
 import { supabaseAdmin } from './utils/supabase.js';
 import { createSessionRouter, type SessionRouteDeps } from './sessions/routes.js';
@@ -93,6 +94,7 @@ export interface AppDeps {
   signAudio?: SignAudio;
   /** Guesses (BE1.4): ownership and status from the agent's hypotheses rows; tests pass PGlite. */
   guesses?: GuessStore;
+  goals?: GoalStore;
   /** Journal entries (BE1.1): migration 022's functions; tests pass PGlite. */
   entries: EntryStore;
   shares?: ShareStore;
@@ -252,6 +254,7 @@ export function createApp(deps: AppDeps): express.Express {
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
   }));
+  const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
     setImmediate(() => {
       void handOffToAgent(
@@ -271,6 +274,7 @@ export function createApp(deps: AppDeps): express.Express {
       runTimeUtc: config.briefs.runTimeUtc,
     },
     guesses: { guesses: deps.guesses ?? supabaseGuessStore(supabaseAdmin as unknown as BriefDbClient) },
+    goals: { goals: deps.goals ?? supabaseGoalStore(supabaseAdmin as unknown as GoalDbClient) },
     shares: { shares: deps.shares ?? supabaseShareStore(supabaseAdmin as unknown as ShareDbClient), startIngest },
     entries: {
       entries: deps.entries,
@@ -294,7 +298,7 @@ export function createApp(deps: AppDeps): express.Express {
       feedback: deps.episodeFeedback ?? supabaseFeedbackStore(supabaseAdmin as unknown as AccessRpcClient),
     },
     onboarding: {
-      onboarding: deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient),
+      onboarding,
       // The composed profile goes to the brain the way an entry does (above): the
       // agent's /ingest/run, one row, after the response, never writing its status.
       // Started once per person, by complete (BE.ingest-on-complete).
@@ -308,7 +312,7 @@ export function createApp(deps: AppDeps): express.Express {
       }),
     },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
-    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
+    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },

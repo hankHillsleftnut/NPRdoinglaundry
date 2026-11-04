@@ -26,6 +26,7 @@
     "/v2/episodes/:id/claims/:claimId",
     "/v2/episodes/:id/feedback",
     "/v2/goals",
+    "/v2/goals/read",
     "/v2/guesses",
     "/v2/guesses/:id",
     "/v2/guesses/:id/why",

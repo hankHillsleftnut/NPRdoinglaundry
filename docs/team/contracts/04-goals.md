@@ -16,6 +16,8 @@ Goals are where an app is most tempted to cheer or scold. These rules are the cl
 6. **Guesses are asked, never asserted.** A goal Retro only heard you mention is a **question** ("is that a goal?") quoting your exact words. A why behind a goal is a hypothesis (contract 02 `Guess`), shown only while the founder's `speak` dial is on (D11). A check-in is a question.
 7. **Quitting is a choice.** Turning a goal off is immediate, undoable, and never called failure. Nothing is deleted.
 
+**V1 re-cut (3 Nov), rules 5 and 6:** `GET /v2/goals/read` (bucket `read`, no agent call) serves the caller's latest checked person-level read, rather than per-goal cards. Only the `checked` payload supplies lines; `read` is never a fallback. No checked row, or a null `checked` payload, returns `{ "read": null }`, including for people off the brain's allowlist. Each surviving line has `{ key, text, guess, basedOn: [{ kind, at, text }] }`; `guess` preserves the checker's boolean uncertainty label, verdict words are filtered again, and evidence text is capped at 140 characters. `asOf` is the row's `checked_at`. Response: `{ "read": { "asOf": "<ISO timestamp>", "lines": [] } }` or `{ "read": null }`. The card rules and the remaining doors below are later work. Fixtures: `goals.read.json`, `goals.read.empty.json`.
+
 ## 1. Shared types
 
 ```ts
