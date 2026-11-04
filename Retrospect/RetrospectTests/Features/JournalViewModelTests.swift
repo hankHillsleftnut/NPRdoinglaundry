@@ -119,6 +119,38 @@ struct JournalViewModelTests {
         #expect(JournalViewModel.topBand(steps: 50) == RDimension.blurJournalTopBand)
     }
 
+    @Test("a long note passes through with only its ends trimmed and failure restores every character")
+    func longNotePassThrough() async {
+        let data = ScriptedJournalData(entries: [])
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        let inner = Array(repeating: "words", count: 4200).joined(separator: " \t\n")
+        let original = "  \n" + inner + "\n  "
+        await model.send(original)
+        #expect(data.sent == [inner])
+        data.sendOutcome = .failed(Flows.Failure(.unknown))
+        await model.send(original)
+        #expect(model.draft == original)
+    }
+
+    @Test("long cards and short bubbles share the entry delivery mapping")
+    func longNoteDeliveries() {
+        let deliveries: [Flows.Journal.Entry.Delivery] = [.sent, .sending, .waiting, .failed(Flows.Failure(.unknown))]
+        let expected: [RMessageBubble.Delivery] = [.sent, .sending, .waiting, .notSent]
+        for (delivery, expected) in zip(deliveries, expected) {
+            let short = Flows.Journal.Entry(
+                local: "short", kind: .typed, text: "word", createdAt: .distantPast,
+                day: SampleJournalContent.today, delivery: delivery
+            )
+            let long = Flows.Journal.Entry(
+                local: "long", kind: .typed, text: Array(repeating: "words", count: 4200).joined(separator: " "),
+                createdAt: .distantPast, day: SampleJournalContent.today, delivery: delivery
+            )
+            #expect(RLongText.isLong(long.text))
+            #expect(JournalViewModel.delivery(long) == expected)
+            #expect(JournalViewModel.delivery(long) == JournalViewModel.delivery(short))
+        }
+    }
+
     // MARK: - Landing, watched
 
     @Test("a send that returns at once, as the outbox does, lands when the data later says sent: once")

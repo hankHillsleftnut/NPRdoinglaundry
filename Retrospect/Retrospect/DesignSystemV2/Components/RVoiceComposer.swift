@@ -148,15 +148,21 @@ struct RVoiceComposer: View {
 
     @ViewBuilder private var content: some View {
         if mode == .muted {
-            RGrowingField(
-                label: fieldLabel,
-                placeholder: placeholder,
-                text: $text,
-                style: .composerText,
-                growth: Self.growth,
-                focused: $focused
-            )
-            .transition(.opacity)
+            if RLongText.isLong(text) {
+                RLongTextCard(variant: .composer, text: text, clear: { text = "" })
+                    .frame(minHeight: Self.growth.restHeight)
+                    .onAppear { focused = false }
+            } else {
+                RGrowingField(
+                    label: fieldLabel,
+                    placeholder: placeholder,
+                    text: $text,
+                    style: .composerText,
+                    growth: Self.growth,
+                    focused: $focused
+                )
+                .transition(.opacity)
+            }
         } else {
             HStack(alignment: .top, spacing: RDimension.space3) {
                 // centred on the first line when the words wrap at large sizes

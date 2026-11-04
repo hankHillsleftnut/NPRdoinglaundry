@@ -3,13 +3,14 @@
 enum CoreRoutes: ApprovedRouteGroup {
     static let name = "core"
 
-    /// What the release root may show: PI0/AC-1, PI1/PI2, paused, the store retry, JR-1 and PX.
+    /// What the release root may show: PI0/AC-1, PI1/PI2, paused, the store retry, the first run's questions
+    /// (ON-3–9, FR.b1.root: founder go 28 Oct, DECISIONS.md "start the real work"), JR-1 and PX.
     static let root: Set<String> = [
-        "blank", "locked", "PI0", "PI1-PI2", "paused", "storeFailed", "JR-1", "PX",
+        "blank", "locked", "PI0", "PI1-PI2", "paused", "storeFailed", "ON-3-9", "JR-1", "PX",
     ]
 
-    /// Where the launch table may send a person.
-    static let launch: Set<String> = ["blank", "PI0", "PI1", "PI2", "paused", "JR-1"]
+    /// Where the launch table may send a person (ON-3-9 between "begin" and JR-1: FR.b1.root, founder go 28 Oct).
+    static let launch: Set<String> = ["blank", "PI0", "PI1", "PI2", "paused", "ON-3-9", "JR-1"]
 
     /// The core 12, splash to first home (SCREEN-MAP §1 first run): the only steps the sample flow may have.
     static let flow: Set<String> = [

@@ -49,6 +49,7 @@ import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './so
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
 import type { AccessRpcClient } from './access/store.js';
+import { supabaseYouStore, type YouStore } from './you/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -114,6 +115,8 @@ export interface AppDeps {
   corrections?: CorrectionStore;
   /** Push tokens (BE.devices): migration 030's functions; tests pass PGlite. */
   devices?: DeviceStore;
+  /** Owned You sources from the shared database (BE5.source). */
+  you?: YouStore;
 }
 
 /**
@@ -283,6 +286,7 @@ export function createApp(deps: AppDeps): express.Express {
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
+    you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 

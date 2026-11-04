@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
 import type { BriefStore } from '../briefs/store.js';
-import type { PodcastStore } from './store.js';
+import type { FirstEpisode, PodcastStore } from './store.js';
 import { beforeFor, decodeCursor, libraryResponse, mergePage } from './map.js';
 import { episodeResponse } from './episode-map.js';
 
@@ -53,12 +53,23 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
       // The hero is the newest ready episode: the first row of a first page, else asked for.
       const hero = cursor === null ? (episodes[0] ?? null) : ((await deps.podcasts.library(ctx.userId, null, 1))[0] ?? null);
       const { page, nextCursor } = mergePage(episodes.filter((e) => e.id !== hero?.id), briefs, limit);
-      return libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null);
+      let upcoming: FirstEpisode | undefined;
+      let firstEpisodeFailures = 0;
+      if (cursor === null && hero === null) {
+        try {
+          upcoming = await deps.podcasts.firstEpisode?.(ctx.userId, ctx.now);
+        } catch {
+          upcoming = { state: 'none' };
+          firstEpisodeFailures = 1;
+        }
+      }
+      return { ...libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null, upcoming), firstEpisodeFailures };
     },
     map: (r) => r.library,
     logCounts: (r) => ({
       events: r.library.items.length + (r.library.hero ? 1 : 0),
       ...(r.unknownKinds ? { nulledFields: r.unknownKinds } : {}),
+      ...(r.firstEpisodeFailures ? { failures: r.firstEpisodeFailures } : {}),
     }),
   }));
 
