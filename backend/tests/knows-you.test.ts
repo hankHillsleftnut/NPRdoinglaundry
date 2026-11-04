@@ -16,7 +16,7 @@ const fixture = (level: string) => JSON.parse(readFileSync(join(__dirname, `../.
 
 // The production source store reads, backed by real SQL.
 function sourceDb(db: PGlite): SourceDbClient {
-  return { from(table) { return { upsert() { throw new Error('knows-you reads only'); }, select(columns) {
+  return { from(table) { return { select(columns) {
     const clauses: string[] = [];
     const params: unknown[] = [];
     let active: string[] = [];
