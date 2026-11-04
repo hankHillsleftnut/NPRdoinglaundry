@@ -86,8 +86,8 @@ struct LiveFirstRunHost: View {
     private var content: some View {
         switch Content.choose(seam: platform.firstRun) {
         case .questions:
-            if let seam = platform.firstRun, let step {
-                switch step {
+            if let seam = platform.firstRun, let current = step {
+                switch current {
                 case .questions:
                     QuestionsPageContainer(
                         data: seam, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued, refused: seam.refused,
