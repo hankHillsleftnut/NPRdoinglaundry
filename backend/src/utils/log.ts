@@ -56,18 +56,24 @@ export interface DoorLogLine {
   dropped?: number;
   /** entries.create: 1 when the entry's createdAt was ahead of the server by more than the allowed skew and was clamped. */
   clockSkew?: number;
+  sources?: number;
+  connected?: number;
+  needsYou?: number;
+  syncing?: number;
+  unknownStatus?: number;
+
   /** auth.refresh only: a rotated refresh token was used again (a possible stolen copy). Written only when true. */
   reuse?: boolean;
 }
 
 /** The numeric size and count fields a door may add to its line (DoorSpec.logCounts). */
-export type DoorLogCounts = Pick<DoorLogLine, 'sizeBytes' | 'events' | 'requests' | 'failures' | 'crashes' | 'nulledFields' | 'dropped' | 'clockSkew'>;
-export const DOOR_LOG_COUNT_FIELDS = ['sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields', 'dropped', 'clockSkew'] as const;
+export type DoorLogCounts = Pick<DoorLogLine, 'sizeBytes' | 'events' | 'requests' | 'failures' | 'crashes' | 'nulledFields' | 'dropped' | 'clockSkew' | 'sources' | 'connected' | 'needsYou' | 'syncing' | 'unknownStatus'>;
+export const DOOR_LOG_COUNT_FIELDS = ['sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields', 'dropped', 'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus'] as const;
 
 /** The only fields a door log line can have, in output order. */
 export const DOOR_LOG_FIELDS = [
   'door', 'userId', 'status', 'code', 'ms', 'agentMs', 'costUsd', 'appVersion', 'sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields',
-  'dropped', 'clockSkew', 'reuse',
+  'dropped', 'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse',
 ] as const;
 
 // Compile-time: DOOR_LOG_FIELDS and DoorLogLine name exactly the same keys.

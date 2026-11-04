@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { SourcesResponse } from '../src/sources/map.js';
+import { SOURCE_COPY, DRAFT_IDS } from '../src/sources/copy.js';
+import { INTEGRATION_CATALOG } from '../src/services/integration-catalog.js';
+
+test('contract 06 sources fixtures decode, including the nullable shape', () => {
+  for (const name of ['sources.json', 'sources.minimal.json']) {
+    const fixture = JSON.parse(readFileSync(join(__dirname, '../../docs/team/contracts/fixtures/06', name), 'utf8'));
+    assert.deepEqual(SourcesResponse.parse(fixture.data), fixture.data);
+  }
+  assert.deepEqual(Object.keys(SOURCE_COPY).sort(), INTEGRATION_CATALOG.map((e) => e.id).sort());
+  for (const copy of Object.values(SOURCE_COPY)) {
+    for (const value of Object.values(copy)) if (typeof value === 'string') assert.equal(value, value.toLowerCase());
+  }
+});
+
+// The founder approves these fifteen on his walk list; do not clear a flag without that walk.
+test('the fifteen draft copy rows are marked per row and never sent as a field', () => {
+  assert.deepEqual([...DRAFT_IDS].sort(), ['apple_music', 'calendar', 'claude', 'contacts', 'gmail', 'google_docs', 'grok', 'linkedin', 'netflix', 'photos', 'reddit', 'screen_time', 'spotify', 'tiktok', 'x']);
+  for (const id of ['google_calendar', 'healthkit', 'youtube', 'chatgpt']) assert.equal(SOURCE_COPY[id]!.draft, false);
+  for (const text of ['google_docs', 'gmail'].map((id) => SOURCE_COPY[id]!.reads!)) assert.doesNotMatch(text, /choose/);
+});

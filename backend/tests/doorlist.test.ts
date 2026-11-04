@@ -20,6 +20,7 @@ test('every mounted /v2 route is in the fixture, and nothing else is', async () 
   try {
     const live = listV2Doors(h.app);
     assert.deepEqual(live, fixture(), 'the router and docs/team/contracts/fixtures/00/doors.json differ: change both, as a contract change');
+    assert.ok(live.some((d) => d.method === 'GET' && d.path === '/v2/sources'), 'the sources door is listed');
     assert.ok(live.some((d) => d.method === 'GET' && d.path === '/v2/meta'), 'the public meta door is listed');
     assert.ok(live.some((d) => d.method === 'DELETE' && d.path === '/v2/account'), 'the account door is listed');
     assert.ok(live.some((d) => d.method === 'POST' && d.path === '/v2/auth/refresh'), 'the session doors are listed');

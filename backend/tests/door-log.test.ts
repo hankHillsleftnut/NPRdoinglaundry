@@ -15,11 +15,11 @@ function capture() {
 test('the door log type has no field that can carry text', () => {
   assert.deepEqual([...DOOR_LOG_FIELDS], [
     'door', 'userId', 'status', 'code', 'ms', 'agentMs', 'costUsd', 'appVersion', 'sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields', 'dropped',
-    'clockSkew', 'reuse',
+    'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse',
   ]);
   const full: Required<DoorLogLine> = {
     door: 'entries.create', userId: USER, status: 200, code: 'rate_limited', ms: 12, agentMs: 8, costUsd: 0.0123, appVersion: '1.0 (42)',
-    sizeBytes: 2048, events: 5, requests: 2, failures: 1, crashes: 0, nulledFields: 1, dropped: 2, clockSkew: 1, reuse: true,
+    sizeBytes: 2048, events: 5, requests: 2, failures: 1, crashes: 0, nulledFields: 1, dropped: 2, clockSkew: 1, sources: 19, connected: 1, needsYou: 1, syncing: 1, unknownStatus: 0, reuse: true,
   };
   assert.deepEqual(Object.keys(doorLogLine(full)), [...DOOR_LOG_FIELDS]);
 });
@@ -33,6 +33,17 @@ test('one JSON line per request, with the values given', () => {
   assert.deepEqual(JSON.parse(lines[0]!), {
     door: 'entries.create', userId: USER, status: 201, ms: 34, agentMs: 20, costUsd: 0.002, appVersion: '1.0 (42)',
   });
+});
+
+test('source counts accept numbers only, even through a cast', () => {
+  const fields = ['sources', 'connected', 'needsYou', 'syncing', 'unknownStatus'] as const;
+  for (const field of fields) {
+    for (const value of [ENTRY_TEXT, Infinity, NaN]) {
+      const line = doorLogLine({ door: 'sources.list', userId: USER, status: 200, ms: 1, [field]: value } as DoorLogLine);
+      assert.equal(line[field], null);
+      assert.equal(JSON.stringify(line).includes(ENTRY_TEXT), false);
+    }
+  }
 });
 
 test('no content reaches the log, even through a string field or a cast', () => {

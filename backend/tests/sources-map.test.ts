@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { INTEGRATION_CATALOG } from '../src/services/integration-catalog.js';
+import { problemLine, sourceStatus, toSource, order } from '../src/sources/map.js';
+import type { SourceConnection } from '../src/sources/store.js';
+
+const entry = INTEGRATION_CATALOG.find((e) => e.id === 'google_calendar')!;
+const row: SourceConnection = { id: 'connection', provider_id: entry.id, status: 'connected', disconnected_at: null, integration_sync_states: null, integration_jobs: [], hasData: true };
+
+test('every stored status, disconnect precedence, availability and active job branch', () => {
+  assert.equal(sourceStatus(entry, null), 'notConnected');
+  for (const availability of ['available', 'export_import', 'in_development', 'approval_required', 'verification_required', 'access_review'] as const) {
+    const e = { ...entry, availability };
+    const expected = ['available', 'export_import'].includes(availability) ? 'notConnected' : 'comingSoon';
+    assert.equal(sourceStatus(e, null), expected);
+    assert.equal(sourceStatus(e, { ...row, status: 'disconnected' }), expected);
+    assert.equal(sourceStatus(e, { ...row, disconnected_at: '2026-10-20T00:00:00Z' }), expected);
+    assert.equal(sourceStatus(e, row), 'connected');
+  }
+  for (const status of ['action_required', 'expired', 'error', 'unexpected']) assert.equal(sourceStatus(entry, { ...row, status }), status === 'unexpected' ? 'unknown' : 'needsYou');
+  assert.equal(sourceStatus(phone, { ...row, status: 'action_required' }), 'unknown');
+  for (const status of ['queued', 'leased', 'running', 'completed', 'failed', 'cancelled']) assert.equal(sourceStatus(entry, row, null, [{ status }]), ['queued', 'leased', 'running'].includes(status) ? 'syncing' : 'connected');
+  for (const consecutive_failures of [2, 3, 4]) assert.equal(sourceStatus(entry, row, { last_attempt_at: null, last_success_at: null, last_error: null, consecutive_failures }, [{ status: 'running' }]), consecutive_failures >= 3 ? 'needsYou' : 'syncing');
+});
+
+const phone = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'native_ios')!;
+const file = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'data_export')!;
+const syncOf = (over = {}) => ({ last_attempt_at: '2026-10-19T00:30:00Z', last_success_at: null, last_error: 'PRIVATE_PROVIDER_ERROR', consecutive_failures: 0, ...over });
+
+test('problem lines follow what the stored state can tell apart, never provider words', () => {
+  const failing = syncOf({ consecutive_failures: 3 });
+  assert.equal(problemLine(entry, row, failing), 'stopped reading on monday');
+  assert.equal(problemLine(entry, row, failing, 'America/Los_Angeles'), 'stopped reading on sunday');
+  assert.equal(problemLine(entry, row, { ...failing, last_attempt_at: null }), 'stopped reading');
+  // account: expired or reconnect-pending means sign in, even with an old error left on the sync row
+  assert.equal(problemLine(entry, { ...row, status: 'expired' }, syncOf()), 'needs you to sign in again');
+  assert.equal(problemLine(entry, { ...row, status: 'action_required' }, syncOf()), 'needs you to sign in again');
+  assert.equal(problemLine(entry, { ...row, status: 'action_required' }, null), 'needs you to sign in again');
+  assert.equal(problemLine(entry, { ...row, status: 'error' }, syncOf()), 'stopped reading on monday');
+  // on-phone and file: no sign-in exists, and action_required is just pending
+  for (const e of [phone, file]) {
+    assert.equal(problemLine(e, { ...row, status: 'action_required' }, null), undefined);
+    assert.equal(sourceStatus(e, { ...row, status: 'action_required' }), 'unknown');
+    assert.equal(toSource(e, { ...row, status: 'action_required' }).problem, null);
+    assert.equal(problemLine(e, { ...row, status: 'expired' }, syncOf()), 'stopped reading on monday');
+    assert.equal(problemLine(e, { ...row, status: 'error' }, syncOf()), 'stopped reading on monday');
+    assert.equal(problemLine(e, { ...row, status: 'action_required' }, syncOf({ consecutive_failures: 3 })), 'stopped reading on monday');
+  }
+  assert.equal(toSource(entry, { ...row, status: 'expired' }, 'UTC').status, 'needsYou');
+});
+
+test('where, shared grant, data, dates, nullable connection and stable order', () => {
+  for (const e of INTEGRATION_CATALOG) {
+    const source = toSource(e, null);
+    assert.equal(source.where, { native_ios: 'onPhone', oauth_api: 'account', data_export: 'file' }[e.collectionMode]);
+    assert.equal(source.sharedGrant, ['google_calendar', 'google_docs', 'gmail', 'youtube'].includes(e.id) ? 'google' : null);
+    assert.equal(source.hasData, false);
+    assert.equal(source.lastReadAt, null);
+    assert.ok(source.reads);
+  }
+  assert.equal(toSource(entry, row).hasData, true);
+  assert.equal(toSource(entry, { ...row, hasData: false }).hasData, false);
+  assert.equal(toSource(entry, { ...row, integration_sync_states: { last_attempt_at: null, last_success_at: '2026-10-21T08:58:00+01:00', last_error: null, consecutive_failures: 0 } }).lastReadAt, '2026-10-21T07:58:00.000Z');
+  assert.equal(toSource({ ...entry, collectionMode: 'other' as typeof entry.collectionMode }, row).where, 'unknown');
+  const health = toSource(INTEGRATION_CATALOG[0]!, row);
+  const calendar = toSource(entry, row);
+  const youtube = { ...toSource(INTEGRATION_CATALOG.find((e) => e.id === 'youtube')!, null), status: 'needsYou' as const };
+  assert.deepEqual(order([youtube, calendar, health]).map((s) => s.id), ['healthkit', 'google_calendar', 'youtube']);
+});
