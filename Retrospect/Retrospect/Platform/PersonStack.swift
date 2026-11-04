@@ -24,6 +24,7 @@ extension Platform {
         let repository: Platform.Repositories.Journal
         /// The journal's live data (PL3.1a).
         let journalData: LiveJournalData
+        let accountData: LiveAccountData
         /// The first run's live seam (FR.b1.data): answers through the outbox.
         let firstRun: LiveFirstRunData
         /// Where the player gets a brief's audio file (PL3.1b).
@@ -52,6 +53,7 @@ extension Platform {
         }
 
         private init(
+            accountData: LiveAccountData,
             outbox: Store.Outbox, personFlags: Store.PersonFlags, briefShapes: Store.BriefShapes, repository: Platform.Repositories.Journal,
             journalData: LiveJournalData, firstRun: LiveFirstRunData, mediaSource: Platform.Media.Source,
             playback: Platform.Media.LivePlayback
@@ -61,6 +63,7 @@ extension Platform {
             self.briefShapes = briefShapes
             self.repository = repository
             self.journalData = journalData
+            self.accountData = accountData
             self.firstRun = firstRun
             self.mediaSource = mediaSource
             self.playback = playback
@@ -111,6 +114,7 @@ extension Platform {
             )
             Task { await outbox.start() }
             let stack = PersonStack(
+                accountData: LiveAccountData(repository: Platform.Repositories.Account(client: client)),
                 outbox: outbox, personFlags: personFlags, briefShapes: briefShapes, repository: repository, journalData: journalData,
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
@@ -126,6 +130,7 @@ extension Platform {
             await briefShapes.close()
             firstRun.stop()
             journalData.stop()
+            await accountData.stop()
             for group in groups.reversed() { await group.close() }
             await repository.close()
             await outbox.stop()
