@@ -367,6 +367,54 @@ struct OutboxOnboardingTests {
         #expect(recorder.events.contains(.outbox(.dead(operation: .onboardingAnswer, code: .invalidRequest))))
     }
 
+    @Test("an answer that gets a 404 (door not deployed) waits and goes out when the door appears")
+    func aNotFoundAnswerWaitsAndLands() async throws {
+        let outbox = outbox()
+        sender.script(key(a1), [.failure(Backend.Failure(.notFound)), .failure(Backend.Failure(.notFound)), .success(Store.OutboxSendResult(serverID: "s1"))])
+        try await enqueue(outbox, a1)
+        try await outbox.enqueueComplete()
+        let payload = try row(key(a1)).payload
+
+        await outbox.drain(reason: .manual)
+        now.advance(seconds: 400)
+        await outbox.drain(reason: .retryTimer)
+
+        #expect(try row(key(a1)).status == .pending)
+        #expect(try row(key(a1)).attempts == 2)
+        #expect(try row(key(a1)).lastErrorCode == "not_found")
+        #expect(try row(complete).status == .pending, "complete keeps waiting behind the answer")
+        #expect(sender.sends.map(\.id) == [key(a1), key(a1)])
+
+        now.advance(seconds: 400)
+        await outbox.drain(reason: .retryTimer)
+
+        #expect(try row(key(a1)).status == .done)
+        #expect(try row(complete).status == .done)
+        #expect(sender.sends.map(\.id) == [key(a1), key(a1), key(a1), complete])
+        #expect(Set(sender.sends.filter { $0.id == key(a1) }.map(\.payload)) == [payload], "same bytes every time")
+    }
+
+    @Test("complete on a 404 is pending, never dead")
+    func aNotFoundCompleteWaits() async throws {
+        let outbox = outbox()
+        sender.script(complete, [.failure(Backend.Failure(.notFound))])
+        try await outbox.enqueueComplete()
+
+        await outbox.drain(reason: .manual)
+
+        #expect(try row(complete).status == .pending)
+        #expect(try row(complete).attempts == 1)
+    }
+
+    @Test("a guess answer on a 404 is dead: the rule is by operation")
+    func aNotFoundGuessIsDead() {
+        let failure = Backend.Failure(.notFound)
+        #expect(Store.Outbox.outcome(of: failure, operation: .guessAnswer) == .dead)
+        #expect(Store.Outbox.outcome(of: failure, operation: .entryCreate) == .dead)
+        #expect(Store.Outbox.outcome(of: failure, operation: .onboardingAnswer) == .retry)
+        #expect(Store.Outbox.outcome(of: failure, operation: .onboardingComplete) == .retry)
+    }
+
     @Test("complete queued before the answers still goes after them: the rule is by state, not by order")
     func completeQueuedFirstStillWaits() async throws {
         let outbox = outbox()
