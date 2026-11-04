@@ -81,6 +81,13 @@ struct AppRouteTableTests {
         }
     }
 
+    @Test("PC.live.player: the episode sheet is built; why-this-is-here is not")
+    func episodeSheetIsBuilt() {
+        #expect(AppRoutes.isBuilt(AppSheet.episode(id: "x")))
+        #expect(AppDestinations.Podcasts.sheetsNotBuilt.isEmpty)
+        #expect(!AppRoutes.isBuilt(AppRoute.whyThisIsHere(episodeID: "x", lineID: "y")))
+    }
+
     @Test("no group builds, or lists, a page another group owns (no duplicates)")
     func noDuplicateRoutes() {
         let context = AppRouteContext()

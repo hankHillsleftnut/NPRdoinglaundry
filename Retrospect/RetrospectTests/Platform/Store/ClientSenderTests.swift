@@ -86,6 +86,36 @@ struct ClientSenderTests {
         #expect(result == Store.OutboxSendResult())
     }
 
+    @Test("episode.feedback maps to POST /v2/episodes/:id/feedback with the row's entity, its stored bytes and its id as the key")
+    func episodeFeedbackGoesToItsDoor() async throws {
+        defer { StubProtocol.clear(session) }
+        let id = UUID(uuidString: "00000000-0000-4000-8000-0000000007f1") ?? UUID()
+        let payload = try Backend.Coding.encoder.encode(Backend.Endpoints.EpisodeFeedback.Body(clientFeedbackID: id, verdict: .more))
+        let at = Date(timeIntervalSince1970: 1_792_569_604)
+        let row = Store.OutboxRow(
+            id: id.uuidString.lowercased(), operation: .episodeFeedback, entityID: "ep 9", payload: payload, attempts: 0,
+            nextAttemptAt: at, status: .inFlight, lastErrorCode: nil, createdAt: at
+        )
+        StubProtocol.register(on: session) { request in
+            try (HTTPURLResponse.stub(request, status: 201), Fixtures.data("03", "feedback.response"))
+        }
+
+        let result = try await sender().send(row)
+
+        let request = try #require(StubProtocol.requests(on: session).first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/v2/episodes/ep%209/feedback" || request.url?.path == "/v2/episodes/ep 9/feedback")
+        #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == row.id)
+        #expect(request.httpBody == payload)
+        #expect(result == Store.OutboxSendResult())
+
+        let mismatched = Store.OutboxRow(
+            id: "00000000-0000-4000-8000-0000000007f2", operation: .episodeFeedback, entityID: "ep 9", payload: payload, attempts: 0,
+            nextAttemptAt: at, status: .inFlight, lastErrorCode: nil, createdAt: at
+        )
+        await #expect(throws: Backend.Failure.self) { try await sender().send(mismatched) }
+    }
+
     @Test("a queued report goes to POST /v2/diagnostics with its id as the key, the stored bytes as the body, and its reference comes back")
     func aReportGoesToItsDoor() async throws {
         defer { StubProtocol.clear(session) }

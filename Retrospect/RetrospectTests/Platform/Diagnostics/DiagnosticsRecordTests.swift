@@ -77,7 +77,8 @@ struct DiagnosticsRecordTests {
     @Test("the first-run and podcasts doors are recorded under their own routes, and first run's screens and controls are listed")
     func theFirstRunDoorsAreRecorded() {
         let doors: [Backend.PathTemplate: Diagnostics.Route] = [
-            .podcasts: .podcasts, .episodeByID: .episodesById, .onboardingAnswers: .onboardingAnswers, .onboardingComplete: .onboardingComplete,
+            .podcasts: .podcasts, .episodeByID: .episodesById, .episodeFeedback: .episodesByIdFeedback,
+            .onboardingAnswers: .onboardingAnswers, .onboardingComplete: .onboardingComplete,
         ]
         for (door, route) in doors {
             #expect(!Backend.unrecordedPaths.contains(door), "\(door.rawValue) must be recorded")
@@ -87,6 +88,14 @@ struct DiagnosticsRecordTests {
         #expect([Diagnostics.Control.firstRunSend, .firstEpisodePlay, .firstEpisodeContinue].map(\.rawValue) == [
             "first_run.send", "first_episode.play", "first_episode.continue",
         ])
+    }
+
+    @Test("live podcasts and connect doors coexist in diagnostics", arguments: [
+        Backend.PathTemplate.podcasts, .episodeByID, .episodeFeedback, .sources, .sourceConnect, .knowsYou,
+    ])
+    func livePodcastsAndConnectDoorsCoexist(_ path: Backend.PathTemplate) {
+        #expect(!Backend.unrecordedPaths.contains(path))
+        #expect(Diagnostics.Route(path).rawValue == path.rawValue)
     }
 
     @Test("the sources doors are recorded under their own routes")

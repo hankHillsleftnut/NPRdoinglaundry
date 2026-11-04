@@ -11,9 +11,9 @@ struct RealEnginePlaybackTests {
         var d = Data()
         func u32(_ v: Int) { var x = UInt32(v).littleEndian; d.append(Data(bytes: &x, count: 4)) }
         func u16(_ v: Int) { var x = UInt16(v).littleEndian; d.append(Data(bytes: &x, count: 2)) }
-        d.append("RIFF".data(using: .ascii)!); u32(36 + n * 2); d.append("WAVEfmt ".data(using: .ascii)!)
+        d.append(Data("RIFF".utf8)); u32(36 + n * 2); d.append(Data("WAVEfmt ".utf8))
         u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16)
-        d.append("data".data(using: .ascii)!); u32(n * 2)
+        d.append(Data("data".utf8)); u32(n * 2)
         d.append(Data(count: n * 2))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("qa-\(UUID().uuidString).wav")
         try d.write(to: url)
@@ -34,24 +34,31 @@ struct RealEnginePlaybackTests {
     @Test("the real engine plays to the end, replay from ended plays again, unload silences")
     func replay() async throws {
         let url = try wav()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let center = NotificationCenter()
         let p = Platform.Media.LivePlayback(
             engine: Platform.Media.AVPlayerEngine(),
-            session: Platform.Media.SystemAudioSession(),
+            session: Platform.Media.SystemAudioSession(center: center),
             resolve: { _, _ in url },
-            log: Platform.Log.Recorder()
+            log: Platform.Log.Recorder(),
+            notifications: center
         )
+        defer { p.unload() }
         let item = Flows.PlaybackItem(id: "x", kind: .brief, title: "t", parts: [], durationSeconds: 3)
         await p.load(item)
+        // Play before the asynchronous AVPlayerItem becomes ready, as the live sheet does.
         p.play()
         let played = await wait(p, .playing)
+        try #require(played, "plays: state \(p.state), position \(p.position)")
         let ended = await wait(p, .ended)
+        try #require(ended, "reaches the end: state \(p.state), position \(p.position)")
         p.play()
         let again = await wait(p, .playing)
+        try #require(again, "replay from the end plays again: state \(p.state), position \(p.position)")
         let ended2 = await wait(p, .ended)
+        #expect(ended2, "and reaches the end again: state \(p.state), position \(p.position)")
         p.unload()
-        #expect(played, "plays")
-        #expect(ended, "reaches the end")
-        #expect(again, "replay from the end plays again")
-        #expect(ended2, "and reaches the end again")
+        #expect(p.state == .idle)
+        #expect(p.item == nil)
     }
 }

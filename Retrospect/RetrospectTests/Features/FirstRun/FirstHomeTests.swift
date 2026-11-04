@@ -140,4 +140,11 @@ struct FirstHomeTests {
         #expect(celebrate)
         #expect(RBriefCard.State.firstEpisodeReady(line: "") == .firstEpisodeReady(line: "", celebrate: false))
     }
+
+    @Test("PC.live.mini: hiding the first-day tab with no sheet of its own up never touches the shared player")
+    func hidingTheTabLeavesTheEpisodePlaying() {
+        #expect(!FirstHomePage.pausesOnClose(ownSheet: false))
+        // its own tease still stops when the page goes
+        #expect(FirstHomePage.pausesOnClose(ownSheet: true))
+    }
 }

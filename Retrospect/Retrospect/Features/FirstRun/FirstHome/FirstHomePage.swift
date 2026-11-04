@@ -75,10 +75,19 @@ struct FirstHomePage: View {
     }
 
     private func closePlayer() {
+        let ownSheet = player != nil || loading != nil
         loading?.cancel()
         loading = nil
         player?.collapse()
         player = nil
-        playback?.pause()
+        if Self.pausesOnClose(ownSheet: ownSheet) {
+            playback?.pause()
+        }
+    }
+
+    /// PC.live.mini: only the first-day sheet's own tease stops when it goes down. Hiding the tab with no sheet of
+    /// its own up (an episode playing under the mini-player) never touches the shared player.
+    static func pausesOnClose(ownSheet: Bool) -> Bool {
+        ownSheet
     }
 }

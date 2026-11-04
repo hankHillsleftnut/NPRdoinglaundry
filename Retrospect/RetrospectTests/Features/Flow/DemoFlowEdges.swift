@@ -158,10 +158,15 @@ enum DemoFlowEdges {
 
     /// Pages a walk over working edges reaches that have no working way out, pinned with the reason. Empty
     /// today; a new dead end fails `noDeadEndsOrStrandedPages` until it is fixed or named here.
-    static let knownDeadEnds: [DemoPage: String] = [:]
+    static let knownDeadEnds: [DemoPage: String] = [
+        .pc3: "PC-3 is not built in release (the live sheet has no line tap); P06, its way back, is planned with DEMO.app.b",
+    ]
 
     /// Pages entered by a push or a sheet that have no working way back, pinned with the reason. Empty today.
-    static let knownNoWayBack: [DemoPage: String] = [:]
+    static let knownNoWayBack: [DemoPage: String] = [
+        // PC.onshell: the episode sheet is reached from the shell now; PC-3 is not built in release (no line tap), P06 is planned
+        .pc3: "PC-3 is not built in release; P06 (its back chevron) is planned with DEMO.app.b",
+    ]
 
     /// The founder's named exceptions to "no inert control" in release (plan-glue §3) are still rows here;
     /// the demo shows them as "not available yet".
@@ -258,7 +263,7 @@ enum DemoFlowEdges {
         DemoEdge("S01d", .shell, "tab · you", .tab, .yo1, .host, .main, join: "D14 DEMO.app.a"),
         DemoEdge("S02", .shell, "re-tap a tab (scroll to top)", .tab, nil, .inPlace, .missing("#213 counts re-taps; no page listens")),
         DemoEdge("S03", .shell, "a tab with no page", .tab, nil, .inPlace, .missing("RTabBar says 'not built yet', the rule says 'not available yet'")),
-        DemoEdge("S04", .miniPlayer, "tap", .tap, .pc2, .route("episode"), .planned("G0b + DEMO.app.b")),
+        DemoEdge("S04", .miniPlayer, "tap", .tap, .pc2, .route("episode"), .main),
         DemoEdge("J01", .jr1, "drawer button · edge swipe", .swipe, .jr3, .stack, .main, join: "D15 DEMO.app.b"),
         DemoEdge("J02", .jr3, "journal edge", .tap, .jr1, .stack, .main),
         DemoEdge("J03", .jr3, "an entry", .tap, .jr4, .route("entry"), .main, join: "D16 DEMO.app.b"),
@@ -278,10 +283,10 @@ enum DemoFlowEdges {
     // MARK: podcasts (flow-coverage.md §3)
 
     static let podcasts: [DemoEdge] = [
-        DemoEdge("P01", .pc1, "hero play", .tap, .pc2, .route("episode"), .planned("V2.playbutton + DEMO.app.b"), join: "D19"),
+        DemoEdge("P01", .pc1, "hero play", .tap, .pc2, .route("episode"), .main, join: "D19"),
         DemoEdge("P02", .pc1, "square tile", .tap, nil, .inPlace, .open("SCREEN-MAP row 73: episode or brief")),
         DemoEdge("P03", .pc2, "tap a transcript line", .tap, .pc3, .stack, .main, join: "inside the player sheet (#236 + #227)"),
-        DemoEdge("P04", .pc2, "collapse", .dismiss, .miniPlayer, .host, .planned("G0b + DEMO.app.b")),
+        DemoEdge("P04", .pc2, "collapse", .dismiss, .miniPlayer, .host, .main),
         DemoEdge("P05", .pc2, "share · correct this part · …", .tap, nil, .inPlace, .notAvailableYet),
         DemoEdge("P06", .pc3, "back chevron", .back, .pc2, .stack, .planned("DEMO.app.b")),
         DemoEdge("P07", .pc3, "chevron-down", .dismiss, .pc1, .stack, .planned("DEMO.app.b")),
@@ -365,7 +370,7 @@ enum DemoFlowEdges {
         DemoEdge("X03", .ex1, "cancel", .dismiss, .shell, .host, .main, join: "DEMO.app.c"),
         DemoEdge("X04", .system, "a notification arrives", .system, .ex3, .system, .planned("W7 (the demo stands in for share and brief only)")),
         DemoEdge("X04a", .ex3, "your brief is ready", .tap, .jr2, .route("brief"), .main, join: "-DemoOutside brief"),
-        DemoEdge("X04b", .ex3, "a new episode", .tap, .pc2, .route("episode"), .planned("W7 + PC-2 as an app sheet"), join: "-DemoOutside episode (not built)"),
+        DemoEdge("X04b", .ex3, "a new episode", .tap, .pc2, .route("episode"), .main, join: "-DemoOutside episode (not built)"),
         DemoEdge("X04c", .ex3, "a question", .tap, .yo4, .route("node"), .planned("W7 + YO-4 as an app sheet"), join: "-DemoOutside question (not built)"),
         DemoEdge("X05", .system, "a widget on the home screen", .system, .ex4, .system, .planned("W7 (widget target)")),
         DemoEdge("X05a", .ex4, "tell me…", .tap, .jr1, .host, .missing("needs a composer-listening hook"), join: "DEMO.app.c dropped -DemoOutside talk"),
