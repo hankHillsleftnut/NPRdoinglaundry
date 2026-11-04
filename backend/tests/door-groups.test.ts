@@ -61,6 +61,8 @@ const PINNED_TEMPLATES = [
   '/v2/sources/:id/connect',
   '/v2/waitlist',
   // BE5.know (after the split): the first You door.
+  '/v2/you/claims/:kind/:id/verdict',
+  '/v2/you/nodes/:kind/:id',
   '/v2/you/portrait',
   '/v2/you/understanding',
   '/v2/you/sources/:kind/:id',
@@ -117,9 +119,9 @@ test('(b) the whole router is the groups plus its own two doors, in order, and t
   assert.equal((last.handle as { stack?: unknown }).stack, undefined, 'the tail is not a router');
 });
 
-test('(c) the union of every group, the router and planned equals the pinned 43 templates, sorted, no duplicates', () => {
+test('(c) the union of every group, the router and planned equals the pinned 46 templates, sorted, no duplicates', () => {
   const union = allRouteTemplates();
-  assert.equal(union.length, 43);
+  assert.equal(union.length, 46);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
   assert.deepEqual([...V2_ROUTE_TEMPLATES], union, 'ids.ts is the union, nothing hand-kept');
   const everyList = [...ROUTER_ROUTES, ...PLANNED_ROUTES, ...groups.flatMap((g) => [...g.routes])];

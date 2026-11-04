@@ -320,9 +320,7 @@ const NOT_YET_BUILT = [
   '/v2/goals/ended',
   '/v2/goals/questions/:id',
   // 05-you.md
-  '/v2/you/claims/:kind/:id/verdict',
   '/v2/you/map',
-  '/v2/you/nodes/:kind/:id',
   '/v2/you/questions',
   '/v2/you/questions/:id',
   '/v2/you/search',

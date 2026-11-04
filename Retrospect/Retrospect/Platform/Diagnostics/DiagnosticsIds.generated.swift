@@ -108,6 +108,8 @@ extension Platform.Diagnostics {
         case sourcesByIdConnect = "/v2/sources/:id/connect"
         case waitlist = "/v2/waitlist"
         case youPortrait = "/v2/you/portrait"
+        case youClaimsByKindByIdVerdict = "/v2/you/claims/:kind/:id/verdict"
+        case youNodesByKindById = "/v2/you/nodes/:kind/:id"
         case youUnderstanding = "/v2/you/understanding"
         case youSourcesByKindById = "/v2/you/sources/:kind/:id"
         // Contract 03's doors (FR.doors).

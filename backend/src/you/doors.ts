@@ -1,12 +1,14 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
-import { DoorError } from '../doors/errors.js';
+import { DoorError, sendError } from '../doors/errors.js';
+import { confirmClaim, type CorrectionDoorDeps } from '../corrections/doors.js';
 import { BrainSourceResponse, mapSource } from './source-map.js';
 import type { YouStore } from './store.js';
-import { portraitCache as cache } from './portrait-cache.js';
+import { BrainClaim, mapNode, VerdictBody, type Node, type VerdictResponse } from './node-map.js';
+import { forgetPortrait, portraitCache as cache } from './portrait-cache.js';
 import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
-import { understandingCache } from './understanding-cache.js';
+import { forgetUnderstanding, understandingCache } from './understanding-cache.js';
 import { BrainUnderstanding, mapUnderstanding, type Understanding } from './understanding-map.js';
 
 /**
@@ -14,6 +16,8 @@ import { BrainUnderstanding, mapUnderstanding, type Understanding } from './unde
  *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
  *   GET /v2/you/understanding   { understanding }   by area (§7; BE5.understand)
  *   GET /v2/you/sources/:kind/:id   { source }   one owned source (§6; BE5.source)
+ *   GET /v2/you/nodes/:kind/:id   { node }   one belief and the evidence under it (§3; BE5.node)
+ *   POST /v2/you/claims/:kind/:id/verdict   { confirmed, rejected }   "still true" or "not right" (§3; BE5.node)
  * BE5.ask (§6 search) adds its route here.
  *
  * The portrait is a read over the brain's `GET /portrait/:userId` (no model
@@ -25,10 +29,15 @@ import { BrainUnderstanding, mapUnderstanding, type Understanding } from './unde
  * line carries the door kit's counts only.
  */
 // No cache override: `forgetPortrait` (the corrections doors) drops from the process's one cache, so a second cache would keep a corrected portrait.
-export interface YouDoorDeps { store?: YouStore }
+export interface YouDoorDeps { store?: YouStore; corrections?: CorrectionDoorDeps }
 
 const Empty = z.object({}).strict();
 const AGENT = { timeoutMs: 10_000, retry: 'read' } as const;
+
+const CLAIM_KINDS = z.enum(['fact', 'answer']);
+const Path = { kind: CLAIM_KINDS, id: z.string().uuid() };
+/** The path fields merged with the body (the kit puts path params over body fields); strict, so a body `userId` is refused. */
+const VerdictRequest = z.discriminatedUnion('verdict', [VerdictBody.options[0].extend(Path), VerdictBody.options[1].extend(Path)]);
 
 const NO_COUNTS: PortraitCounts = { sections: 0, lines: 0, evidence: 0, empty: 0, dropped: 0, unknownSlots: 0, unknownVia: 0, unknownSourceKinds: 0, noRef: 0 };
 
@@ -77,6 +86,52 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
     map: (r) => r,
     logCounts: (r) => ({ sizeBytes: Buffer.byteLength(r.source.body), ...(r.source.via === 'unknown' ? { dropped: 1 } : {}) }),
   }));
+  router.get('/you/nodes/:kind/:id', door({
+    name: 'you.node',
+    bucket: 'read',
+    request: z.object({ kind: CLAIM_KINDS, id: z.string().uuid() }).strict(),
+    // No `owns`: the brain answers 404 for another person's id and for a missing one, the same `not_found`.
+    call: async (ctx, req): Promise<{ node: Node; dropped: number }> => {
+      const answer = await ctx.agent.get<unknown>(`/claims/${ctx.userId}/${req.kind}/${req.id}`, AGENT);
+      const brain = BrainClaim.safeParse(answer);
+      // No upstream content or validation details in the error the kit reports.
+      if (!brain.success) throw new Error('you.node: the brain answered an unexpected shape');
+      const { node, counts } = mapNode(brain.data);
+      return { node, dropped: counts.dropped };
+    },
+    map: (r) => ({ node: r.node }),
+    logCounts: (r) => (r.dropped > 0 ? { dropped: r.dropped } : {}),
+  }));
+
+  router.post('/you/claims/:kind/:id/verdict', (req, res, next) => {
+    // Required as on every write door; not stored, because a verdict is the same whenever it is repeated.
+    if (!z.string().uuid().safeParse(req.header('Idempotency-Key')).success) {
+      sendError(res, new DoorError('invalid_request'));
+      return;
+    }
+    next();
+  }, door({
+    name: 'you.verdict',
+    bucket: 'write',
+    request: VerdictRequest,
+    call: async (ctx, req): Promise<VerdictResponse> => {
+      if (req.verdict === 'notRight') {
+        // The corrections door's own path (ownership, already-rejected short-circuit, the brain's /corrections/confirm), not a second copy of it.
+        if (!deps.corrections) throw new Error('you.verdict: corrections are not configured');
+        await confirmClaim(ctx, deps.corrections, { kind: req.kind, id: req.id, mode: 'wrong', note: req.note });
+        forgetPortrait(ctx.userId);
+        forgetUnderstanding(ctx.userId);
+        return { confirmed: false, rejected: true };
+      }
+      const answer = await ctx.agent.post<{ confirmed?: unknown }>(`/claims/${ctx.userId}/${req.kind}/${req.id}/verdict`, { verdict: 'confirmed' }, { timeoutMs: 15_000, retry: 'none' });
+      if (answer?.confirmed !== true) throw new Error('you.verdict: the brain did not confirm');
+      forgetPortrait(ctx.userId);
+      forgetUnderstanding(ctx.userId);
+      return { confirmed: true, rejected: false };
+    },
+    map: (r) => r,
+  }));
+
   router.get('/you/portrait', door({
     name: 'you.portrait',
     bucket: 'read',
