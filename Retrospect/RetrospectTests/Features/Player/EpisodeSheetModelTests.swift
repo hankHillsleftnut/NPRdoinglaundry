@@ -37,12 +37,16 @@ private final class RecordingPlayback: Flows.Playback {
     var rate: Double = 1
     @ObservationIgnored private(set) var plays = 0
     @ObservationIgnored private(set) var pauses = 0
+    @ObservationIgnored private(set) var loads = 0
     /// What `load` ends in for an item with no parts (the resolve path's answer).
     var failLoadWithoutParts = false
+    var loadFailureState: Flows.PlaybackState = .offline
 
     func load(_ item: Flows.PlaybackItem) async {
+        loads += 1
         self.item = item
-        state = failLoadWithoutParts && item.parts.isEmpty ? .offline : .paused
+        position = 0
+        state = failLoadWithoutParts && item.parts.isEmpty ? loadFailureState : .paused
     }
 
     func play() { plays += 1; state = .playing }
@@ -179,7 +183,68 @@ struct EpisodeSheetModelTests {
         #expect(try #require(again.sheet).transcript.lines.count == max(episode.lines.count, 1))
     }
 
-    @Test("another episode, or one that failed to open, still asks and loads")
+    @Test("the live episode with empty chapters reopens without a request, reload or restart, online or offline", arguments: [false, true])
+    func attachesWithoutChapters(offline: Bool) async throws {
+        let envelope = try #require(JSONSerialization.jsonObject(with: Fixtures.data("03", "episode.v2")) as? [String: Any])
+        let data = try #require(envelope["data"] as? [String: Any])
+        var raw = try #require(data["episode"] as? [String: Any])
+        raw["chapters"] = []
+        let payload = try JSONSerialization.data(withJSONObject: raw)
+        let episode = try Backend.Coding.decoder.decode(Backend.Podcasts.Episode.self, from: payload)
+        #expect(episode.playbackItem.parts.isEmpty)
+
+        let playback = RecordingPlayback()
+        let first = EpisodeSheetModel(
+            episodeID: episode.id, title: nil, podcasts: ScriptedPodcasts(.success(episode)), playback: playback, onCollapse: {}
+        )
+        await first.load()
+        first.collapse()
+        playback.position = 30
+
+        // Offline, resolving the expired audio link again would stop the current audio.
+        playback.failLoadWithoutParts = offline
+        let answer: Result<Podcasts.Episode, Flows.Failure> = offline ? .failure(Flows.Failure(.network)) : .success(episode)
+        let podcasts = ScriptedPodcasts(answer)
+        let again = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: podcasts, playback: playback, onCollapse: {})
+        #expect(again.alreadyLoaded)
+        await again.load()
+        #expect(podcasts.asked.isEmpty)
+        #expect(playback.loads == 1)
+        #expect(playback.plays == 1)
+        #expect(playback.pauses == 0)
+        #expect(playback.position == 30)
+        #expect(playback.state == .playing)
+        #expect(playback.item?.id == episode.id)
+        #expect(try #require(again.sheet).transcript == episode.transcript)
+    }
+
+    @Test("reopening a failed open requests the episode again and plays it", arguments: [Flows.PlaybackState.offline, .failed(Flows.Failure(.network))])
+    func retriesFailedOpen(failureState: Flows.PlaybackState) async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        playback.failLoadWithoutParts = true
+        playback.loadFailureState = failureState
+        let refused = ScriptedPodcasts(.failure(Flows.Failure(.network)))
+        let first = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: refused, playback: playback, onCollapse: {})
+        await first.load()
+        first.collapse()
+        #expect(refused.asked == [episode.id])
+        #expect(playback.item?.id == episode.id)
+        #expect(playback.state == failureState)
+        #expect(playback.plays == 0)
+
+        let recovered = ScriptedPodcasts(.success(episode))
+        let again = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: recovered, playback: playback, onCollapse: {})
+        #expect(!again.alreadyLoaded)
+        await again.load()
+        #expect(recovered.asked == [episode.id])
+        #expect(playback.loads == 2)
+        #expect(playback.plays == 1)
+        #expect(playback.state == .playing)
+        #expect(try #require(again.sheet).transcript == episode.transcript)
+    }
+
+    @Test("another episode still asks and loads")
     func otherEpisodeLoads() async throws {
         let episode = try EpisodePlayableTests.episode("episode.v2")
         let playback = RecordingPlayback()
