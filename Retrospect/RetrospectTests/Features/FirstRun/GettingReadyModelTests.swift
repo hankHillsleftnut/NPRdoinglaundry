@@ -326,6 +326,26 @@ struct GettingReadyModelTests {
         #expect(listening.listens == 2)
     }
 
+    @Test("covered by the tease the page stays mounted but stops listening and keeps its words; uncovered it listens again")
+    func coveredPageStopsListening() async {
+        let listening = HeldListening()
+        let model = make(episode: waiting, listening: listening)
+        let page = Task { await model.run() }
+        await settle { listening.listens == 1 }
+        await model.heard(.partial(["pottery"]))
+        model.setListeningPaused(true)
+        #expect(listening.stops >= 1, "the mic is off while the tease plays")
+        #expect(model.spokenWords == "pottery", "the words are kept")
+        // the composer's corner cannot bring the ear back under the player
+        model.setComposerMode(.muted)
+        model.setComposerMode(.listening)
+        #expect(listening.listens == 1)
+        model.setListeningPaused(false)
+        #expect(listening.listens == 2)
+        model.pageLeft()
+        page.cancel()
+    }
+
     // MARK: The line and the watch
 
     @Test("the line follows the wait against ~2 min: 55% at 66 s, never full while making")
@@ -455,5 +475,133 @@ struct GettingReadyModelTests {
         listening.stop()
         let after = await iterator.next()
         #expect(after == nil)
+    }
+
+    // MARK: Slow, quiet and the way out (FR.b4.ready)
+
+    private func makeLeaving(
+        episode: any Flows.FirstEpisode,
+        firstRun: RecordingFirstRun? = nil,
+        listening: HeldListening? = nil,
+        leaves: LeaveCount
+    ) -> GettingReadyModel {
+        let now = start.addingTimeInterval(GettingReadyModel.slowAfter)
+        let model = GettingReadyModel(
+            firstRun: firstRun ?? RecordingFirstRun(), episode: episode, listening: listening, clock: clock, now: { now }
+        )
+        let calls = calls
+        model.onReady = { calls.ready += 1 }
+        model.onLeave = { leaves.count += 1 }
+        return model
+    }
+
+    @MainActor
+    private final class LeaveCount {
+        var count = 0
+    }
+
+    @Test("15 minutes of waiting turns the page slow; the pill leaves once")
+    func slowThenLeave() {
+        let leaves = LeaveCount()
+        let model = makeLeaving(episode: waiting, listening: HeldListening(), leaves: leaves)
+        #expect(model.phase == .slow)
+        #expect(model.canLeave)
+        model.leaveTapped()
+        model.leaveTapped()
+        #expect(leaves.count == 1)
+        #expect(calls.ready == 0)
+    }
+
+    @Test("the wait is not slow before 15 minutes, and there is no pill then")
+    func notSlowYet() {
+        let model = make(episode: waiting, secondsIn: GettingReadyModel.slowAfter - 1)
+        #expect(model.phase == .making)
+        #expect(!model.canLeave)
+        var leaves = 0
+        model.onLeave = { leaves += 1 }
+        model.leaveTapped()
+        #expect(leaves == 0)
+    }
+
+    @Test("a seam answering quiet gives the quiet look with the server's line, stops asking, and never calls ready")
+    func quietLook() async {
+        let episode = waiting
+        let early = make(episode: episode)
+        let page = Task { await early.run() }
+        episode.state = .quiet(line: "a quiet week.")
+        await tick(10) { early.phase != .making }
+        #expect(early.phase == .quiet(line: "a quiet week."))
+        #expect(early.cardLine == "a quiet week.")
+        #expect(early.episodeProgress == 0)
+        let asked = episode.refreshes
+        clock.advance(by: .seconds(60))
+        await settle { false }
+        #expect(episode.refreshes == asked)
+        #expect(calls.ready == 0)
+        page.cancel()
+        var leaves = 0
+        early.onLeave = { leaves += 1 }
+        early.leaveTapped()
+        #expect(leaves == 1)
+    }
+
+    @Test("without an ear the page is typed: muted on arrival, listening is a no-op, and answers still go in, also slow and quiet")
+    func typedPage() async {
+        let firstRun = RecordingFirstRun()
+        let leaves = LeaveCount()
+        let model = makeLeaving(episode: waiting, firstRun: firstRun, listening: nil, leaves: leaves)
+        #expect(model.composerMode == .muted)
+        #expect(!model.hasEar)
+        let page = Task { await model.run() }
+        model.setComposerMode(.listening)
+        model.setComposerMode(.muted)
+        await model.sendTyped("the investor call")
+        #expect(model.phase == .slow)
+        #expect(firstRun.sent.map(\.key) == [.thisWeek])
+        #expect(firstRun.sent.map(\.given) == [.typed])
+        page.cancel()
+    }
+
+    @Test("a quiet page still keeps typed answers")
+    func quietKeepsAnswers() async {
+        let firstRun = RecordingFirstRun()
+        let model = GettingReadyModel(
+            firstRun: firstRun, episode: HeldEpisode(.quiet(line: "a quiet week.")), listening: nil, clock: clock, now: { start }
+        )
+        #expect(model.phase == .quiet(line: "a quiet week."))
+        await model.sendTyped("a slow week")
+        #expect(firstRun.sent.count == 1)
+        #expect(firstRun.sent.first?.given == .typed)
+    }
+
+    @Test("ready after slow hands off once: onReady once, onLeave never")
+    func readyAfterSlow() async {
+        let episode = waiting
+        let leaves = LeaveCount()
+        let model = makeLeaving(episode: episode, listening: HeldListening(), leaves: leaves)
+        #expect(model.phase == .slow)
+        let page = Task { await model.run() }
+        episode.state = SampleFirstEpisode.readyState
+        await tick(10) { model.phase == .ready }
+        #expect(model.phase == .ready)
+        #expect(calls.ready == 1)
+        model.leaveTapped()
+        #expect(leaves.count == 0)
+        #expect(!model.canLeave)
+        page.cancel()
+    }
+
+    @Test("leaving first keeps ready from firing afterwards")
+    func leaveThenReady() async {
+        let episode = waiting
+        let leaves = LeaveCount()
+        let model = makeLeaving(episode: episode, listening: HeldListening(), leaves: leaves)
+        model.leaveTapped()
+        let page = Task { await model.run() }
+        episode.state = SampleFirstEpisode.readyState
+        await tick(10) { episode.refreshes >= 1 }
+        #expect(leaves.count == 1)
+        #expect(calls.ready == 0)
+        page.cancel()
     }
 }

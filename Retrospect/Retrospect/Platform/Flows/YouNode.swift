@@ -9,7 +9,7 @@ extension Flows {
     /// One thing a belief rests on (c:evidence-row/rest): where it came from, when, and the words.
     struct Evidence: Identifiable, Hashable, Sendable {
         enum Kind: Hashable, Sendable {
-            case yourWords, calendar
+            case yourWords, calendar, record
 
             /// The kind well's glyph. Paper 1GCZ-0 draws your words as the journal's page glyph (the tab bar's
             /// `text.page`); its calendar has no grid, which SF Symbols doesn't offer, so YO-4 draws it with the
@@ -18,6 +18,7 @@ extension Flows {
                 switch self {
                 case .yourWords: "text.page"
                 case .calendar: "calendar"
+                case .record: "doc.text"
                 }
             }
         }
@@ -32,6 +33,9 @@ extension Flows {
     /// A node of the map in its sheet.
     struct Node: Identifiable, Hashable, Sendable {
         let id: String
+        let ref: NodeRef
+        let confirmed: Bool
+        let canConfirm: Bool
         /// "person"
         let kind: String
         /// "priya"

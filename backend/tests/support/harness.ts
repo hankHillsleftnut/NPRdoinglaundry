@@ -79,11 +79,17 @@ export async function startHarness(opts: {
   brain?: AppDeps['brain'];
   keepAppleToken?: AppDeps['keepAppleToken'];
   account?: AppDeps['account'];
+  accountSummary?: AppDeps['accountSummary'];
   podcasts?: AppDeps['podcasts'];
+  episodeFeedback?: AppDeps['episodeFeedback'];
   onboarding?: AppDeps['onboarding'];
   corrections?: AppDeps['corrections'];
   you?: AppDeps['you'];
+  conversation?: AppDeps['conversation'];
   sources?: AppDeps['sources'];
+  shares?: AppDeps['shares'];
+  devices?: AppDeps['devices'];
+  imports?: AppDeps['imports'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
   userLookup?: AppDeps['users'];
   /** The agent client's timer (BE1.7): a test can make every agent timeout fire at once instead of waiting the door's real seconds. */
@@ -131,17 +137,23 @@ export async function startHarness(opts: {
     ...(opts.signAudio ? { signAudio: opts.signAudio } : {}),
     guesses: opts.guesses ?? notConfigured<NonNullable<AppDeps['guesses']>>('guesses'),
     entries: opts.entries ?? notConfigured('entries'),
+    shares: opts.shares ?? notConfigured<NonNullable<AppDeps['shares']>>('shares'),
     ...(opts.startIngest ? { startIngest: opts.startIngest } : {}),
     ...(opts.versions ? { versions: opts.versions } : {}),
     ...(opts.build ? { build: opts.build } : {}),
     ...(opts.brain ? { brain: opts.brain } : {}),
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
+    accountSummary: opts.accountSummary ?? notConfigured<NonNullable<AppDeps['accountSummary']>>('accountSummary'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
+    ...(opts.episodeFeedback ? { episodeFeedback: opts.episodeFeedback } : {}),
     onboarding: opts.onboarding ?? notConfigured<NonNullable<AppDeps['onboarding']>>('onboarding'),
+    imports: opts.imports ?? notConfigured<NonNullable<AppDeps['imports']>>('imports'),
     sources: opts.sources ?? notConfigured<NonNullable<AppDeps['sources']>>('sources'),
+    devices: opts.devices ?? notConfigured<NonNullable<AppDeps['devices']>>('devices'),
     corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
     you: opts.you ?? notConfigured<NonNullable<AppDeps['you']>>('you'),
+    conversation: opts.conversation ?? notConfigured<NonNullable<AppDeps['conversation']>>('conversation'),
   });
   const appServer = createServer(app);
   const url = await listen(appServer);

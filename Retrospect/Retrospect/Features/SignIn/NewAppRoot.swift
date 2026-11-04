@@ -185,6 +185,8 @@ struct NewAppRoot: View {
     @State private var firstRun: Store.PersonFlags.FirstRun?
     /// The flags task for the open store has finished (whatever it found): a member no longer waits on them.
     @State private var flagsRead = false
+    /// Only the hand-off in this launch pops the first episode; never persisted.
+    @State private var celebrate = false
 
     var body: some View {
         let screen = Self.screen(on: platform, gateHeld: gateHeld, youreInSeen: youreInSeen, firstRun: firstRun, flagsRead: flagsRead)
@@ -207,7 +209,7 @@ struct NewAppRoot: View {
                 LiveFirstRunHost { finishFirstRun() }
                     .accessibilityIdentifier("newapp.firstrun")
             case .journal:
-                LiveJournalRoot()
+                LiveJournalRoot(celebrate: celebrate)
                     .accessibilityIdentifier("newapp.signedin")
             case .locked:
                 Text("retrospect can't read your sign-in yet. unlock your phone and open it again.")
@@ -235,6 +237,7 @@ struct NewAppRoot: View {
             // flags are read and set together (never a moment with one known and the other not). A read for a store
             // that has since changed hands is dropped (this task was cancelled), so an older read never overwrites a newer one.
             (youreInSeen, firstRun, flagsRead) = (nil, nil, false)
+            celebrate = false
             var (seen, flags) = await readFlags()
             if identity != nil, seen == nil || flags == nil {
                 // one automatic re-read before a nil is routed on (cancelled with the task)
@@ -279,6 +282,13 @@ struct NewAppRoot: View {
         /// The store changed hands while the write ran (sign-out, another sign-in): the write went to the old
         /// person's store, or nowhere, and the root must not route the new person on it. Their own task reads their flags.
         case stale
+    }
+
+    static func celebrates(after written: Written) -> Bool {
+        if case .landed = written {
+            return true
+        }
+        return false
     }
 
     /// "begin" on `flags` (the store open when it was pressed): seen, and the first run started, in one store. Whether
@@ -336,6 +346,9 @@ struct NewAppRoot: View {
             let written = await Self.finishFirstRun(
                 on: flags, started: started, isCurrent: { platform.personFlags === flags }, retry: { platform.reopenStore() }
             )
+            if written != .stale {
+                celebrate = Self.celebrates(after: written)
+            }
             if case let .landed(read) = written {
                 firstRun = read
             }

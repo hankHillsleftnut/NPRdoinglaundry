@@ -174,4 +174,57 @@ struct MediaSourceTests {
 
         await #expect(throws: Platform.Media.Source.Failure.unavailable) { try await source.playableFile(for: silent, rate: 1) }
     }
+
+    // MARK: Episodes by id (FR.b5.tease)
+
+    private func audio(expiresIn seconds: TimeInterval, url: String = "https://example.test/e.mp3") throws -> Backend.Podcasts.Audio {
+        let expires = Backend.Coding.timestamp(now.addingTimeInterval(seconds))
+        let json = #"{"url":"\#(url)","expiresAt":"\#(expires)","durationSeconds":98.0}"#
+        return try Backend.Coding.decoder.decode(Backend.Podcasts.Audio.self, from: Data(json.utf8))
+    }
+
+    @Test("playableFile(id:) fetches again when the link would run out before the episode ends at the rate, and keeps the file under the id")
+    func anEpisodeLinkIsRefetched() async throws {
+        let calls = Calls()
+        let source = source(calls)
+        let fresh = try audio(expiresIn: 3600, url: "https://example.test/fresh.mp3")
+        let refetches = Platform.Box(0)
+        // 98 s at 0.5x is 196 s plus the 5 minute margin: a link good for 300 s is too short
+        let file = try await source.playableFile(id: "e1", audio: audio(expiresIn: 300), durationSeconds: 98, rate: 0.5) {
+            refetches.value += 1
+            return fresh
+        }
+        #expect(refetches.value == 1)
+        #expect(calls.downloads.map(\.absoluteString) == ["https://example.test/fresh.mp3"])
+        #expect(file.lastPathComponent == "e1.mp3")
+        // a link good for the whole episode and the margin is used as it is; the kept file needs no download
+        let again = try await source.playableFile(id: "e1", audio: audio(expiresIn: 3600), durationSeconds: 98, rate: 1) { nil }
+        #expect(again == file)
+        #expect(calls.downloads.count == 1)
+    }
+
+    @Test("keptFile finds a whole kept download by id without any link, and nothing else")
+    func keptFileNeedsNoLink() async throws {
+        let calls = Calls()
+        let source = source(calls)
+        #expect(await source.keptFile(id: "e1") == nil)
+        let file = try await source.playableFile(id: "e1", audio: audio(expiresIn: 3600), durationSeconds: 98, rate: 1) { nil }
+        #expect(await source.keptFile(id: "e1") == file)
+        #expect(await source.keptFile(id: "e2") == nil)
+        await source.erase()
+        #expect(await source.keptFile(id: "e1") == nil)
+    }
+
+    @Test("an empty episode download is not kept")
+    func anEmptyEpisodeDownloadIsNotKept() async throws {
+        let calls = Calls()
+        let empty = source(calls, body: "")
+        await #expect(throws: Platform.Media.Source.Failure.self) {
+            try await empty.playableFile(id: "e1", audio: audio(expiresIn: 3600), durationSeconds: 98, rate: 1) { nil }
+        }
+        let working = source(calls)
+        let file = try await working.playableFile(id: "e1", audio: audio(expiresIn: 3600), durationSeconds: 98, rate: 1) { nil }
+        #expect(calls.downloads.count == 2, "the next play tried again")
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
 }

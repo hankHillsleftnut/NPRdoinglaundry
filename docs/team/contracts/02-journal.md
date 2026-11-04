@@ -12,7 +12,7 @@ type SourceRef = {
   label?: string;                                                     // a short plain line, when the door can give one cheaply
 };
 
-// (A Turn type for Retro's replies arrives with the v2 conversation.)
+// A Turn type is not needed yet: a conversation reply is `{ text, intent, used: SourceRef[] }` (§2); its `used` kinds map the same way.
 ```
 
 ## 2. The journal thread: sending into your bank
@@ -29,7 +29,26 @@ type SourceRef = {
 
 **The acknowledgement** is not from the server. The app shows one short line from a fixed set after each send (copy to be written with the founder, lowercase, in Retro's voice, never pretending to have understood: for example "got it." / "saved." / "it's in."), picked so the same line doesn't repeat twice in a row. Offline, the line waits until the entry is actually sent; until then your bubble shows "waiting to send".
 
-*Deferred to v2:* `POST /v2/conversation` (buffered reply) and `POST /v2/conversation/stream` (streamed reply), as designed in the plan's deferred bytes.
+**Writing to Retro: `POST /v2/conversation`** (BE.conversation) — what you write reaches Retro once, and you get its reply. **Founder, 2 Nov:** "Yes, all at once." The reply arrives whole and blurs in; no streaming for now.
+
+`Idempotency-Key: <clientTurnId>` is required and equal to the body's `clientTurnId` (compared lowercased; else `invalid_request`). The body is strict (no `userId`; the person is the token's):
+```json
+{ "text": "dentist went fine, but why am i still dreading things like this?", "clientTurnId": "<uuid>", "createdAt": "2026-10-21T15:40:02.118Z" }
+```
+`text` is 1–4,000 UTF-16 code units after trimming; `createdAt` is ISO 8601 UTC with a `Z` and is not part of the idempotency fingerprint. Bucket `expensive`.
+
+→ `200 { "reply": { "text": string, "intent": "fyi" | "question" | "correction" | "chat", "used": SourceRef[] } }`. `text: ""` is a valid **silent** reply (Retro may say nothing). `used` is what the reply rests on, through §1's SourceRef rules (`item`→`entry`, `said_today`→`turn`; a kind the contract has no name for is dropped, never passed raw). The sentences Retro's own check removed (`cut`) never leave the server. Fixtures: `conversation.request.json`, `conversation.response.json`, `conversation.response.silent.json`.
+
+**Exactly once per (person, `clientTurnId`).** The brain is not idempotent, so the server is, for 48 hours (it keeps a hash of the text and the reply, never the text):
+- a new key calls the brain once and stores the reply; repeating the key returns that same reply with `200` and no second call;
+- the same key with different (trimmed) `text` → `409 idempotency_mismatch`, no call;
+- the same key while the first send is still in flight (under 75 s) → `504 upstream_timeout` with `retryAfterSeconds`; keep the message queued and retry after it;
+- the same key after a timeout or lost answer: the server first looks in the shared database for the words having landed. If they did, it answers the reply that followed them (or the silent reply) without calling the brain again; if not, it calls the brain once more;
+- a send the brain refused before saving anything (spend cap, a bad request, no connection and nothing saved) is forgotten, so the retry is a fresh send; the spend cap answers `429 spend_limited`.
+
+Errors: `invalid_request`, `idempotency_mismatch`, `spend_limited`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal` (plus the usual `unauthenticated`, `invite_required`, `suspended`).
+
+*Deferred to v2:* `POST /v2/conversation/stream` (streamed reply). Streaming tokens would show sentences the guard later removes, so it waits for a brain change that streams only the sentences that passed.
 
 ## 3. Today's brief
 
@@ -76,7 +95,7 @@ type Guess = {
 ```ts
 type Entry = {
   id: string;                             // raw_content.id
-  kind: "typed" | "voice" | "conversation" | "imported";   // from content_type (text_entry, journal_entry, manual_journal, note → typed; voice_recording, voice_journal → voice; conversation → conversation; everything else the person sent → imported; exhaustive, default imported)
+  kind: "typed" | "voice" | "conversation" | "imported" | "shared";   // from content_type (text_entry, journal_entry, manual_journal, note → typed; voice_recording, voice_journal → voice; conversation → conversation; shared_link → shared; everything else the person sent → imported; exhaustive, default imported)
   text: string;
   createdAt: string;
   day: string;                            // YYYY-MM-DD local
@@ -88,7 +107,7 @@ Only the person's own words are listed (the "sent by the person" set in the agen
 `GET /v2/entries?cursor=&limit=50&q=` → `{ "entries": Entry[], "nextCursor": … }`, newest first. `cursor` is opaque (the app never reads inside it); a full page carries the cursor of its last entry and a short page has `nextCursor: null`, so the page after the last full one may be empty, which is also the end. `limit` 1–100 (default 50); a cursor that doesn't decode, or a `limit`/`q` out of shape, is `invalid_request` and the app starts from the first page. `q` (1–100 characters) searches the person's own entries only, case-insensitively, with `%`, `_` and `\` taken literally (matched words come back as ranges for highlighting: `matches: [{ start, length }]`, every occurrence, counted in **UTF-16 code units** of `text`, the unit Swift's `NSRange` and JavaScript strings share; fixture `entries.search.astral.json` has a surrogate pair before the match).
 `GET /v2/entries/:id` → `{ "entry": Entry }`; another person's entry, a record of your own, or an id that isn't there is `not_found` (never 403).
 `PATCH /v2/entries/:id` `{ "text": "…" }` → `{ "entry": Entry }` (editing re-sends it for reading: "retro is reading it again"). **BE1.5b, after Beta 1.**
-`DELETE /v2/entries/:id` → `{ "deleted": true }`; deleting removes everything taken from it (the founder's rule K7). **BE1.5b, after Beta 1:** no delete door ships until the brain's forget route exists, so a delete is never a half-delete; until then the app's delete and edit report `.failed(.unknown)` behind a flag and the drawer hides the controls.
+`DELETE /v2/entries/:id` → `{ "deleted": true }`; deleting removes everything taken from it (the founder's rule K7): the door checks the entry is the caller's own (another person's entry, a record of yours, or an id that isn't there is `not_found`, never 403), remembers the send as deleted, then the brain forgets the entry and what it learned from it in one transaction. If the brain can't finish, the entry is still there and the same call again finishes it (`upstream_unavailable`, `upstream_timeout`); a 30 s `upstream_timeout` does not say the brain stopped (it may finish), so the app repeats the delete. A brain that can't be reached at all is `upstream_unavailable`, never `not_found`. A late replay of a deleted entry's original send (`POST /v2/entries`, same `clientEntryId`) is `not_found`, so the outbox drops it and the entry never comes back. No `Idempotency-Key`; a repeat delete is the same delete: the door remembers the id it deleted (even for an entry with no `clientEntryId`), so the repeat after a success the phone never heard answers `200 { deleted: true }` too, for 90 days. After that, or for an id that was never the person's, `not_found`; the app treats `not_found` on a delete as gone. The old `DELETE /content/:id` writes the same tombstone. Errors: `not_found`, `upstream_unavailable`, `upstream_timeout`.
 
 ## 6. What Retro took, and "not right"
 
