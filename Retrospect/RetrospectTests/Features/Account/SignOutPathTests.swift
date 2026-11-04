@@ -8,9 +8,8 @@ import Testing
 struct SignOutPathTests {
     typealias Scan = ReleaseRouteTableTests
 
-    /// The one file that mounts the account page. TODO(FR.b7b): LiveShellRoot owns the cover once the shell
-    /// is merged; change this to `Features/Shell/LiveShellRoot.swift` in that bite.
-    static let accountPageMount = "Features/Journal/LiveJournalRoot.swift"
+    /// The settings stack owns the one live account destination.
+    static let accountPageMount = "Features/Settings/Live/LiveSettingsRoot.swift"
 
     private static func code() -> [(path: String, text: String)] {
         Scan.swiftFiles(in: Scan.appRoot).map { ($0.path, Scan.stripped($0.text)) }

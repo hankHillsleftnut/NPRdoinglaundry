@@ -40,7 +40,7 @@ struct LiveJournalRoot: View {
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {
-            LiveAccountPage { account.isShown = false }
+            LiveSettingsRoot { account.isShown = false }
         }
         .task(id: platform.personFlags.map { ObjectIdentifier($0) }) {
             doneDay = nil
