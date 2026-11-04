@@ -64,7 +64,7 @@ struct PersonStackTests {
         try #require(condition(), "did not settle")
     }
 
-    @Test("(a) open builds all seven per-person objects on the person's store, opens the first run and starts the outbox")
+    @Test("(a) open builds all eight per-person objects on the person's store, opens the first run and starts the outbox")
     func openBuildsTheStack() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let (stack, _) = Self.open(on: database)
@@ -104,6 +104,9 @@ struct PersonStackTests {
 
         #expect(closed.value == false, "close waits for the send in flight")
         #expect(await stack.personFlags.youreInSeen() == nil, "the flags closed before the outbox")
+        await stack.briefShapes.note(.look, briefID: "late")
+        #expect(await stack.briefShapes.record(for: "late") == nil, "the shapes closed before the outbox")
+        #expect(try await database.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM brief_shapes") } == 0)
         #expect(await stack.firstRun.answer(.careMost, text: "my sister.", given: .typed) == .failedKept(.signedOut), "the first run stopped before the outbox")
         #expect(stack.journalData.stopped, "the journal's data stopped before the outbox")
         #expect(await stack.repository.closed, "the repository closed before the outbox")
@@ -139,6 +142,20 @@ struct PersonStackTests {
         #expect(try await database.writer.read { try Store.CachedDocument.fetchCount($0) } == 0, "nothing cached after close")
         #expect(try await database.writer.read { try Store.FirstRunAnswerRow.fetchCount($0) } == 0, "no answer kept after close")
         #expect(try await database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0, "nothing queued after close")
+    }
+
+    @Test("close drops later brief shape notes")
+    func closesBriefShapes() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+        await stack.briefShapes.note(.look, briefID: "a")
+        #expect(await stack.briefShapes.record(for: "a")?.looks == 1)
+
+        await stack.close()
+        await stack.briefShapes.note(.look, briefID: "b")
+
+        #expect(await stack.briefShapes.record(for: "a") == nil)
+        #expect(try await database.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM brief_shapes") } == 1)
     }
 
     /// An environment whose person's outbox sends through `sender`, with their store open and one entry held in
