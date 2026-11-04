@@ -44,6 +44,7 @@ import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessi
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
 import type { AccessRpcClient } from './access/store.js';
+import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
 import { supabaseFeedbackStore, type FeedbackStore } from './podcasts/feedback.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
@@ -112,6 +113,8 @@ export interface AppDeps {
    * answers `internal`.
    */
   account?: AccountDeletion;
+  /** Account summary (BE.account.get): read-only users and deletion preparation by default. */
+  accountSummary?: AccountSummary;
   /** Episodes for the podcasts library (BE3.x.lib): podcast_episodes in the shared database by default; tests pass PGlite. */
   podcasts?: PodcastStore;
   /** Thumbs and a note on an episode (BE.episode-feedback): the give_episode_feedback function by default; tests pass PGlite. */
@@ -273,7 +276,14 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
-    ...(deps.account ? { account: { deletion: deps.account } } : {}),
+    account: {
+      ...(deps.account ? { deletion: deps.account } : {}),
+      summary: deps.accountSummary ?? supabaseAccountSummary(supabaseAdmin as unknown as AccountSummaryDbClient, {
+        // The deletion service's own answer, so the summary cannot promise what DELETE won't do;
+        // the config flag only stands in when no service is wired (the flag also gates the service's tools).
+        appleRevokeEnabled: deps.account?.appleRequired ?? config.apple.revokeEnabled,
+      }),
+    },
     podcasts: {
       podcasts: deps.podcasts ?? supabasePodcastStore(supabaseAdmin as unknown as PodcastDbClient),
       briefs: deps.briefs ?? supabaseBriefStore(supabaseAdmin as unknown as BriefDbClient),

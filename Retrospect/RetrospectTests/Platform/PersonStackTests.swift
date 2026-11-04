@@ -3,6 +3,15 @@ import GRDB
 @testable import Retrospect
 import Testing
 
+/// Podcasts data that cannot give an episode (no connection, or a saved answer whose signed link ran out).
+@MainActor @Observable
+private final class NoEpisodes: Flows.PodcastsData {
+    var state: Flows.Podcasts.LibraryState = .loading
+    func library() async -> Flows.Podcasts.LibraryState { state }
+    func refresh() async {}
+    func episode(id _: String) async -> Result<Flows.Podcasts.Episode, Flows.Failure> { .failure(Flows.Failure(.network)) }
+}
+
 /// ATT.3: everything built per signed-in person lives in one `PersonStack`, opened on their store and closed in
 /// today's teardown order. `AppEnvironment` only holds the stack and forwards to it.
 @MainActor
@@ -296,6 +305,43 @@ struct PersonStackTests {
         }
         #expect(StubProtocol.requests(on: session).count == requests)
         #expect(downloads.urls.count == 1)
+    }
+
+    @Test("(i) a downloaded episode plays when its signed link can't be had; an episode not on the phone still says offline")
+    func aDownloadedEpisodePlaysOffline() async throws {
+        let session = URLSession.stubbed()
+        let body = try Fixtures.data("03", "episode.v2")
+        StubProtocol.register(on: session) { request in (HTTPURLResponse.stub(request), body) }
+        let client = Backend.Client(
+            configuration: .resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false),
+            session: session, tokens: EpisodeTokens(), reachability: ManualReachability(), clock: TestClock(), log: Platform.Log.Recorder()
+        )
+        let at = Date(timeIntervalSince1970: 1_792_569_604)
+        let podcasts = LivePodcastsData(repository: Platform.Repositories.Podcasts(client: client), now: { at })
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tease-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = Platform.Media.Source(
+            directory: directory, now: { at }, isOnline: { true },
+            download: { _ in
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try Data("audio".utf8).write(to: file)
+                return file
+            },
+            refetch: { nil }
+        )
+        let repository = try Platform.Repositories.Journal(database: Store.LocalDatabase.inMemory(ownerUserID: "user-a"), client: client)
+        let id = "0b6f3a52-6c1e-4d0a-9b1e-2f7c0d4e9a01"
+        let item = Flows.PlaybackItem(id: id, kind: .episode, title: "x", parts: [], durationSeconds: 612.4)
+        let file = try await Platform.PersonStack.audioFile(for: item, rate: 1, repository: repository, source: source, podcasts: podcasts)
+
+        let none = NoEpisodes()
+        let again = try await Platform.PersonStack.audioFile(for: item, rate: 1, repository: repository, source: source, podcasts: none)
+        #expect(again == file)
+
+        let other = Flows.PlaybackItem(id: "e-other", kind: .episode, title: "x", parts: [], durationSeconds: 60)
+        await #expect(throws: Platform.Media.Source.Failure.offline) {
+            try await Platform.PersonStack.audioFile(for: other, rate: 1, repository: repository, source: source, podcasts: none)
+        }
     }
 
     @Test("(h) after close an episode load never reaches a file, and nothing is fetched or kept")

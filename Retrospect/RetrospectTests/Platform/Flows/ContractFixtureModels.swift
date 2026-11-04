@@ -5,6 +5,17 @@ import Foundation
 /// models; contract 00's are mirrors until PL1.1–PL1.7 land the real ones (which then replace
 /// these here, so the same fixtures test them).
 extension ContractFixtureTests {
+    /// Contract 06 subset: the production account model, including additive optional fields.
+    static let accountResponses: [String: (Data) throws -> Void] = [
+        "account": decodesAccount,
+        "account.minimal": decodesAccount,
+        "account.apple": decodesAccount,
+    ]
+
+    private static func decodesAccount(_ bytes: Data) throws {
+        _ = try JSONDecoder.contract.decode(Envelope<Backend.Account>.self, from: bytes)
+    }
+
     struct Envelope<Payload: Decodable>: Decodable {
         let success: Bool
         let data: Payload
@@ -171,5 +182,202 @@ extension ContractFixtureTests {
             let method: String
             let path: String
         }
+    }
+
+    // Contracts 01 and 03: mirrors for doors whose app seams land later.
+
+    struct AnswersList: Decodable {
+        let answers: [FirstRunAnswer.Answer]
+        let count: Int
+    }
+
+    struct DeviceRegister: Decodable {
+        let token: String
+        let environment: String
+        let appVersion: String
+    }
+
+    struct Entitlement: Decodable {
+        let active: Bool
+        let productId: String?
+        let inTrial: Bool?
+        let expiresAt: Date?
+        let willRenew: Bool?
+        let environment: String?
+    }
+
+    struct GoalCandidates: Decodable {
+        struct Goal: Decodable {
+            let title: String
+            let description: String
+            let because: String
+            let quote: String
+        }
+
+        let goals: [Goal]
+    }
+
+    struct JobCreate: Decodable {
+        let kind: String
+    }
+
+    /// Contract 01's first-episode progress (CT.03-first keeps these fixtures for the later jobs door).
+    struct FirstJob: Decodable {
+        struct Job: Decodable {
+            struct Failed: Decodable {
+                let code: String
+                let retryable: Bool
+            }
+
+            let id: String
+            let kind: String
+            let step: String
+            let stepIndex: Int
+            let startedAt: Date
+            let estimateSeconds: Int?
+            let episodeId: String?
+            let failed: Failed?
+        }
+
+        let job: Job?
+    }
+
+    struct KnowsYou: Decodable {
+        let level: String
+        let connectedSources: Int
+        let answers: Int
+    }
+
+    struct QuestionKeys: Decodable {
+        let keys: [String]
+    }
+
+    struct Source: Decodable {
+        let id: String
+        let name: String
+        let purpose: String
+        let kind: String
+        let state: String
+        let group: String
+    }
+
+    struct SourcesList: Decodable {
+        let sources: [Source]
+    }
+
+    struct SourceConnected: Decodable {
+        let source: Source
+    }
+
+    struct SourceAccount: Decodable {
+        let authUrl: URL
+    }
+
+    struct SourceGrant: Decodable {
+        let granted: Bool
+    }
+
+    /// Push payloads are bare objects, not backend envelopes. The two contracts carry different ids.
+    struct EpisodePush: Decodable {
+        struct APS: Decodable {
+            struct Alert: Decodable {
+                let title: String?
+                let body: String
+            }
+
+            let alert: Alert
+            let sound: String
+            let mutableContent: Int?
+            let threadID: String?
+            let category: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case alert, sound, category
+                case mutableContent = "mutable-content"
+                case threadID = "thread-id"
+            }
+        }
+
+        let aps: APS
+        let kind: String
+        let path: String
+        let id: String?
+        let noteId: String?
+        let episodeId: String?
+    }
+
+    struct BriefByID: Decodable {
+        let brief: Journal.Brief
+    }
+
+    struct ClaimBody: Decodable {
+        struct Claim: Decodable {
+            struct Moment: Decodable {
+                let episodeId: String
+                let episodeTitle: String
+                let startSeconds: Double?
+                let quote: String
+                let inThisEpisode: Bool
+            }
+
+            struct Evidence: Decodable {
+                struct Row: Decodable {
+                    let kind: String
+                    let id: String
+                    let date: String
+                    let excerpt: String
+                    let opens: About?
+                }
+
+                let rows: [Row]
+                let total: Int
+                let nextCursor: String?
+            }
+
+            let id: String
+            let kind: String
+            let register: String
+            let text: String
+            let basis: String
+            let sureness: String?
+            let guess: Journal.Guess?
+            let moments: [Moment]
+            let evidence: Evidence
+            let correct: About?
+        }
+
+        let claim: Claim
+    }
+
+    struct FeedbackRequest: Decodable {
+        let clientFeedbackId: String
+        let verdict: String
+        let text: String
+        let given: String
+    }
+
+    struct FeedbackResponse: Decodable {
+        struct Feedback: Decodable {
+            let id: String
+            let verdict: String
+            let createdAt: Date
+        }
+
+        let feedback: Feedback
+    }
+
+    struct PodcastJob: Decodable {
+        struct Job: Decodable {
+            let id: String
+            let kind: String
+            let state: String
+            let stage: String?
+            let episodeId: String?
+            let readyAt: Date?
+            let createdAt: Date
+            let finishedAt: Date?
+        }
+
+        let job: Job
     }
 }

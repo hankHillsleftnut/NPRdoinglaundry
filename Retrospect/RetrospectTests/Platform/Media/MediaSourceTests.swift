@@ -203,6 +203,18 @@ struct MediaSourceTests {
         #expect(calls.downloads.count == 1)
     }
 
+    @Test("keptFile finds a whole kept download by id without any link, and nothing else")
+    func keptFileNeedsNoLink() async throws {
+        let calls = Calls()
+        let source = source(calls)
+        #expect(await source.keptFile(id: "e1") == nil)
+        let file = try await source.playableFile(id: "e1", audio: audio(expiresIn: 3600), durationSeconds: 98, rate: 1) { nil }
+        #expect(await source.keptFile(id: "e1") == file)
+        #expect(await source.keptFile(id: "e2") == nil)
+        await source.erase()
+        #expect(await source.keptFile(id: "e1") == nil)
+    }
+
     @Test("an empty episode download is not kept")
     func anEmptyEpisodeDownloadIsNotKept() async throws {
         let calls = Calls()
