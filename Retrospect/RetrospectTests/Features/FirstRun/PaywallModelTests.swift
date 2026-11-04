@@ -141,6 +141,7 @@ struct PaywallModelTests {
         #expect(PaywallPage.headline == "hear the rest, and one every week.")
         #expect(PaywallPage.links == ["restore", "privacy", "terms"])
         #expect(!PaywallPage.links.contains("not now"))
+        #expect(PaywallPage.inertLinks == ["restore"])
         #expect(Benefit.paper.map(\.title) == [
             "wake up to what moved", "see your life, connected", "ask your life anything",
             "know if you're on track", "a podcast about your week", "a journal that talks back",

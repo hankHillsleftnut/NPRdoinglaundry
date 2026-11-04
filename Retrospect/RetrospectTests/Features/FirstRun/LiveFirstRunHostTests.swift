@@ -15,15 +15,34 @@ struct LiveFirstRunHostTests {
         try #require(condition(), "did not settle")
     }
 
-    @Test("a first-run person goes privacy, getting ready, tease, and on; the tease's end ends the run")
+    @Test("a relaunch after the tease starts on the paywall; false and unreadable start at the questions")
+    func startStep() {
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true) == .paywall)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: false) == .questions)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil) == .questions)
+    }
+
+    @Test("a first-run person goes privacy, getting ready, tease, paywall; the paywall ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .gettingReady, .tease])
+        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .gettingReady, .tease, .paywall])
         #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
         #expect(LiveFirstRunHost.Step.next(after: .privacy) == .gettingReady)
         #expect(LiveFirstRunHost.Step.next(after: .gettingReady) == .tease)
-        #expect(LiveFirstRunHost.Step.next(after: .tease) == nil)
+        #expect(LiveFirstRunHost.Step.next(after: .tease) == .paywall)
+        #expect(LiveFirstRunHost.Step.next(after: .paywall) == nil)
         #expect(LiveFirstRunHost.next(after: .questions) == .privacy)
         #expect(LiveFirstRunHost.next(after: .privacy) == .gettingReady)
+        #expect(LiveFirstRunHost.next(after: .paywall) == nil)
+    }
+
+    @Test("the paywall's mini-player line: the ready episode's title and length, else plain words with a 10-second progress")
+    func paywallTease() {
+        let ready = LiveFirstRunHost.paywallTease(title: "the week you started", durationSeconds: 200)
+        #expect(ready.title == "the week you started")
+        #expect(abs(ready.progress - 0.05) < 0.0001)
+        let plain = LiveFirstRunHost.paywallTease(title: nil, durationSeconds: nil)
+        #expect(plain.title == "your first episode")
+        #expect(abs(plain.progress - 0.1) < 0.0001)
     }
 
     @Test("the tease-heard marker goes on a real store, best effort, and reads back")
@@ -62,7 +81,7 @@ struct LiveFirstRunHostTests {
         #expect(done == 0)
         privacy.tapAnywhere()
         privacy.moveOn()
-        #expect(step == .gettingReady)
+        #expect(step == .gettingReady, "privacy hands on to getting ready")
         #expect(done == 0)
     }
 

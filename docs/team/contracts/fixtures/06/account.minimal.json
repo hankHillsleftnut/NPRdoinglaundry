@@ -2,6 +2,8 @@
   "success": true,
   "data": {
     "signedInWith": "google",
+    "memberSince": null,
+    "briefEnabled": false,
     "plan": null,
     "deletion": {
       "needsAppleConfirmation": false
