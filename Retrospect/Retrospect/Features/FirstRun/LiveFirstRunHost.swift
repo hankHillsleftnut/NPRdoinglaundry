@@ -128,7 +128,9 @@ struct LiveFirstRunHost: View {
                 firstRun: seam, episode: episode, listening: seam.listening(for: .thisWeek), kept: seam.kept[.thisWeek],
                 onAnswered: { _, _ in },
                 onReady: { gettingReadyFinished(episode: episode) },
-                onLeave: { onDone() }
+                onLeave: { onDone() },
+                // the ear is off from the moment the tease starts, behind the player too
+                listeningPaused: tease != nil
             )
             .accessibilityIdentifier("firstrun.gettingReady")
             .accessibilityHidden(tease?.sheet != nil)
@@ -141,7 +143,7 @@ struct LiveFirstRunHost: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                 }
             }
-            .animation(RMotion.sheet, value: tease?.sheet != nil)
+            .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheet, value: tease?.sheet != nil)
             .onDisappear { tease?.pageLeft() }
         } else {
             StoreFailedView { platform.retryOpeningStore() }
@@ -195,6 +197,10 @@ struct LiveFirstRunHost: View {
     private func advance() {
         guard let current = step else { return }
         if let next = Self.next(after: current) {
+            if next == .gettingReady {
+                // the wait is timed from here, not from when the person stack was built
+                platform.person?.firstEpisode.beginWaiting()
+            }
             step = next
         } else {
             onDone()

@@ -4,7 +4,8 @@
 //  what the library shows: a hero with audio is ready, a hero without audio is unavailable, a quiet
 //  week carries the server's line, and everything else (making, nothing, unknown, offline, failed,
 //  still loading) reads as waiting, never as a made-without-audio episode. `since` is the first time
-//  this seam looked, in memory only. After `stop()` it asks nothing and shows nothing new. Titles and
+//  this seam looked, in memory only; the host can start it earlier with `beginWaiting()`, when getting
+//  ready opens (the stack is built before the questions, so its own start is too early). After `stop()` it asks nothing and shows nothing new. Titles and
 //  lines are the person's: `description` stays state-only and nothing here logs.
 //
 import Foundation
@@ -18,6 +19,7 @@ final class LiveFirstEpisode: Flows.FirstEpisode {
     @ObservationIgnored private let podcasts: any Flows.PodcastsData
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var hasLooked = false
+    @ObservationIgnored private var hasBegun = false
     @ObservationIgnored private var since: Date
     @ObservationIgnored private var stopped = false
 
@@ -27,6 +29,16 @@ final class LiveFirstEpisode: Flows.FirstEpisode {
         let start = now()
         since = start
         state = .waiting(since: start)
+    }
+
+    /// Getting ready is opening: the wait starts now, not when the person stack was built (before the questions and
+    /// privacy). Once; the first look then keeps this time instead of starting the clock again, so the line
+    /// never jumps back. A seam already looked at, or stopped, keeps its time.
+    func beginWaiting() {
+        guard !hasBegun, !hasLooked, !stopped else { return }
+        hasBegun = true
+        since = now()
+        state = .waiting(since: since)
     }
 
     /// Freezes the seam: no more requests, and a library answer still on its way changes nothing.
@@ -40,7 +52,9 @@ final class LiveFirstEpisode: Flows.FirstEpisode {
         let first = !hasLooked
         if first {
             hasLooked = true
-            since = now()
+            if !hasBegun {
+                since = now()
+            }
         }
         let shown = await shownLibrary(first: first)
         guard !stopped else { return }

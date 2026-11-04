@@ -2,6 +2,7 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import type { AccountDeletion } from './deletion.js';
+import type { AccountSummary } from './summary.js';
 
 /**
  * `DELETE /v2/account` (contract 06 §8; BE0.7 + BE6.6a + BE6.6b).
@@ -17,7 +18,8 @@ import type { AccountDeletion } from './deletion.js';
  * the answer carries the deletion id only.
  */
 export interface AccountDoorDeps {
-  deletion: AccountDeletion;
+  deletion?: AccountDeletion;
+  summary?: AccountSummary;
 }
 
 /** Apple's authorization codes are short; this only bounds what is read. */
@@ -29,16 +31,39 @@ export const AccountDeleteRequest = z.object({
 }).strict();
 
 export function mountAccountDoors(router: Router, door: DoorFactory, deps: AccountDoorDeps): void {
+  router.get('/account', door({
+    name: 'account.get',
+    bucket: 'read',
+    openToWaitlisted: true,
+    openToSuspended: true,
+    request: z.object({}).strict(),
+    call: (ctx) => {
+      if (!deps.summary) throw new Error('account summary is not configured');
+      return deps.summary.read(ctx.userId);
+    },
+    // Picked field by field: the answer is exactly contract 06 section 6, whatever the store returns.
+    map: (r) => ({
+      signedInWith: r.signedInWith,
+      plan: r.plan,
+      memberSince: r.memberSince,
+      briefEnabled: r.briefEnabled,
+      deletion: { needsAppleConfirmation: r.deletion.needsAppleConfirmation },
+    }),
+  }));
+
   router.delete('/account', door({
     name: 'account.delete',
     bucket: 'write',
     openToWaitlisted: true,
     openToSuspended: true,
     request: AccountDeleteRequest,
-    call: (ctx, req) => deps.deletion.request({
-      userId: ctx.userId,
-      ...(req.appleAuthorizationCode !== undefined ? { appleAuthorizationCode: req.appleAuthorizationCode } : {}),
-    }),
+    call: (ctx, req) => {
+      if (!deps.deletion) throw new Error('account deletion is not configured');
+      return deps.deletion.request({
+        userId: ctx.userId,
+        ...(req.appleAuthorizationCode !== undefined ? { appleAuthorizationCode: req.appleAuthorizationCode } : {}),
+      });
+    },
     map: (r) => ({ deletion: { id: r.id, state: 'deleting' as const } }),
     successStatus: 202,
   }));
