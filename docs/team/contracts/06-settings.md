@@ -110,7 +110,15 @@ type Source = {
 
 **`POST /v2/sources/:id/connected`** (on-phone sources, after iOS permission) → `{ "source": Source }`.
 
-**`POST /v2/imports`** `{ "sourceId": "chatgpt", "filename": "export.zip", "contentType": "application/zip", "byteSize": 1048576 }` (Idempotency-Key: a client UUID) → `{ "import": { "id": "…", "uploadUrl": "…", "expiresAt": "…" } }`; `POST /v2/imports/:id/complete` `{ "sha256": "…" }` → `{ "import": { "id": "…", "state": "reading" } }`. Wraps today's `/integrations/:providerId/imports` and `/imports/:id/complete` (1 GB cap, signed upload). Only `file` sources accept imports.
+**`POST /v2/imports`** (bucket `write`) accepts a strict body `{ "sourceId": "chatgpt", "filename": "export.zip", "contentType": "application/zip", "byteSize": 1048576 }`. Only catalogue `data_export` providers (grok, netflix, chatgpt, claude) and `youtube` accept files; YouTube accepts a Takeout archive and keeps an existing OAuth connection's collection mode. Other providers answer `not_found`. Filename length is 1–255, content type length 1–200, and byte size is an integer from 1 to 1,073,741,824. The filename's lower-cased extension must be `.zip`, `.json`, `.html`, `.csv` or `.txt`; other extensions answer `invalid_request`.
+
+The required `Idempotency-Key` is a client UUID and becomes the import id. A first request answers **201** `{ "import": { "id": "…", "uploadUrl": "…", "expiresAt": "…" } }`. Repeating the key with the same source, filename, content type and size answers **200** with the same row and a freshly signed upload URL; changing a field answers `idempotency_mismatch`. `expiresAt` is the request's server time plus **2 hours**, Supabase's signed-upload lifetime. The phone uploads directly to private Storage; the backend never handles the archive bytes.
+
+**`POST /v2/imports/:id/complete`** (bucket `write`) accepts only `{ "sha256": "<64 hex characters>" }`, lower-cased before storing. It records `uploaded` before queueing the brain's archive job with key `archive:<id>`, a 30-second timeout and no automatic retry. Success answers **200** `{ "import": { "id": "…", "state": "reading" } }`. If the brain is unavailable (`upstream_unavailable`) or times out (`upstream_timeout`), the row remains uploaded and retrying complete re-queues with the same job key. An already queued, processing or completed import answers its current state without calling the brain. Uploading the same digest twice for one source answers **200 with the first import's id and state**, without a second queue call.
+
+**`GET /v2/imports/:id`** (bucket `read`) answers `{ "import": { "id": "…", "state": "read" } }`. State words are `awaiting_upload → waiting`, `uploaded | queued | processing → reading`, `completed → read`, `failed → failed`, everything else (including deleted or future statuses) → `unknown`, counted in the existing `unknownStatus` log field. Complete and GET both answer `not_found` for missing imports or another person's import. No archive error message leaves these doors. Logs use existing numeric fields only: `sizeBytes`, `requests` (queue calls), `unknownStatus`; filenames, storage paths, upload URLs and digests are never logged.
+
+BE.imports: no migration. The brain's existing integration_imports table and integration-imports bucket are reused.
 
 ## 5. Download my data (ST-5)
 

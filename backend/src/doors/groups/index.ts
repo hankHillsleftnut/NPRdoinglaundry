@@ -1,3 +1,4 @@
+import { imports } from './imports.js';
 import { sources } from './sources.js';
 import type { DoorGroup } from './group.js';
 import { invites } from './invites.js';
@@ -9,6 +10,7 @@ import { podcasts } from './podcasts.js';
 import { onboarding } from './onboarding.js';
 import { corrections } from './corrections.js';
 import { you } from './you.js';
+import { conversation } from './conversation.js';
 import { PLANNED_ROUTES } from './planned.js';
 
 /**
@@ -17,7 +19,7 @@ import { PLANNED_ROUTES } from './planned.js';
  * tail; Express matches in order, so the order is part of the contract. A new
  * group is one line here, add-only.
  */
-export const groups: readonly DoorGroup[] = [invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources];
+export const groups: readonly DoorGroup[] = [invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation, imports];
 
 /** The router's own reportable door (DG.1); `ping` is the kit's sample and not a template the app names. */
 export const ROUTER_ROUTES: readonly string[] = ['/v2/diagnostics'];

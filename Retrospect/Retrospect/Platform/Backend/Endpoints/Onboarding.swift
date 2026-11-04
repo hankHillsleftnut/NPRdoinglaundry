@@ -13,6 +13,7 @@ extension Backend.Endpoints {
             case yearFromNow = "year.from.now"
             case careMost = "care.most"
             case onYourMind = "on.your.mind"
+            case struggle
             case workingOn = "working.on"
             case keepMeaning = "keep.meaning"
             case highLow = "high.low"
@@ -107,9 +108,9 @@ extension Backend.Endpoints {
 }
 
 extension Backend.Endpoints.OnboardingAnswer.QuestionKey {
-    /// The app's keys the door does not accept yet: `struggle` until BE.struggle is deployed (FR.b2 empties
-    /// this and adds the case). A key here is never sent, so no answer can be refused for its key and lost.
-    static let notYetAccepted: Set<Flows.QuestionKey> = [.struggle]
+    /// The app's keys the door does not accept yet; empty since FR.b2.struggle. Kept as the mechanism for the next
+    /// deferred key: a key here is never sent, so no answer can be refused for its key and lost.
+    static let notYetAccepted: Set<Flows.QuestionKey> = []
 
     /// The door's key for one of the app's question keys (the same name on the wire), or nil when the door
     /// doesn't accept it: not in this enum, or in `notYetAccepted`. The live seam asks only keys that map.

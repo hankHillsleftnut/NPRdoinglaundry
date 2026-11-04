@@ -46,9 +46,11 @@ import type { AccountDeletion } from './account/deletion.js';
 import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
+import { supabaseImportStore, supabaseSignUpload, type ImportStore, type SignUpload, type ImportDbClient } from './imports/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
+import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -57,6 +59,8 @@ import { supabaseYouStore, type YouStore } from './you/store.js';
  */
 export interface AppDeps {
   sources?: SourceStore;
+  imports?: ImportStore;
+  signUpload?: SignUpload;
   agent: AgentDoorClient;
   /** The one per-user limiter every limited route shares; built here unless a test passes its own. */
   limiter?: Limiter;
@@ -116,6 +120,8 @@ export interface AppDeps {
   corrections?: CorrectionStore;
   /** The You tab's reads from the shared database (BE5.source owners, BE5.ask content types); tests pass a fake. */
   you?: YouStore;
+  /** Writing to Retro, once per clientTurnId (BE.conversation; migration 031): the shared database by default; tests pass PGlite. */
+  conversation?: ConversationStore;
 }
 
 /**
@@ -289,9 +295,11 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
     },
+    imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient) },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
+    conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient) },
   }));
   app.use('/v2', v2ErrorHandler);
 
