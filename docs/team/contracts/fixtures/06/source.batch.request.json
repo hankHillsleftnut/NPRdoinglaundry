@@ -1,0 +1,35 @@
+{
+  "runType": "incremental_sync",
+  "cursorBefore": {
+    "day": "2026-10-20"
+  },
+  "cursorAfter": {
+    "day": "2026-10-21"
+  },
+  "items": [
+    {
+      "providerObjectType": "day_summary",
+      "providerObjectId": "2026-10-21",
+      "payload": {
+        "day": "2026-10-21",
+        "sleepMinutes": 415,
+        "steps": 8200,
+        "workouts": 1
+      },
+      "canonicalType": "health_day_summary",
+      "canonicalText": "2026-10-21: slept 6h55, 8200 steps, 1 workout.",
+      "normalizedData": {
+        "sleepMinutes": 415,
+        "steps": 8200,
+        "workouts": 1
+      },
+      "occurredAt": "2026-10-21T06:00:00.000Z",
+      "analysisEligible": true,
+      "providerUpdatedAt": "2026-10-21T06:00:00.000Z",
+      "parserVersion": "healthkit-day-1",
+      "normalizerVersion": "health-day-1",
+      "contentType": "health_day_summary",
+      "metadata": {}
+    }
+  ]
+}

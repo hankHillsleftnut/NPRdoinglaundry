@@ -75,6 +75,14 @@ export const AuthResponse = z.object({
 /** 32 random bytes, base64url: 43 characters. Anything far longer isn't one of ours. */
 export const RefreshBody = z.object({ refreshToken: z.string().min(1).max(128) }).strict();
 
+/**
+ * The database's error code from a store failure (`<fn> failed (<code>)`, see check() in store.ts), or
+ * undefined. Only the code is taken; the log line re-checks its shape.
+ */
+function databaseCode(err: unknown): string | undefined {
+  return err instanceof Error ? /^[a-z_ ]+ failed \(([A-Z0-9]{5,8})\)$/.exec(err.message)?.[1] : undefined;
+}
+
 export function createSessionRouter(deps: SessionRouteDeps): Router {
   const router = Router();
 
@@ -92,8 +100,10 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
         }
       }
       const sent = sendError(res, err);
+      const dbCode = sent.code === 'internal' ? databaseCode(err) : undefined;
       deps.log.door({
         door: name, userId, status: sent.status, code: sent.code as DoorErrorCode, ms: deps.now() - started, ...(reuse ? { reuse: true } : {}),
+        ...(dbCode ? { dbCode } : {}),
       });
     },
   });
