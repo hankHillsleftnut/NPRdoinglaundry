@@ -1,8 +1,9 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
-import { DoorError } from '../doors/errors.js';
+import { AgentCallError, DoorError } from '../doors/errors.js';
 import { requestHash } from '../services/content-insert.js';
+import { forgetPortrait } from '../you/portrait-cache.js';
 import type { EntryStore, ListCursor, StoredEntry } from './store.js';
 import { mapTook, type AgentTook } from './took.js';
 
@@ -16,8 +17,10 @@ import { mapTook, type AgentTook } from './took.js';
  * Only took calls the brain while answering. A new row is handed to ingest after
  * the send response (startIngest), and if the brain can't be reached the row stays
  * pending for its next sweep. Nothing here is open to waitlisted people.
- * Editing and deleting are BE1.5b (after Beta 1: a delete must take everything
- * read from the entry with it, which needs the brain's forget route).
+ *   DELETE /v2/entries/:id  forget one entry (BE1.5b): a tombstone, then the brain's forget route
+ * Editing is still BE1.5b's second half (it waits for the brain to keep a row while it
+ * forgets what it read). The delete never removes a row itself: the brain's one
+ * transaction deletes the row last, with everything learned from it.
  */
 export interface EntryDoorDeps {
   entries: EntryStore;
@@ -99,6 +102,8 @@ export const ListQuery = z.object({
   q: z.string().min(1).max(MAX_QUERY_UNITS).refine(noNul).optional(),
 }).strict();
 const EntryId = z.object({ id: z.string().regex(UUID) }).strict();
+/** Fixture 02/entry.delete.json. */
+export const DeleteResponse = z.object({ deleted: z.literal(true) }).strict();
 
 /** Contract 02 §5's Entry; `matches` only on search (BE1.5). The 02 fixtures are checked against these. */
 export const Entry = z.object({
@@ -233,6 +238,50 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
     map: (e) => ({ entry: toEntry(e) }),
   }));
 
+  // Delete: ownership in our database (a record or another person's id is not_found,
+  // the brain is not called), a tombstone so a replayed send cannot resurrect the
+  // entry, then the brain's forget, which deletes the row and what was learned from
+  // it in one transaction. A brain failure leaves the row, so the retry finishes.
+  router.delete('/entries/:id', door({
+    name: 'entries.delete',
+    bucket: 'write',
+    request: EntryId,
+    // Mine: the row is here, or I deleted it through a door (a repeat of a delete the phone never heard
+    // about is the same delete: 200, not not_found).
+    owns: async (ctx, { id }) => {
+      const r = await deps.entries.get({ userId: ctx.userId, id, types: SENT_TYPES, zone: ctx.timeZone });
+      if (r.outcome === 'ok' && r.entry !== null) return true;
+      return deps.entries.tombstoned({ userId: ctx.userId, id });
+    },
+    call: async (ctx, { id }) => {
+      try {
+        const wrote = await deps.entries.tombstone({ userId: ctx.userId, id, types: SENT_TYPES, nowIso: new Date(ctx.now).toISOString() });
+        // No row left: only the row's absence after a tombstone gets here (owns), so an earlier delete finished.
+        if (!wrote) {
+          if (await deps.entries.tombstoned({ userId: ctx.userId, id })) return { deleted: true as const };
+          throw new DoorError('not_found');
+        }
+        // 200 whether it forgot or the entry was already gone (deleted between the check and here). A 5xx
+        // (a stored file did not go) is upstream_unavailable; nothing changed in the database, the retry finishes.
+        try {
+          await ctx.agent.post(`/users/${ctx.userId}/entries/${id}/forget`, { confirm: 'forget' }, { timeoutMs: 30_000, retry: 'none' });
+        } catch (err) {
+          // The forget route answers 200 alreadyGone for a missing id, never 404: a 404 means the route itself is
+          // missing (deployed ahead of the brain, a wrong URL). Nothing was forgotten, so it is not "gone".
+          if (err instanceof AgentCallError && err.failure.kind === 'http' && err.failure.status === 404) throw new DoorError('upstream_unavailable');
+          throw err;
+        }
+      } finally {
+        // What Retro believes about the person may have changed, even on a timeout (the brain keeps going):
+        // the next portrait read asks the brain again.
+        // (forgetUnderstanding, BE5.understand's cache, has not landed on main: nothing to call yet.)
+        forgetPortrait(ctx.userId);
+      }
+      return { deleted: true as const };
+    },
+    map: (r): z.infer<typeof DeleteResponse> => r,
+  }));
+
   // Ownership and readiness come from our store before the brain is reached.
   router.get('/entries/:id/took', door({
     name: 'entries.took',
@@ -270,6 +319,8 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
         userId: ctx.userId, clientEntryId, contentType, text: body.text, contentDateIso: new Date(skewed ? ctx.now : sent).toISOString(),
         requestHash: requestHash(contentType, body.text), appVersion: ctx.appVersion, zone: ctx.timeZone, nowIso: new Date(ctx.now).toISOString(),
       });
+      // The person deleted this entry: the outbox drops the send (a 4xx), nothing is created.
+      if (result.outcome === 'deleted') throw new DoorError('not_found');
       if (result.outcome === 'mismatch' || result.outcome === 'no_user') {
         throw new DoorError(result.outcome === 'mismatch' ? 'idempotency_mismatch' : 'unauthenticated');
       }

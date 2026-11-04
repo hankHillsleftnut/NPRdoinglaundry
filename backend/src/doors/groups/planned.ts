@@ -13,7 +13,6 @@ export const PLANNED_ROUTES: readonly string[] = [
   '/v2/auth/signout',
   '/v2/meta',
   // No door yet (DG.ids-00): named in contracts 00-07 with an app caller.
-  '/v2/conversation',
   '/v2/conversation/stream',
   '/v2/devices',
   '/v2/devices/:token',
