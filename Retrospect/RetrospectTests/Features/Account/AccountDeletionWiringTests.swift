@@ -64,4 +64,53 @@ extension AccountDeletionTests {
         #expect(try rows() == 1)
         #expect(await h.manager.isDeletionPending == true)
     }
+
+    @Test("(h) a refresh refused BEFORE the delete is sent is not a deletion: notNow, nothing sent, nothing erased, no goodbye")
+    func refusedRefreshBeforeSendingErasesNothing() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let revoked = try Fixtures.data("00", "error.session_revoked")
+        let accepted = try Fixtures.data("06", "account.delete.response")
+        h.serve([
+            "/v2/auth/refresh": { _, _ in (401, revoked) },
+            "/v2/account": { _, _ in (202, accepted) },
+        ])
+        h.advance(14 * 60 + 30) // the token now ends within 60 s: the first request needs a refresh
+        let clock = DeletionPorts([])
+        let model = makeModel(env, dwell: clock)
+
+        model.confirm()
+        await model.finished()
+
+        #expect(model.state == .problem(.notNow), "the goodbye never shows while the account exists")
+        #expect(h.requests(to: "/v2/account").isEmpty, "the DELETE was never sent")
+        #expect(try rows() == 1, "the unsent entry is still on the phone")
+        #expect(env.outbox != nil)
+        #expect(h.keychain.contents["pending_deletion"] == nil, "nothing was sent, so no flag waits for a launch")
+        #expect(await h.manager.isDeletionPending != true)
+    }
+
+    @Test("(i) an approved (not member) account reaches the goodbye and the splash with no store to erase")
+    func approvedAccountFinishes() async throws {
+        let member = SessionHarness.signedIn
+        let approved = Session.Credentials(
+            accessToken: member.accessToken, accessTokenExpiresAt: member.accessTokenExpiresAt, refreshToken: member.refreshToken,
+            userID: member.userID, access: .approved, firstName: member.firstName, provider: .apple, appleUserID: member.appleUserID
+        )
+        let h = try SessionHarness(stored: approved)
+        let env = environment(h)
+        env.startSession()
+        let accepted = try Fixtures.data("06", "account.delete.response")
+        h.serve(["/v2/account": { _, _ in (202, accepted) }])
+        let clock = DeletionPorts([])
+        let model = makeModel(env, dwell: clock)
+
+        model.confirm()
+        await observedUntil { model.state == .goodbye }
+        clock.clock.open()
+        await model.finished()
+
+        #expect(await h.manager.state == .signedOut(hasSignedInBefore: false, reason: .none))
+    }
 }
