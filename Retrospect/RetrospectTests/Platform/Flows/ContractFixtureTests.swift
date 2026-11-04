@@ -502,6 +502,47 @@ struct ContractFixtureTests {
 
     // MARK: - Helpers
 
+    @Test("contract 06's account subset decodes into the app model; null plans and missing additive fields are nil")
+    func accountSummaryFixtures() throws {
+        for (name, check) in Self.accountResponses {
+            try check(data("06", name))
+        }
+        let full = try envelope(Backend.Account.self, "06", "account")
+        #expect(full.plan != nil)
+        for name in ["account.minimal", "account.apple"] {
+            #expect(try envelope(Backend.Account.self, "06", name).plan == nil)
+        }
+        let minimal = try envelope(Backend.Account.self, "06", "account.minimal")
+        #expect(minimal.memberSince == nil && minimal.briefEnabled == false)
+        #expect(Flows.Account(full).plan == nil, "V0 does not expose the backend plan")
+    }
+
+    @Test("unknown account enums survive and optional account fields accept explicit null")
+    func accountUnknownValuesAndNulls() throws {
+        var object = try #require(JSONSerialization.jsonObject(with: data("06", "account")) as? [String: Any])
+        var payload = try #require(object["data"] as? [String: Any])
+        var plan = try #require(payload["plan"] as? [String: Any])
+        plan["period"] = "future-period"
+        plan["store"] = "future-store"
+        plan["renewsOrEndsAt"] = NSNull()
+        payload["plan"] = plan
+        payload["signedInWith"] = "future-provider"
+        payload["memberSince"] = NSNull()
+        payload["briefEnabled"] = NSNull()
+        object["data"] = payload
+        let bytes = try JSONSerialization.data(withJSONObject: object)
+        let account = try JSONDecoder.contract.decode(Envelope<Backend.Account>.self, from: bytes).data
+        #expect(account.signedInWith == .unknown)
+        #expect(account.plan?.period == .unknown && account.plan?.store == .unknown)
+        #expect(account.plan?.renewsOrEndsAt == nil)
+        #expect(account.memberSince == nil && account.briefEnabled == nil)
+        plan.removeValue(forKey: "renewsOrEndsAt")
+        payload["plan"] = plan
+        object["data"] = payload
+        let missingDate = try JSONSerialization.data(withJSONObject: object)
+        #expect(try JSONDecoder.contract.decode(Envelope<Backend.Account>.self, from: missingDate).data.plan?.renewsOrEndsAt == nil)
+    }
+
     private func checkFolder(_ folder: String, responses: [String: (Data) throws -> Void], requests: [String: (Data) throws -> Void]) throws {
         let names = try fixtureNames(folder)
         #expect(!names.isEmpty)
