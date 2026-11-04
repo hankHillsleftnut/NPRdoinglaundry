@@ -16,6 +16,8 @@ struct LiveJournalRoot: View {
     @State private var account = AccountPresenter()
     @State private var doneDay: String?
     @State private var tease: TeaseModel?
+    /// Set by the tab shell: false while another tab is up, so the first-home player collapses (FR.b7b.shell).
+    @Environment(\.shellTab) private var shellTab
     var celebrate = false
 
     var body: some View {
@@ -25,7 +27,7 @@ struct LiveJournalRoot: View {
                 FirstHomePage(
                     recap: recap, celebrate: celebrate, today: today,
                     canPlay: canPlay, openDrawer: { [account] in account.isShown = true },
-                    makePlayer: makePlayer, isShown: !account.isShown
+                    makePlayer: makePlayer, isShown: !account.isShown && shellTab.isShown
                 )
             } else {
                 JournalPageContainer(today: today, openDrawer: { [account] in account.isShown = true })

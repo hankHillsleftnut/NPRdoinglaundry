@@ -72,6 +72,21 @@ struct NewAppRoot: View {
         )
     }
 
+    /// A stable word for what each screen mounts (FR.b7b.shell: the signed-in journal screen mounts the tab shell).
+    static func mounts(_ screen: Screen) -> String {
+        switch screen {
+        case .blank: "blank"
+        case .locked: "locked"
+        case .signIn: "signIn"
+        case .inviteGate: "inviteGate"
+        case .paused: "paused"
+        case .storeFailed: "storeFailed"
+        case .firstRun: "firstRun"
+        case .journal: "shell"
+        case .updateRequired: "updateRequired"
+        }
+    }
+
     /// VoiceOver is told the screen changed when the update page replaces a page (it would otherwise keep
     /// reading where it was); never again while the page stays up.
     static func announcesUpdatePage(from old: Screen, to new: Screen) -> Bool {
