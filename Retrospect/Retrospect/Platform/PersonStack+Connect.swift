@@ -27,7 +27,10 @@ extension Platform.PersonStack {
                 Task { await connector.syncIfDue() }
             }
             return Connect(
-                data: LiveConnectData(client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: connectors), health: connector
+                data: LiveConnectData(
+                    client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: connectors
+                ),
+                health: connector
             )
         }
 
