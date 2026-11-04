@@ -40,12 +40,13 @@ private final class RecordingPlayback: Flows.Playback {
     @ObservationIgnored private(set) var loads = 0
     /// What `load` ends in for an item with no parts (the resolve path's answer).
     var failLoadWithoutParts = false
+    var loadFailureState: Flows.PlaybackState = .offline
 
     func load(_ item: Flows.PlaybackItem) async {
         loads += 1
         self.item = item
         position = 0
-        state = failLoadWithoutParts && item.parts.isEmpty ? .offline : .paused
+        state = failLoadWithoutParts && item.parts.isEmpty ? loadFailureState : .paused
     }
 
     func play() { plays += 1; state = .playing }
@@ -214,6 +215,32 @@ struct EpisodeSheetModelTests {
         #expect(playback.position == 30)
         #expect(playback.state == .playing)
         #expect(playback.item?.id == episode.id)
+        #expect(try #require(again.sheet).transcript == episode.transcript)
+    }
+
+    @Test("reopening a failed open requests the episode again and plays it", arguments: [Flows.PlaybackState.offline, .failed(Flows.Failure(.network))])
+    func retriesFailedOpen(failureState: Flows.PlaybackState) async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        playback.failLoadWithoutParts = true
+        playback.loadFailureState = failureState
+        let refused = ScriptedPodcasts(.failure(Flows.Failure(.network)))
+        let first = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: refused, playback: playback, onCollapse: {})
+        await first.load()
+        first.collapse()
+        #expect(refused.asked == [episode.id])
+        #expect(playback.item?.id == episode.id)
+        #expect(playback.state == failureState)
+        #expect(playback.plays == 0)
+
+        let recovered = ScriptedPodcasts(.success(episode))
+        let again = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: recovered, playback: playback, onCollapse: {})
+        #expect(!again.alreadyLoaded)
+        await again.load()
+        #expect(recovered.asked == [episode.id])
+        #expect(playback.loads == 2)
+        #expect(playback.plays == 1)
+        #expect(playback.state == .playing)
         #expect(try #require(again.sheet).transcript == episode.transcript)
     }
 
