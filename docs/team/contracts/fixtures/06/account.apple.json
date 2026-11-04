@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "data": {
+    "signedInWith": "apple",
+    "plan": null,
+    "deletion": {
+      "needsAppleConfirmation": false
+    },
+    "memberSince": "2026-09-14T08:30:00.000Z",
+    "briefEnabled": true
+  }
+}

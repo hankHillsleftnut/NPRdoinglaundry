@@ -23,6 +23,7 @@ extension Platform {
         let repository: Platform.Repositories.Journal
         /// The journal's live data (PL3.1a).
         let journalData: LiveJournalData
+        let accountData: LiveAccountData
         /// The first run's live seam (FR.b1.data): answers through the outbox.
         let firstRun: LiveFirstRunData
         /// Where the player gets a brief's audio file (PL3.1b).
@@ -51,6 +52,7 @@ extension Platform {
         }
 
         private init(
+            accountData: LiveAccountData,
             outbox: Store.Outbox, personFlags: Store.PersonFlags, repository: Platform.Repositories.Journal,
             journalData: LiveJournalData, firstRun: LiveFirstRunData, mediaSource: Platform.Media.Source,
             playback: Platform.Media.LivePlayback
@@ -59,6 +61,7 @@ extension Platform {
             self.personFlags = personFlags
             self.repository = repository
             self.journalData = journalData
+            self.accountData = accountData
             self.firstRun = firstRun
             self.mediaSource = mediaSource
             self.playback = playback
@@ -102,6 +105,7 @@ extension Platform {
             )
             Task { await outbox.start() }
             let stack = PersonStack(
+                accountData: LiveAccountData(repository: Platform.Repositories.Account(client: client)),
                 outbox: outbox, personFlags: personFlags, repository: repository, journalData: journalData,
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
@@ -115,6 +119,7 @@ extension Platform {
             await personFlags.close() // first: a late "begin" can't land in a store being erased or kept
             firstRun.stop()
             journalData.stop()
+            await accountData.stop()
             for group in groups.reversed() { await group.close() }
             await repository.close()
             await outbox.stop()
