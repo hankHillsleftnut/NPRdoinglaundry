@@ -122,6 +122,7 @@ extension Platform {
             )
             stack.register(podcasts)
             stack.register(You.open(client: client))
+            stack.register(Goals.open(client: client))
             return stack
         }
 

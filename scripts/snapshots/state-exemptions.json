@@ -5,6 +5,18 @@
   "AC-2": {
     "error": "P.state-gaps.account: a send that fails has no error page yet"
   },
+  "GL-1": {
+    "loading": "GL.mount: legacy full-goals prototype is debug-only; the R1 tab uses GoalsReadPage's loading canvas",
+    "empty": "GL.mount: legacy full-goals prototype is deferred by the v1 recut; the R1 tab uses GoalsReadPage's empty line",
+    "offline": "GL.mount: legacy full-goals prototype is deferred by the v1 recut; the R1 tab uses GoalsReadPage's offline state",
+    "error": "GL.mount: legacy full-goals prototype is deferred by the v1 recut; the R1 tab uses GoalsReadPage's failure and retry"
+  },
+  "GL-2": {
+    "loading": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab",
+    "empty": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab",
+    "offline": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab",
+    "error": "GL.mount: the debug-only one-goal prototype is deferred to GL.one and is unreachable from the R1 read tab"
+  },
   "JR-2": {
     "error": "JR.states-gaps: a brief that fails to load has no state yet",
     "loading": "JR.states-gaps: the brief sheet has no loading state yet",

@@ -178,6 +178,10 @@ test('a database failure during refresh is internal, never a sign-out', async ()
     const res = await refresh(h, 'some-token');
     assert.equal(res.status, 500);
     assert.equal(code(res.body), 'internal', 'not session_revoked: the app would sign the person out');
+    // The line names the database's error code (so a missing function shows as 42883), and nothing else of the failure.
+    const line = JSON.parse(h.logLines.find((l) => l.includes('auth.refresh'))!) as Record<string, unknown>;
+    assert.equal(line.dbCode, '08006');
+    assert.equal(h.logLines.join('').includes('lookup'), false);
   } finally {
     await h.close();
   }

@@ -21,23 +21,39 @@ struct SignOutPathTests {
             || path.contains("DesignSystemV2/RLab")
     }
 
-    private static func files(naming needle: String, outsideSandbox: Bool = true) -> [String] {
-        code().filter { $0.text.contains(needle) && !(outsideSandbox && inSandbox($0.path)) }.map(\.path).sorted()
+    /// One entry per matching call site (a path repeats once per match), so a second mount in the same file
+    /// is counted. `pattern` is a regular expression.
+    static func sites(matching pattern: String, in files: [(path: String, text: String)]) -> [String] {
+        files.flatMap { file -> [String] in
+            let count = file.text.ranges(of: try! Regex(pattern)).count
+            return Array(repeating: file.path, count: count)
+        }.sorted()
     }
 
-    @Test("exactly one file outside the sandbox mounts LiveAccountPage")
+    private static func sites(matching pattern: String, outsideSandbox: Bool = true) -> [String] {
+        sites(matching: pattern, in: code().filter { !(outsideSandbox && inSandbox($0.path)) })
+    }
+
+    @Test("exactly one call site outside the sandbox mounts LiveAccountPage")
     func oneAccountPageMount() {
-        #expect(Self.files(naming: "LiveAccountPage {") == [Self.accountPageMount])
+        #expect(Self.sites(matching: #"\bLiveAccountPage\s*[({]"#) == [Self.accountPageMount])
+    }
+
+    @Test("two mounts in one file, or a parenthesised mount, are both counted")
+    func countsCallSites() {
+        let two = [(path: "A.swift", text: "LiveAccountPage { x }\nLiveAccountPage(onClose: y)"),
+                   (path: "B.swift", text: "struct LiveAccountPage: View {")]
+        #expect(Self.sites(matching: #"\bLiveAccountPage\s*[({]"#, in: two) == ["A.swift", "A.swift"])
     }
 
     @Test("LiveSignOutFlow.make is built by LiveAccountPage only")
     func oneFlowBuilder() {
-        #expect(Self.files(naming: "LiveSignOutFlow.make(", outsideSandbox: false) == ["Features/Account/LiveAccountPage.swift"])
+        #expect(Self.sites(matching: #"LiveSignOutFlow\.make\("#, outsideSandbox: false) == ["Features/Account/LiveAccountPage.swift"])
     }
 
-    @Test("logOut(confirmed:) callers are the sign-out flow and the paused page, nothing else")
+    @Test("logOut(confirmed:) callers are the sign-out flow and the paused page, once each")
     func logOutCallers() {
-        #expect(Self.files(naming: ".logOut(confirmed:", outsideSandbox: false) == [
+        #expect(Self.sites(matching: #"\.logOut\(confirmed:"#, outsideSandbox: false) == [
             "Features/Account/LiveSignOutFlow.swift",
             "Features/SignIn/HoldingViews.swift",
         ])

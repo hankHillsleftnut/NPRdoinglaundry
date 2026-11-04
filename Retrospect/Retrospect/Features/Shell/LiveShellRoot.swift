@@ -1,8 +1,8 @@
 //
 //  LiveShellRoot.swift
 //  FR.b7b.shell (R1 wiring, Q-G 2 Nov): the release root's home. The tab shell with all four tabs: the
-//  journal tab is the live journal (first day included), and the other three show an honest empty tab until
-//  their own screens are wired (GL.mount, YO.mount); the podcasts tab is the live library (PC.live.tab) and
+//  journal tab is the live journal (first day included), goals shows the live read (GL.mount, R1),
+//  and you shows an empty tab until wired (YO.mount); podcasts is the live library (PC.live.tab) and
 //  the mini-player floats above the bar while an episode is loaded (PC.live.mini). The shell owns the tab
 //  bar and each tab's context, so the journal knows when it is hidden.
 //
@@ -13,6 +13,7 @@ struct LiveShellRoot: View {
     enum Content: Equatable {
         case journal
         case podcasts
+        case goals
         case empty(RTab)
     }
 
@@ -23,6 +24,7 @@ struct LiveShellRoot: View {
         switch tab {
         case .journal: .journal
         case .podcasts: .podcasts
+        case .goals: .goals
         default: .empty(tab)
         }
     }
@@ -45,6 +47,8 @@ struct LiveShellRoot: View {
                 AnyView(LiveJournalRoot(celebrate: celebrate))
             case .podcasts:
                 AnyView(LivePodcastsTab())
+            case .goals:
+                AnyView(LiveGoalsRoot())
             case let .empty(tab):
                 AnyView(EmptyTabPage(tab: tab))
             }

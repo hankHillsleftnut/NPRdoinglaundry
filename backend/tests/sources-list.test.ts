@@ -14,7 +14,7 @@ const PRIVATE_ERROR = 'PRIVATE_PROVIDER_ERROR';
 
 /** The store's PostgREST subset on real SQL, including embedded filters; aggregates are refused as in production. */
 function sourceDb(db: PGlite): SourceDbClient {
-  return { from(table) { return { select(columns) {
+  return { from(table) { return { upsert: () => Promise.reject(new Error('this list test never writes')), select(columns) {
     const clauses: string[] = [];
     const params: unknown[] = [];
     let active: string[] = [];
@@ -117,7 +117,7 @@ test('deleted and other users’ items do not count; future statuses are counted
   await db.query("INSERT INTO source_items(user_id,connection_id,provider_object_type,provider_object_id,canonical_type,normalizer_version) VALUES ($1,$2,'test','other','test','test')", [other, connections[0]!.id]);
   assert.ok((await store().connections(user)).every((c) => !c.hasData));
   // 106 constrains statuses today; emulate a future status after reading real rows.
-  const h = await startHarness({ sources: { connections: async (id) => (await store().connections(id)).map((c) => ({ ...c, status: 'future_status' })) } });
+  const h = await startHarness({ sources: { ...store(), connections: async (id) => (await store().connections(id)).map((c) => ({ ...c, status: 'future_status' })) } });
   try {
     const res = await h.request('GET', '/v2/sources', undefined, { Authorization: `Bearer ${h.asUser(user)}` });
     assert.equal(res.status, 200);

@@ -3,6 +3,34 @@ import Foundation
 import Testing
 
 extension ContractFixtureTests {
+    @Test func goalsReadFixturesDecodeAndNameTheDiagnosticRoute() throws {
+        let full = try Backend.Coding.decoder.decode(Backend.Goals.ReadOut.self, from: data("04", "goals.read"))
+        #expect(full.read?.lines.isEmpty == false)
+        let empty = try Backend.Coding.decoder.decode(Backend.Goals.ReadOut.self, from: data("04", "goals.read.empty"))
+        #expect(empty.read == nil)
+        #expect(Platform.Diagnostics.Route(.goalsRead) == .goalsRead)
+        try pathTemplatesAreDiagnosticRoutes()
+        try errorFixtures()
+    }
+
+    @Test func goalsReadErrorsUseTheFailureTable() throws {
+        let expected: [String: Flows.Failure] = [
+            "invalid_request": .invalid,
+            "not_found": .notFound,
+            "idempotency_mismatch": .invalid,
+            "upstream_timeout": .server,
+            "upstream_unavailable": .server,
+            "internal": .server,
+        ]
+        for (code, failure) in expected {
+            let body = try Backend.Coding.decoder.decode(Backend.ErrorBody.self, from: data("04", "error.\(code)"))
+            let mapped = Backend.Failure(body).flowFailure
+            #expect(mapped == failure)
+        }
+        let limited = try Backend.Coding.decoder.decode(Backend.ErrorBody.self, from: data("04", "error.rate_limited"))
+        #expect(Backend.Failure(limited).flowFailure == .rateLimited(retryAfterSeconds: limited.retryAfterSeconds))
+    }
+
     @Test("the scoped contract 05 and 06 responses decode into the production endpoint models")
     func youResponses() throws {
         let responses: [String: (Data) throws -> Void] = [
@@ -178,6 +206,7 @@ struct ContractFixtureTests {
         "knows-you.well": decodes(KnowsYou.self),
         "push.episode-ready": request(EpisodePush.self, required: ["aps", "kind", "id", "noteId", "path"]),
         "question.keys": request(QuestionKeys.self, required: ["keys"]),
+        "question.keys.retired": request(QuestionKeys.self, required: ["keys"]),
         "source.connect.account": decodes(SourceAccount.self),
         "source.connect.ondevice.request": request(SourceGrant.self, required: ["granted"]),
         "source.connect.ondevice.response": decodes(SourceConnected.self),

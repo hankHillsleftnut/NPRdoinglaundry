@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "data": {
+    "source": {
+      "id": "healthkit",
+      "name": "health",
+      "where": "onPhone",
+      "status": "syncing",
+      "purpose": "how you slept, how you moved",
+      "problem": null,
+      "reads": "sleep, steps and workouts, by day.",
+      "helpsMeSee": "how rest and movement line up with how your days go.",
+      "lastReadAt": "2026-10-21T06:10:00.000Z",
+      "hasData": true,
+      "sharedGrant": null
+    },
+    "queued": {
+      "items": 1
+    }
+  }
+}

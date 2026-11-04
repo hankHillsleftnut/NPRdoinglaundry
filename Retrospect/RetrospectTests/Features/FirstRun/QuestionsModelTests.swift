@@ -10,7 +10,7 @@ import Testing
 struct QuestionsModelTests {
     typealias Key = Flows.QuestionKey
 
-    private let coreKeys: [Key] = [.namePlace, .yearFromNow, .careMost, .onYourMind, .struggle, .workingOn, .keepMeaning, .highLow, .people]
+    private let coreKeys: [Key] = [.namePlace, .yearFromNow, .careMost, .onYourMind, .struggle, .workingOn, .keepMeaning, .yesterday, .people]
 
     // MARK: Order and resume
 
@@ -271,7 +271,7 @@ struct QuestionsModelTests {
             await Task.yield()
         }
         model.back()
-        #expect(model.question?.key == .highLow)
+        #expect(model.question?.key == .yesterday)
         data.release()
         await send.value
         #expect(data.finishCount == 1)
