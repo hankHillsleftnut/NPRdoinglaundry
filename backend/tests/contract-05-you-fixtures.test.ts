@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { PortraitResponse } from '../src/you/portrait-map.js';
 import { UnderstandingResponse } from '../src/you/understanding-map.js';
 import { SourceResponse } from '../src/you/source-map.js';
+import { NodeResponse, VerdictBody, VerdictResponse } from '../src/you/node-map.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '05');
 const read = (file: string) => JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')) as unknown;
@@ -30,11 +31,24 @@ const responses: Record<string, z.ZodTypeAny> = {
   'understanding.dayone.json': UnderstandingResponse,
   'source.record.json': SourceResponse,
   'source.saved.json': SourceResponse,
+  // BE5.node: every node kind decodes with the one strict schema (contract 05 §3).
+  'node.person.json': NodeResponse,
+  'node.person.nofact.json': NodeResponse,
+  'node.theme.json': NodeResponse,
+  'node.answer.guess.json': NodeResponse,
+  'verdict.response.json': VerdictResponse,
+  'verdict.response.notright.json': VerdictResponse,
 };
 
-test('every portrait, understanding and source fixture in fixtures/05 is mapped here', () => {
-  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|understanding|source\.)/.test(f)).sort();
-  assert.deepEqual(files, Object.keys(responses).sort());
+/** The request fixtures are bare bodies, not envelopes. */
+const requests: Record<string, z.ZodTypeAny> = {
+  'verdict.request.json': VerdictBody,
+  'verdict.request.notright.json': VerdictBody,
+};
+
+test('every portrait, understanding, source, node and verdict fixture in fixtures/05 is mapped here', () => {
+  const files = readdirSync(FIXTURES).filter((f) => /^(portrait|understanding|source\.|node\.|verdict\.)/.test(f)).sort();
+  assert.deepEqual(files, [...Object.keys(responses), ...Object.keys(requests)].sort());
 });
 
 for (const [file, schema] of Object.entries(responses)) {
@@ -42,6 +56,18 @@ for (const [file, schema] of Object.entries(responses)) {
     assert.doesNotThrow(() => schema.parse(envelope(file)));
   });
 }
+
+for (const [file, schema] of Object.entries(requests)) {
+  test(`${file} validates against the door's request schema`, () => {
+    assert.doesNotThrow(() => schema.parse(read(file)));
+  });
+}
+
+test('the verdict body is strict: stillTrue takes no note, notRight takes one', () => {
+  assert.throws(() => VerdictBody.parse({ verdict: 'stillTrue', note: 'x' }));
+  assert.throws(() => VerdictBody.parse({ verdict: 'notRight', userId: 'x' }));
+  assert.doesNotThrow(() => VerdictBody.parse({ verdict: 'notRight' }));
+});
 
 test('the schema is strict: a line with a field the contract does not name is refused', () => {
   const data = envelope('portrait.v1.json') as { portrait: { sections: Array<{ lines: Array<Record<string, unknown>> }> } };
