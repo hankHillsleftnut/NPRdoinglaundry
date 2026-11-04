@@ -10,7 +10,6 @@ import test from 'node:test';
 import { z } from 'zod';
 import { PortraitResponse } from '../src/you/portrait-map.js';
 import { UnderstandingResponse } from '../src/you/understanding-map.js';
-=======
 import { SourceResponse } from '../src/you/source-map.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '05');
