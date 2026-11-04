@@ -5,8 +5,7 @@
 //   any other change in the app target (DesignSystemV2/, Platform/, Assets, Fonts, Views, ..., or a Features
 //   folder with no group of its own) or under scripts/snapshots/ selects the smoke set: the first screen of each group
 //   --smoke                                 always adds the smoke set (the push-to-main baseline run)
-// More than CAP (12) screens are cut to CAP (or to the smoke set's size when it is selected, so the smoke
-// set is never cut), touched files first; the cut is named in the report.
+// More than CAP (12) screens are cut to CAP, touched files first; the cut is named in the report.
 // Each screen is shot in every canonical state it has (states.json), light and dark; a canonical
 // state it lacks is listed as "missing" (information; P.state-coverage turns it into a rule).
 // Output: JSON { cases: [{ screen, state, appearance }], screens, cut, missing, uncategorised, reason }.
@@ -83,19 +82,19 @@ export const buildMatrix = (changedFiles, cfg, cap = CAP) => {
   if (changedFiles.some((f) => f.startsWith('scripts/snapshots/'))) smoke = true;
   if (cfg.smoke) smoke = true;
   const touched = [];
-  for (const s of screens) if (touchedGroups.has(s.group)) touched.push(s.id);
-  // the cap bounds the touched screens only (the exceptional case of many touched folders); the smoke set
-  // (one screen per group, 15 today) is the floor, added whole after the cap so touched screens never crowd it out
-  const selected = touched.slice(0, cap);
+  for (const group of touchedGroups) {
+    for (const s of screens) if (s.group === group) touched.push(s.id);
+  }
+  const candidates = [...touched];
   if (smoke) {
     reasons.push('shared code touched: smoke set (first screen of each group)');
-    for (const id of smokeSet(screens)) if (!selected.includes(id)) selected.push(id);
+    for (const id of smokeSet(screens)) if (!candidates.includes(id)) candidates.push(id);
   }
-  // a touched screen past the cap that the smoke set brings back is shot, so it is not cut: the two lists never overlap
-  const cut = touched.filter((id) => !selected.includes(id));
-  // the reason reports the final cut (after the smoke set brought back what it could), not the raw overflow past the cap
-  if (cut.length) reasons.push(`${touched.length} touched screens, ${cut.length} cut (cap ${cap}, touched files first${smoke ? ', smoke set kept' : ''})`);
+  const selected = candidates.slice(0, cap);
+  const cut = candidates.slice(cap);
+  if (cut.length) reasons.push(`${candidates.length} ${smoke ? 'selected' : 'touched'} screens, ${cut.length} cut (cap ${cap}, touched files first)`);
   const cases = [];
+  const loadingCases = [];
   const missing = {};
   const uncategorised = {};
   for (const id of selected) {
@@ -103,11 +102,14 @@ export const buildMatrix = (changedFiles, cfg, cap = CAP) => {
     const c = classify(screen, states);
     if (c.missing.length) missing[id] = c.missing;
     if (c.uncategorised.length) uncategorised[id] = c.uncategorised;
-    for (const [, words] of Object.entries(c.by)) {
-      for (const state of words) for (const appearance of APPEARANCES) cases.push({ screen: id, state, appearance });
+    for (const [canonical, words] of Object.entries(c.by)) {
+      for (const state of words) for (const appearance of APPEARANCES) {
+        cases.push({ screen: id, state, appearance });
+        if (canonical === 'loading') loadingCases.push(`${id}__${state}__${appearance}`);
+      }
     }
   }
-  return { cases, screens: selected, cut, missing, uncategorised, reason: [...new Set(reasons)].join('; ') || 'no app change' };
+  return { cases, loadingCases, screens: selected, cut, missing, uncategorised, reason: [...new Set(reasons)].join('; ') || 'no app change' };
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

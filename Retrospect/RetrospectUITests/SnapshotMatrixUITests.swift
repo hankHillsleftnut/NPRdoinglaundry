@@ -5,8 +5,8 @@
 //  `TEST_RUNNER_SNAPSHOT_MATRIX` / `TEST_RUNNER_SNAPSHOT_OUT` to test-without-building, which works because the
 //  `Retrospect · Snapshots` scheme has no test plan (`TEST_RUNNER_*` do not cross a test plan). Launches each
 //  case in the launcher (`-Screen <id> -State <name> -Data sample -Appearance light|dark`), waits until the screen
-//  is idle (two consecutive 250 ms frames with the same bytes, at most 6 s; the loading shimmer is NOT waited
-//  out), saves `<out>/<screen>__<state>__<light|dark>.png`, and writes the `slot.*` element frames (P.snapshots.b
+//  is idle (two consecutive 250 ms frames with the same bytes, at most 6 s; canonical loading cases bypass
+//  that wait), saves `<out>/<screen>__<state>__<light|dark>.png`, and writes the `slot.*` element frames (P.snapshots.b
 //  reads them) to `<out>/frames.json`. One size only: iPhone 17 Pro (402 pt), the simulator `scripts/snapshots/run.sh`
 //  picks. Skipped when `SNAPSHOT_MATRIX` is not set, so a plain UI test run never shoots anything. The UI target
 //  is NOT in Platform.xctestplan (as ShareSheetLayoutUITests states); the `Retrospect · Snapshots` scheme runs it.
@@ -26,6 +26,7 @@ final class SnapshotMatrixUITests: XCTestCase {
 
     struct Matrix: Decodable {
         let cases: [Case]
+        let loadingCases: [String]
     }
 
     private struct Frame: Encodable {
@@ -37,6 +38,16 @@ final class SnapshotMatrixUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = true
+    }
+
+    @MainActor
+    func testRSlotAttachesIdentifierInDebug() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-Screen", "JR-1", "-State", "full", "-Data", "sample", "-Appearance", "light"]
+        app.launch()
+        defer { app.terminate() }
+        let slot = app.descendants(matching: .any).matching(identifier: "slot.journal.thread").firstMatch
+        XCTAssertTrue(slot.waitForExistence(timeout: 6), "rSlot must attach its identifier to the DEBUG container")
     }
 
     @MainActor
@@ -58,7 +69,14 @@ final class SnapshotMatrixUITests: XCTestCase {
                 app.terminate()
                 continue
             }
-            let shot = waitUntilIdle()
+            let shot: Data
+            if matrix.loadingCases.contains(item.name) {
+                // The launcher's check above allows the delayed skeleton to appear. Do not wait out shimmer.
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                shot = XCUIScreen.main.screenshot().pngRepresentation
+            } else {
+                shot = waitUntilIdle()
+            }
             do {
                 try shot.write(to: out.appendingPathComponent("\(item.name).png"))
             } catch {

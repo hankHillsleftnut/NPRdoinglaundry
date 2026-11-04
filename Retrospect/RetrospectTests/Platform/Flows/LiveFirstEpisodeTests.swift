@@ -157,6 +157,26 @@ struct LiveFirstEpisodeTests {
         #expect(seam.state == .waiting(since: first))
     }
 
+    @Test("the wait starts when getting ready opens, not when the stack was built, and the first look does not reset it")
+    func waitStartsWhenGettingReadyOpens() async {
+        serve("podcasts.library.making")
+        let seam = seam()
+        let built = clock.now
+        #expect(seam.state == .waiting(since: built))
+        // twenty minutes of questions and privacy go by
+        let opened = built.addingTimeInterval(20 * 60)
+        clock.now = opened
+        seam.beginWaiting()
+        #expect(seam.state == .waiting(since: opened), "the first frame draws from the moment getting ready opened")
+        clock.now = opened.addingTimeInterval(5)
+        await seam.refresh()
+        #expect(seam.state == .waiting(since: opened), "the first look keeps that time, so the line does not jump back")
+        // asking again changes nothing
+        clock.now = opened.addingTimeInterval(60)
+        seam.beginWaiting()
+        #expect(seam.state == .waiting(since: opened))
+    }
+
     @Test("after stop() a refresh makes no request and the state is frozen")
     func stopFreezes() async {
         serve("podcasts.library")

@@ -108,6 +108,8 @@ extension Platform.Media {
         @ObservationIgnored private var sessionActive = false
         @ObservationIgnored private var watching: [Task<Void, Never>] = []
         @ObservationIgnored private var release: Task<Void, Never>?
+        /// A retry started by a tap on play after a failed or offline load; a pause or an unload cancels it.
+        @ObservationIgnored private var retry: Task<Void, Never>?
         @ObservationIgnored private var recordingObserver: NSObjectProtocol?
         @ObservationIgnored private let notifications: NotificationCenter
 
@@ -134,6 +136,7 @@ extension Platform.Media {
         isolated deinit {
             watching.forEach { $0.cancel() }
             release?.cancel()
+            retry?.cancel()
             if let recordingObserver {
                 notifications.removeObserver(recordingObserver)
             }
@@ -172,6 +175,7 @@ extension Platform.Media {
         func unload() {
             generation += 1
             release?.cancel()
+            retry?.cancel()
             engine.clear()
             loadedURL = nil
             item = nil
@@ -189,10 +193,12 @@ extension Platform.Media {
                 // Offline or failed earlier: a tap is a new try, of this item only. An unload (sign-out) or
                 // another item before or during the try wins: nothing starts.
                 let tapped = generation
-                Task {
+                retry?.cancel()
+                retry = Task {
                     guard tapped == generation else { return }
                     await load(item)
-                    if loadedURL != nil, generation == tapped + 1 {
+                    // a pause (the tease closing, say) while the retry loaded means the person no longer wants sound
+                    if !Task.isCancelled, loadedURL != nil, generation == tapped + 1 {
                         start()
                     }
                 }
@@ -202,6 +208,8 @@ extension Platform.Media {
         }
 
         func pause() {
+            retry?.cancel()
+            retry = nil
             engine.pause()
             if state == .playing || state == .buffering {
                 state = .paused

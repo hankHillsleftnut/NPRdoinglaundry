@@ -24,12 +24,15 @@ struct GettingReadyPageContainer: View {
     var onReady: () -> Void = {}
     /// "go to my journal" (after 15 minutes of waiting, or a quiet week).
     var onLeave: () -> Void = {}
+    /// The page stays mounted under the tease but must not listen: true turns the ear off, false back on.
+    var listeningPaused = false
 
     @State private var model: GettingReadyModel?
 
     var body: some View {
         if let model {
             GettingReadyPage(model: model)
+                .onChange(of: listeningPaused) { _, paused in model.setListeningPaused(paused) }
         } else {
             // the model is made once, with the page (SwiftUI may build this view more than once)
             RColor.backgroundCanvas

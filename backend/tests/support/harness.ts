@@ -79,6 +79,7 @@ export async function startHarness(opts: {
   brain?: AppDeps['brain'];
   keepAppleToken?: AppDeps['keepAppleToken'];
   account?: AppDeps['account'];
+  accountSummary?: AppDeps['accountSummary'];
   podcasts?: AppDeps['podcasts'];
   episodeFeedback?: AppDeps['episodeFeedback'];
   onboarding?: AppDeps['onboarding'];
@@ -141,6 +142,7 @@ export async function startHarness(opts: {
     ...(opts.brain ? { brain: opts.brain } : {}),
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
+    accountSummary: opts.accountSummary ?? notConfigured<NonNullable<AppDeps['accountSummary']>>('accountSummary'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
     ...(opts.episodeFeedback ? { episodeFeedback: opts.episodeFeedback } : {}),
     onboarding: opts.onboarding ?? notConfigured<NonNullable<AppDeps['onboarding']>>('onboarding'),

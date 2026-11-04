@@ -36,9 +36,8 @@ test('a Features/Journal change selects the Journal screens only, light and dark
 
 test('a DesignSystemV2 (or Platform) change selects the smoke set: the first screen of each group', () => {
   const m = buildMatrix(['Retrospect/Retrospect/DesignSystemV2/Components/RSkeleton.swift'], real);
-  // the smoke set is the floor: one screen per group (15 today, over CAP) and never cut
-  assert.deepEqual(m.screens, smokeSet(real.screens));
-  assert.equal(m.cut.length, 0);
+  assert.deepEqual(m.screens, smokeSet(real.screens).slice(0, CAP));
+  assert.deepEqual(m.cut, smokeSet(real.screens).slice(CAP));
   const p = buildMatrix(['Retrospect/Retrospect/Platform/Backend/Client.swift'], real);
   assert.deepEqual(p.screens, m.screens);
   assert.ok(m.reason.includes('smoke'));
@@ -53,7 +52,7 @@ test('a change outside the app selects nothing', () => {
 test('any other app-target path (assets, fonts, the app file) and the snapshot config select the smoke set', () => {
   for (const f of ['Retrospect/Retrospect/Assets.xcassets/Colors/x.colorset/Contents.json', 'Retrospect/Retrospect/RetrospectApp.swift', 'scripts/snapshots/states.json']) {
     const m = buildMatrix([f], real);
-    assert.deepEqual(m.screens, smokeSet(real.screens), f);
+    assert.deepEqual(m.screens, smokeSet(real.screens).slice(0, CAP), f);
   }
 });
 
@@ -67,21 +66,18 @@ test('20 touched screens are cut to 12, touched files first, and the cut is name
   assert.equal(m.cut.length, 8);
   assert.deepEqual(m.cut, screens.slice(12).map((s) => s.id));
   assert.ok(m.reason.includes('20 touched screens, 8 cut (cap 12'), m.reason);
-  // with the smoke set on, the floor is the smoke set's size: 20 touched + 20-group smoke set cut to 20, the touched ones
+  // Shared code does not bypass the twelve-screen budget.
   const s = buildMatrix([...changed, 'Retrospect/Retrospect/DesignSystemV2/x.swift'], cfg);
-  assert.equal(s.screens.length, 20);
-  assert.deepEqual(s.screens, screens.map((x) => x.id));
-  // the smoke set brought every touched screen back: nothing is cut, so the reason does not say cut
-  assert.equal(s.cut.length, 0);
-  assert.ok(!s.reason.includes('cut'), s.reason);
+  assert.equal(s.screens.length, CAP);
+  assert.deepEqual(s.screens, screens.slice(0, CAP).map((x) => x.id));
+  assert.deepEqual(s.cut, screens.slice(CAP).map((x) => x.id));
   // touched first: a Features change plus a DesignSystemV2 change puts the touched screens before the smoke set
   const n = buildMatrix(['Retrospect/Retrospect/Features/Beta/x.swift', 'Retrospect/Retrospect/DesignSystemV2/x.swift'], fake);
   assert.equal(n.screens[0], 'B-1');
 });
 
-test('a smoke run touching more than CAP non-smoke screens still includes every smoke screen', () => {
-  // 20 groups of two screens, every group touched: 40 touched screens are cut to CAP (first 6 groups, both screens),
-  // then the whole smoke set (the 20 first screens) is added after them; the touched screens never crowd it out
+test('smoke and touched screens share the cap and report every omitted screen', () => {
+  // 20 groups of two screens, every group touched: retain the first six groups.
   const screens = Array.from({ length: 20 }, (_, i) => [
     { id: `F-${i}`, group: `g${i}`, states: ['full'] },
     { id: `T-${i}`, group: `g${i}`, states: ['full'] },
@@ -90,17 +86,17 @@ test('a smoke run touching more than CAP non-smoke screens still includes every 
   const cfg = { screens, folders, states: fake.states, smoke: true };
   const changed = Array.from({ length: 20 }, (_, i) => `Retrospect/Retrospect/Features/Fg${i}/Page.swift`);
   const m = buildMatrix(changed, cfg);
-  for (const id of smokeSet(screens)) assert.ok(m.screens.includes(id), `${id} (smoke) was cut`);
   assert.deepEqual(m.screens.slice(0, CAP), screens.slice(0, CAP).map((s) => s.id));
-  assert.equal(m.screens.length, CAP + 20 - CAP / 2);
-  // the cut is what is really not shot: the T-6..T-19 second screens; F-6..F-19 were past the cap but the smoke
-  // set brings them back, so they are selected, never also cut
-  assert.deepEqual(m.cut, Array.from({ length: 20 - CAP / 2 }, (_, i) => `T-${i + CAP / 2}`));
+  assert.equal(m.screens.length, CAP);
+  assert.deepEqual(m.cut, screens.slice(CAP).map((s) => s.id));
   for (const id of m.cut) assert.ok(!m.screens.includes(id), `${id} is both cut and selected`);
-  // the reason reports the final cut count (14), not the 28 past the cap before the smoke set brought 14 back
-  assert.ok(m.reason.includes(`40 touched screens, ${20 - CAP / 2} cut (cap ${CAP}`), m.reason);
-  assert.ok(m.reason.includes('smoke set kept'), m.reason);
+  assert.ok(m.reason.includes(`40 selected screens, 28 cut (cap ${CAP}`), m.reason);
   assert.ok(m.reason.includes('smoke'));
+});
+
+test('changed-file order puts touched groups ahead of registry and smoke order', () => {
+  const m = buildMatrix(['Retrospect/Retrospect/Features/Beta/x.swift', 'Retrospect/Retrospect/Features/Alpha/x.swift'], fake);
+  assert.deepEqual(m.screens, ['B-1', 'A-1', 'A-2']);
 });
 
 test('each screen is shot in every canonical state it has; the ones it lacks are "missing"', () => {
@@ -111,6 +107,7 @@ test('each screen is shot in every canonical state it has; the ones it lacks are
   assert.deepEqual(m.missing['A-2'].sort(), ['empty', 'error', 'loading', 'offline']);
   assert.deepEqual(m.uncategorised['A-2'], ['weird']);
   assert.equal(m.cases.length, (3 + 1) * 2);
+  assert.deepEqual(m.loadingCases, ['A-1__loading__light', 'A-1__loading__dark']);
 });
 
 test('per-screen state words extend the canonical map', () => {
