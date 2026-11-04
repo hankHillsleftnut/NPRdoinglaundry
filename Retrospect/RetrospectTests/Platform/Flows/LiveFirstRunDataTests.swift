@@ -62,7 +62,7 @@ struct LiveFirstRunDataTests {
     func asksOnlyAcceptedKeys() async {
         await data.open()
         #expect(data.isLoaded)
-        #expect(data.questions.map(\.key) == [.namePlace, .yearFromNow, .careMost, .onYourMind, .struggle, .workingOn, .keepMeaning, .highLow, .people])
+        #expect(data.questions.map(\.key) == [.namePlace, .yearFromNow, .careMost, .onYourMind, .struggle, .workingOn, .keepMeaning, .yesterday, .people])
         #expect(data.answeredKeys.isEmpty)
         #expect(data.listening(for: .namePlace) == nil, "typed only until a recogniser lands")
     }

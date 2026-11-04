@@ -1,7 +1,7 @@
 import { insertRawContent, type InsertClient, type InsertOutcome } from '../services/content-insert.js';
 import type { DedupInput } from '../services/dedup-key.js';
 import { ACCESS_STATES, type AccessState } from '../access/store.js';
-import { GIVEN, QUESTION_KEYS, answerFingerprint, type Given, type ProfileAnswer, type QuestionKey } from './profile.js';
+import { ACCEPTED_QUESTION_KEYS, GIVEN, answerFingerprint, type Given, type ProfileAnswer, type QuestionKey } from './profile.js';
 
 /**
  * First run's answers and the onboarding-complete step in the shared database
@@ -102,7 +102,7 @@ function failed(what: string, r: { error: { code?: string } | null }): never {
 
 const iso = (v: unknown): string => new Date(v as string | Date).toISOString();
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
-const isKey = (v: unknown): v is QuestionKey => typeof v === 'string' && (QUESTION_KEYS as readonly string[]).includes(v);
+const isKey = (v: unknown): v is QuestionKey => typeof v === 'string' && (ACCEPTED_QUESTION_KEYS as readonly string[]).includes(v);
 const isGiven = (v: unknown): v is Given => typeof v === 'string' && (GIVEN as readonly string[]).includes(v);
 
 /** A stored answer row and when it arrived, or null when it isn't one this door wrote (a row without a known key). */
