@@ -35,7 +35,7 @@ export interface DoorSuiteSpec {
   /** When the path names a thing owned by one user: the path to the same kind of thing owned by `userId`. */
   pathFor?: (userId: string) => string;
   /** What the happy path's `data` must equal (the contract fixture). */
-  expect: (userId: string) => unknown;
+  expect: (userId: string, data?: unknown) => unknown;
   setup?: (h: Harness, userId: string) => Promise<void> | void;
   /** A fresh diagnostics store for each test, for the diagnostics door. */
   diagnostics?: () => NonNullable<AppDeps['diagnostics']>;
@@ -48,7 +48,7 @@ export interface DoorSuiteSpec {
   /** Doors a waitlisted person may use (access, waitlist, redeem). */
   openToWaitlisted?: boolean;
   /** Stores the door needs (e.g. access and invites on a test database). */
-  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'sources' | 'you'>;
+  stores?: () => Pick<NonNullable<Parameters<typeof startHarness>[0]>, 'access' | 'invites' | 'briefs' | 'signAudio' | 'guesses' | 'entries' | 'startIngest' | 'onboarding' | 'corrections' | 'sources' | 'oauthStates' | 'you'>;
 }
 
 /** Where another user's thing is named: in the path, or in the body sent to a path. */
@@ -185,6 +185,6 @@ export function doorSuite(spec: DoorSuiteSpec): void {
   test(`${name}: the happy path matches the contract`, () => withHarness(spec, async (h, auth) => {
     const res = await send(h, auth);
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { success: true, data: spec.expect(USER) });
+    assert.deepEqual(res.body, { success: true, data: spec.expect(USER, (res.body as { data: unknown }).data) });
   }));
 }

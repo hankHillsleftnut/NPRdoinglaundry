@@ -37,6 +37,12 @@ extension Backend {
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).
         case onboardingComplete = "/v2/onboarding/complete"
+        /// Contract 06 §4: the places Retro can learn from, and their state (CN.google).
+        case sources = "/v2/sources"
+        /// Contract 06 §4: start connecting an account source (the browser sign-in).
+        case sourceConnect = "/v2/sources/:id/connect"
+        /// Contract 01 §5: how well Retro knows the person.
+        case knowsYou = "/v2/knows-you"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

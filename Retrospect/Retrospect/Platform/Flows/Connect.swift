@@ -90,6 +90,14 @@ extension Flows {
         case notConnected
     }
 
+    /// Why the last attempt did not connect, for the page's existing error line. Carries nothing from the server.
+    enum ConnectFailure: Hashable, Sendable {
+        /// No connection: no sign-in sheet was opened.
+        case offline
+        /// Anything else: the sheet failed or was refused, or the door said no.
+        case couldNotConnect
+    }
+
     /// Everything ON-6 reads and does. Actions never throw to a view.
     @MainActor
     protocol Connect: AnyObject, Observable {
@@ -98,7 +106,22 @@ extension Flows {
         /// The meter, as it stands now.
         var knowsYou: KnowsYou { get }
 
+        /// Why the last `connect` did not connect; nil after a connect that did, or none yet (one-shot: the next
+        /// attempt clears it). The sample never fails.
+        var lastFailure: ConnectFailure? { get }
+
+        /// Reads the sources and the meter again. The sample has nothing to read.
+        func refresh() async
+
         /// Connects one source. `.connected` has already updated `sources` and `knowsYou`.
         func connect(_ id: ConnectSource.ID) async -> ConnectOutcome
     }
+}
+
+extension Flows.Connect {
+    var lastFailure: Flows.ConnectFailure? {
+        nil
+    }
+
+    func refresh() async {}
 }

@@ -89,6 +89,13 @@ struct DiagnosticsRecordTests {
         ])
     }
 
+    @Test("the sources doors are recorded under their own routes")
+    func theSourcesDoorsAreRecorded() {
+        #expect(Diagnostics.Route(.sources) == .sources)
+        #expect(Diagnostics.Route(.sourceConnect) == .sourcesByIdConnect)
+        #expect(Diagnostics.Route(.knowsYou) == .knowsYou)
+    }
+
     @Test("every error code a request may carry is a contract 00 error fixture, and every error fixture is a code")
     func theErrorCodesAreTheErrorFixtures() throws {
         let fixtures = try FileManager.default.contentsOfDirectory(atPath: Fixtures.root.appendingPathComponent("00").path)
