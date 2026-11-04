@@ -13,9 +13,9 @@ extension Platform.PersonStack {
 
         static func open(
             client: any Backend.Sending, reachability: any Backend.Reachability,
-            signIn: any AccountSignIn = SystemAccountSignIn(), deviceConnectors: [any OnDeviceConnector] = []
+            signIn: (any AccountSignIn)? = nil, deviceConnectors: [any OnDeviceConnector] = []
         ) -> Connect {
-            Connect(data: LiveConnectData(client: client, signIn: signIn, reachability: reachability, deviceConnectors: deviceConnectors))
+            Connect(data: LiveConnectData(client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: deviceConnectors))
         }
 
         /// Erases the shown list and refuses any answer or sheet still on its way.
