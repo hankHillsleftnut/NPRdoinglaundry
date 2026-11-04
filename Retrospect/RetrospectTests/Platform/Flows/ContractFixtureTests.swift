@@ -58,6 +58,8 @@ struct ContractFixtureTests {
         "correction.ask": decodes(Journal.CorrectionOutcome.self),
         "correction.not": decodes(Journal.CorrectionOutcome.self),
         "correction.confirm.response": decodes(Journal.CorrectionOutcome.self),
+        "conversation.response": decodes(ConversationAnswer.self),
+        "conversation.response.silent": decodes(ConversationAnswer.self),
     ]
 
     /// Request fixtures (the bare body): exact key sets, plus the typed fields decoded.
@@ -70,6 +72,7 @@ struct ContractFixtureTests {
         "correction.request": request(Correction.self, required: ["text"], optional: ["about"]),
         "correction.request.minimal": request(Correction.self, required: ["text"], optional: ["about"]),
         "correction.confirm.request": request(CorrectionConfirm.self, required: ["kind", "id", "mode"], optional: ["note"]),
+        "conversation.request": request(ConversationSend.self, required: ["text", "clientTurnId", "createdAt"]),
     ]
 
     // MARK: - Contract 00
@@ -288,7 +291,7 @@ struct ContractFixtureTests {
                 #expect(!failure.success)
                 #expect(name == "error.\(failure.error.code)")
                 #expect(!failure.error.message.isEmpty)
-                let limited = ["rate_limited", "spend_limited"].contains(failure.error.code)
+                let limited = ["rate_limited", "spend_limited", "upstream_timeout"].contains(failure.error.code)
                 #expect((failure.error.retryAfterSeconds != nil) == limited, "\(folder)/\(name)")
             }
         }
@@ -426,7 +429,7 @@ struct ContractFixtureTests {
             #expect(try envelope(Backend.Account.self, "06", name).plan == nil)
         }
         let minimal = try envelope(Backend.Account.self, "06", "account.minimal")
-        #expect(minimal.memberSince == nil && minimal.briefEnabled == nil)
+        #expect(minimal.memberSince == nil && minimal.briefEnabled == false)
         #expect(Flows.Account(full).plan == nil, "V0 does not expose the backend plan")
     }
 

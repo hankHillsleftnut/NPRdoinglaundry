@@ -29,19 +29,14 @@ struct QuestionsModelTests {
         #expect(data.flatMap { try? JSONDecoder().decode([Key].self, from: $0) } == [.struggle])
     }
 
-    @Test("every core key is one the answers door knows (struggle is pending the attach phase)")
+    @Test("every core key is one the answers door knows")
     func coreKeysAreSendable() {
-        // fails loudly once the endpoint learns `struggle` (then drop the known issue), and
-        // records the gap until then: a live seam must not ask a key the door refuses
-        for question in Flows.FirstRunQuestion.core where question.key != .struggle {
+        // a live seam must not ask a key the door refuses (struggle joined the door in FR.b2.struggle)
+        for question in Flows.FirstRunQuestion.core {
             #expect(
                 Backend.Endpoints.OnboardingAnswer.QuestionKey(rawValue: question.key.rawValue) != nil,
                 "\(question.key.rawValue)"
             )
-        }
-        // only struggle is expected to fail, until the attach phase adds it to the door
-        withKnownIssue("struggle is pending the attach phase") {
-            #expect(Backend.Endpoints.OnboardingAnswer.QuestionKey(rawValue: Flows.QuestionKey.struggle.rawValue) != nil)
         }
     }
 

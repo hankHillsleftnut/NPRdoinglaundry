@@ -5,6 +5,22 @@ import test from 'node:test';
 import { SourcesResponse } from '../src/sources/map.js';
 import { SOURCE_COPY, DRAFT_IDS } from '../src/sources/copy.js';
 import { INTEGRATION_CATALOG } from '../src/services/integration-catalog.js';
+import { ImportCreateRequest, ImportCompleteRequest, ImportCreateResponse, ImportStateResponse } from '../src/imports/doors.js';
+
+test('contract 06 import fixtures match the doors strict schemas', () => {
+  for (const [name, schema, response] of [
+    ['import.create.request.json', ImportCreateRequest, false],
+    ['import.create.request.youtube.json', ImportCreateRequest, false],
+    ['import.complete.request.json', ImportCompleteRequest, false],
+    ['import.create.response.json', ImportCreateResponse, true],
+    ['import.complete.response.json', ImportStateResponse, true],
+    ['import.get.response.json', ImportStateResponse, true],
+  ] as const) {
+    const fixture = JSON.parse(readFileSync(join(__dirname, '../../docs/team/contracts/fixtures/06', name), 'utf8'));
+    const value = response ? fixture.data : fixture;
+    assert.deepEqual(schema.parse(value), value, name);
+  }
+});
 
 test('contract 06 sources fixtures decode, including the nullable shape', () => {
   for (const name of ['sources.json', 'sources.minimal.json']) {

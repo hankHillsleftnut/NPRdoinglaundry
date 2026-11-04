@@ -89,7 +89,7 @@ struct LiveAccountDataTests {
         await data.refresh()
         let minimal = try #require(data.state.account)
         #expect(data.state == .content(minimal))
-        #expect(minimal.memberSince == nil && minimal.briefEnabled == nil && minimal.plan == nil)
+        #expect(minimal.memberSince == nil && minimal.briefEnabled == false && minimal.plan == nil)
     }
 
     @Test func offlineKeepsTheShownAccountOrNothingOnFirstLoad() async throws {

@@ -22,6 +22,10 @@ final class GettingReadyModel {
         case making
         /// The episode is made: the line is full and the host has been told.
         case ready
+        /// Still being made after `slowAfter`: the card's line stays, and the person can go to the journal.
+        case slow
+        /// The week ended quiet, so no episode is coming: the server's line, and the way out.
+        case quiet(line: String)
     }
 
     /// One word heard (or typed), as the page shows it under the question.
@@ -41,6 +45,8 @@ final class GettingReadyModel {
     static let expectedWait: TimeInterval = 120
     /// While making, the line never reaches the end on its own: only "made" fills it.
     static let makingCap = 0.95
+    /// After this long still waiting, the page offers the journal (founder, F-Q1).
+    static let slowAfter: TimeInterval = 15 * 60
 
     private(set) var phase: Phase = .making
     /// The words under the question: the utterance being heard, or the last typed answer.
@@ -62,10 +68,13 @@ final class GettingReadyModel {
     @ObservationIgnored var onAnswered: (Key, String) -> Void = { _, _ in }
     /// The episode is made. Called once.
     @ObservationIgnored var onReady: () -> Void = {}
+    /// The person chose the journal ("go to my journal"). Called once, and never after `onReady`.
+    @ObservationIgnored var onLeave: () -> Void = {}
 
     @ObservationIgnored private let firstRun: any Flows.FirstRun
     @ObservationIgnored private let episode: any Flows.FirstEpisode
-    @ObservationIgnored private let listening: any Flows.Listening
+    /// Nil until the live ear exists: the page is then a typed page.
+    @ObservationIgnored private let listening: (any Flows.Listening)?
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let now: () -> Date
     /// The last answer the seam kept: the chip falls back to it when a send isn't kept.
@@ -77,12 +86,14 @@ final class GettingReadyModel {
     @ObservationIgnored private var utterance = 0
     /// Counts sends, so a late outcome of an older one never overwrites a newer answer.
     @ObservationIgnored private var sends = 0
+    /// `onReady` or `onLeave` has fired: the other never does.
+    @ObservationIgnored private var hasExited = false
 
     /// `kept`: the `this.week` answer from an earlier launch (resume): it shows, and the chip holds it.
     init(
         firstRun: any Flows.FirstRun,
         episode: any Flows.FirstEpisode,
-        listening: any Flows.Listening,
+        listening: (any Flows.Listening)?,
         kept: String? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
         now: @escaping () -> Date = { Date() }
@@ -92,6 +103,9 @@ final class GettingReadyModel {
         self.listening = listening
         self.clock = clock
         self.now = now
+        if listening == nil {
+            composerMode = .muted
+        }
         if let kept, !kept.isEmpty {
             self.kept = kept
             goingIn = kept
@@ -99,9 +113,16 @@ final class GettingReadyModel {
         }
         // the first frame draws the line where the wait is, not at 0; the hand-off waits for `run()`,
         // after the host has set `onReady`
-        if case let .waiting(since) = episode.state {
+        switch episode.state {
+        case let .waiting(since):
             episodeProgress = Self.progress(since: since, now: now())
-        } else {
+            if now().timeIntervalSince(since) >= Self.slowAfter {
+                phase = .slow
+            }
+        case let .quiet(line):
+            phase = .quiet(line: line)
+            episodeProgress = 0
+        case .ready, .unavailable:
             episodeProgress = 1
         }
     }
@@ -142,6 +163,44 @@ final class GettingReadyModel {
     }
 
     /// The page went off screen: no listening without the page; the watch ends with the `.task`.
+    /// "go to my journal": the host ends the run. Fires once, and never once the episode has handed off.
+    func leaveTapped() {
+        guard canLeave, !hasExited else { return }
+        hasExited = true
+        onLeave()
+    }
+
+    /// Whether there is an ear: without one the mic corner is hidden and the page is typed.
+    var hasEar: Bool {
+        listening != nil
+    }
+
+    /// Whether the way out is drawn: after 15 minutes of waiting, or when the week ended quiet.
+    var canLeave: Bool {
+        switch phase {
+        case .slow, .quiet: true
+        case .making, .ready: false
+        }
+    }
+
+    /// The card's line: the server's own when the week ended quiet, else the making line.
+    var cardLine: String {
+        if case let .quiet(line) = phase {
+            return line
+        }
+        return Self.cardLine
+    }
+
+    /// What VoiceOver hears when the page changes under the person; nil for the plain wait.
+    var announcement: String? {
+        switch phase {
+        case .making: nil
+        case .ready: Self.readyAnnouncement
+        case .slow: Self.slowAnnouncement
+        case let .quiet(line): "\(line) \(Self.journalPill)"
+        }
+    }
+
     func pageLeft() {
         isOnScreen = false
         stopListening()
@@ -235,6 +294,7 @@ final class GettingReadyModel {
 
     private func startListening() {
         listener?.cancel()
+        guard let listening else { return }
         let stream = listening.listen()
         listener = Task { [weak self] in
             for await event in stream {
@@ -247,13 +307,18 @@ final class GettingReadyModel {
     private func stopListening() {
         listener?.cancel()
         listener = nil
-        listening.stop()
+        listening?.stop()
     }
 
-    /// #191's watch: settle, then ask every `refreshEvery` until made; a cancelled page ends it.
+    /// Still waiting for the episode (making, or slow): the watch carries on.
+    private var isWaiting: Bool {
+        phase == .making || phase == .slow
+    }
+
+    /// #191's watch: settle, then ask every `refreshEvery` until made or quiet; a cancelled page ends it.
     private func watch() async {
         await settle()
-        while phase == .making {
+        while isWaiting {
             do {
                 try await clock.sleep(for: Self.refreshEvery)
             } catch {
@@ -271,6 +336,13 @@ final class GettingReadyModel {
         switch episode.state {
         case let .waiting(since):
             episodeProgress = Self.progress(since: since, now: now())
+            if now().timeIntervalSince(since) >= Self.slowAfter, phase == .making {
+                phase = .slow
+            }
+        case let .quiet(line):
+            guard isWaiting else { return }
+            phase = .quiet(line: line)
+            episodeProgress = 0
         case .ready, .unavailable:
             await becomeReady()
         }
@@ -280,7 +352,7 @@ final class GettingReadyModel {
     /// fills and the host hears it, once. Listening carries on while the page stays: what is said
     /// after this still reaches the seam (it informs the next episodes), as "it all goes in" says.
     private func becomeReady() async {
-        guard phase == .making else { return }
+        guard isWaiting, !hasExited else { return }
         phase = .ready
         if utteranceOpen {
             utteranceOpen = false
@@ -290,6 +362,8 @@ final class GettingReadyModel {
             await send(spokenWords, given: .voice)
         }
         episodeProgress = 1
+        guard !hasExited else { return }
+        hasExited = true
         onReady()
     }
 
@@ -303,4 +377,8 @@ final class GettingReadyModel {
     static let arrival = "getting your first episode ready. \(question)"
     /// Read when the episode is made.
     static let readyAnnouncement = "your first episode is ready."
+    /// The way out after 15 minutes of waiting (and when the week ended quiet).
+    static let journalPill = "go to my journal"
+    /// Read once when the wait turns slow.
+    static let slowAnnouncement = "this is taking longer than usual. you can go to your journal."
 }
