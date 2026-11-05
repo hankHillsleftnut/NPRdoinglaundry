@@ -163,11 +163,7 @@ private struct ShareTextButtonStyle: ButtonStyle {
         configuration.label
             .rText(.body)
             .foregroundStyle(RColor.textPrimary)
-            .opacity(configuration.isPressed ? RNumber.opacityPressed : 1)
-            .animation(
-                RMotion.standard(configuration.isPressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
+            .modifier(RPressEffect(kind: .dim, pressed: configuration.isPressed))
             .frame(minHeight: RDimension.sizeTouchTarget)
             .contentShape(Rectangle())
     }

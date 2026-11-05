@@ -571,6 +571,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.gesture.dismissVelocity` | Points per second that count as a flick down. | 800 |  | to set: choreography |
 | `motion.gesture.rubberBand` | How much a sheet resists being pulled up past its top (iOS-like). | 0.55 |  | to set: choreography |
 | `motion.gesture.scrubSnap` | A held scrub this close to a part's start lands on the start. | 12pt |  | docs/team/ui/C25.md (snap to a part start within 12pt) |
+| `motion.gesture.drawerCommit` | A drawer swipe goes through when its projected end passes this share of the travel; otherwise it springs back. | 0.3333 |  | interaction-patterns.md, Drawer Slide (was a literal third in DrawerHost) |
 | `motion.gesture.scrubFineStep` | Dragging a scrub this far off the line halves its rate; twice as far quarters it (the iOS rule). | 50pt |  | docs/team/ui/C25.md (rate halves past 50pt, quarters past 100pt) |
 | `motion.blur.enter` | A menu or sheet arriving is blurred this much and sharpens as it settles. | 8pt |  | to set: from the title-menu recording (20 Oct) |
 | `motion.appear.rise` | How far an appearing item rises into place. | 8pt |  | founder 21 Oct: motion-system.md |
@@ -697,6 +698,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `layout.sheet.top` | Space above the grabber inside a sheet. | 10pt |  | Paper B9C-0 (padding-top 10) |
 | `layout.sheet.grabberGap` | Space between the grabber and the sheet content. | 18pt |  | Paper BB4-0 (padding-bottom 18) |
 | `layout.sheet.inset` | Side inset of sheet content. | 28pt |  | Paper B9C-0 (padding-inline 28) |
+| `layout.drawer.peek` | How much of the journal stays in view when the drawer is open: the way back, and the card the drawer slides under. | 74pt |  | Paper 1FP7-0 (the journal at 328 on a 402 screen); was a literal in DrawerHost (J-27) |
 
 ## opacity
 

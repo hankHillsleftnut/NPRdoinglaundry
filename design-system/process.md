@@ -22,7 +22,7 @@ Every pass below checks against the same written sources. Nothing is judged from
 | [components/craft.md](./components/craft.md) | the 12 craft sections and the checklist |
 | [tokens/tokens.json](./tokens/tokens.json) | every value; nothing is hand-set |
 | [icons/](./icons/) | the only icons allowed |
-| topic docs in [principles/](./principles/) | surfaces (z-axis), gradients, icons, motion and transitions, accessibility, type, organisation |
+| topic docs in [principles/](./principles/) | surfaces (z-axis), gradients, icons, motion and transitions, [interaction patterns](./principles/interaction-patterns.md) (a bite names its pattern), accessibility, type, organisation |
 | `node design-system/lint.mjs` | the parts a script can check: sections, states, token names, icons, contrast pairs, links, audit rows |
 
 If a pass needs a rule that isn't written down, write the rule first, then apply it. If it needs a value that isn't a token, add the token first, with its purpose, dark value and source.

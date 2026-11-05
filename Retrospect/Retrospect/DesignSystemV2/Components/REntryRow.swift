@@ -56,7 +56,7 @@ struct REntryRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(RDrawerRowStyle())
+        .rPress(kind: .wash(RColor.surfaceWash, radius: RDimension.radiusDefault))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityValue(here ? "showing in the journal" : "")
@@ -149,22 +149,6 @@ extension RTextStyle {
         leading: RTextStyle.textMd.leading,
         relativeTo: .body
     )
-}
-
-/// The drawer row's press: surface.wash on a radius.default corner, in over 80ms and back over 240.
-private struct RDrawerRowStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? RColor.surfaceWash : .clear, in: RShape.rect(RDimension.radiusDefault))
-            .animation(
-                reduceMotion
-                    ? RMotion.standard(RNumber.motionDurationFast)
-                    : RMotion.standard(configuration.isPressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
-    }
 }
 
 #if DEBUG

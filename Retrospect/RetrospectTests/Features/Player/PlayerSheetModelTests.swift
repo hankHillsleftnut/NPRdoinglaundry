@@ -17,13 +17,37 @@ struct PlayerSheetModelTests {
         }
     }
 
-    @Test("no chapters, untitled chapters and a newly loaded item fall back to the episode title")
+    @Test("no chapters, untitled or blank chapters and a newly loaded item draw no label: the header already shows the title")
     func readingTitleFallback() async {
         let sheet = model(.teasePaused)
-        #expect(sheet.readingTitle == sheet.title)
+        #expect(sheet.readingTitle == nil)
         let item = Flows.PlaybackItem(id: "no-chapters", kind: .episode, title: "Episode title", parts: [], durationSeconds: 60)
         await sheet.playback.load(item)
-        #expect(sheet.readingTitle == item.title)
+        #expect(sheet.readingTitle == nil)
+        let blank = Flows.PlaybackItem(
+            id: "blank", kind: .episode, title: "Episode title",
+            parts: [.init(id: 0, title: "   ", text: "words", startSeconds: 0)], durationSeconds: 60
+        )
+        await sheet.playback.load(blank)
+        #expect(sheet.readingTitle == nil)
+    }
+
+    @Test("the label is found by the part's id, not its position")
+    func readingTitleById() async {
+        let sheet = model(.teasePaused)
+        let item = Flows.PlaybackItem(
+            id: "ids", kind: .episode, title: "Episode title",
+            parts: [
+                .init(id: 1, title: "first", text: "a", startSeconds: 0),
+                .init(id: 5, title: "second", text: "b", startSeconds: 30),
+            ],
+            durationSeconds: 60
+        )
+        await sheet.playback.load(item)
+        sheet.playback.seek(to: 10)
+        #expect(sheet.readingTitle == "first")
+        sheet.playback.seek(to: 40)
+        #expect(sheet.readingTitle == "second")
     }
 
     private func model(_ scenario: Flows.PlaybackScenario, onCollapse: @escaping () -> Void = {}) -> PlayerSheetModel {

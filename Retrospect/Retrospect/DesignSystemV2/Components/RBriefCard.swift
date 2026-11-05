@@ -165,7 +165,7 @@ struct RBriefCard: View {
             // Increase Contrast: a 1pt control edge so the shape holds without its shadow (CEM-0 "increase contrast")
             .overlay(shape.strokeBorder(RColor.borderControl, lineWidth: contrast == .increased ? RDimension.sizeBorderDefault : RDimension.space0))
         }
-        .buttonStyle(RCardPressStyle())
+        .rPress()
         .overlay(alignment: collapsed ? .trailing : (accessibilitySize ? .bottomTrailing : .topTrailing)) {
             // one play instance: on the seam, beside the words when collapsed, under them at accessibility sizes
             playWell
@@ -351,17 +351,6 @@ extension RSymbol {
 }
 
 // MARK: - Press styles
-
-/// The card body: 0.98 on touch down (80ms), back on snappy; no haptic.
-private struct RCardPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? RNumber.motionScalePress : 1)
-            .animation(configuration.isPressed ? RMotion.standard(RNumber.motionDurationPressIn) : RMotion.snappy, value: configuration.isPressed)
-    }
-}
 
 /// The play well: lit (pressed gradient, 0.94, the `press` haptic) or, once played, the raised
 /// replay well (0.94, no haptic).

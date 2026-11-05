@@ -28,11 +28,14 @@ struct PlayerSheet: View {
         PlayerSheetLayout {
             PlayerSheetHeader(title: model.title, shareText: model.shareText, onCollapse: model.collapse)
             VStack(alignment: .leading, spacing: RDimension.space2) {
-                Text(model.readingTitle)
-                    .rText(.playerHeaderTitle)
-                    .foregroundStyle(RColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("player.readingTitle")
+                if let reading = model.readingTitle {
+                    Text(reading)
+                        .rText(.playerHeaderTitle)
+                        .foregroundStyle(RColor.textPrimary)
+                        .lineLimit(1) // as the header above it: a long chapter name never eats the transcript's room
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("player.readingTitle")
+                }
                 TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
                     .frame(maxHeight: .infinity)
             }

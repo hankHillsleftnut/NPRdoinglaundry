@@ -181,7 +181,7 @@ struct RMessageStatusLine: View {
                     // a 44 hit area around a 16 line, without moving the thread's rhythm
                     .contentShape(Rectangle().inset(by: -RDimension.space4))
             }
-            .buttonStyle(RStatusPressStyle())
+            .rPress(kind: .dim)
             .accessibilityLabel("not sent")
             .accessibilityHint("double tap to retry")
             .accessibilityIdentifier("message.retry")
@@ -201,21 +201,6 @@ struct RMessageStatusLine: View {
         .rText(.metaLine)
         .foregroundStyle(status.colour)
         .multilineTextAlignment(.trailing)
-    }
-}
-
-/// Tap "not sent": the line dims to opacity.pending on touch down (in 80ms) and comes back on
-/// release (snappy). No scale, no haptic: it's a line, not a control that moves.
-private struct RStatusPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? RNumber.opacityPending : 1)
-            .animation(
-                configuration.isPressed
-                    ? RMotion.standard(RNumber.motionDurationPressIn)
-                    : RMotion.snappy,
-                value: configuration.isPressed
-            )
     }
 }
 
