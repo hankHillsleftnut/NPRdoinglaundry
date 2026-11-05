@@ -15,6 +15,7 @@ final class ScriptedHealth: HealthSource, @unchecked Sendable {
     var access = true
     /// A test holds `items(for:)` here until it opens the gate.
     var gate: Gate?
+    var accessGate: Gate?
 
     /// `days`: only these have a snapshot; nil means every day asked for does.
     init(days: Set<String>? = nil) {
@@ -31,7 +32,12 @@ final class ScriptedHealth: HealthSource, @unchecked Sendable {
 
     func isAvailable() -> Bool { available }
     func requestAccess() async -> Bool { grants }
-    func hasAccess() -> Bool { access }
+    func hasAccess() async -> Bool {
+        if let accessGate {
+            try? await accessGate.wait()
+        }
+        return access
+    }
 
     func items(for days: [Date]) async -> [HealthItem] {
         let keys = days.map(Self.key)

@@ -159,7 +159,7 @@ extension Store.Outbox {
     /// retry it) nor `complete` itself. The doors are idempotent, so repeating is safe. A contract refusal
     /// (4xx) still kills the row at once.
     static func keepsRetrying(_ operation: Store.OutboxOperation) -> Bool {
-        operation == .onboardingAnswer || operation == .onboardingComplete
+        operation == .onboardingAnswer || operation == .onboardingComplete || operation == .sourceConnected || operation == .sourceBatch
     }
 
     /// An answer row the door hasn't answered yet (pending or in flight): `complete` waits for it.

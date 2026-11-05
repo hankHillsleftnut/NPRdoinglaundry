@@ -5,12 +5,12 @@ import Testing
 
 /// CN.health: a source's connect and day batches through the outbox. Bodies and keys are fixed when queued, the
 /// cursor moves in the queueing transaction, `source.connected` goes before a source's batches, and a dead batch
-/// stays dead without moving anything back.
+/// rewinds the cursor and holds the source without an automatic requeue loop.
 @Suite(.timeLimit(.minutes(1)))
 struct OutboxSourcesTests {
     private final class Now: @unchecked Sendable {
         private let lock = NSLock()
-        private var date = Date(timeIntervalSince1970: 1_793_620_800) // 2026-11-03T12:00:00Z
+        private var date = Date(timeIntervalSince1970: 1_793_620_800) // 2026-11-02T12:00:00Z
 
         var value: Date {
             lock.withLock { date }
@@ -172,8 +172,8 @@ struct OutboxSourcesTests {
         #expect(try rows().first?.status == .done)
     }
 
-    @Test("a refused batch is dead, counted, never retried, and the cursor stays where it was", arguments: [
-        Backend.Failure.Kind.invalidRequest, .notFound,
+    @Test("a refused batch is dead, counted, never retried, and the cursor rewinds", arguments: [
+        Backend.Failure.Kind.invalidRequest, .idempotencyMismatch,
     ])
     func aDeadBatchStaysDead(code: Backend.Failure.Kind) async throws {
         let outbox = outbox()
@@ -188,7 +188,10 @@ struct OutboxSourcesTests {
         await outbox.drain(reason: .retryTimer)
         #expect(try rows().first?.status == .dead)
         #expect(sender.sends.filter { $0.id == key }.count == 1, "a dead row is not sent again")
-        #expect(try await outbox.sourceCursor("healthkit")?.lastDay == "2026-11-02")
+        #expect(try await outbox.sourceCursor("healthkit")?.lastDay == "2026-11-01")
+        #expect(try await outbox.enqueueBatches(
+            sourceID: "healthkit", runType: .incrementalSync, items: items(["2026-11-02"]), cursorBefore: "2026-11-01"
+        ).isEmpty, "a permanent refusal cannot create an automatic requeue loop")
         #expect(recorder.events.contains(.outbox(.drained(sent: 0, failed: 1))))
     }
 
@@ -223,8 +226,82 @@ struct OutboxSourcesTests {
         #expect(Store.Outbox.waitsForConnected(batch, among: [connected, batch]))
         var dead = connected
         dead.status = .dead
-        #expect(!Store.Outbox.waitsForConnected(batch, among: [dead, batch]))
+        #expect(Store.Outbox.waitsForConnected(batch, among: [dead, batch]))
         #expect(!Store.Outbox.waitsForConnected(connected, among: [connected, batch]))
         #expect(Store.OutboxOperation(rawValue: "source.connected") == .sourceConnected && Store.OutboxOperation(rawValue: "source.batch") == .sourceBatch)
+    }
+
+    @Test("transient source failures survive the attempt cap", arguments: [Store.OutboxOperation.sourceConnected, .sourceBatch])
+    func sourceRetriesAreDurable(operation: Store.OutboxOperation) {
+        #expect(Store.Outbox.keepsRetrying(operation))
+        #expect(Store.Outbox.outcome(of: Backend.Failure(.notFound), operation: operation) == .retry)
+    }
+
+    @Test("source rows keep their bytes beyond the normal retry limit", arguments: [
+        (Store.OutboxOperation.sourceConnected, Backend.Failure.Kind.upstreamUnavailable),
+        (.sourceConnected, .notFound), (.sourceBatch, .upstreamUnavailable), (.sourceBatch, .notFound),
+    ])
+    func sourceRowsSurviveOutage(operation: Store.OutboxOperation, code: Backend.Failure.Kind) async throws {
+        let outbox = outbox()
+        let rowID: String
+        if operation == .sourceConnected {
+            try await outbox.enqueueConnected(sourceID: "healthkit")
+            rowID = Store.Outbox.connectedID("healthkit")
+        } else {
+            rowID = try #require(try await outbox.enqueueBatch(
+                sourceID: "healthkit", runType: .initialBackfill, items: items(["2026-11-01"]),
+                cursorBefore: "2026-10-31", cursorAfter: "2026-11-01"
+            )).uuidString.lowercased()
+        }
+        let payload = try #require(rows().first?.payload)
+        sender.script(rowID, Array(repeating: .failure(Backend.Failure(code)), count: Store.Outbox.attemptLimit + 1))
+        for _ in 0 ... Store.Outbox.attemptLimit {
+            await outbox.drain(reason: .manual)
+            #expect(try rows().first?.status == .pending)
+            now.advance(seconds: 3600)
+        }
+        await outbox.drain(reason: .manual)
+        #expect(try rows().first?.status == .done)
+        #expect(sender.sends.count == Store.Outbox.attemptLimit + 2)
+        #expect(sender.sends.allSatisfy { $0.payload == payload && $0.id == rowID })
+    }
+
+    @Test("a refused connect holds batches until a successful reconnect")
+    func refusedConnectHoldsBatches() async throws {
+        let outbox = outbox()
+        try await outbox.enqueueConnected(sourceID: "healthkit", startingAfter: "2026-10-31")
+        try await outbox.enqueueBatches(sourceID: "healthkit", runType: .initialBackfill, items: items(["2026-11-01"]), cursorBefore: nil)
+        sender.script(Store.Outbox.connectedID("healthkit"), [.failure(Backend.Failure(.invalidRequest))])
+        await outbox.drain(reason: .manual)
+        #expect(sender.sends.count == 1)
+        #expect(try rows().last?.status == .pending)
+        try await outbox.enqueueConnected(sourceID: "healthkit")
+        await outbox.drain(reason: .manual)
+        #expect(try rows().allSatisfy { $0.status == .done })
+    }
+
+    @Test("a refused initial batch rewinds before its first day and holds later queued batches")
+    func refusedInitialBatchHoldsLaterDays() async throws {
+        let outbox = outbox()
+        let first = try #require(try await outbox.enqueueBatch(
+            sourceID: "healthkit", runType: .initialBackfill, items: items(["2026-11-01"]),
+            cursorBefore: nil, cursorAfter: "2026-11-01"
+        )).uuidString.lowercased()
+        try await outbox.enqueueBatch(
+            sourceID: "healthkit",
+            runType: .incrementalSync,
+            items: items(["2026-11-02"]),
+            cursorBefore: "2026-11-01",
+            cursorAfter: "2026-11-02"
+        )
+        sender.script(first, [.failure(Backend.Failure(.invalidRequest))])
+        await outbox.drain(reason: .manual)
+        #expect(sender.sends.map(\.id) == [first])
+        #expect(try rows().map(\.status) == [.dead, .pending])
+        let cursor = try #require(try await outbox.sourceCursor("healthkit"))
+        #expect(cursor.lastDay == "2026-10-31" && !cursor.initialDone)
+        now.advance(seconds: 86400)
+        await outbox.drain(reason: .manual)
+        #expect(sender.sends.count == 1)
     }
 }

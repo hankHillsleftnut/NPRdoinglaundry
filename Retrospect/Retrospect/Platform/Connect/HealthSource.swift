@@ -1,11 +1,12 @@
 //
 //  HealthSource.swift
 //  CN.health: what the connector needs from Health, behind a protocol so tests script it. The system
-//  implementation wraps `HealthKitManager.shared` (read only here; no new HealthKit queries) and builds the
+//  implementation reads snapshots through `HealthKitManager.shared` and builds the
 //  same item the legacy sync builds. Health numbers and the canonical text live only in the encoded outbox
 //  body and the request: nothing here describes, logs or prints an item.
 //
 import Foundation
+import HealthKit
 
 /// A JSON value kept exactly as the legacy sync would send it (numbers stay numbers, so re-encoding a stored
 /// body makes the same bytes).
@@ -121,30 +122,76 @@ protocol HealthSource: Sendable {
     /// Shows iOS's sheet. True only when it was answered and read access still reads as allowed.
     func requestAccess() async -> Bool
     /// Whether read access still reads as allowed (a person may have turned it off in iOS Settings).
-    func hasAccess() -> Bool
+    func hasAccess() async -> Bool
     /// One item per day that has a snapshot; a day with none is left out. `days` are start-of-day dates.
     func items(for days: [Date]) async -> [HealthItem]
 }
 
-/// The real Health, through the legacy `HealthKitManager` (untouched).
+/// Read denial and an empty Health store are indistinguishable. Only readable data is evidence of access;
+/// no evidence leaves connection and cursors untouched, so a later grant can recover the history.
 struct SystemHealthSource: HealthSource {
+    var available: @Sendable () -> Bool = { HKHealthStore.isHealthDataAvailable() }
+    var authorize: @Sendable () async -> Bool = { await SystemHealthSource.requestReadAccess() }
+    var read: @Sendable ([Date]) async -> [HealthItem] = { await SystemHealthSource.readItems(for: $0) }
+    var disableLegacySync: @Sendable () -> Void = { UserDefaults.standard.set(false, forKey: "healthKitEnabled") }
+
     func isAvailable() -> Bool {
-        HealthKitManager.shared.isHealthDataAvailable()
+        available()
     }
 
     func requestAccess() async -> Bool {
         guard isAvailable() else { return false }
-        let answered = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            HealthKitManager.shared.requestAuthorization { continuation.resume(returning: $0) }
-        }
-        return answered && HealthKitManager.shared.hasHealthKitPermissions()
+        disableLegacySync()
+        guard await authorize() else { return false }
+        return await hasAccess()
     }
 
-    func hasAccess() -> Bool {
-        HealthKitManager.shared.hasHealthKitPermissions()
+    func hasAccess() async -> Bool {
+        guard isAvailable() else { return false }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let days = (0 ... HealthConnector.maxDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+        for day in days where await items(for: [day]).isEmpty == false {
+            return true
+        }
+        return false
     }
 
     func items(for days: [Date]) async -> [HealthItem] {
+        await read(days).filter { Self.hasReadableData($0.normalizedData) }
+    }
+
+    static func hasReadableData(_ data: [String: JSONValue]) -> Bool {
+        if case let .object(metrics) = data["metric_availability"], metrics.values.contains(.bool(true)) {
+            return true
+        }
+        if case let .int(count) = data["workout_count"], count > 0 {
+            return true
+        }
+        return false
+    }
+
+    private static func requestReadAccess() async -> Bool {
+        let healthStore = HKHealthStore()
+        let quantities: [HKQuantityTypeIdentifier] = [
+            .stepCount, .activeEnergyBurned, .heartRate, .restingHeartRate, .heartRateVariabilitySDNN,
+            .distanceWalkingRunning, .appleExerciseTime,
+        ]
+        var types = Set<HKObjectType>(quantities.compactMap { HKObjectType.quantityType(forIdentifier: $0) })
+        types.insert(HKObjectType.workoutType())
+        for identifier in [HKCategoryTypeIdentifier.sleepAnalysis, .mindfulSession] {
+            if let type = HKObjectType.categoryType(forIdentifier: identifier) {
+                types.insert(type)
+            }
+        }
+        return await withCheckedContinuation { continuation in
+            healthStore.requestAuthorization(toShare: nil, read: types) { completed, error in
+                continuation.resume(returning: completed && error == nil)
+            }
+        }
+    }
+
+    private static func readItems(for days: [Date]) async -> [HealthItem] {
         var items: [HealthItem] = []
         for day in days {
             guard let snapshot = await HealthKitManager.shared.fetchDailyHealthSnapshot(for: day) else { continue }
@@ -156,9 +203,11 @@ struct SystemHealthSource: HealthSource {
         return items
     }
 
-    private static func dayKey(_ date: Date) -> String {
+    static func dayKey(_ date: Date, timeZone: TimeZone = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
     }
