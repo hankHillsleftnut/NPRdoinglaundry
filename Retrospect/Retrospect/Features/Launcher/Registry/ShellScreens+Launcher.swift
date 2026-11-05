@@ -10,6 +10,8 @@
 //  `miniPlayer` (G0b, test state): the same, with a sample episode loaded, so the mini-player floats 12
 //  above the bar; tapping it opens the player sheet through the shell's host, over the tab bar (L0-14).
 //  `sheet` (G0b, test state): the same with the player sheet already up, to see it cover the bar.
+//  `journalMini` (JR.mini-overlap, test state): the journal mounted as the app mounts it (the navigation stack
+//  and the drawer around it), with the mini-player up; `journalBriefMini` adds the brief's own mini-player.
 //
 #if DEBUG
 import SwiftUI
@@ -33,10 +35,12 @@ enum ShellScenario: String, CaseIterable {
     /// mini-player up on it. The podcasts lane wires PC-1 into the shipped states itself.
     case blend
     case blendPlayer
+    case journalMini
+    case journalBriefMini
 
     var tab: RTab {
         switch self {
-        case .tabs, .miniPlayer, .sheet: .journal
+        case .tabs, .miniPlayer, .sheet, .journalMini, .journalBriefMini: .journal
         case .blend, .blendPlayer: .podcasts
         }
     }
@@ -44,7 +48,7 @@ enum ShellScenario: String, CaseIterable {
     /// The tabs with a page in this state (their lanes add theirs to `tabs`).
     var pages: Set<RTab> {
         switch self {
-        case .tabs, .miniPlayer, .sheet: [.journal]
+        case .tabs, .miniPlayer, .sheet, .journalMini, .journalBriefMini: [.journal]
         case .blend, .blendPlayer: [.journal, .podcasts]
         }
     }
@@ -66,6 +70,8 @@ struct ShellLaunch: View {
     var body: some View {
         ShellPage(model: model, miniPlayer: miniPlayer) { tab, _ in
             switch tab {
+            case .journal where scenario == .journalMini: AnyView(ShellMountedJournalLaunch(briefMini: false))
+            case .journal where scenario == .journalBriefMini: AnyView(ShellMountedJournalLaunch(briefMini: true))
             case .journal: AnyView(ShellJournalLaunch())
             // the blend test state only; otherwise not built yet (inert in the bar): the podcasts lane adds PC-1
             case .podcasts where scenario.pages.contains(.podcasts): AnyView(PodcastsLaunch(scenario: .rest))
@@ -78,7 +84,7 @@ struct ShellLaunch: View {
     private var miniPlayer: AnyView? {
         switch scenario {
         case .tabs, .blend: nil
-        case .miniPlayer, .blendPlayer: AnyView(ShellMiniPlayerLaunch(playerShown: false))
+        case .miniPlayer, .blendPlayer, .journalMini, .journalBriefMini: AnyView(ShellMiniPlayerLaunch(playerShown: false))
         case .sheet: AnyView(ShellMiniPlayerLaunch(playerShown: true))
         }
     }
@@ -102,6 +108,30 @@ private struct ShellJournalLaunch: View {
                     // a cover is a new presentation: the account page keeps its own sheet host
                     .environment(\.rSheetHostAbove, false)
             }
+    }
+}
+
+/// JR-1 on its full sample in the stack `LiveJournalRoot` mounts it in.
+private struct ShellMountedJournalLaunch: View {
+    @State private var data = SampleJournalData(scenario: .full)
+    @State private var path: [String] = []
+    @State private var isOpen = false
+    @State private var shapes: BriefMiniLaunchStore?
+
+    init(briefMini: Bool) {
+        _shapes = State(initialValue: briefMini ? BriefMiniLaunchStore() : nil)
+    }
+
+    var body: some View {
+        JournalDrawerStack(path: $path, isOpen: $isOpen) { _ in
+            RColor.backgroundUnderlay
+        } journal: {
+            JournalPageContainer(today: SampleJournalContent.today, openDrawer: { isOpen = true })
+                .environment(\.journalData, data)
+                .environment(\.briefShapes, shapes)
+        } entry: { _ in
+            EmptyView()
+        }
     }
 }
 

@@ -26,7 +26,7 @@ struct AccountSettingsPage: View {
     let plan: Flows.Settings.Plan?
     let deletion: AccountDeletionModel?
     let flow: any SignOutFlowing
-    let provider: String
+    let provider: String?
     let back: () -> Void
     @State private var signingOut = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -34,13 +34,15 @@ struct AccountSettingsPage: View {
 
     init(
         account: Flows.Account?,
+        signedInWith: Backend.Account.SignedInWith = .unknown,
         flow: any SignOutFlowing,
         deletion: AccountDeletionModel? = nil,
         back: @escaping () -> Void
     ) {
         self.account = account
         plan = account?.plan
-        provider = Self.provider(for: account?.signedInWith ?? .unknown)
+        let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
+        provider = Self.provider(for: knownProvider ?? signedInWith)
         self.deletion = deletion
         self.flow = flow
         self.back = back
@@ -49,13 +51,14 @@ struct AccountSettingsPage: View {
     /// The tabled settings stack and launcher supply their existing plan and delete action explicitly.
     init(
         plan: Flows.Settings.Plan?,
+        signedInWith: Backend.Account.SignedInWith = .unknown,
         flow: any SignOutFlowing,
         deletion: AccountDeletionModel?,
         back: @escaping () -> Void
     ) {
         account = nil
         self.plan = plan
-        provider = "apple"
+        provider = Self.provider(for: signedInWith)
         self.flow = flow
         self.deletion = deletion
         self.back = back
@@ -97,11 +100,11 @@ struct AccountSettingsPage: View {
         )
     }
 
-    static func provider(for provider: Backend.Account.SignedInWith) -> String {
+    static func provider(for provider: Backend.Account.SignedInWith) -> String? {
         switch provider {
         case .apple: "apple"
         case .google: "google"
-        case .unknown: "your account"
+        case .unknown: nil
         }
     }
 
@@ -186,7 +189,7 @@ struct AccountSettingsPage: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("account.signout")
-            Text("signed in with \(provider). your entries stay; sign back in any time.")
+            Text(signOutCaption)
                 .rText(.signOutCaption)
                 .foregroundStyle(RColor.textSecondary)
                 .multilineTextAlignment(.center)
@@ -198,6 +201,11 @@ struct AccountSettingsPage: View {
                     .multilineTextAlignment(.center)
             }
         }
+    }
+
+    var signOutCaption: String {
+        let providerClause = provider.map { "signed in with \($0). " } ?? ""
+        return providerClause + "your entries stay; sign back in any time."
     }
 
     /// "renews on 3 march · $239.99"
@@ -212,6 +220,6 @@ struct AccountSettingsPage: View {
 #if DEBUG
 #Preview("ST-9 account") {
     let data = SampleSettings()
-    AccountSettingsPage(plan: data.plan, flow: SampleSignOutFlow(unsent: 0), deletion: .sample(), back: {})
+    AccountSettingsPage(plan: data.plan, signedInWith: .apple, flow: SampleSignOutFlow(unsent: 0), deletion: .sample(), back: {})
 }
 #endif
