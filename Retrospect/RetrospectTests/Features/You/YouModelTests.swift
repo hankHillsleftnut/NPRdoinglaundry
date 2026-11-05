@@ -259,4 +259,20 @@ extension YouModelTests {
         )
         #expect(!NodeSheet.showsPills(locked))
     }
+
+    @Test("a kept belief can still be called wrong, but still true is not sent again")
+    func notRightOnAConfirmedBelief() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        await model.answer(.stillTrue)
+        await model.openNode(ref: SampleYou.priya.ref)
+        #expect(model.node?.confirmed == true)
+        await model.answer(.stillTrue)
+        #expect(data.answerCount == 1, "still true is not sent twice")
+        #expect(model.sheetOpen)
+        await model.answer(.notRight)
+        #expect(data.answerCount == 2)
+        #expect(data.answered[SampleYou.priya.id] == .notRight)
+    }
 }

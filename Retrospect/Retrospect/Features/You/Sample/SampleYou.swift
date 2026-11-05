@@ -40,12 +40,14 @@ final class SampleYou: YouData {
     /// Every named orb opens the one person Paper draws (priya, 1GC2-0): the map's names and the sheet's
     /// don't match in Paper (YO-D3).
     func node(_ ref: Flows.NodeRef) async -> Flows.YouState<Flows.Node> {
-        ref == Self.priya.ref ? state(Self.priya) : .failed(.gone)
+        ref == Self.priya.ref ? state(answered[Self.priya.id] == .stillTrue ? Self.priya.confirming : Self.priya) : .failed(.gone)
     }
 
-    func answer(_ answer: Flows.NodeAnswer, node id: String) async {
+    @discardableResult
+    func answer(_ answer: Flows.NodeAnswer, node id: String) async -> Bool {
         answered[id] = answer
         answerCount += 1
+        return true
     }
 
     /// How many answers were sent (sample memory only).

@@ -207,16 +207,17 @@ final class LiveYouData: YouData {
         }
     }
 
-    /// Queues the person's word on a belief this seam has read (the outbox sends it, offline or not), then marks the kept node
-    /// so a re-open shows it. If the row cannot be written nothing is marked: the belief stays as it was.
-    func answer(_ answer: Flows.NodeAnswer, node id: String) async {
-        guard !stopped, let ref = nodes.keys.first(where: { nodes[$0]?.value?.id == id }), let claim = nodes[ref]?.value?.ref else { return }
+    /// Queues the person's word on a belief this seam has read (the outbox sends it, offline or not). The kept node stays the
+    /// server's; the word is merged over it when read. False when nothing was queued.
+    @discardableResult
+    func answer(_ answer: Flows.NodeAnswer, node id: String) async -> Bool {
+        guard !stopped, let ref = nodes.keys.first(where: { nodes[$0]?.value?.id == id }), let claim = nodes[ref]?.value?.ref else { return false }
         claims[ref] = claim
         do {
             try await outbox.enqueueVerdict(ref: claim, verdict: answer)
+            return true
         } catch {
-            return
+            return false
         }
-        nodes[ref] = merged(nodes[ref] ?? .loading, ref)
     }
 }

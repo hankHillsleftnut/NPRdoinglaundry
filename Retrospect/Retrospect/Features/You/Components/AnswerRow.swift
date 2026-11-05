@@ -13,18 +13,40 @@ import SwiftUI
 
 struct AnswerRow: View {
     let answer: Flows.KnownAnswer
+    /// Opens the belief; nil (or a row without a usable ref) leaves the row drawn but inert.
+    var open: ((Flows.NodeRef) -> Void)?
+
+    /// The tap for a row: its belief's opener, or nil when there is nothing to open (no dead tap).
+    static func opener(for answer: Flows.KnownAnswer, via open: ((Flows.NodeRef) -> Void)?) -> (() -> Void)? {
+        guard let open, let ref = answer.ref else { return nil }
+        return { open(ref) }
+    }
+
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if let action = Self.opener(for: answer, via: open) {
+            Button(action: action) { row }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.spoken(answer))
+                .accessibilityAddTraits(.isButton)
+        } else {
+            row
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.spoken(answer))
+                .youInert()
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: RDimension.space3) {
             words
             YouChevron()
         }
         .padding(.vertical, RDimension.space3)
         .padding(.horizontal, RDimension.space4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.spoken(answer))
-        .youInert()
+        .contentShape(Rectangle())
     }
 
     private var words: some View {

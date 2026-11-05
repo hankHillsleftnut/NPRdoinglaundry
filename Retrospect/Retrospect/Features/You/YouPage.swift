@@ -100,6 +100,9 @@ struct YouPage: View {
                 }
             }
         }
+        .onChange(of: navigator.pendingNode) {
+            Task { await Self.openPending(navigator, in: model) }
+        }
         .onChange(of: model.query) { _, query in
             // the field's × (or deleting every word) goes back to the map
             if query.isEmpty, model.phase != .rest {
@@ -131,6 +134,13 @@ struct YouPage: View {
             rows.append(.question(about))
         }
         return rows
+    }
+
+    /// A belief picked on a pushed page opens in this page's sheet, once.
+    static func openPending(_ navigator: YouNavigator, in model: YouModel) async {
+        guard let ref = navigator.pendingNode else { return }
+        navigator.pendingNode = nil
+        await model.openNode(ref: ref)
     }
 
     private var openOrb: ((String) -> Void)? {

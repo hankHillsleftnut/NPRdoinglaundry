@@ -32,12 +32,21 @@ extension Store.Outbox {
         let rows = (try? database.writer.read { db in
             try Store.OutboxRow.fetchAll(
                 db,
-                sql: "SELECT * FROM outbox WHERE operation = ? AND status IN (?, ?) ORDER BY created_at, rowid",
-                arguments: [Store.OutboxOperation.youVerdict.rawValue, Store.OutboxStatus.pending.rawValue, Store.OutboxStatus.inFlight.rawValue]
+                sql: "SELECT * FROM outbox WHERE operation = ? AND status IN (?, ?, ?) ORDER BY created_at, rowid",
+                arguments: [
+                    Store.OutboxOperation.youVerdict.rawValue, Store.OutboxStatus.pending.rawValue, Store.OutboxStatus.inFlight.rawValue,
+                    Store.OutboxStatus.dead.rawValue,
+                ]
             )
         }) ?? []
         var answers: [String: Flows.NodeAnswer] = [:]
+        var refused: Set<String> = []
         for row in rows {
+            // a refused row holds every later row on its claim (the drain's rule): those are not on their way either
+            if row.status == .dead || refused.contains(row.entityID) {
+                refused.insert(row.entityID)
+                continue
+            }
             guard let body = try? Backend.Coding.decoder.decode(Backend.You.Verdict.Body.self, from: row.payload) else { continue }
             switch body.verdict {
             case .stillTrue: answers[row.entityID] = .stillTrue

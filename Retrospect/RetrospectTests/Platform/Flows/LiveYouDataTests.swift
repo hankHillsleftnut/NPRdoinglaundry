@@ -656,6 +656,44 @@ extension LiveYouDataTests {
         let theirs = try await opened(bData)
         #expect(!theirs.confirmed)
     }
+}
+
+extension LiveYouDataTests {
+    @Test func aRefusedStillTrueNeverShowsAsSaidOnTheSameInstance() async throws {
+        let database = try Store.LocalDatabase.inMemory()
+        let sender = ScriptedSender()
+        let outbox = Store.Outbox(database: database, sender: sender, log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let node = try await opened(data)
+        await data.answer(.stillTrue, node: node.id)
+        let key = try await database.writer.read { try String.fetchOne($0, sql: "SELECT id FROM outbox") }
+        try sender.script(#require(key), [.failure(Backend.Failure(.notFound))])
+        await outbox.drain(reason: .manual)
+        network.set(online: false)
+        let again = await data.node(Flows.NodeRef(kind: "answer", id: "claim"))
+        #expect(again.value?.confirmed == false, "a refusal plus a failing read must not keep the word: \(again)")
+    }
+
+    @Test func rowsBehindARefusedRowAreNotOnTheirWay() async throws {
+        let sender = ScriptedSender()
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: sender, log: Platform.Log.Recorder())
+        let ref = Flows.NodeRef(kind: "answer", id: "c")
+        let first = try await outbox.enqueueVerdict(ref: ref, verdict: .stillTrue)
+        sender.script(first.uuidString.lowercased(), [.failure(Backend.Failure(.notFound))])
+        await outbox.drain(reason: .manual)
+        try await outbox.enqueueVerdict(ref: ref, verdict: .notRight)
+        #expect(outbox.queuedVerdicts().isEmpty)
+    }
+
+    @Test func aRefusedVerdictIsNotAnUnsentWord() async throws {
+        let sender = ScriptedSender()
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: sender, log: Platform.Log.Recorder())
+        let id = try await outbox.enqueueVerdict(ref: .init(kind: "answer", id: "c"), verdict: .stillTrue)
+        #expect(try await outbox.unsentCount() == 0)
+        sender.script(id.uuidString.lowercased(), [.failure(Backend.Failure(.notFound))])
+        await outbox.drain(reason: .manual)
+        #expect(try await outbox.unsentCount() == 0, "sign-out must not report a refused verdict as an unsent word")
+    }
 
     @Test func mergeIsPure() {
         let node = Flows.Node(
