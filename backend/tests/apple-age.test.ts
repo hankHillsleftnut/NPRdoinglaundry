@@ -116,10 +116,19 @@ for (const phase of ['keys', 'nonce'] as const) {
         h.store.useNonce = async (...args) => { t.mock.timers.tick(duration); return useNonce(...args); };
       }
       const answer = await post(h.router, identityToken, raw);
-      assert.equal(answer.status, duration <= 15_000 ? 200 : 504);
+      assert.equal(answer.status, duration <= 15_000 ? 200 : phase === 'keys' ? 504 : 401);
       if (duration > 15_000) {
-        assert.equal(answer.body.error.code, 'upstream_timeout');
+        assert.equal(answer.body.error.code, phase === 'keys' ? 'upstream_timeout' : 'invalid_credentials');
         assert.equal(h.accounts(), 0);
+        if (phase === 'nonce') {
+          const before = (await db.query('SELECT count(*) FROM refresh_tokens')).rows;
+          assert.equal((await db.query('SELECT nonce_hash FROM auth_nonces WHERE nonce_hash = $1', [hashNonce(raw)])).rows.length, 1);
+          const replay = await post(h.router, identityToken, raw);
+          assert.equal(replay.status, 401);
+          assert.equal(replay.body.error.code, 'invalid_credentials');
+          assert.equal(h.accounts(), 0);
+          assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
+        }
       }
     }
   });

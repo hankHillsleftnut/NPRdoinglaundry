@@ -150,7 +150,8 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       if (deps.now() - started > APPLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
       const nonceUsed = await deps.store.useNonce(verified.nonce, new Date(started).toISOString());
       if (!nonceUsed) throw new DoorError('invalid_credentials');
-      if (deps.now() - started > APPLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
+      // The nonce is spent: a retryable timeout would replay a dead body. Require a fresh sign-in.
+      if (deps.now() - started > APPLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
 
       // Only Apple's verified email; the copy the app passes along is unverified.
       const email = verified.email;
