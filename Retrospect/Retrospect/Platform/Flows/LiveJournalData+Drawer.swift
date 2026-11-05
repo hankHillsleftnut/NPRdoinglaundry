@@ -190,6 +190,10 @@ final class LiveEntriesData: EntriesData {
         await journal.retry(clientEntryId: clientEntryId)
     }
 
+    func delete(id: String) async -> Flows.Journal.WriteOutcome {
+        await journal.delete(id: id)
+    }
+
     var isOffline: Bool {
         !journal.isOnline
     }

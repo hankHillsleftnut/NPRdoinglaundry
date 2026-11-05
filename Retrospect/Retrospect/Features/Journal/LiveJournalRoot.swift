@@ -150,12 +150,16 @@ private struct LiveJournalMount: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { id in
-                // read-only on live data: a save that never reached the server would lose the person's words
-                // (edit arrives with JR.edit-delete)
-                EntryScreen(id: id, data: model.entries, capabilities: EntryCapabilities(), back: model.back)
-                    .toolbar(.hidden, for: .navigationBar)
+                // delete only on live data: a save that never reached the server would lose the person's words
+                // (edit arrives with JR.edit-delete.b)
+                EntryScreen(
+                    id: id, data: model.entries, capabilities: EntryCapabilities(delete: true),
+                    onDelete: { model.entryDeleted(id: id) }, back: model.back
+                )
+                .toolbar(.hidden, for: .navigationBar)
             }
         }
         .environment(\.entriesData, model.entries)
+        .sensoryFeedback(RHaptic.warning, trigger: model.deletes)
     }
 }

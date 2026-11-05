@@ -19,6 +19,10 @@ final class JournalRootModel {
     @ObservationIgnored let drawer: DrawerModel
 
     var isDrawerOpen = false
+    /// Entries deleted from their page so far: the root's warning haptic plays on each (the page has already gone).
+    private(set) var deletes = 0
+    /// The drawer's reload after a delete, kept so a test can wait for it.
+    @ObservationIgnored private(set) var reloading: Task<Void, Never>?
     /// The entry pages pushed over the drawer (JR-4), by entry id. The stack's own back swipe edits it too, so
     /// the drawer's "here" mark follows the path rather than `back()`.
     var path: [String] = [] {
@@ -43,6 +47,15 @@ final class JournalRootModel {
     func back() {
         guard !path.isEmpty else { return }
         path.removeLast()
+    }
+
+    /// An entry was deleted from its page: the page pops, the warning haptic plays, and the drawer asks the server for
+    /// its list again, so the entry is gone from the drawer (the thread already dropped it).
+    func entryDeleted(id: String) {
+        // the page may already have gone (a back swipe while the server was asked): only this entry's page leaves
+        path.removeAll { $0 == id }
+        deletes += 1
+        reloading = Task { [drawer] in await drawer.load() }
     }
 
     /// The journal's drawer button.

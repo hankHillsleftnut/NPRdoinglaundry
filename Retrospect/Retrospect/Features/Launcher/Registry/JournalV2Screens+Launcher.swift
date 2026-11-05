@@ -113,6 +113,7 @@ struct EntriesLaunch: View {
                     edits: edits,
                     onDelete: {
                         deletes += 1
+                        Task { await model.load() }
                         if !path.isEmpty {
                             path.removeLast()
                         }

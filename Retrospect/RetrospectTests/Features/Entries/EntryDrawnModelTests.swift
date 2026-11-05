@@ -5,8 +5,12 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct EntryDrawnModelTests {
-    private func drawn(start: EntryDrawnModel.Start = .rest, onDelete: @escaping () -> Void = {}) -> EntryDrawnModel {
-        EntryDrawnModel(claims: SampleTook.claims(for: SampleEntries.hereID), start: start, onDelete: onDelete)
+    private func drawn(
+        start: EntryDrawnModel.Start = .rest,
+        delete: @escaping () async -> Flows.Journal.WriteOutcome = { .done },
+        onDelete: @escaping () -> Void = {}
+    ) -> EntryDrawnModel {
+        EntryDrawnModel(claims: SampleTook.claims(for: SampleEntries.hereID), start: start, delete: delete, onDelete: onDelete)
     }
 
     @Test("the cut has edit only (founder 27 Oct); drawn turns all three on")
@@ -83,10 +87,11 @@ struct EntryDrawnModelTests {
         #expect(edits.saved(for: id) == "i dread it, every monday")
     }
 
-    @Test("delete: the dialog asks; keep closes it; delete it pops back once, a double tap too")
-    func delete() {
+    @Test("delete: the dialog asks; keep closes it; delete it asks the data, then pops back once, a double tap too")
+    func delete() async {
         var pops = 0
-        let model = drawn { pops += 1 }
+        var asked = 0
+        let model = drawn(delete: { asked += 1; return .done }, onDelete: { pops += 1 })
         #expect(!model.hidesPageFromVoiceOver)
         model.askDelete()
         #expect(model.showsDelete)
@@ -96,12 +101,64 @@ struct EntryDrawnModelTests {
         #expect(!model.showsDelete)
         #expect(!model.hidesPageFromVoiceOver)
         #expect(pops == 0)
+        #expect(asked == 0)
         model.askDelete()
-        model.confirmDelete()
-        model.confirmDelete()
+        await model.confirmDelete()
+        await model.confirmDelete()
         #expect(!model.showsDelete)
         #expect(pops == 1)
+        #expect(asked == 1)
         #expect(model.hasDeleted)
+        #expect(!model.deleteFailed)
+    }
+
+    @Test("a refused delete keeps the page, says so, and can be tried again")
+    func deleteRefused() async {
+        var pops = 0
+        var answers: [Flows.Journal.WriteOutcome] = [.failed(Flows.Failure(.server)), .done]
+        let model = drawn(delete: { answers.removeFirst() }, onDelete: { pops += 1 })
+        model.askDelete()
+
+        await model.confirmDelete()
+
+        #expect(pops == 0)
+        #expect(model.deleteFailed)
+        #expect(!model.hasDeleted)
+        #expect(!model.inFlight)
+        #expect(!model.showsDelete)
+        #expect(EntryDrawnModel.deleteFailedLine == "couldn't delete · try again")
+
+        model.askDelete()
+        #expect(!model.deleteFailed)
+        await model.confirmDelete()
+
+        #expect(pops == 1)
+        #expect(model.hasDeleted)
+    }
+
+    @Test("a second delete it while one is on its way sends nothing")
+    func deleteInFlight() async throws {
+        var asked = 0
+        var pops = 0
+        let model = drawn(
+            delete: {
+                asked += 1
+                try? await Task.sleep(for: .milliseconds(100))
+                return .done
+            },
+            onDelete: { pops += 1 }
+        )
+        model.askDelete()
+
+        let first = Task { await model.confirmDelete() }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(model.inFlight)
+        await model.confirmDelete()
+        await first.value
+
+        #expect(asked == 1)
+        #expect(pops == 1)
+        #expect(!model.inFlight)
     }
 
     @Test("the launcher's start applies once: editing begins from the words; the dialog opens")

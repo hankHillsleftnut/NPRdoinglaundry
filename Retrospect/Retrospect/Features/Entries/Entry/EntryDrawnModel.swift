@@ -56,6 +56,7 @@ final class EntryDrawnModel {
     static let dialogTitle = "delete this entry?"
     static let dialogLine = "this removes it and what retro took from it. it can't be undone."
     static let dialogConfirm = "delete it"
+    static let deleteFailedLine = "couldn't delete · try again"
     static let editingNote = "retro reads it again when you save"
     static let tookTitle = "what i took from this"
 
@@ -68,12 +69,18 @@ final class EntryDrawnModel {
     /// Bumped on "not right", for the page's haptic. (Delete's warning haptic plays on the host
     /// that survives the pop.)
     private(set) var notedCount = 0
-    /// "delete it" goes once: a second tap while the dialog leaves does nothing.
+    /// The delete went through: "delete it" does nothing more.
     private(set) var hasDeleted = false
+    /// A delete is on its way to the server; a second "delete it" sends nothing.
+    private(set) var inFlight = false
+    /// The last delete didn't go through: one line under the words, and the page stays.
+    private(set) var deleteFailed = false
 
     let start: Start
     @ObservationIgnored private var started = false
     @ObservationIgnored private let onDelete: () -> Void
+    /// Asks the entry's data owner to delete it; the page goes back only when this says `.done`.
+    @ObservationIgnored private let delete: () async -> Flows.Journal.WriteOutcome
     /// Hands a save to the entry's data owner, so the words outlive this page (reopened, they're there).
     @ObservationIgnored private let onSave: (String) -> Void
 
@@ -82,12 +89,14 @@ final class EntryDrawnModel {
         start: Start = .rest,
         savedWords: String? = nil,
         onSave: @escaping (String) -> Void = { _ in },
+        delete: @escaping () async -> Flows.Journal.WriteOutcome = { .done },
         onDelete: @escaping () -> Void
     ) {
         self.claims = claims
         self.start = start
         self.savedWords = savedWords
         self.onSave = onSave
+        self.delete = delete
         self.onDelete = onDelete
     }
 
@@ -152,6 +161,7 @@ final class EntryDrawnModel {
     }
 
     func askDelete() {
+        deleteFailed = false
         showsDelete = true
     }
 
@@ -159,11 +169,22 @@ final class EntryDrawnModel {
         showsDelete = false
     }
 
-    /// "delete it": the dialog closes and the page goes back (SCREEN-MAP row 65: pop, J-16).
-    func confirmDelete() {
-        guard !hasDeleted else { return }
-        hasDeleted = true
+    /// "delete it": the dialog closes and the server is asked. Only `.done` takes the page back (SCREEN-MAP row 65:
+    /// pop, J-16), once; a refusal keeps the entry and says so under the words. A second tap while one is on its way
+    /// sends nothing.
+    func confirmDelete() async {
+        guard !hasDeleted, !inFlight else { return }
+        inFlight = true
         showsDelete = false
-        onDelete()
+        deleteFailed = false
+        let outcome = await delete()
+        inFlight = false
+        switch outcome {
+        case .done, .queued:
+            hasDeleted = true
+            onDelete()
+        case .failed:
+            deleteFailed = true
+        }
     }
 }

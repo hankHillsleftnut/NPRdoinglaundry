@@ -132,6 +132,45 @@ extension Platform.Repositories {
             try await client.send(Backend.Endpoints.EntryByID(id: id)).entry
         }
 
+        /// Asks the server to forget one entry (`DELETE /v2/entries/:id`). True when it did, or when it was already gone
+        /// (`not_found`: a repeat, or a delete whose answer the phone never heard); other failures are thrown.
+        func deleteEntry(id: String) async throws -> Bool {
+            do {
+                return try await client.send(Backend.Endpoints.DeleteEntry(id: id)).deleted
+            } catch let failure as Backend.Failure {
+                if failure.kind == .notFound {
+                    return true
+                }
+                throw failure
+            }
+        }
+
+        /// Takes a deleted entry off the phone: its row and its place in every kept copy of a day's list, so the
+        /// next launch, or an offline drawer, never shows it. Written in one transaction, and not at all once the
+        /// store is closed. `localID` is the id the app sent it under, if the entry has one.
+        func removeRow(serverID: String, localID: String?) {
+            guard !closed else { return }
+            try? database.writer.write { db in
+                try db.execute(
+                    sql: "DELETE FROM entries WHERE origin = ? AND sync_state = ? AND (server_id = ? OR local_id = ?)",
+                    arguments: [Store.Origin.new.rawValue, Store.SyncState.sent.rawValue, serverID, localID ?? serverID]
+                )
+                for document in try Store.CachedDocument.fetchAll(db, sql: "SELECT * FROM cached_documents WHERE key LIKE 'entries.today.%'") {
+                    guard let kept = try? Backend.Coding.decoder.decode([Flows.Journal.Entry].self, from: document.body) else { continue }
+                    let rest = kept.filter { !Self.is($0, serverID: serverID, localID: localID) }
+                    guard rest.count != kept.count else { continue }
+                    var changed = document
+                    changed.body = try Backend.Coding.encoder.encode(rest)
+                    try changed.save(db)
+                }
+            }
+        }
+
+        /// Whether `entry` is the one deleted, by the server's id or by the id the app sent it under.
+        private static func `is`(_ entry: Flows.Journal.Entry, serverID: String, localID: String?) -> Bool {
+            entry.serverId == serverID || entry.id == serverID || localID.map { entry.clientEntryId == $0 || entry.id == $0 } == true
+        }
+
         /// What this phone holds that the server may not: entries written here and not yet sent, or refused,
         /// from every day, newest first.
         func phoneOnlyRows() -> [Store.EntryRow] {

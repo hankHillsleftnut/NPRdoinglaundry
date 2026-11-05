@@ -432,8 +432,43 @@ final class LiveJournalData: Flows.JournalData {
         .failed(Flows.Failure(.unknown))
     }
 
-    func delete(id _: String) async -> Journal.WriteOutcome {
-        .failed(Flows.Failure(.unknown))
+    /// Deletes a sent entry on the server (which forgets what Retro took from it) and then on the phone. Nothing
+    /// changes here until the server has said yes: a refusal leaves the entry where it was. An entry that is only
+    /// on the phone has no server copy and is refused without a request (`.invalid`); offline is refused too (no queue).
+    /// `not_found` is done: it is gone, and the local copy goes with it.
+    func delete(id: String) async -> Journal.WriteOutcome {
+        guard !stopped else { return .failed(Flows.Failure(.signedOut)) }
+        guard isOnline else { return .failed(Flows.Failure(.network)) }
+        let row = await repository.row(id: id)
+        let known = today.value?.first { $0.id == id || $0.serverId == id }
+        guard !stopped else { return .failed(Flows.Failure(.signedOut)) }
+        if let row, row.syncState != .sent {
+            return .failed(Flows.Failure(.invalid))
+        }
+        if row == nil, let known, known.serverId == nil {
+            return .failed(Flows.Failure(.invalid))
+        }
+        let serverID = row?.serverID ?? known?.serverId ?? id
+        let localID = row?.localID ?? known?.clientEntryId
+        do {
+            guard try await repository.deleteEntry(id: serverID) else { return .failed(Flows.Failure(.unknown)) }
+        } catch let failure as Backend.Failure {
+            return .failed(stopped ? Flows.Failure(.signedOut) : failure.flowFailure)
+        } catch {
+            return .failed(stopped ? Flows.Failure(.signedOut) : Flows.Failure(.unknown))
+        }
+        guard !stopped else { return .done }
+        await repository.removeRow(serverID: serverID, localID: localID)
+        server = server?.filter { $0.serverId != serverID && $0.id != serverID && ($0.clientEntryId == nil || $0.clientEntryId != localID) }
+        rows.removeAll { $0.serverID == serverID || $0.localID == localID }
+        publish()
+        // today as the server now has it; a failed look changes nothing (the entry is already off the page and the kept copy)
+        let refreshDay = await repository.localDay()
+        if let fresh = try? await repository.refreshToday(day: refreshDay), isCurrent(refreshDay) {
+            server = fresh
+            publish()
+        }
+        return .done
     }
 
     func tookUpdates(id _: String) -> AsyncStream<Result<Journal.Took, Flows.Failure>> {
