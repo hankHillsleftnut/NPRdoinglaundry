@@ -105,6 +105,19 @@ struct LogTests {
         }
     }
 
+    /// CN.google: the sources, connect and knows-you doors reach fixed lines; nothing of a provider id, address or answer is in them.
+    @Test("each sources door reaches its fixed lines, and its events carry no content")
+    func theSourcesDoorsReachTheirLines() {
+        let sink = Platform.Log.SystemSink()
+        for door in [Backend.PathTemplate.sources, .sourceConnect, .knowsYou] {
+            let events: [Platform.Log.Event] = [.requestSent(path: door, status: 200, ms: 40), .unknownErrorCode(path: door), .requestReplayed(path: door)]
+            for event in events {
+                #expect(Self.contentValues(in: event).isEmpty, "\(event) carries content")
+                sink.record(event)
+            }
+        }
+    }
+
     private static func contentValues(in value: Any) -> [Any] {
         ContentCheck.values(in: value)
     }

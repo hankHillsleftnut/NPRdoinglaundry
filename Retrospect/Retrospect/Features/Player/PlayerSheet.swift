@@ -25,18 +25,14 @@ struct PlayerSheet: View {
     var onTapLine: ((Int) -> Void)?
 
     var body: some View {
-        VStack(spacing: RDimension.space0) {
+        PlayerSheetLayout {
             PlayerSheetHeader(title: model.title, shareText: model.shareText, onCollapse: model.collapse)
-                .padding(.top, RDimension.space1)
             TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
                 .frame(maxHeight: .infinity)
             CorrectThisPart()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, RDimension.space4)
             RScrubber(playback: model.playback, partLabel: partLabel)
-                .padding(.top, RDimension.space5)
             RTransport(playback: model.playback, more: moreRows)
-                .padding(.top, RDimension.space6)
         }
         .accessibilityAction(.escape) { model.collapse() }
         .sensoryFeedback(RHaptic.confirm, trigger: model.givenVerdict)
@@ -64,6 +60,53 @@ struct PlayerSheet: View {
                     accessibilityNote: PlayerSheetModel.notAvailableYet
                 ) {}
             }
+        }
+    }
+}
+
+/// The transcript takes all remaining room; its bottom meets the correction pill. The other
+/// sections keep their intrinsic heights, including when the transport has a status message.
+struct PlayerSheetLayout: SwiftUI.Layout {
+    private static let gaps = [RDimension.space0, RDimension.space0, RDimension.space2, RDimension.space3]
+
+    static func frames(in size: CGSize, heights: [CGFloat]) -> [CGRect] {
+        let fixedHeight = heights.enumerated().filter { $0.offset != 1 }.reduce(RDimension.space0) { $0 + $1.element }
+        let transcriptHeight = max(RDimension.space0, size.height - fixedHeight - RDimension.space1 - gaps.reduce(RDimension.space0, +))
+        var y = RDimension.space1
+        return heights.indices.map { index in
+            let height = index == 1 ? transcriptHeight : heights[index]
+            let frame = CGRect(x: RDimension.space0, y: y, width: size.width, height: height)
+            y += height
+            if index < gaps.count {
+                y += gaps[index]
+            }
+            return frame
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let heights = sectionHeights(proposal: proposal, subviews: subviews)
+        return CGSize(
+            width: proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? RDimension.space0,
+            height: proposal.height ?? heights.reduce(RDimension.space1, +) + Self.gaps.reduce(RDimension.space0, +)
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let frames = Self.frames(in: bounds.size, heights: sectionHeights(proposal: ProposedViewSize(bounds.size), subviews: subviews))
+        for (index, subview) in subviews.enumerated() {
+            let frame = frames[index]
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func sectionHeights(proposal: ProposedViewSize, subviews: Subviews) -> [CGFloat] {
+        subviews.enumerated().map { index, subview in
+            index == 1 ? RDimension.space0 : subview.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)).height
         }
     }
 }

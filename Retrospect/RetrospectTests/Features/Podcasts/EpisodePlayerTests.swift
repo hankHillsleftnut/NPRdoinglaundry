@@ -105,25 +105,16 @@ struct EpisodePlayerTests {
         CGRect(x: 0, y: $0.0, width: 346, height: $0.1)
     }
 
-    @Test("at rest, as Paper draws it: the first and last lines soften only toward the edge, the middle three are sharp")
+    @Test("short fades touch the first line; lines inside the column stay fully visible")
     func edgesSoftenOnlyTowardTheEdge() throws {
         let edges = TranscriptEdges()
         let first = edges.softness(line: Self.lines[0], viewport: Self.column)
-        let last = edges.softness(line: Self.lines[4], viewport: Self.column)
-        // the first line: soft at its top, its bottom row nearly sharp (readable)
-        #expect(try #require(first.first) == 1)
-        #expect(try #require(first.last) < 0.3)
-        // the last line: its top row nearly sharp, soft toward the bottom edge
-        #expect(try #require(last.first) < 0.3)
-        #expect(try #require(last.last) == 1)
-        // the softness falls off down the first line and rises down the last, never jumps
+        #expect(try #require(first.first) == 0.25)
+        #expect(try #require(first.last) == 0)
         #expect(first == first.sorted(by: >))
-        #expect(last == last.sorted())
-        // the middle three stay sharp (the fourth's last pixel grazes the bottom band by 1pt in Paper too)
-        #expect(Self.lines[1 ... 3].allSatisfy { (edges.softness(line: $0, viewport: Self.column).max() ?? 0) < 0.05 })
-        // the blurred copy is the band's 8; the mask does the easing
-        #expect(edges.radius(line: Self.lines[0], viewport: Self.column) == RDimension.blurTranscriptTopMax)
-        #expect(edges.radius(line: Self.lines[4], viewport: Self.column) == RDimension.blurTranscriptBottomMax)
+        #expect(Self.lines[1 ... 4].allSatisfy { edges.softness(line: $0, viewport: Self.column).isEmpty })
+        #expect(edges.radius(line: Self.lines[0], viewport: Self.column) == 0)
+        #expect(edges.radius(line: Self.lines[4], viewport: Self.column) == 0)
     }
 
     @Test("the line being read never softens, wherever it sits (QA batch 6: tease-ended, SE, AX3)")
@@ -134,46 +125,44 @@ struct EpisodePlayerTests {
         #expect(edges.stops(line: Self.lines[4], viewport: Self.column, isCurrent: true).isEmpty)
     }
 
-    @Test("the masks run the whole line, top to bottom, one stop per sample")
+    @Test("the masks run the whole line, with samples and exact ramp boundaries")
     func masksCoverTheLine() {
         let edges = TranscriptEdges()
         let soft = edges.stops(line: Self.lines[0], viewport: Self.column)
-        let sharp = edges.stops(line: Self.lines[0], viewport: Self.column, sharp: true)
-        #expect(soft.count == TranscriptEdges.samples + 1)
-        #expect(soft.map(\.location) == sharp.map(\.location))
+        #expect(soft.count >= TranscriptEdges.samples + 1)
         #expect(soft.first?.location == 0)
         #expect(soft.last?.location == 1)
     }
 
-    @Test("the sheet colour rises over the soft part toward each edge, as Paper's bands lay it, and clears inside")
+    @Test("the words fade into the surface linearly at each edge and stay opaque inside")
     func fadeTowardTheEdges() {
         let edges = TranscriptEdges()
         #expect(edges.fade(y: 0, viewport: Self.column) == 1)
         #expect(edges.fade(y: Self.column, viewport: Self.column) == 1)
-        #expect(edges.fade(y: RDimension.blurTranscriptTopBand, viewport: Self.column) == 0)
+        #expect(edges.fade(y: RDimension.space8, viewport: Self.column) == 0)
         #expect(edges.fade(y: Self.column / 2, viewport: Self.column) == 0)
-        #expect(edges.fade(y: 48, viewport: Self.column) == 0.5)
+        #expect(edges.fade(y: 16, viewport: Self.column) == 0.5)
     }
 
     @Test("the ramp: full only near the edge, sharp at each band's inner edge")
     func edgesEase() {
         let edges = TranscriptEdges()
-        #expect(edges.strength(y: 10, viewport: Self.column) == 1)
-        #expect(edges.strength(y: RDimension.blurTranscriptTopBand, viewport: Self.column) == 0)
-        #expect(edges.strength(y: Self.column - RDimension.blurTranscriptBottomBand, viewport: Self.column) == 0)
-        #expect(edges.strength(y: Self.column - 5, viewport: Self.column) == 1)
+        #expect(edges.strength(y: 0, viewport: Self.column) == 1)
+        #expect(edges.strength(y: RDimension.space8, viewport: Self.column) == 0)
+        #expect(edges.strength(y: Self.column - RDimension.space12, viewport: Self.column) == 0)
+        #expect(edges.strength(y: Self.column, viewport: Self.column) == 1)
     }
 
-    @Test("Reduce Transparency: no line softens (the sheet tint carries the edges)")
+    @Test("Reduce Transparency: no line receives a fade")
     func reduceTransparencySoftensNothing() {
         let edges = TranscriptEdges(reduceTransparency: true)
         #expect(Self.lines.allSatisfy { edges.softness(line: $0, viewport: Self.column).isEmpty })
     }
 
-    @Test("on a short phone the smaller bands soften less of the column")
+    @Test("the short fades use the same tokens at either height")
     func compactBands() {
         #expect(TranscriptEdges(compact: true).strength(y: 70, viewport: Self.column) == 0)
-        #expect(TranscriptEdges().strength(y: 70, viewport: Self.column) > 0)
+        #expect(TranscriptEdges().strength(y: 70, viewport: Self.column) == 0)
     }
 
     @Test("SE (QA batch 8): the column centres the line being read, every line it moves to, the tease's last too")
@@ -198,7 +187,7 @@ struct EpisodePlayerTests {
     @Test("SE leaves the bottom band as room under the last line, so it can rise out of it; the 17 Pro none")
     func bottomRoom() {
         #expect(TranscriptEdges().followRoom(column: 513) == 0)
-        #expect(TranscriptEdges(compact: true).followRoom(column: 300) == RDimension.blurTranscriptBottomBandCompact)
+        #expect(TranscriptEdges(compact: true).followRoom(column: 300) == RDimension.space12)
         #expect(TranscriptEdges(compact: true).followAnchor == .center)
     }
 

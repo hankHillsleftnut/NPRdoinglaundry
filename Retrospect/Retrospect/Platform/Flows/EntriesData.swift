@@ -4,8 +4,7 @@
 //  one entry. Live code: `LiveEntriesData` (`LiveJournalData+Drawer`) answers it from the person's
 //  real entries, one per person over their `LiveJournalData`; the sample (`SampleEntriesData`, in
 //  `Features/Entries/Sample`) answers it for the launcher and the lab. The pages read only this
-//  protocol, so they never change when the backend attaches. The pages themselves stay dark until
-//  JR.mount.drawer (ReleaseRouteTableTests fences `Features/Entries`).
+//  protocol, so they never change when the backend attaches.
 //
 import Foundation
 import Observation

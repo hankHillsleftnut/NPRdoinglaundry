@@ -61,6 +61,11 @@ export const config = {
     expiresIn: '30d',
   },
 
+  // Google Sign In: separate public audience ids from the connect OAuth client.
+  google: {
+    signInClientIds: optionalEnv('GOOGLE_SIGNIN_CLIENT_IDS', '').split(',').map((id) => id.trim()).filter(Boolean),
+  },
+
   // Apple Sign In
   apple: {
     clientId: optionalEnv('APPLE_CLIENT_ID', 'com.shauryanarang.Retrospect'),

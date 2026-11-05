@@ -240,6 +240,9 @@ struct RTransport: View {
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationPlayMorph), value: look.well)
         .accessibilityLabel(look.wellLabel)
         .accessibilityIdentifier("transport.well")
+        #if DEBUG
+        .accessibilityValue(playback.state == .playing ? "playing" : "not playing")
+        #endif
     }
 
     private func glyph(_ well: Well) -> some View {

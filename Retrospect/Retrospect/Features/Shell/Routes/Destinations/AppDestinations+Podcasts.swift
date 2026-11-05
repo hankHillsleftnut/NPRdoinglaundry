@@ -25,6 +25,10 @@ extension AppDestinations {
 
         static let notBuilt: Set<AppRoute.Kind> = [.whyThisIsHere]
         static let sheetsNotBuilt: Set<AppSheet.Kind> = []
+
+        static func detent(for _: AppSheet) -> RSheetDetent {
+            .page
+        }
     }
 }
 

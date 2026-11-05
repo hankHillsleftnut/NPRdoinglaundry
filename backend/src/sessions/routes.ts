@@ -5,6 +5,9 @@ import { DoorError, sendError, type DoorErrorCode } from '../doors/errors.js';
 import type { Limiter } from '../doors/limits.js';
 import type { DoorLogLine } from '../utils/log.js';
 import type { AppleSignIn } from '../services/apple-auth.js';
+import { APPLE_SIGN_IN_MAX_DURATION_MS } from '../services/apple-auth.js';
+import type { GoogleSignIn } from '../services/google-auth.js';
+import { GOOGLE_SIGN_IN_MAX_DURATION_MS } from '../services/google-auth.js';
 import { isRejectedAppleToken } from '../services/apple-errors.js';
 import type { KeepAppleToken } from '../services/apple-tokens.js';
 import { startSession, type SessionStore } from './store.js';
@@ -37,8 +40,12 @@ export interface SessionRouteDeps {
   reportBug: (err: unknown, door: string) => void;
   /** Verifies an Apple identity token (services/apple-auth.ts). */
   verifyApple: (identityToken: string) => Promise<AppleSignIn>;
+  verifyGoogle: (idToken: string) => Promise<GoogleSignIn>;
   /** Finds or creates the account for an Apple subject. */
-  accounts: { findOrCreateApple(appleUserId: string, profile: { email?: string; firstName?: string }): Promise<{ userId: string; isNew: boolean }> };
+  accounts: {
+    findOrCreateApple(appleUserId: string, profile: { email?: string; firstName?: string }): Promise<{ userId: string; isNew: boolean }>;
+    findOrCreateGoogle(googleUserId: string, profile: { email?: string; firstName?: string }): Promise<{ userId: string; isNew: boolean }>;
+  };
   /**
    * Trades the sign-in's authorization code for Apple's refresh token and keeps
    * it sealed on the user, so account deletion can revoke it (BE0.5,
@@ -47,6 +54,11 @@ export interface SessionRouteDeps {
    */
   keepAppleToken?: KeepAppleToken;
 }
+
+export const GoogleBody = z.object({
+  idToken: z.string().min(1).max(8192),
+  rawNonce: z.string().min(16).max(128),
+}).strict();
 
 export const AppleBody = z.object({
   identityToken: z.string().min(1).max(8192),
@@ -134,7 +146,12 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       }
       // The nonce binds this token to this sign-in attempt, once (replay protection).
       if (!verified.nonce || verified.nonce !== hashNonce(body.rawNonce)) throw new DoorError('invalid_credentials');
-      if (!(await deps.store.useNonce(verified.nonce, new Date(started).toISOString()))) throw new DoorError('invalid_credentials');
+      // A slow key fetch or nonce RPC must not outlive the verifier's replay margin.
+      if (deps.now() - started > APPLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
+      const nonceUsed = await deps.store.useNonce(verified.nonce, new Date(started).toISOString());
+      if (!nonceUsed) throw new DoorError('invalid_credentials');
+      // The nonce is spent: a retryable timeout would replay a dead body. Require a fresh sign-in.
+      if (deps.now() - started > APPLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
 
       // Only Apple's verified email; the copy the app passes along is unverified.
       const email = verified.email;
@@ -165,6 +182,49 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
         // users.access (BE0.12); before migration 007 everyone was a member.
         access: { state: user.access ?? 'member' },
       }, appleTokenFailures > 0 ? { failures: appleTokenFailures } : {});
+    })().catch((err: unknown) => out().fail(res, err));
+  });
+
+  router.post('/google', (req: Request, res: Response) => {
+    const started = deps.now();
+    let userId: string | null = null;
+    const out = () => respond('auth.google', userId, started);
+    void (async () => {
+      const taken = deps.limiter.take(`ip:${req.ip ?? 'unknown'}`, 'write', started);
+      if (!taken.ok) throw new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds });
+      const parsed = GoogleBody.safeParse(req.body ?? {});
+      if (!parsed.success) throw new DoorError('invalid_request');
+      const body = parsed.data;
+      let verified: GoogleSignIn;
+      try {
+        verified = await deps.verifyGoogle(body.idToken);
+      } catch (err) {
+        if (isRejectedAppleToken(err)) throw new DoorError('invalid_credentials');
+        // Google's keys did not arrive in time; no nonce has been spent, so retry is safe.
+        if ((err as { code?: unknown } | null)?.code === 'ERR_JWKS_TIMEOUT') throw new DoorError('upstream_timeout');
+        throw err;
+      }
+      if (!verified.nonce || verified.nonce !== hashNonce(body.rawNonce)) throw new DoorError('invalid_credentials');
+      // A slow key fetch or nonce RPC must not outlive the verifier's replay margin.
+      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
+      const nonceUsed = await deps.store.useNonce(verified.nonce, new Date(started).toISOString());
+      if (!nonceUsed) throw new DoorError('invalid_credentials');
+      // The nonce is spent: a retryable timeout would replay a dead body. Require a fresh sign-in.
+      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
+      // Identity is the Google subject only; matching emails never link accounts.
+      const account = await deps.accounts.findOrCreateGoogle(verified.googleUserId, {
+        ...(verified.email ? { email: verified.email } : {}),
+        ...(verified.firstName ? { firstName: verified.firstName } : {}),
+      });
+      userId = account.userId;
+      const user = await deps.users(userId);
+      if (!user || user.tokenVersion === undefined) throw new Error('auth.google: the account has no token version');
+      const session = await startSession(deps.store, { userId: user.id, tokenVersion: user.tokenVersion }, deps.secret, started);
+      out().ok(res, {
+        ...session,
+        user: { id: user.id, firstName: user.firstName ?? null, isNew: account.isNew },
+        access: { state: user.access ?? 'member' },
+      });
     })().catch((err: unknown) => out().fail(res, err));
   });
 

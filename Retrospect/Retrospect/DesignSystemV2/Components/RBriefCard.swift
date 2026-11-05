@@ -91,6 +91,10 @@ struct RBriefCard: View {
         }
     }
 
+    static func collapsedLine(length: String?, state: State) -> String {
+        state == .played ? "today's brief · played" : length.map { "today's brief · \($0)" } ?? "today's brief"
+    }
+
     /// What VoiceOver reads for the card.
     static func spoken(length: String?, headline: String, state: State) -> String {
         switch state {
@@ -147,7 +151,7 @@ struct RBriefCard: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: RDimension.space3))
         Button(action: open) {
             layout {
-                panel
+                panel.briefShapePart("thumb")
                 words
             }
             .padding(RDimension.space2)
@@ -165,6 +169,7 @@ struct RBriefCard: View {
         .overlay(alignment: collapsed ? .trailing : (accessibilitySize ? .bottomTrailing : .topTrailing)) {
             // one play instance: on the seam, beside the words when collapsed, under them at accessibility sizes
             playWell
+                .briefShapePart("play")
                 .padding(.trailing, collapsed ? RDimension.space2 : RDimension.space2 + RDimension.space4)
                 .padding(.bottom, accessibilitySize && !collapsed ? RDimension.space2 + RDimension.space2 : RDimension.space0)
                 .offset(y: collapsed || accessibilitySize ? RDimension.space0 : RDimension.space2 + panelHeight - Self.playOverhang)
@@ -261,7 +266,7 @@ struct RBriefCard: View {
                 headlineText(headline, colour: state == .played ? RColor.textSecondary : RColor.textPrimary, style: collapsed ? .inkRow : .inkCard)
                     .lineLimit(collapsed ? 1 : nil)
                 if collapsed {
-                    Text(length.map { "today's brief · \($0)" } ?? "today's brief")
+                    Text(Self.collapsedLine(length: length, state: state))
                         .rText(.metaLine)
                         .foregroundStyle(RColor.textLabel)
                         .lineLimit(1)
