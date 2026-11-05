@@ -259,8 +259,7 @@ extension Platform.Log {
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
             case .entries: logger.info("request /v2/entries: status \(status), \(ms) ms")
             case .entriesToday, .briefsLatest, .guesses, .entryByID: record(sentJournal: path, status: status, ms: ms)
-            case .authApple: logger.info("request /v2/auth/apple: status \(status), \(ms) ms")
-            case .authGoogle: logger.info("request /v2/auth/google: status \(status), \(ms) ms")
+            case .authApple, .authGoogle: record(sentAuth: path, status: status, ms: ms)
             case .authRefresh: logger.info("request /v2/auth/refresh: status \(status), \(ms) ms")
             case .authSignout: logger.info("request /v2/auth/signout: status \(status), \(ms) ms")
             case .guessByID: logger.info("request /v2/guesses/:id: status \(status), \(ms) ms")
@@ -327,8 +326,7 @@ extension Platform.Log {
             case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
             case .entries: logger.error("unknown error code from /v2/entries")
             case .entriesToday, .briefsLatest, .guesses, .entryByID: record(unknownCodeFromJournal: path)
-            case .authApple: logger.error("unknown error code from /v2/auth/apple")
-            case .authGoogle: logger.error("unknown error code from /v2/auth/google")
+            case .authApple, .authGoogle: record(unknownAuth: path)
             case .authRefresh: logger.error("unknown error code from /v2/auth/refresh")
             case .authSignout: logger.error("unknown error code from /v2/auth/signout")
             case .guessByID: logger.error("unknown error code from /v2/guesses/:id")
@@ -415,8 +413,7 @@ extension Platform.Log {
             case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
             case .entries: logger.info("401 on /v2/entries: refreshed and replayed once")
             case .entriesToday, .briefsLatest, .guesses, .entryByID: record(replayedJournal: path)
-            case .authApple: logger.info("401 on /v2/auth/apple: refreshed and replayed once")
-            case .authGoogle: logger.info("401 on /v2/auth/google: refreshed and replayed once")
+            case .authApple, .authGoogle: record(replayedAuth: path)
             case .authRefresh: logger.info("401 on /v2/auth/refresh: refreshed and replayed once")
             case .authSignout: logger.info("401 on /v2/auth/signout: refreshed and replayed once")
             case .guessByID: logger.info("401 on /v2/guesses/:id: refreshed and replayed once")
@@ -437,7 +434,8 @@ extension Platform.Log {
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(replayedFirstRun: path)
             case .sourceConnect, .knowsYou: record(replayedSources: path)
-            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
+            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authGoogle,
+                 .authRefresh, .authSignout, .guessByID,
                  .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
             }
         }
