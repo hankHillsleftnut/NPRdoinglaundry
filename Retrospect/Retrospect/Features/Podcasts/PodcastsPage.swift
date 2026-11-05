@@ -159,6 +159,13 @@ struct PodcastsPage: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: RDimension.space3) {
                     ForEach(library.earlier) { square in
                         EpisodeSquareTile(square: square, open: Self.sheet(for: square).flatMap(router.presenter))
+                            #if DEBUG
+                            .onAppear {
+                                if square.id == library.earlier.last?.id {
+                                    model.loadMoreSample()
+                                }
+                            }
+                            #endif
                     }
                 }
             }

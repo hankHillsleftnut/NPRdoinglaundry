@@ -52,6 +52,10 @@ extension Backend {
         case sourceConnect = "/v2/sources/:id/connect"
         /// Contract 01 §5: how well Retro knows the person.
         case knowsYou = "/v2/knows-you"
+        /// Contract 06 §4 (BE.sources.device): an on-phone source was allowed on this phone.
+        case sourceConnected = "/v2/sources/:id/connected"
+        /// Contract 06 §4 (BE.sources.device): days of what the phone read, in batches.
+        case sourceBatches = "/v2/sources/:id/batches"
         case goalsRead = "/v2/goals/read"
     }
 

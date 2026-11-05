@@ -14,7 +14,12 @@ extension SettingsDestinations {
         case .account:
             // no sign-out flow → the row stays inert, like the other unbuilt rows
             trustData(context).flatMap { data in
-                signOutFlow(context).map { AnyView(AccountSettingsPage(data: data, flow: $0, back: context.back)) }
+                signOutFlow(context).map { AnyView(AccountSettingsPage(
+                    plan: data.plan,
+                    flow: $0,
+                    delete: { try await data.deleteAccount() },
+                    back: context.back
+                )) }
             }
         case .privacy:
             trustData(context).map { AnyView(SettingsPrivacyPage(data: $0, back: context.back)) }

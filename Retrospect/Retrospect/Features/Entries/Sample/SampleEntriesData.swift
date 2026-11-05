@@ -14,6 +14,7 @@ import Observation
 /// The drawer's sample states (`-Screen JR-3 -State <rawValue>`).
 enum EntriesScenario: String, CaseIterable, Sendable {
     case rest
+    case many
     case empty
     case searching
     case noResults
@@ -60,7 +61,14 @@ final class SampleEntriesData: EntriesData {
         kept = SampleEntries.entries(for: scenario)
     }
 
-    func entries(cursor _: String?, query: String?) async -> Result<Flows.Page<Entry>, Flows.Failure> {
+    func entries(cursor: String?, query: String?) async -> Result<Flows.Page<Entry>, Flows.Failure> {
+        if scenario == .many {
+            let query = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rows = query.isEmpty ? kept : kept.compactMap { SampleEntries.matching($0, query) }
+            let start = min(max(Int(cursor ?? "0") ?? 0, 0), rows.count)
+            let end = min(start + 50, rows.count)
+            return .success(Flows.Page(items: Array(rows[start ..< end]), nextCursor: end < rows.count ? String(end) : nil))
+        }
         guard let query = query?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty else {
             return .success(Flows.Page(items: kept, nextCursor: nil))
         }
@@ -104,6 +112,7 @@ enum SampleEntries {
 
     static func entries(for scenario: EntriesScenario) -> [Entry] {
         switch scenario {
+        case .many: many
         case .empty: []
         case .searching: searchable
         case .offline: [waiting] + rest
@@ -112,6 +121,20 @@ enum SampleEntries {
     }
 
     /// Paper 1FOQ-0 / MW6-0, newest first. Times in UTC, read in London (BST, +1).
+    static var many: [Entry] {
+        let lines = SampleJournalContent.todayEntries.map(\.text)
+        let end = date("2025-10-21T12:00:00.000Z")
+        return (0 ..< 500).map { index in
+            let id = String(format: "00000000-0000-4000-8000-%012d", 60000 + index)
+            let dayOffset = index * 120 / 500
+            let time = end.addingTimeInterval(-Double(dayOffset) * 86400 - Double(index))
+            return Seed(
+                id: id, client: id, kind: .typed, text: lines[index % lines.count],
+                at: SampleJournalContent.iso(time), reading: .read
+            ).entry
+        }
+    }
+
     static var rest: [Entry] {
         [
             Seed(

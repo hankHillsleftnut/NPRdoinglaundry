@@ -72,7 +72,6 @@ const PINNED_TEMPLATES = [
   '/v2/you/claims/:kind/:id/verdict',
   '/v2/you/nodes/:kind/:id',
   '/v2/you/portrait',
-  // BE5.ask.
   '/v2/you/search',
   '/v2/you/understanding',
   '/v2/you/sources/:kind/:id',

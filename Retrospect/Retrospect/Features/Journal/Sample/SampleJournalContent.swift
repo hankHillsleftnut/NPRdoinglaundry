@@ -25,6 +25,19 @@ enum SampleJournalContent {
 
     // MARK: - Entries
 
+    /// Oldest first, ending at 21:30: all 500 timestamps remain on the sample day.
+    static var manyEntries: [Journal.Entry] {
+        let lines = todayEntries.map(\.text)
+        let end = todayEntries.last?.createdAt ?? .distantPast
+        return (0 ..< 500).map { index in
+            let id = String(format: "00000000-0000-4000-8000-%012d", 50000 + index)
+            return Seed(
+                id: id, client: id, kind: .typed, text: lines[index % lines.count],
+                at: iso(end.addingTimeInterval(-Double(499 - index) * 90)), reading: .read
+            ).entry
+        }
+    }
+
     /// Today's thread, oldest first: the three fixture entries, then three invented ones.
     static var todayEntries: [Journal.Entry] {
         [

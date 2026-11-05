@@ -12,6 +12,7 @@ extension Store {
             migrator.registerMigration("v4", migrate: v4)
             migrator.registerMigration("v5", migrate: v5)
             migrator.registerMigration("v6", migrate: v6)
+            migrator.registerMigration("v7", migrate: v7)
             return migrator
         }
 
@@ -109,6 +110,17 @@ extension Store {
                 table.column("position_seconds", .double).notNull()
                 table.column("duration_seconds", .double)
                 table.column("done_at", .text)
+            }
+        }
+
+        /// CN.health: where each on-phone source has got to. `last_day` is the last completed day queued (`YYYY-MM-DD`);
+        /// the row exists once the source is connected on this phone. It moves in the transaction that queues a batch.
+        private static func v7(_ db: GRDB.Database) throws {
+            try db.create(table: "source_cursors") { table in
+                table.primaryKey("source_id", .text)
+                table.column("last_day", .text).notNull()
+                table.column("initial_done", .integer).notNull().defaults(to: 0)
+                table.column("updated_at", .text).notNull()
             }
         }
     }

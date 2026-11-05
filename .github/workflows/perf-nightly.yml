@@ -1,0 +1,89 @@
+name: Perf nightly
+
+on:
+  schedule:
+    - cron: '0 10 * * 1'
+  workflow_dispatch:
+    inputs:
+      proof_alarm:
+        description: 'Integrator proof: use a canned last week 30% better than today'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: perf-nightly
+  cancel-in-progress: false
+
+jobs:
+  perf:
+    if: vars.CI_HOSTED != 'true'
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'macos-26' || fromJSON('["self-hosted","macOS","retrospect"]') }}
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Measure
+        run: bash scripts/perf/run.sh perf-out
+      - name: Extract
+        run: node scripts/perf/extract.mjs perf-out/result.xcresult perf-out/perf.json
+      - name: Last week's artifact
+        run: |
+          date=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(days=7)).isoformat())')
+          run=$(gh run list --workflow perf-nightly.yml --branch main --created "$date" --limit 100 --json databaseId,conclusion --jq '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].databaseId // empty')
+          if [ -n "$run" ]; then
+            gh run download "$run" -n perf-nightly -D perf-out/last-week
+            test -f perf-out/last-week/perf.json
+          fi
+      - name: Canned baseline for integrator proof
+        if: inputs.proof_alarm == true
+        run: |
+          mkdir -p perf-out/last-week
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const run = JSON.parse(fs.readFileSync("perf-out/perf.json"));
+            run.date = new Date(Date.parse(run.date) - 7 * 86400000).toISOString().slice(0, 10);
+            const scale = object => { for (const key of Object.keys(object)) typeof object[key] === "number" ? object[key] *= 0.7 : scale(object[key]); };
+            scale(run.metrics);
+            fs.writeFileSync("perf-out/last-week/perf.json", JSON.stringify(run));'
+      - name: Compare
+        id: compare
+        run: |
+          status=0
+          node scripts/perf/compare.mjs perf-out/perf.json perf-out/last-week/perf.json || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+      - name: Alarm
+        if: steps.compare.outputs.status == '1'
+        run: node scripts/perf/alarm.mjs perf-out/perf.json perf-out/alarms.json perf-out/report.md
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f perf-out/report.md ]; then cat perf-out/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Zip result bundle
+        if: always()
+        run: |
+          if [ -d perf-out/result.xcresult ]; then ditto -c -k --keepParent perf-out/result.xcresult perf-out/result.xcresult.zip; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-nightly
+          retention-days: 35
+          path: |
+            perf-out/perf.json
+            perf-out/report.md
+            perf-out/result.xcresult.zip
+            perf-out/run.json
+      - name: Fail on regression
+        if: steps.compare.outputs.status == '1'
+        run: exit 1

@@ -88,6 +88,7 @@
     "id": "journal",
     "states": [
       "full",
+      "many",
       "dayOne",
       "briefOff",
       "briefMaking",
@@ -124,6 +125,7 @@
     "id": "JR-1",
     "states": [
       "full",
+      "many",
       "dayOne",
       "briefOff",
       "briefMaking",
@@ -212,6 +214,7 @@
     "id": "JR-3",
     "states": [
       "rest",
+      "many",
       "empty",
       "searching",
       "noResults",
@@ -247,6 +250,7 @@
     "id": "PC-1",
     "states": [
       "rest",
+      "many",
       "loading",
       "empty",
       "error",

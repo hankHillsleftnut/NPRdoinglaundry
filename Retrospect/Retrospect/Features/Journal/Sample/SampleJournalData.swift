@@ -77,6 +77,8 @@ final class SampleJournalData: Flows.JournalData {
     private static func today(for scenario: JournalScenario) -> Flows.Loadable<[Journal.Entry]> {
         var entries = Content.todayEntries
         switch scenario {
+        case .many:
+            return .loaded(Content.manyEntries)
         case .dayOne:
             return .loaded([])
         case .errorNetwork:
