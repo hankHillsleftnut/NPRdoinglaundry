@@ -46,3 +46,12 @@ struct RPushedPageTests {
         _ = window
     }
 }
+
+@MainActor
+struct RPushedPageTimingTests {
+    @Test("a swipe in flight is never switched: the change waits for the transition to end")
+    func waitsForAnInteractiveTransition() {
+        #expect(RPopGestureHold.Holder.timing(transitionIsInteractive: true) == .afterTransition)
+        #expect(RPopGestureHold.Holder.timing(transitionIsInteractive: false) == .now)
+    }
+}

@@ -145,7 +145,8 @@ private struct TranscriptLineText: View {
     private var words: some View {
         let style = RTextStyle.transcriptLine
         let size = style.scaledSize(at: dynamicTypeSize)
-        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        // split on ordinary whitespace only: a no-break space is the author's way of keeping two words together
+        let tokens = text.split(whereSeparator: { $0.isWhitespace && $0 != "\u{00A0}" && $0 != "\u{202F}" }).map(String.init)
         return TranscriptWordsLayout(lineHeight: size * style.leading) {
             ForEach(Array(tokens.enumerated()), id: \.offset) { index, word in
                 let token = index == tokens.count - 1 ? word : word + " "

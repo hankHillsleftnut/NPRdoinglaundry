@@ -183,20 +183,21 @@ export const analyzeInteraction = (file, text, list = {}) => {
   const [code, raw, comments] = stripLines(text);
   const entry = list[file] || {};
   const seen = { hiddenToolbars: 0, bottomSlides: 0 };
+  // matched across lines (SwiftFormat may wrap the call), so the code is joined and each match mapped back to its line
+  const joined = code.join('\n');
   const rulesG = [
     ['hiddenToolbars', hiddenToolbarRe, 'hidden navigation bar: use .rPushedPage() (Page Slide, interaction-patterns.md)'],
     ['bottomSlides', bottomSlideRe, '.move(edge: .bottom) slide-up: use rSheet (Sheet Rise, interaction-patterns.md)'],
   ];
-  code.forEach((c, i) => {
-    if (optOut(comments[i])) return;
-    for (const [key, re, msg] of rulesG) {
-      for (const _ of c.match(re) || []) {
-        counts[key]++;
-        seen[key]++;
-        if (seen[key] > (entry[key] || 0)) problems.push({ file, line: i + 1, message: entry[key] ? `${msg} (list allows ${entry[key]})` : msg, source: raw[i].trim() });
-      }
+  for (const [key, re, msg] of rulesG) {
+    for (const m of joined.matchAll(re)) {
+      const line = joined.slice(0, m.index).split('\n').length;
+      if (optOut(comments[line - 1])) continue;
+      counts[key]++;
+      seen[key]++;
+      if (seen[key] > (entry[key] || 0)) problems.push({ file, line, message: entry[key] ? `${msg} (list allows ${entry[key]})` : msg, source: raw[line - 1].trim() });
     }
-  });
+  }
   for (const [key] of rulesG) {
     if ((entry[key] || 0) > counts[key]) problems.push({ file, line: 0, message: `tighten interaction-allowlist.json: allows ${entry[key]} ${key} here, found ${counts[key]}`, source: '' });
   }

@@ -68,9 +68,11 @@ struct YouStack<Root: View>: View {
         NavigationStack(path: $navigator.path) {
             root()
                 .rPushedPage()
+                .shellMiniPlayerRoom()
                 .navigationDestination(for: YouRoute.self) { route in
                     YouDestination(route: route, data: data, navigator: navigator)
                         .rPushedPage()
+                        .shellMiniPlayerRoom()
                 }
         }
         // another group's page lands on this stack, so its back returns here (only where the host joins it)

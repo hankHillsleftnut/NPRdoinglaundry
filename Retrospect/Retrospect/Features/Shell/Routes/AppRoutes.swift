@@ -194,9 +194,11 @@ struct AppRouteStack<Root: View>: View {
         NavigationStack(path: $path) {
             root()
                 .rPushedPage()
+                .shellMiniPlayerRoom()
                 .navigationDestination(for: AppRoute.self) { route in
                     AppRoutes.page(for: route, in: context(for: route))
                         .rPushedPage()
+                        .shellMiniPlayerRoom()
                 }
         }
         .appRoutePush { path.append($0) }

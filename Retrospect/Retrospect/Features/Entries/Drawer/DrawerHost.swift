@@ -63,7 +63,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                     .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: true), including: isOpen ? .subviews : .all)
                     .overlay(alignment: .leading) { closeStrip(offset: offset, travel: travel) }
             }
-            .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : releasing ?? RMotion.sheet, value: isOpen)
+            .animation(Self.motion(releasing: releasing, reduceMotion: reduceMotion), value: isOpen)
             .onChange(of: touching) { _, down in
                 guard !down else { return }
                 // after onEnded had its turn: a cancelled drag never got one
@@ -119,6 +119,11 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         }
     }
 
+    /// The animation for a change of `isOpen`: the release's own spring while one is settling, else the sheet spring.
+    static func motion(releasing: Animation?, reduceMotion: Bool) -> Animation {
+        RMotion.gated(releasing ?? RMotion.sheet, reduceMotion: reduceMotion)
+    }
+
     /// Where the journal's leading edge is: the resting place plus the finger, stiffening past either end.
     static func position(isOpen: Bool, drag: CGFloat, travel: CGFloat) -> CGFloat {
         let raw = (isOpen ? travel : 0) + drag
@@ -161,6 +166,10 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                 withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : spring) {
                     drag = 0
                     isOpen = opens
+                } completion: {
+                    // the flick's spring and start speed belong to this release alone: a later change of
+                    // `isOpen` (the button, VoiceOver's escape, a route) goes back to the plain spring
+                    releasing = nil
                 }
             }
     }

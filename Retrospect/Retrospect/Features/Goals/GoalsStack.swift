@@ -44,22 +44,26 @@ struct GoalsStack: View {
                 path.append(.goal(id: goal.id))
             }, canOpen: { canOpen($0.id) })
                 .rPushedPage()
+                .shellMiniPlayerRoom()
                 .navigationDestination(for: GoalsRoute.self) { route in
-                    switch route {
-                    case let .goal(id):
-                        GoalDestination(
-                            id: id,
-                            data: model.data,
-                            back: { pop(to: .goal(id: id)) },
-                            openEntry: entryPage.map { _ in { path.append(.entry(id: $0)) } },
-                            turnedOff: {
-                                pop(to: .goal(id: id))
-                                Task { await model.refresh() }
-                            }
-                        )
-                    case let .entry(id):
-                        entryPage?(id)
+                    Group {
+                        switch route {
+                        case let .goal(id):
+                            GoalDestination(
+                                id: id,
+                                data: model.data,
+                                back: { pop(to: .goal(id: id)) },
+                                openEntry: entryPage.map { _ in { path.append(.entry(id: $0)) } },
+                                turnedOff: {
+                                    pop(to: .goal(id: id))
+                                    Task { await model.refresh() }
+                                }
+                            )
+                        case let .entry(id):
+                            entryPage?(id)
+                        }
                     }
+                    .shellMiniPlayerRoom()
                 }
         }
         .onChange(of: path.isEmpty, initial: true) { _, isEmpty in

@@ -26,7 +26,7 @@ Plan: `pipeline/state/interaction-patterns-plan-5nov.md`. The founder signs patt
 - `RGesture.release(velocity:distance:)` turns the finger's speed into a spring's start speed (`Spring` built from the token's own response and damping, so **no new numbers**).
 - `RGesture.rubberBand(overshoot:range:)` (**proposed formula**): `(1 - 1/(x·c/d + 1))·d`, the way iOS scrolling stiffens, with `c` = `motion.gesture.rubberBand` (0.55). The pull gets harder the further it goes and never passes `range`.
 - `RGesture.commits(projected:travel:share:)` is the one rule for "did it go or spring back".
-- `View.rAnimation(_:value:)` and `RMotion.gated(_:reduceMotion:)` are the one Reduce Motion gate (140ms cross-fade), replacing the typed ternary.
+- `View.rAnimation(_:value:)` and `RMotion.gated(_:reduceMotion:)` are the one place the animation is chosen for Reduce Motion: they swap the spring for the 140ms fade curve. They do not turn a move into a fade: the caller still drops the offset or scale and fades opacity instead (as `RSheetHost` and `DrawerHost` do), so the gate is half of principle 8, not all of it.
 
 Limit: SwiftUI does not expose an in-flight animated value, so a touch that lands in the last few frames of a settle takes over from the target, not from the exact point. Past that, a true catch needs a display-link value (a later spike).
 

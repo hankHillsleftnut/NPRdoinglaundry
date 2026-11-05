@@ -73,6 +73,16 @@ enum RSheetProgress {
         RGesture.rubberBand(overshoot: overshoot, range: range)
     }
 
+    /// The start speed for a sheet settling back to its detent. `velocity` is the finger's, points a
+    /// second, positive down. Dragged down short of the line, the rest is above, so heading up is toward
+    /// it. Pulled past the top (`stretch` > 0) the rest is below, so heading down is toward it.
+    static func snapRelease(velocity: CGFloat, progress: Double, stretch: CGFloat, height: CGFloat) -> Double {
+        if stretch > 0 {
+            return RGesture.release(velocity: velocity, distance: stretch)
+        }
+        return RGesture.release(velocity: -velocity, distance: CGFloat(1 - progress) * height)
+    }
+
     /// Whether a release closes the sheet: dragged down past motion.gesture.dismissDistance, or
     /// flicked down faster than motion.gesture.dismissVelocity from any height.
     static func dismisses(dragDown distance: CGFloat, velocity: CGFloat) -> Bool {
@@ -286,7 +296,7 @@ private struct RSheetHostBody<Content: View>: View {
     /// Back to the detent with the finger's speed: a hand that was still heading down eases in, one
     /// that was heading up carries on a little and settles.
     private func snapBack(velocity: CGFloat = 0) {
-        let toGo = RGesture.release(velocity: -velocity, distance: CGFloat(1 - progress) * sheetHeight + stretch)
+        let toGo = RSheetProgress.snapRelease(velocity: velocity, progress: progress, stretch: stretch, height: sheetHeight)
         withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetReleased(velocity: toGo)) {
             progress = 1
             stretch = 0

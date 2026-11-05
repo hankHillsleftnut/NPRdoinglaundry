@@ -25,7 +25,7 @@ extension View {
 }
 
 /// Tells the enclosing navigation controller whether its edge swipe may begin while this page shows.
-private struct RPopGestureHold: UIViewControllerRepresentable {
+struct RPopGestureHold: UIViewControllerRepresentable {
     let allowed: Bool
 
     func makeUIViewController(context _: Context) -> Holder {
@@ -50,26 +50,49 @@ private struct RPopGestureHold: UIViewControllerRepresentable {
             fatalError("init(coder:) is not used")
         }
 
+        /// Whether the swipe can be set right now, or has to wait for the end of a transition.
+        enum Timing: Equatable {
+            case now
+            case afterTransition
+        }
+
+        /// A swipe in flight is the very gesture being switched: turning it off cancels the pop it is
+        /// driving (swiping from page B back onto a held page A runs A's `viewWillAppear` as the gesture
+        /// starts). So while a transition is interactive the change waits for it to finish.
+        static func timing(transitionIsInteractive: Bool) -> Timing {
+            transitionIsInteractive ? .afterTransition : .now
+        }
+
         func apply() {
-            guard let recognizer = navigationController?.interactivePopGestureRecognizer else { return }
-            // only ever switch it off for a held page, and back on when the page goes: a value that
-            // is already right is left alone, so a pop in flight is never cancelled
-            if recognizer.isEnabled != allowed, viewIfLoaded?.window != nil {
-                recognizer.isEnabled = allowed
+            guard viewIfLoaded?.window != nil else { return }
+            settle(to: allowed)
+        }
+
+        private func settle(to value: Bool, whenDone: Bool = false) {
+            guard let recognizer = navigationController?.interactivePopGestureRecognizer, recognizer.isEnabled != value else { return }
+            let coordinator = transitionCoordinator
+            switch whenDone ? .now : Self.timing(transitionIsInteractive: coordinator?.isInteractive == true) {
+            case .now:
+                recognizer.isEnabled = value
+            case .afterTransition:
+                // a swipe that finishes lands on this page, which then sets it; one that is cancelled
+                // leaves the page it came from showing, which sets it when it reappears
+                coordinator?.animate(alongsideTransition: nil) { [weak self] context in
+                    guard let self, !context.isCancelled else { return }
+                    settle(to: allowed, whenDone: true)
+                }
             }
         }
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            if let recognizer = navigationController?.interactivePopGestureRecognizer, recognizer.isEnabled != allowed {
-                recognizer.isEnabled = allowed
-            }
+            settle(to: allowed)
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             if !allowed {
-                navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+                settle(to: true)
             }
         }
     }

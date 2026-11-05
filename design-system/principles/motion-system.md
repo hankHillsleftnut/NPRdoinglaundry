@@ -181,6 +181,6 @@ No motion is done until it passes this on a real iPhone (ProMotion 120Hz) and on
 - `RMotion` (generated from tokens): `static let snappy: Animation = .spring(response: 0.25, dampingFraction: 0.82)`, `standard(_ duration:)`, `exit(_:)`, `move(_:)`, `reveal`. Views never write a raw `.spring(...)` or a number.
 - `RHaptic`: maps each token to `SensoryFeedback`, plus `RHaptic.typeOn()` on a prepared soft generator.
 - Gestures: `RGesture` (release velocity, rubber band, commit rule) and `.rAnimation(_:value:)` / `RMotion.gated` (the one Reduce Motion gate); `.rPushedPage(canSwipeBack:)` for a pushed page. See [interaction-patterns.md](./interaction-patterns.md).
-- Modifiers: `.rPress(kind:small:haptic:)` (three kinds: scale, dim, wash), `.rAppear(index:)` (the stagger), `.rPop(trigger:)`, `.rFloat(amplitude:period:)` (ambient, which checks the §7 gates itself), `.rShake(trigger:)`, `.rBlurReplace()`, `.rScrollLag()`.
+- Modifiers: `.rPress(small:haptic:)` (the scale press, 0.98 or 0.94) and `.rPress(kind:haptic:)` (three kinds: scale, dim, wash), `.rAppear(index:)` (the stagger), `.rPop(trigger:)`, `.rFloat(amplitude:period:)` (ambient, which checks the §7 gates itself), `.rShake(trigger:)`, `.rBlurReplace()`, `.rScrollLag()`.
 - Every modifier reads `@Environment(\.accessibilityReduceMotion)` and swaps itself for the cross-fade, so screens never branch on it.
 - Each component's `#Preview` includes an interaction preview (a button that runs the transition) so the motion can be judged in Xcode before it reaches a screen.

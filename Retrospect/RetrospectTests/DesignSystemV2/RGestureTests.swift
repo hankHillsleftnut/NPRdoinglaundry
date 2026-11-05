@@ -87,4 +87,27 @@ struct RGestureTests {
         #expect(RMotion.gated(RMotion.sheet, reduceMotion: false) == RMotion.sheet)
         #expect(RMotion.gated(RMotion.sheet, reduceMotion: true) == RMotion.standard(RNumber.motionDurationFast))
     }
+
+    @Test("a sheet settling from a drag down carries an upward flick toward its rest")
+    func snapAfterDragDown() {
+        #expect(RSheetProgress.snapRelease(velocity: -600, progress: 0.8, stretch: 0, height: 500) > 0)
+        #expect(RSheetProgress.snapRelease(velocity: 600, progress: 0.8, stretch: 0, height: 500) < 0)
+    }
+
+    @Test("a sheet settling from a pull past the top carries a downward flick toward its rest")
+    func snapAfterStretch() {
+        let down = RSheetProgress.snapRelease(velocity: 600, progress: 1, stretch: 40, height: 500)
+        #expect(down > 0)
+        #expect(RSheetProgress.snapRelease(velocity: -600, progress: 1, stretch: 40, height: 500) < 0)
+        #expect(abs(down - 15) < 0.0001)
+    }
+
+    @Test("the drawer uses a release's spring only while it settles, and the sheet spring after")
+    func drawerMotionScopedToTheRelease() {
+        typealias Host = DrawerHost<EmptyView, EmptyView>
+        let flick = RMotion.sheetReleased(velocity: 5)
+        #expect(Host.motion(releasing: flick, reduceMotion: false) == flick)
+        #expect(Host.motion(releasing: nil, reduceMotion: false) == RMotion.sheet)
+        #expect(Host.motion(releasing: flick, reduceMotion: true) == RMotion.standard(RNumber.motionDurationFast))
+    }
 }

@@ -133,6 +133,9 @@ test('(g) a bare hidden navigation bar and (h) a bottom slide-up fail unless the
   // the list only shrinks: allowing more than there is fails, a second one fails
   assert.equal(analyzeInteraction(f, 'let x = 1', { [f]: { hiddenToolbars: 1 } }).problems.length, 1);
   assert.equal(analyzeInteraction(f, `${hidden}\n${hidden}`, { [f]: { hiddenToolbars: 1 } }).problems.length, 1);
+  // a wrapped call is still found
+  assert.equal(analyzeInteraction(f, '    .toolbar(\n        .hidden,\n        for: .navigationBar\n    )', {}).problems.length, 1);
+  assert.equal(analyzeInteraction(f, '    .transition(.move(\n        edge: .bottom\n    ))', {}).problems.length, 1);
   // .rPushedPage(), comments, strings and the design system itself pass
   assert.equal(analyzeInteraction(f, '    .rPushedPage()', {}).problems.length, 0);
   assert.equal(analyzeInteraction(f, '    // .toolbar(.hidden, for: .navigationBar)', {}).problems.length, 0);
