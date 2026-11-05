@@ -145,7 +145,7 @@ private struct TranscriptLineText: View {
     private var words: some View {
         let style = RTextStyle.transcriptLine
         let size = style.scaledSize(at: dynamicTypeSize)
-        let tokens = text.components(separatedBy: " ")
+        let tokens = text.split(whereSeparator: \.isWhitespace).map(String.init)
         return TranscriptWordsLayout(lineHeight: size * style.leading) {
             ForEach(Array(tokens.enumerated()), id: \.offset) { index, word in
                 let token = index == tokens.count - 1 ? word : word + " "
