@@ -437,7 +437,8 @@ extension Platform.Log {
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(replayedFirstRun: path)
             case .sourceConnect, .knowsYou: record(replayedSources: path)
-            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID,
+            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID, .authApple, .authRefresh, .authSignout,
+                 .guessByID,
                  .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
             }
         }
