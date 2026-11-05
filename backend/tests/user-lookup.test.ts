@@ -14,6 +14,7 @@ function fakeUsers(opts: { hasTokenVersion: boolean; fail?: string; empty?: bool
           maybeSingle: async () => {
             reads.push(columns);
             if (opts.fail) return { data: null, error: { code: opts.fail } };
+            if (columns.includes('google_user_id')) return { data: null, error: { code: '42703' } };
             if (columns.includes('access') && !opts.access) return { data: null, error: { code: '42703' } };
             if (columns.includes('token_version') && !opts.hasTokenVersion) return { data: null, error: { code: '42703' } };
             if (opts.empty) return { data: null, error: null };
@@ -56,13 +57,14 @@ test('before migration 005, the lookup falls back to the old columns instead of 
   } finally {
     console.warn = warn;
   }
-  assert.equal(reads.length, 4, 'with Google identity, then access, then without it, then the old columns');
+  assert.equal(reads.length, 3, 'with access, then without it, then the old columns');
 });
 
 test('after migration 007, the lookup reads the access state', async () => {
   const { client, reads } = fakeUsers({ hasTokenVersion: true, access: 'waitlisted' });
   assert.equal((await userLookupWith(client)(USER))?.access, 'waitlisted');
   assert.equal(reads.length, 1);
+  assert.ok(reads.every((columns) => !columns.includes('google_user_id')), 'the held Google migration adds no lookup round trip');
 });
 
 test('before migration 007, there is no access state (the gate lets everyone through, as before)', async () => {
