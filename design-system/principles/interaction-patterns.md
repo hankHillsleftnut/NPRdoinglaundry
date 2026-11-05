@@ -1,0 +1,111 @@
+# interaction patterns · which motion goes with which situation
+
+**Bottom line:** the tokens say how fast; the patterns say which. Eight principles sit above [motion-system.md](./motion-system.md) section 1 and do not replace it. Thirteen named patterns sit on top of the tokens, each one a modifier or a component, so later work picks a name instead of making a choice. Everything here feels like a physical object: it follows the finger, keeps its momentum, can be caught mid-flight, and honours Reduce Motion.
+
+Plan: `pipeline/state/interaction-patterns-plan-5nov.md`. The founder signs patterns off by feeling them on the lab page (`-DesignLabPage patterns`, or "interaction patterns" in the DEBUG launcher); a PR that uses a pattern names it and attaches a simulator film strip.
+
+**How later work must use this.** A bite spec names its pattern. The PR description has a `Pattern:` line and the reviewer checks it. A new situation means a new pattern block here first, then code ("write the rule first": [process.md](../process.md)). The Codex brief includes this file.
+
+**Status key.** EXISTS keep as is. FINISH exists, needs work. NEW to build. **Proposed** marks a value or rule that is new and needs the founder's yes; everything else already exists in tokens.
+
+## Principles
+
+1. **Things have weight.** What moves, moves on a spring. What only appears, fades. Heavy things are slow and settled. Bounce is earned: controls barely, delight rarely.
+2. **Follow the finger.** While you hold it, it is yours, 1:1, with no lag and no easing.
+3. **Keep momentum.** Letting go hands your speed to the object. A flick lands faster than a nudge, and where it lands comes from where it was heading.
+4. **Can be interrupted.** A touch catches a moving thing where it is. It never jumps, restarts or queues.
+5. **Come from where they go.** Everything has a home and leaves the way it arrived. The sheet goes down, the drawer goes left, a menu shrinks into its source.
+6. **Edges dissolve, never cut (edge rule).** Where scrolling meets something fixed, use one Soft Edge preset. No clips, no hand gradients. The last row always rests clear of the band.
+7. **One height, one shadow (elevation rule).** Height comes from the [surfaces](./surfaces.md) ladder. Each surface uses its level's stack, and a shadow is never clipped by a parent. Dragging lifts one level. Nothing else changes level.
+8. **Meaning stays, distance goes (Reduce Motion rule).** Spatial motion becomes a 140ms cross-fade: no scale, blur or bounce. Gestures still work, haptics stay, and the gate lives in one place.
+
+## The shared engine
+
+`RGesture` (DesignSystemV2/RGesture.swift) is pure math with unit tests, used by Sheet Rise and Drawer Slide, and later by Dock.
+
+- `RGesture.release(velocity:distance:)` turns the finger's speed into a spring's start speed (`Spring` built from the token's own response and damping, so **no new numbers**).
+- `RGesture.rubberBand(overshoot:range:)` (**proposed formula**): `(1 - 1/(x·c/d + 1))·d`, the way iOS scrolling stiffens, with `c` = `motion.gesture.rubberBand` (0.55). The pull gets harder the further it goes and never passes `range`.
+- `RGesture.commits(projected:travel:share:)` is the one rule for "did it go or spring back".
+- `View.rAnimation(_:value:)` and `RMotion.gated(_:reduceMotion:)` are the one Reduce Motion gate (140ms cross-fade), replacing the typed ternary.
+
+Limit: SwiftUI does not expose an in-flight animated value, so a touch that lands in the last few frames of a settle takes over from the target, not from the exact point. Past that, a true catch needs a display-link value (a later spike).
+
+## The patterns
+
+### 1. Page Slide: FINISH
+- **For:** moving deeper: entry, settings page, goal page.
+- **Metaphor:** a page laid on top of the last. Pull it off from the left edge.
+- **Tokens:** none. The system push is the most Apple-like motion there is, and it stays. No custom push.
+- **Gesture:** interactive, velocity-aware, cancellable, all from the system. Off when there is nothing to pop.
+- **Reduce Motion:** system behaviour.
+- **Applies:** every pushed page, through `.rPushedPage(canSwipeBack:)`: it hides the navigation bar and re-arms the edge swipe with a depth guard (a swipe on the stack's root does nothing, it never freezes the stack). A page with unsaved words passes `canSwipeBack: false`.
+- **Retire:** a bare `.toolbar(.hidden, for: .navigationBar)` in a feature (lint: the list only shrinks).
+
+### 2. Sheet Rise: FINISH
+- **For:** anything temporary over a page: player, brief, sign-out.
+- **Metaphor:** a heavy card slid up from below, with the page stepping back.
+- **Tokens:** rise `sheet` 0.40/0.86; leave `sheetDismiss` 0.32/0.90; behind `motion.scale.behindSheet` 0.94 + `radius.behindSheet` + `background.scrim`, all on one progress value. Close past 140pt or 800pt/s. Haptic `sheetSnap` at rest.
+- **Gesture:** 1:1 drag; past the top it stiffens (`RGesture.rubberBand`); release carries the finger's speed into the spring; the drag defers to a scroll view unless it is at its top.
+- **Reduce Motion:** 140 fade; the drag still works and fades with the finger.
+- **Applies:** `RSheetHost`, all detents. One `rMenuHost()` lives at the sheet's own level, so a menu's veil reaches the sheet's edges (W30).
+- **One-way-out:** a surface with a grabber has no collapse chevron. The `.page` detent has none, so it keeps its collapse.
+
+### 3. Drawer Slide: FINISH
+- **For:** the journal's index.
+- **Metaphor:** the journal is a card on the desk. Slide it right and the index underneath shows. It is the top card that moves.
+- **Tokens:** `sheet` spring; travel = width − `layout.drawerPeek` (74); commit at `motion.gesture.drawerCommit` (a third of travel) on the projected end; `rOverlay` while pushed; edge width `space5`.
+- **Gesture:** 1:1, open from the leading edge, close from the peek. **Proposed:** rubber band past fully open and past closed, release carries speed.
+- **Reduce Motion:** fade the drawer, jump the journal.
+- **Applies:** `DrawerHost`.
+
+### 4. Place Swap: FINISH, waits on the founder (W12)
+- **For:** changing tab. **Metaphor:** the four tabs are rooms, not cards on a strip, so nothing slides. The bar and the mini player do not move.
+- **Tokens:** today a 140 `curve.standard` on the page. **Gesture:** tap only; re-tap scrolls to top on `gentle`. **Reduce Motion:** none needed.
+
+### 5. Soft Edge: FINISH
+- **For:** any scroll meeting something fixed. **Metaphor:** paper going out of focus as it slides under something.
+- **Tokens:** presets: `tabBarBlend`, `tabEdge`, `journalTop`, `drawerFoot`, `transcriptTop/Bottom`, and **proposed** `pageTop`, the status-bar edge, reusing the journal top's 80 band and 8 blur with the page's own surface as tint.
+- **Rules:** a preset, never `.clipped()` or a hand gradient; the last row always rests clear; active only when content overflows; tint matches the surface behind.
+- **Reduce Motion:** unchanged. **Reduce Transparency:** tint only, opaque at the edge.
+
+### 6. Press: FINISH
+- **For:** every tappable thing. **Metaphor:** a key under your finger: down at once, back with a little give.
+- **Tokens:** three kinds in one `RPressStyle(kind:)`.
+  - `.scale`: 0.98 large, 0.94 small. In 80 `curve.standard`, out `snappy`.
+  - `.dim`: `opacity.pressed` for text, tabs, links. In 80, out 240.
+  - `.wash`: row fills. In 80, out 240.
+- **Rule:** cards and buttons scale, words dim, rows wash. Haptic `press` on lit objects only.
+- **Reduce Motion:** scale becomes dim.
+
+### 7. Settle In Place: FINISH
+- **For:** something changing where it stands: loading to content, a text swap, a busy button, a number. **Metaphor:** ink coming into focus on the same spot. Nothing jumps.
+- **Tokens:** `rBlurReplace` in 280 `standard`, out 200 `exit`; skeleton waits 400; numbers `numericText` + monospaced.
+- **Busy button:** the label stays in layout and in VoiceOver but is fully invisible under the dots. The width stays and nothing overlaps (changes [button](../components/button.md) rule 3).
+- **Reduce Motion:** 140 fade.
+
+### 8. Step Turn: FINISH, waits on the founder (W15)
+- **For:** onboarding steps and questions. **Metaphor:** turning a page in a notebook; back turns it the other way. Values as today.
+
+### 9. Keyboard Ride: NEW, waits (W2 and the mini player)
+- **For:** anything near the keyboard. Use the system's keyboard animation only, never our own.
+
+### 10. Dock: FINISH, after the mini player
+- **For:** what is playing, always in reach. Swipe left/right skips and swipe down hides (in spec, unbuilt); never covers input.
+
+### 11. Try Again: FINISH
+- **For:** failures and retries. **Metaphor:** nothing dramatic. The line appears, and the handle to fix it sits right there.
+- **Rules:** `rBlurReplace` in; `haptic.error` once per episode; the pill is `.raised`, not neutral (retry is a raised pill), and retrying uses the pill's own pending state with the error staying until the answer arrives; words are lowercase; every failure has a next step, or says there is none and why. `rShake` only on rejected input.
+
+### 12. Reflow: NEW
+- **For:** largest text sizes (`dynamicTypeSize.isAccessibilitySize`). **Metaphor:** the page gets longer and the furniture does not get squeezed.
+- **Rules:** nothing pinned covers reading text; the one next action stays pinned only if the pinned zone fits within **proposed** `layout.pinnedMaxShare` 0.4 of the height; no frames sized by share of the screen; no `lineLimit(1)` + `minimumScaleFactor` on labels; row icons top-align; scroll pages get Soft Edge. Type size change is never animated.
+
+### 13. Grow From Source: EXISTS
+- **For:** menus, dialogs, toasts. **Metaphor:** it swells out of what you touched and shrinks back into it.
+- **Tokens:** source dims 66; from 0.86, blur 8 to 0, `popover` 0.30/0.74; closes 110 `exit`.
+
+Kept, unused: `rFloat`, `rScrollLag`. Leave them in the lab and do not build on them.
+
+## Lint
+
+`design-system/tools/check-motion.mjs` holds each of these as a list that only shrinks (a count above or below the list fails): a bare `.toolbar(.hidden, for: .navigationBar)` in a feature (use `.rPushedPage()`), and `.move(edge: .bottom)` slide-ups (use `rSheet`).

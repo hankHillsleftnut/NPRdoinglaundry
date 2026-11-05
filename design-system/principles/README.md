@@ -13,7 +13,7 @@ These are the founder's requirements for the design system (20 Oct), each writte
 | 5 | **The paywall button's full stack** (gradient, inner edge, ring, rim, grain, halo, cast, contact) is the standard for lit actions. | Depth is what makes the next step feel pressable. | [button](../components/button.md), c1 |
 | 6 | **A real podcast player,** detailed down to the scrubber and transport. | Listening is the product's core moment. | [player](../components/player.md), c2, c3 |
 | 7 | **Content first.** A page opens on what the person came for: an episode on its title, then the episode. | People come for the content, not the controls. | [player](../components/player.md); craft §8 |
-| 8 | **Buttery interactions:** micro-animations, sheets that slide up, every motion choreographed. | How it moves is how it feels. | [motion-and-transitions](./motion-and-transitions.md) |
+| 8 | **Buttery interactions:** micro-animations, sheets that slide up, every motion choreographed. | How it moves is how it feels. | [motion-and-transitions](./motion-and-transitions.md); [interaction-patterns](./interaction-patterns.md) |
 | 9 | **Well-made pills, concentric corners, fitting shadows, contrast, accessibility, simplicity.** | Each is a place where cheap apps show. | craft §3–5; [accessibility](./accessibility.md) |
 | 10 | **Double strokes and double shadows** (a shallow contact and a warm cast), and **custom shadow colours.** | One flat shadow reads as a sticker; layered warm light reads as paper. | [surfaces](./surfaces.md), f4 |
 | 11 | **Gradients that are beautiful:** mesh, texture, grain, properly ramped. | Bad gradients are the fastest way to look cheap. | [gradients](./gradients.md), f4 |
@@ -38,6 +38,7 @@ These are the founder's requirements for the design system (20 Oct), each writte
 - [gradients.md](./gradients.md): OKLCH, easing, mesh, grain, fades.
 - [icons.md](./icons.md): the grid, keylines, stroke, optical rules, the set.
 - [motion-and-transitions.md](./motion-and-transitions.md): touch, springs, choreography, blur edges, text transitions.
+- [interaction-patterns.md](./interaction-patterns.md): eight principles and thirteen named patterns: which motion goes with which situation.
 - [accessibility.md](./accessibility.md): measured contrast for every pair, and the rules.
 - [type.md](./type.md): tracking by size, the inky display face, ink by size.
 - [organisation.md](./organisation.md): naming, file layout, Paper structure, how a spec reads.
