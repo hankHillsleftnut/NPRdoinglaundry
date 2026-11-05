@@ -58,7 +58,13 @@ final class DrawerModel {
     }
 
     /// The entry the journal behind is showing ("here").
-    var hereID: String?
+    var hereID: String? {
+        didSet {
+            guard hereID != oldValue, case .list = state else { return }
+            state = makeState(loaded, searched: Self.cleaned(query))
+        }
+    }
+
     /// Opening a row (JR-4, set by the host). Until a host sets it, sent rows don't open and say so
     /// (no dead controls); a row that didn't send still retries.
     var onOpen: ((Row) -> Void)?
