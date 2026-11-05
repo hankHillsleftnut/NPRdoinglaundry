@@ -14,7 +14,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>com.googleusercontent.apps.554366364287-po5osj24tcqrom1lhfkitm3c4qsb3i2c</string>
-				<string>com.googleusercontent.apps.$(GOOGLE_SIGN_IN_CLIENT_ID_PREFIX)</string>
 			</array>
 		</dict>
 		<dict>
