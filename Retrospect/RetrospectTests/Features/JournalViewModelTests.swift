@@ -110,6 +110,16 @@ struct JournalViewModelTests {
         #expect(JournalViewModel.dayLabel("2026-10-20", today: "2026-10-21") == "tue 20 oct")
     }
 
+    @Test("scrolling keeps the journal title large while the brief still collapses")
+    func titleNeverCollapses() async {
+        let model = await model(.full)
+        for distance: CGFloat in [0, RDimension.space2, RDimension.space2 + 1, RDimension.blurJournalTopBand] {
+            model.collapsed = JournalViewModel.collapsed(distanceToBottom: distance)
+            #expect(!model.titleCollapsed)
+        }
+        #expect(model.collapsed, "the brief card still collapses")
+    }
+
     @Test("the collapse happens past 8pt from the bottom, and the top band grows to 80")
     func scroll() {
         #expect(!JournalViewModel.collapsed(distanceToBottom: 8))

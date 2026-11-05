@@ -1,6 +1,7 @@
 @testable import Retrospect
 import SwiftUI
 import Testing
+import UIKit
 
 /// TABBAR.blend: the shell's tab edge. Content runs under the bar and dissolves into it: the blur
 /// ramps over blur.tabBlend.rise to the tab screens' strength with colour kept, the canvas eases in
@@ -9,6 +10,66 @@ import Testing
 /// Tokens are additive: the tab screens' own edge is unchanged for the pages outside the shell.
 @MainActor
 struct ShellTabBlendTests {
+    @Test("the thread clips overflowing rows above the header but keeps the bottom composer region")
+    func threadClipsHeader() throws {
+        let top = RDimension.space8
+        let height = RDimension.sizeTouchTarget * 3
+        let inset = RDimension.sizeTouchTarget + JournalPage.composerBottomPadding
+        let view = JournalPage.threadViewport {
+            VStack(spacing: RDimension.space0) {
+                Color.clear.frame(height: height)
+                    .overlay { Color(red: 1, green: 0, blue: 0).frame(height: height * 3) }
+                Color.clear.frame(height: inset)
+            }
+            .overlay(alignment: .bottom) {
+                Color(red: 0, green: 0, blue: 1).frame(height: RDimension.space4)
+                    .padding(.bottom, JournalPage.composerBottomPadding)
+            }
+        }
+        .frame(width: 402)
+        .padding(.vertical, top)
+        .background(Color.white)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        let image = try #require(renderer.cgImage)
+        func rgb(at y: CGFloat) throws -> [UInt8] {
+            let sample = try #require(image.cropping(to: CGRect(x: image.width / 2, y: Int(y), width: 1, height: 1)))
+            var pixel = [UInt8](repeating: 0, count: 4)
+            let context = try #require(CGContext(
+                data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return Array(pixel.prefix(3))
+        }
+        #expect(try rgb(at: top / 2) == [255, 255, 255], "older rows cannot paint over the header")
+        #expect(try rgb(at: top + height / 2) == [255, 0, 0])
+        #expect(try rgb(at: top + height + RDimension.space2) == [255, 0, 0], "the bottom is not clipped at the composer top")
+        #expect(try rgb(at: top + height + inset - JournalPage.composerBottomPadding - RDimension.space2) == [0, 0, 255])
+        #expect(try rgb(at: top + height + inset + top / 2) == [255, 255, 255], "rows stop at the tabs")
+    }
+
+    @Test("the journal fade spans the composer inset to the tabs and the last reply rests above it")
+    func journalComposerInset() throws {
+        #expect(JournalPage.composerBottomPadding == RDimension.space4)
+        for composerHeight in [RDimension.sizeTouchTarget, RDimension.sizeTouchTarget * 2] {
+            let inset = composerHeight + JournalPage.composerBottomPadding
+            let layout = RBottomBlurLayout(band: RDimension.blurTabBlendRise, inset: inset)
+            // Coordinates relative to the scroll viewport bottom; tabs start at `inset`.
+            #expect(layout.offset == inset)
+            #expect(layout.height - layout.offset == RDimension.blurTabBlendRise)
+            let covered = RProgressiveBlurStyle.tabBarBlend.coveringBottomInset(inset)
+            #expect(covered.tint?.endOpacity == 1)
+            let fadeEnd = try #require(covered.tint?.solidFrom.resolved(in: layout.height)) * layout.height
+            #expect(abs(fadeEnd - RDimension.blurTabBlendRise) < 0.001)
+            let lastRowBottom = -layout.restMargin - RDimension.space6
+            let composerTop = inset - JournalPage.composerBottomPadding - composerHeight
+            #expect(lastRowBottom < composerTop)
+            #expect(inset - lastRowBottom >= RDimension.space4)
+            #expect(lastRowBottom <= layout.offset - layout.height)
+        }
+    }
+
     @Test("the blend rises 90 above the bar (72 on a short phone) to the tab screens' blur, colour kept")
     func rise() {
         let blend = RProgressiveBlurStyle.tabBarBlend
