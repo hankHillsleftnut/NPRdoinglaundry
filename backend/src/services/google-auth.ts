@@ -21,6 +21,9 @@ export async function verifyGoogleSignIn(idToken: string, keys: JWTVerifyGetKey 
     audience,
     algorithms: ['RS256'],
     requiredClaims: ['sub', 'exp'],
+    // use_nonce (migration 005) forgets spent nonces after 600 seconds.
+    // Require iat and reject older/future-issued tokens so cleanup cannot enable replay.
+    maxTokenAge: 600,
   });
   if (!payload.sub) throw new DoorError('invalid_credentials');
   return {

@@ -1,7 +1,8 @@
 -- PREPARED ONLY: hard limits prohibit changes under supabase/migrations.
 -- 040 is occupied by 040_issue_session_builtin_uuid.sql. Re-check next free
 -- number (currently 041) before placing this in the migration directory.
--- Founder applies only after supplying sign-in client ids; never run at startup.
+-- Apply BEFORE setting GOOGLE_SIGNIN_CLIENT_IDS: with ids set and no google_user_id column,
+-- every Google sign-in fails with a 500 after spending its nonce. Never run at startup.
 ALTER TABLE users ALTER COLUMN apple_user_id DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_user_id TEXT UNIQUE;
 DO $$ BEGIN
