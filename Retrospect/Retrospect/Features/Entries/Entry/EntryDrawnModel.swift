@@ -55,7 +55,7 @@ final class EntryDrawnModel {
     }
 
     static let dialogTitle = "delete this entry?"
-    static let dialogLine = "this removes it and what retro learned only from it. past briefs and episodes stay as they are."
+    static let dialogLine = "this removes it and what retro learned only from it. past briefs and episodes stay as they are. it can't be undone."
     static let dialogConfirm = "delete it"
     static let deleteFailedLine = "couldn't delete · try again"
     static let deleteOfflineLine = "you're offline · delete it when you're back"

@@ -28,7 +28,7 @@ struct RDialog: View {
 
     /// The question ("delete this entry?").
     let title: String
-    /// Exactly what happens ("this removes it and what retro learned only from it. past briefs and episodes stay as they are.").
+    /// Exactly what happens ("this removes it and what retro learned only from it. past briefs and episodes stay as they are. it can't be undone.").
     let line: String
     /// The destructive action's words ("delete it").
     let confirmTitle: String
@@ -272,7 +272,7 @@ struct RDialogGallery: View {
     @State private var attempts = 0
 
     private let title = "delete this entry?"
-    private let line = "this removes it and what retro learned only from it. past briefs and episodes stay as they are."
+    private let line = "this removes it and what retro learned only from it. past briefs and episodes stay as they are. it can't be undone."
 
     var body: some View {
         ScrollView {

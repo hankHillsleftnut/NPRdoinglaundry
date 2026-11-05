@@ -115,7 +115,7 @@ struct EntryDrawnModelTests {
     @Test("the dialog says what a delete removes and what it leaves")
     func dialogWords() {
         #expect(EntryDrawnModel.dialogTitle == "delete this entry?")
-        #expect(EntryDrawnModel.dialogLine == "this removes it and what retro learned only from it. past briefs and episodes stay as they are.")
+        #expect(EntryDrawnModel.dialogLine == "this removes it and what retro learned only from it. past briefs and episodes stay as they are. it can't be undone.")
         #expect(EntryDrawnModel.dialogConfirm == "delete it")
     }
 
