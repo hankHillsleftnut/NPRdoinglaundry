@@ -41,6 +41,18 @@ struct LiveYouRootTests {
         #expect(row.action == nil)
     }
 
+    @Test func sourcesLineCountsLikeTheSourcesPage() {
+        let sources: [Flows.SourceSummary] = [
+            .init(name: "a", status: .connected), .init(name: "b", status: .syncing),
+            .init(name: "c", status: .needsYou), .init(name: "d", status: .notConnected),
+            .init(name: "e", status: .notConnected), .init(name: "f", status: .unknown),
+        ]
+        #expect(YouPage.sourcesLine(sources) == "2 connected · 1 needs you")
+        #expect(YouPage.sourcesLine(Array(sources.prefix(2))) == "2 connected")
+        #expect(YouPage.sourcesLine(Array(sources.suffix(3))) == "retro reads only what you write here")
+        #expect(YouPage.sourcesLine([.init(name: "c", status: .needsYou), .init(name: "g", status: .needsYou)]) == "0 connected · 2 need you")
+    }
+
     @Test func liveShowsAskAndKeepsRealNodeRefsOnly() {
         let data = SampleYou()
         #expect(LiveYouRoot.makeModel(data: data).showsAsk)
