@@ -68,4 +68,15 @@ struct LiveYouRootTests {
         #expect(code.contains("guard shellTab.isShown"))
         #expect(code.contains("joinsApp: true"))
     }
+
+    @Test("your picture opens settings only where settings has its data; otherwise it does nothing")
+    func pictureIsInertWithoutSettingsData() {
+        var opened = 0
+        let opener: () -> Void = { opened += 1 }
+        #expect(YouPicture.opensSettingsPage(hasSettingsData: false, opener: opener) == nil)
+        let open = YouPicture.opensSettingsPage(hasSettingsData: true, opener: opener)
+        open?()
+        #expect(opened == 1)
+        #expect(YouPicture.opensSettingsPage(hasSettingsData: true, opener: nil) == nil)
+    }
 }

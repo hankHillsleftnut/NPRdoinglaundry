@@ -121,3 +121,21 @@ extension Platform.Repositories.YouReading {
     func lastNode(_: Flows.NodeRef) async -> Backend.You.Node? { nil }
     func lastSource(kind _: String, id _: String) async -> Backend.You.Source? { nil }
 }
+
+extension Platform.Repositories.You {
+    /// The node as the person has said it: "still true" is `confirmed`, "not right" is gone (with its own line). Pure.
+    static func merging(_ state: Flows.YouState<Flows.Node>, verdict: Flows.NodeAnswer?) -> Flows.YouState<Flows.Node> {
+        switch verdict {
+        case nil:
+            return state
+        case .notRight:
+            return .failed(.saidNotRight)
+        case .stillTrue:
+            switch state {
+            case let .content(node): return .content(node.confirming)
+            case let .offline(node?): return .offline(node.confirming)
+            default: return state
+            }
+        }
+    }
+}

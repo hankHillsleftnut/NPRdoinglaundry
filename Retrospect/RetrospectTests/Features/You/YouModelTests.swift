@@ -241,4 +241,22 @@ extension YouModelTests {
         #expect(!Flows.Failure.spent(retryAfter: 3600).canRetrySearch)
         #expect(!Flows.Failure.tooLong.canRetrySearch)
     }
+
+    @Test("an answer while the sheet closes is one call; a belief that cannot be confirmed shows no pills")
+    func answerOnceAndPills() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        async let first: Void = model.answer(.notRight)
+        async let second: Void = model.answer(.notRight)
+        _ = await (first, second)
+        #expect(data.answerCount == 1)
+        #expect(data.answered[SampleYou.priya.id] == .notRight)
+        #expect(NodeSheet.showsPills(SampleYou.priya))
+        let locked = Flows.Node(
+            id: "x", ref: .init(kind: "fact", id: "x"), confirmed: false, canConfirm: false, kind: "k", name: "n", belief: "b", meta: "m",
+            restsOn: [], linked: []
+        )
+        #expect(!NodeSheet.showsPills(locked))
+    }
 }

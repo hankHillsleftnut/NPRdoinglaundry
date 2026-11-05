@@ -121,7 +121,7 @@ extension LiveYouDataTests {
 
     @Test func retryingOfflineSearchUsesANewId() async {
         let held = HeldYou()
-        let model = YouModel(data: LiveYouData(repository: held))
+        let model = YouModel(data: LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox()))
         model.query = "fixture question"
         await model.ask()
         #expect(model.phase == .failed(.offline, previous: nil))
@@ -135,7 +135,7 @@ extension LiveYouDataTests {
 
     @Test func aClosedPersonsHeldAnswerNeverLandsOnEitherPerson() async throws {
         let held = HeldYou()
-        let a = LiveYouData(repository: held)
+        let a = LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox())
         let loading = Task { await a.whatIKnow() }
         try await waitForCalls(1, on: held)
         await a.stop()
@@ -154,7 +154,7 @@ extension LiveYouDataTests {
 
     @Test func latestReadWinsEvenWhenTheOldOneReturnsLast() async throws {
         let held = HeldYou()
-        let data = LiveYouData(repository: held)
+        let data = LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox())
         let first = Task { await data.whatIKnow() }
         try await waitForCalls(1, on: held)
         let second = Task { await data.whatIKnow() }
@@ -180,12 +180,22 @@ struct LiveYouDataTests {
     let session = URLSession.stubbed()
     let network = ManualReachability()
 
-    private func live(log: Platform.Log.Recorder = .init()) -> LiveYouData {
-        let client = Backend.Client(
+    private func client(log: Platform.Log.Recorder = .init()) -> Backend.Client {
+        Backend.Client(
             configuration: .resolve(.local, info: [:], isRelease: false), session: session,
             tokens: Tokens(), reachability: network, clock: TestClock(), log: log
         )
-        return LiveYouData(repository: Platform.Repositories.You(client: client))
+    }
+
+    private func live(log: Platform.Log.Recorder = .init()) -> LiveYouData {
+        let client = client(log: log)
+        return LiveYouData(repository: Platform.Repositories.You(client: client), outbox: Self.idleOutbox(client: client))
+    }
+
+    /// An outbox on its own in-memory store that never starts: rows are written, nothing is sent.
+    static func idleOutbox(client: (any Backend.Sending)? = nil, database: Store.LocalDatabase? = nil) -> Store.Outbox {
+        let database = database ?? ((try? Store.LocalDatabase.inMemory()) ?? { preconditionFailure("in-memory store") }())
+        return Store.Outbox(database: database, sender: client.map { Store.ClientSender(client: $0) } ?? ScriptedSender(), log: Platform.Log.Recorder())
     }
 
     private func serve(_ name: String, status: Int = 200, folder: String = "05") throws {
@@ -526,7 +536,7 @@ extension LiveYouDataTests {
 
     @Test func stoppedSearchNeverReachesTheModel() async throws {
         let held = HeldSearch()
-        let data = LiveYouData(repository: held)
+        let data = LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox())
         let model = YouModel(data: data)
         model.query = "fixture question"
         let asking = Task { await model.ask() }
@@ -544,5 +554,119 @@ extension LiveYouDataTests {
         #expect(model.phase == .asking(previous: nil))
         #expect(model.answer == nil)
         #expect(data.isStopped)
+    }
+}
+
+// YO.node: the person's word on a belief, queued and merged.
+extension LiveYouDataTests {
+    /// The claim the fixture's node stands for (its own `ref`, not the one the map asked by).
+    private static let claimKey = "answer/00000000-0000-4000-8000-000000000701"
+
+    private func opened(_ data: LiveYouData, _ fixture: String = "node.answer.guess") async throws -> Flows.Node {
+        try serve(fixture)
+        return try #require(await data.node(Flows.NodeRef(kind: "answer", id: "claim")).value)
+    }
+
+    @Test func stillTrueQueuesOneRowAndAFreshReadShowsItConfirmed() async throws {
+        let database = try Store.LocalDatabase.inMemory()
+        let outbox = Self.idleOutbox(database: database)
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let node = try await opened(data)
+        #expect(!node.confirmed)
+        await data.answer(.stillTrue, node: node.id)
+        let count = try await database.writer.read { try Store.OutboxRow.fetchCount($0) }
+        #expect(count == 1)
+        #expect(outbox.queuedVerdicts() == [Self.claimKey: .stillTrue])
+        // the server has not heard yet: a fresh read still says unconfirmed, the merge says what the person said
+        try serve("node.answer.guess")
+        let again = try #require(await data.node(node.ref).value)
+        #expect(again.confirmed)
+    }
+
+    @Test func notRightGoesAndTheBeliefIsGoneWithItsLine() async throws {
+        let outbox = Self.idleOutbox()
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let node = try await opened(data)
+        await data.answer(.notRight, node: node.id)
+        #expect(outbox.queuedVerdicts() == [Self.claimKey: .notRight])
+        try serve("node.answer.guess")
+        let state = await data.node(node.ref)
+        #expect(state == .failed(.gone))
+        guard case let .failed(failure) = state else { return }
+        #expect(failure.isSaidNotRight)
+        #expect(failure.message == "you said this wasn't right.")
+        // offline, it is still the person's word, not a retry line
+        network.set(online: false)
+        let offlineState = await data.node(node.ref)
+        #expect(offlineState == .failed(.gone))
+        if case let .failed(offline) = offlineState {
+            #expect(offline.isSaidNotRight)
+        }
+    }
+
+    @Test func aTapWithNoBeliefReadQueuesNothingAndAfterStopNothingChanges() async throws {
+        let outbox = Self.idleOutbox()
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        await data.answer(.stillTrue, node: "never-read")
+        #expect(outbox.queuedVerdicts().isEmpty)
+        let node = try await opened(data)
+        await data.stop()
+        await data.answer(.stillTrue, node: node.id)
+        #expect(outbox.queuedVerdicts().isEmpty)
+    }
+
+    @Test func aTapOfflineIsKeptAndSentLater() async throws {
+        let database = try Store.LocalDatabase.inMemory()
+        let sender = ScriptedSender()
+        let outbox = Store.Outbox(database: database, sender: sender, jitter: { _ in .zero }, log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let node = try await opened(data)
+        network.set(online: false)
+        let row = try await outbox.enqueueVerdict(ref: node.ref, verdict: .stillTrue)
+        sender.script(row.uuidString.lowercased(), [.failure(Backend.Failure(.offline))])
+        await outbox.drain(reason: .manual)
+        #expect(outbox.queuedVerdicts() == [Self.claimKey: .stillTrue], "offline: still waiting, not lost, not dead")
+        await outbox.drain(reason: .manual)
+        #expect(outbox.queuedVerdicts().isEmpty)
+        #expect(sender.sends.count == 2)
+    }
+
+    @Test func aRefusedVerdictIsNotShownAsSaid() async throws {
+        let database = try Store.LocalDatabase.inMemory()
+        let sender = ScriptedSender()
+        let outbox = Store.Outbox(database: database, sender: sender, log: Platform.Log.Recorder())
+        let ref = Flows.NodeRef(kind: "answer", id: "00000000-0000-4000-8000-000000000701")
+        let row = try await outbox.enqueueVerdict(ref: ref, verdict: .stillTrue)
+        sender.script(row.uuidString.lowercased(), [.failure(Backend.Failure(.notFound))])
+        await outbox.drain(reason: .manual)
+        #expect(outbox.queuedVerdicts().isEmpty, "a refusal must not look like success")
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        #expect(try await opened(data).confirmed == false)
+    }
+
+    @Test func oneVerdictIsNeverMergedIntoAnotherPersonsNode() async throws {
+        let a = Self.idleOutbox()
+        let b = Self.idleOutbox()
+        let aData = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: a)
+        let bData = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: b)
+        let node = try await opened(aData)
+        await aData.answer(.notRight, node: node.id)
+        #expect(a.queuedVerdicts().count == 1)
+        #expect(b.queuedVerdicts().isEmpty)
+        let theirs = try await opened(bData)
+        #expect(!theirs.confirmed)
+    }
+
+    @Test func mergeIsPure() {
+        let node = Flows.Node(
+            id: "x", ref: .init(kind: "answer", id: "x"), confirmed: false, canConfirm: true, kind: "k", name: "n", belief: "b", meta: "m",
+            restsOn: [], linked: []
+        )
+        typealias Repo = Platform.Repositories.You
+        #expect(Repo.merging(.content(node), verdict: nil) == .content(node))
+        #expect(Repo.merging(.content(node), verdict: .stillTrue).value?.confirmed == true)
+        #expect(Repo.merging(.offline(node), verdict: .stillTrue).value?.confirmed == true)
+        #expect(Repo.merging(.loading, verdict: .stillTrue) == .loading)
+        #expect(Repo.merging(.content(node), verdict: .notRight) == .failed(.gone))
     }
 }

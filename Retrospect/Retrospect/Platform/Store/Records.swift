@@ -53,6 +53,9 @@ extension Store {
         /// `POST /v2/episodes/:id/feedback` (PC.feedback); the entity is the episode, the row id and the key are the
         /// feedback's own `clientFeedbackId`.
         case episodeFeedback = "episode.feedback"
+        /// `POST /v2/you/claims/:kind/:id/verdict` (YO.node); the entity is the claim `"<kind>/<id>"`, the key is the
+        /// row's own id. Nothing is written back to `entries`.
+        case youVerdict = "you.verdict"
         case unknown
     }
 

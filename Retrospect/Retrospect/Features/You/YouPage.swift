@@ -90,7 +90,9 @@ struct YouPage: View {
                             action: .init(title: "try again") { Task { await model.retryNode() } }
                         )
                     case let .failed(failure): REmptyLine(
-                            line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
+                            line: failure.isSaidNotRight
+                                ? Flows.Failure.saidNotRightLine
+                                : (failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again."),
                             action: failure.isRetryable ? .init(title: "try again") { Task { await model.retryNode() } } : nil
                         )
                     case .content: EmptyView()
@@ -224,15 +226,21 @@ private struct ListPill: View {
 /// Your picture (1G7Z-0): a 36 sky disc with a warm light at its top right, a rim and a hairline. Paper
 /// says it opens settings (ST-1, another group): it does when a stack above can push ST-1 (the app route
 /// table, G0); otherwise it is drawn as Paper but inert (YO-D14).
-private struct YouPicture: View {
+struct YouPicture: View {
     var opensSettings = true
     @Environment(\.appRouter) private var router
+    @Environment(\.settingsData) private var settingsData
+
+    /// The picture opens settings only where the settings page has its data; without it the page would be blank (inert instead).
+    static func opensSettingsPage(hasSettingsData: Bool, opener: (() -> Void)?) -> (() -> Void)? {
+        hasSettingsData ? opener : nil
+    }
 
     var body: some View {
         if !opensSettings {
             disc
                 .accessibilityLabel("your picture")
-        } else if let open = router.opener(.settings(.hub)) {
+        } else if let open = Self.opensSettingsPage(hasSettingsData: settingsData != nil, opener: router.opener(.settings(.hub))) {
             Button(action: open) {
                 // the 36 disc, in a 44 target
                 disc

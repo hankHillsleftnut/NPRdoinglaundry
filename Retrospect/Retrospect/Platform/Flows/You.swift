@@ -132,6 +132,10 @@ extension Flows.Failure {
     }
 
     static let gone = Self.notFound
+    /// The belief the person called wrong: it is `gone` (equal to it) with its own line.
+    static let saidNotRight = Self(.notFound, message: saidNotRightLine)
+    static let saidNotRightLine = "you said this wasn't right."
+    var isSaidNotRight: Bool { kind == .notFound && message == Self.saidNotRightLine }
     static let unavailable = Self.unknown
 }
 
