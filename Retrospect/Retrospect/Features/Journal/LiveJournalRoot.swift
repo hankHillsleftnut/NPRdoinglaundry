@@ -18,6 +18,12 @@ struct LiveJournalRoot: View {
     @State private var account = AccountPresenter()
     @State private var doneDay: String?
     @State private var tease: TeaseModel?
+    /// The account's first name (Apple or Google sign-in), read before first home shows; nil when the account has none.
+    @State private var accountName: String?
+    /// What Retro learned, for first home's card (read from the You understanding).
+    @State private var learned = FirstDayLearned()
+    @Environment(\.shellSelectTab) private var selectTab
+    @Environment(\.shellFirstHome) private var setFirstHome
     /// Set by the tab shell: false while another tab is up, so the first-home player collapses (FR.b7b.shell).
     @Environment(\.shellTab) private var shellTab
     var celebrate = false
@@ -25,10 +31,11 @@ struct LiveJournalRoot: View {
     var body: some View {
         @Bindable var account = account
         Group {
-            if let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, answers: platform.firstRun?.kept ?? [:]) {
+            if let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, accountName: accountName) {
                 FirstHomePage(
                     recap: recap, celebrate: celebrate, today: today,
                     canPlay: canPlay, openDrawer: { [account] in account.show() },
+                    learned: learned, openYou: { [selectTab] in selectTab(.you) },
                     makePlayer: makePlayer, isShown: !account.isShown && shellTab.isShown
                 )
             } else {
@@ -50,10 +57,22 @@ struct LiveJournalRoot: View {
             let day = await platform.personFlags?.firstRunDoneDay()
             guard !Task.isCancelled else { return }
             if day == today {
+                accountName = await platform.session.signedInCredentials?.firstName
                 await platform.person?.firstEpisode.refresh()
             }
             guard !Task.isCancelled else { return }
             doneDay = day
+        }
+        // first home is up: the shell's mini-player steps aside (the journal's episode row is the one player)
+        .onChange(of: firstHomeUp, initial: true) { _, showing in setFirstHome(showing) }
+        .onDisappear { setFirstHome(false) }
+        // what Retro learned, for the card: read once first home is up; unreadable leaves the card without it
+        .task(id: learnedTaskID) {
+            guard firstHomeUp, let you = platform.person?.youData else { return }
+            let state = await you.whatIKnow()
+            let known = state.value
+            guard !Task.isCancelled else { return }
+            learned.set(known)
         }
         .onDisappear {
             tease?.pageLeft()
@@ -87,8 +106,19 @@ struct LiveJournalRoot: View {
         }
     }
 
-    static func firstHomeRecap(doneDay: String?, today: String, answers: [Flows.QuestionKey: String]) -> SetupRecap? {
-        doneDay == today ? SetupRecap.make(answers: answers) : nil
+    static func firstHomeRecap(doneDay: String?, today: String, accountName: String?) -> SetupRecap? {
+        doneDay == today ? SetupRecap.make(accountName: accountName) : nil
+    }
+
+    /// First home is up: the account finished first run today.
+    private var firstHomeUp: Bool {
+        doneDay != nil && doneDay == today
+    }
+
+    /// Reads again for a new person's data, and once first home comes up.
+    private var learnedTaskID: ObjectIdentifier? {
+        guard firstHomeUp, let you = platform.person?.youData else { return nil }
+        return ObjectIdentifier(you)
     }
 
     private var canPlay: Bool {

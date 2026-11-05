@@ -314,16 +314,15 @@ struct FlowHostTests {
 
     // MARK: First home (J3b)
 
-    @Test("first home: the recap is the person's own answers; its card plays the tease from 0:00; the card pops only on arrival")
+    @Test("first home: the sample's recap; its card plays the tease from 0:00; the card pops only on arrival")
     func firstHomeFromTheWalk() {
         let store = MemoryFlowStore(SampleFlowSaved(step: .paywall, answers: ["name.place": "sam, in london. and more."]))
         let model = flow(store)
         model.send(.subscribed)
         #expect(model.step == .firstHome)
         #expect(model.arrivedHome)
-        let recap = SetupRecap.make(answers: [.namePlace: "sam, in london. and more."])
+        let recap = SetupRecap.paper
         #expect(model.firstHomeRecap == recap)
-        #expect(recap != SetupRecap.paper)
         var collapsed = 0
         let player = model.makeFirstEpisodePlayer { collapsed += 1 }
         #expect(player.state == .playing)

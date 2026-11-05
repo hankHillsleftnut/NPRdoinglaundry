@@ -216,9 +216,9 @@ final class SampleFlowModel {
         }
     }
 
-    /// ON-13's recap: the person's own answers from this flow (FH-Q2 A), first sentence each.
+    /// ON-13's recap: the sample's name (the live app reads it from the account).
     var firstHomeRecap: SetupRecap {
-        SetupRecap.make(answers: answers)
+        SetupRecap.paper
     }
 
     /// ON-13's first episode card: the tease again, from 0:00, in the player sheet (FH-Q3 A).

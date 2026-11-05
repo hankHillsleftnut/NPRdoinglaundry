@@ -1,6 +1,6 @@
 //
 //  FirstDayWelcome.swift
-//  FH.home: the welcome under the first episode on first home (Paper ON-13 1FJH-0): the inky
+//  FH.home: the welcome inside the first home card (Paper ON-13 1FJH-0): the inky
 //  "welcome, sam." (display-inky text-3xl, ink title, tracking title, leading tight, text.primary) over
 //  one line (font-text text-body, leading normal, text.secondary), spacing-2 apart.
 //

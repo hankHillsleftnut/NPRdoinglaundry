@@ -1,17 +1,16 @@
 //
 //  SetupRecapCard.swift
-//  FH.home: c:entry/setup-recap (Paper ON-13 1FJ6-0), what you told Retro while setting up. A raised
-//  card (background.raised, radius.card; top light, 0.5 hairline, contact 0 1 2, cast 0 10 24 −12),
-//  padded spacing-5 with spacing-3 between: the header ("what you told retro while setting up", Geist
-//  text-sm medium, and "9 answers", Geist text-sm, both text.label, baseline, apart), then the lines
-//  (display-inky text-body, ink card, tracking card, leading snug, text.primary), spacing-2 apart.
-//  "see all 9" (1FJ7-0) is HIDDEN until its destination is drawn (DECISIONS 8). On a short screen (SE)
-//  the third line goes (handoff: "SE shows two recap lines"). VoiceOver reads the card as one.
+//  FH.home: the first home card, "here's what we learned about you" (founder, 5 Nov; Paper ON-13 1FJ6-0's
+//  shell). A raised card (background.raised, radius.card; top light, 0.5 hairline, contact 0 1 2, cast
+//  0 10 24 −12), padded spacing-5 with spacing-3 between: the header (Geist text-sm medium, text.label), the
+//  welcome ("welcome, sam.", inky title) with its one sentence, then everything Retro has learned, area by
+//  area, once it is read (nothing is invented, and nothing before it loads). Tapping it opens the You tab.
+//  VoiceKit: one element, a button when it can open You.
 //
 import SwiftUI
 
 extension RTextStyle {
-    /// A recap line (Paper 1FJB-0: --font-display-inky, --text-body, ink-card, --tracking-card, --leading-snug).
+    /// A learned line (Paper 1FJB-0: --font-display-inky, --text-body, ink-card, --tracking-card, --leading-snug).
     static let recapLine = RTextStyle(
         family: .inky(axis: -10),
         size: RDimension.fontSizeBody,
@@ -20,7 +19,7 @@ extension RTextStyle {
         leading: RTextStyle.body.leading,
         relativeTo: .body
     )
-    /// The recap's header (Paper 1FJE-0 / 1FJD-0: --font-label, --text-sm, leading snug, no tracking).
+    /// The card's header (Paper 1FJE-0 / 1FJD-0: --font-label, --text-sm, leading snug, no tracking).
     static let recapHeader = RTextStyle(
         family: .label,
         size: RDimension.fontSizeSm,
@@ -32,41 +31,46 @@ extension RTextStyle {
 }
 
 struct SetupRecapCard: View {
-    let recap: SetupRecap
-    @Environment(\.rCompactHeight) private var compactHeight
-
-    /// The lines shown: all of them, or two on a short screen.
-    static func shown(_ lines: [String], compact: Bool) -> [String] {
-        compact ? Array(lines.prefix(2)) : lines
-    }
+    let name: String?
+    let learned: FirstDayLearned
+    var openYou: (() -> Void)?
 
     var body: some View {
-        let lines = Self.shown(recap.lines, compact: compactHeight)
-        VStack(alignment: .leading, spacing: RDimension.space3) {
-            HStack(alignment: .firstTextBaseline, spacing: RDimension.space3) {
-                Text(FirstDay.recapTitle)
-                    .rText(.recapHeader)
-                    .foregroundStyle(RColor.textLabel)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(recap.countLine)
-                    .rText(.metaLine)
-                    .foregroundStyle(RColor.textLabel)
-                    .fixedSize()
-            }
-            VStack(alignment: .leading, spacing: RDimension.space2) {
-                ForEach(lines, id: \.self) { line in
-                    Text(line)
-                        .rText(.recapLine)
-                        .foregroundStyle(RColor.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        let card = VStack(alignment: .leading, spacing: RDimension.space3) {
+            Text(FirstDay.recapTitle)
+                .rText(.recapHeader)
+                .foregroundStyle(RColor.textLabel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            FirstDayWelcome(name: name)
+            ForEach(learned.areas) { area in
+                VStack(alignment: .leading, spacing: RDimension.space2) {
+                    Text(area.title)
+                        .rText(.recapHeader)
+                        .foregroundStyle(RColor.textLabel)
+                    ForEach(area.lines, id: \.self) { line in
+                        Text(line)
+                            .rText(.recapLine)
+                            .foregroundStyle(RColor.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }
         .padding(RDimension.space5)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RColor.backgroundRaised, in: RShape.rect(RDimension.radiusCard))
         .rBoxShadows(RElevation.boxShadowFirstHomeRecap, radius: RDimension.radiusCard)
+        .contentShape(RShape.rect(RDimension.radiusCard))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("firstHome.recap")
+        if let openYou {
+            Button(action: openYou) { card }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("opens you")
+        } else {
+            card
+        }
     }
 }

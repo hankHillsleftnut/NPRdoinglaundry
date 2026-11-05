@@ -82,7 +82,6 @@ struct JournalPage: View {
 
     static let composerBottomPadding = RDimension.space4
     @Environment(\.rCompactHeight) private var compactHeight
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellTab) private var shellTab
@@ -185,7 +184,7 @@ struct JournalPage: View {
     @ViewBuilder
     private var briefCard: some View {
         if let firstDay = model.firstDay {
-            // ON-13 1FJK-0: the ready first episode in the brief's place, then the welcome (1FJH-0)
+            // ON-13 1FJK-0: the ready first episode in the brief's place (the one player on first home; the welcome is in the card)
             RBriefCard(
                 date: "",
                 headline: FirstDay.cardTitle,
@@ -195,12 +194,6 @@ struct JournalPage: View {
             .padding(.horizontal, margin)
             .padding(.top, RDimension.space3)
             .accessibilityIdentifier("journal.brief")
-            // at accessibility sizes the welcome scrolls with the thread, so the composer stays on screen
-            if !dynamicTypeSize.isAccessibilitySize {
-                FirstDayWelcome(name: firstDay.recap.name)
-                    .padding(.horizontal, margin)
-                    .padding(.top, RDimension.space6)
-            }
         } else if let card = model.briefCard {
             Group {
                 switch model.shape {
@@ -311,10 +304,7 @@ struct JournalPage: View {
         } else if let firstDay = model.firstDay {
             // ON-13 1FIZ-0: the recap at the bottom of the first day, today's entries after it (FH-Q4 A)
             VStack(spacing: RDimension.space5) {
-                if dynamicTypeSize.isAccessibilitySize {
-                    FirstDayWelcome(name: firstDay.recap.name)
-                }
-                SetupRecapCard(recap: firstDay.recap)
+                SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou)
                 threadItems
             }
         } else if model.thread.isEmpty {
