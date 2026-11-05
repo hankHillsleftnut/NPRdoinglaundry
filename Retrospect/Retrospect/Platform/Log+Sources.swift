@@ -7,6 +7,8 @@ extension Platform.Log.SystemSink {
         case .sources: logger.info("request /v2/sources: status \(status), \(ms) ms")
         case .sourceConnect: logger.info("request /v2/sources/:id/connect: status \(status), \(ms) ms")
         case .knowsYou: logger.info("request /v2/knows-you: status \(status), \(ms) ms")
+        case .sourceConnected: logger.info("request /v2/sources/:id/connected: status \(status), \(ms) ms")
+        case .sourceBatches: logger.info("request /v2/sources/:id/batches: status \(status), \(ms) ms")
         default: break
         }
     }
@@ -16,6 +18,8 @@ extension Platform.Log.SystemSink {
         case .sources: logger.error("unknown error code from /v2/sources")
         case .sourceConnect: logger.error("unknown error code from /v2/sources/:id/connect")
         case .knowsYou: logger.error("unknown error code from /v2/knows-you")
+        case .sourceConnected: logger.error("unknown error code from /v2/sources/:id/connected")
+        case .sourceBatches: logger.error("unknown error code from /v2/sources/:id/batches")
         default: break
         }
     }
@@ -25,6 +29,8 @@ extension Platform.Log.SystemSink {
         case .sources: logger.info("401 on /v2/sources: refreshed and replayed once")
         case .sourceConnect: logger.info("401 on /v2/sources/:id/connect: refreshed and replayed once")
         case .knowsYou: logger.info("401 on /v2/knows-you: refreshed and replayed once")
+        case .sourceConnected: logger.info("401 on /v2/sources/:id/connected: refreshed and replayed once")
+        case .sourceBatches: logger.info("401 on /v2/sources/:id/batches: refreshed and replayed once")
         default: break
         }
     }

@@ -264,7 +264,7 @@ extension Platform.Log {
             case .authSignout: logger.info("request /v2/auth/signout: status \(status), \(ms) ms")
             case .guessByID: logger.info("request /v2/guesses/:id: status \(status), \(ms) ms")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .goalsRead:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
                 record(sentInvite: path, status: status, ms: ms)
             }
         }
@@ -313,7 +313,7 @@ extension Platform.Log {
                     status: status,
                     ms: ms
                 )
-            case .sourceConnect, .knowsYou: record(sentSources: path, status: status, ms: ms)
+            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(sentSources: path, status: status, ms: ms)
             default: break
             }
         }
@@ -331,7 +331,7 @@ extension Platform.Log {
             case .authSignout: logger.error("unknown error code from /v2/auth/signout")
             case .guessByID: logger.error("unknown error code from /v2/guesses/:id")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .goalsRead:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
                 record(unknownCodeFromInvite: path)
             }
         }
@@ -346,7 +346,7 @@ extension Platform.Log {
             case .invitePreview: logger.error("unknown error code from /public/invites/:code")
             case .account: logger.error("unknown error code from /v2/account")
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(unknownCodeFromFirstRun: path)
-            case .sourceConnect, .knowsYou: record(unknownCodeFromSources: path)
+            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(unknownCodeFromSources: path)
             default: break
             }
         }
@@ -418,7 +418,7 @@ extension Platform.Log {
             case .authSignout: logger.info("401 on /v2/auth/signout: refreshed and replayed once")
             case .guessByID: logger.info("401 on /v2/guesses/:id: refreshed and replayed once")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .goalsRead:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
                 record(replayedInvite: path)
             }
         }
@@ -433,7 +433,7 @@ extension Platform.Log {
             case .invitePreview: logger.info("401 on /public/invites/:code: refreshed and replayed once")
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(replayedFirstRun: path)
-            case .sourceConnect, .knowsYou: record(replayedSources: path)
+            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID,
                  .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
             }
@@ -477,6 +477,8 @@ extension Platform.Log {
         /// The fixed name of an operation: a closed list, never a value from the server.
         private static func name(_ operation: Store.OutboxOperation) -> StaticString {
             switch operation {
+            case .sourceConnected: "source.connected"
+            case .sourceBatch: "source.batch"
             case .entryCreate: "entry.create"
             case .guessAnswer: "guess.answer"
             case .diagnosticsSend: "diagnostics.send"

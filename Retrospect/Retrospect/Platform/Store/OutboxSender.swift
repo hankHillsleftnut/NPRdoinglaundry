@@ -49,6 +49,8 @@ extension Store {
         // swiftlint:disable:next cyclomatic_complexity
         func send(_ item: OutboxRow) async throws -> OutboxSendResult {
             switch item.operation {
+            case .sourceConnected, .sourceBatch:
+                return try await sendSource(item)
             case .entryCreate:
                 guard let key = UUID(uuidString: item.id) else { throw Backend.Failure(.invalidRequest) }
                 let body: Backend.Endpoints.CreateEntry.Body
