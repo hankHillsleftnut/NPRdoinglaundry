@@ -79,8 +79,8 @@ struct PodcastsPage: View {
         square.art == .brief ? nil : .episode(id: square.id)
     }
 
-    static let emptyLine = "your episodes will land here."
-    static let emptySubline = "the first one comes after your first week."
+    static let emptyLine = "your episodes bring together what you've shared."
+    static let emptySubline = "they appear here as you write or talk about your days."
     static let failedLine = "the podcasts didn't load."
 
     static func releaseFallback(for state: PodcastsModel.ViewState) -> Fallback? {
