@@ -154,21 +154,34 @@ struct ShellMiniPlayerLayoutTests {
         return try Laid(window: window, probes: probes, field: #require(composerField(in: window)))
     }
 
-    /// The accessibility frame (screen points) of the element with `identifier`, found through the live hierarchy.
-    private func frame(ofIdentifier identifier: String, in object: NSObject) -> CGRect? {
-        if (object as? UIAccessibilityIdentification)?.accessibilityIdentifier == identifier {
-            return object.accessibilityFrame
+    /// Where `color` shows on screen, in window points: the box around every pixel near it in a snapshot of the
+    /// window. Nil when none shows (covered, or off screen). SwiftUI builds no accessibility tree in a unit test,
+    /// so the delete row is found by what a person would see: its danger-coloured words.
+    private func visibleBounds(of color: UIColor, in window: UIWindow) -> CGRect? {
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        var children: [NSObject] = []
-        if let view = object as? UIView {
-            children += view.subviews
-            children += (view.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+        guard let cgImage = image.cgImage, let data = cgImage.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
+        var target: [CGFloat] = [0, 0, 0, 0]
+        color.resolvedColor(with: window.traitCollection).getRed(&target[0], green: &target[1], blue: &target[2], alpha: &target[3])
+        let (width, height, rowBytes) = (cgImage.width, cgImage.height, cgImage.bytesPerRow)
+        let perPixel = cgImage.bitsPerPixel / 8
+        let scale = CGFloat(width) / window.bounds.width
+        let bgra = cgImage.bitmapInfo.contains(.byteOrder32Little)
+        var box: CGRect?
+        for y in 0 ..< height {
+            for x in 0 ..< width {
+                let at = y * rowBytes + x * perPixel
+                let (r, g, b) = bgra ? (bytes[at + 2], bytes[at + 1], bytes[at]) : (bytes[at], bytes[at + 1], bytes[at + 2])
+                let near = abs(CGFloat(r) / 255 - target[0]) < 0.08 && abs(CGFloat(g) / 255 - target[1]) < 0.08
+                    && abs(CGFloat(b) / 255 - target[2]) < 0.08
+                if near {
+                    let point = CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: 1 / scale, height: 1 / scale)
+                    box = box.map { $0.union(point) } ?? point
+                }
+            }
         }
-        let count = object.accessibilityElementCount()
-        if count != NSNotFound, count > 0 {
-            children += (0 ..< count).compactMap { object.accessibilityElement(at: $0) as? NSObject }
-        }
-        return children.lazy.compactMap { frame(ofIdentifier: identifier, in: $0) }.first
+        return box
     }
 
     @Test("with an episode loaded, an entry's delete row sits above the mini-player and takes the tap", arguments: Screen.allCases)
@@ -183,18 +196,18 @@ struct ShellMiniPlayerLayoutTests {
         let harness = Harness(stacked: true, showsMini: true, screen: screen, brief: .card, probes: probes, opensEntry: true)
         window.rootViewController = UIHostingController(rootView: harness)
         window.makeKeyAndVisible()
-        var row: CGRect?
-        for _ in 0 ..< 250 where row == nil || probes.mini == nil {
+        for _ in 0 ..< 200 where probes.mini == nil {
             try await Task.sleep(for: .milliseconds(20))
-            row = frame(ofIdentifier: "entry.delete", in: window)
         }
-        try await Task.sleep(for: .milliseconds(600))
-        let delete = try #require(frame(ofIdentifier: "entry.delete", in: window), "the delete row is on the page")
+        // the entry loads, the page pushes, and the mini-player's height comes back through the shell's state
+        try await Task.sleep(for: .milliseconds(1500))
         let mini = try #require(probes.mini)
-        #expect(delete.maxY <= mini.minY, "the mini-player covers the delete row")
-        #expect(!delete.intersects(mini))
-        #expect(window.bounds.contains(CGPoint(x: delete.midX, y: delete.midY)))
-        #expect(!mini.contains(CGPoint(x: delete.midX, y: delete.midY)), "the mini-player would take the tap")
+        let words = try #require(
+            visibleBounds(of: UIColor(RColor.statusDangerText), in: window), "the delete row's words show nowhere on screen"
+        )
+        #expect(words.maxY <= mini.minY, "the mini-player covers the delete row")
+        #expect(!words.intersects(mini))
+        #expect(!mini.contains(CGPoint(x: words.midX, y: words.midY)), "the mini-player would take the tap")
     }
 
     @Test(
