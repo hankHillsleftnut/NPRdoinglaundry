@@ -432,10 +432,7 @@ extension Store {
         private func markDone(_ item: OutboxRow, result: OutboxSendResult) throws {
             let pick = pick
             try database.writer.write { db in
-                if let sourceID = result.disconnectedSourceID {
-                    try Self.disconnectSource(sourceID, in: db)
-                    return
-                }
+                if let sourceID = result.disconnectedSourceID { return try Self.disconnectSource(sourceID, in: db) }
                 try Self.setItem(item.id, ItemChange(status: .done, nextAttemptAt: item.nextAttemptAt, attempts: item.attempts + 1, code: nil), db)
                 if item.operation == .diagnosticsSend {
                     // Delivered: the report's bytes aren't kept (the rings they came from are the device's own).
