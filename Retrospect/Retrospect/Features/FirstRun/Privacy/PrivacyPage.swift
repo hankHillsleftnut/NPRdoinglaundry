@@ -4,8 +4,8 @@
 //  questions and connect. The progress line at 48%; a quiet back chevron and nothing on the right
 //  (no skip); a lock in a raised lit disc inside soft sky rings (screen-rules 3); the inky title,
 //  one plain description and the policy link (screen-rules 2); the voice composer in Retro's
-//  speaking look. No button (founder, 23 Oct): the page moves on when Retro finishes reading, or
-//  at a tap anywhere; VoiceOver users move on with the "move on" action or the magic tap. On a
+//  speaking look. The page moves on only with its next button (founder, 5 Nov, F53; the policy
+//  link beside it opens the paywall's privacy destination); VoiceOver's "move on" action and the magic tap press next. On a
 //  short phone or at accessibility sizes the orb drops its outer ring and the column scrolls.
 //  Data and decisions come only through `PrivacyModel`.
 //
@@ -32,8 +32,6 @@ struct PrivacyPage: View {
     @Environment(\.rCompactHeight) private var compactHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     /// Where the progress line is drawn: `from` on the first frame, `to` once the page is up.
     @State private var shownProgress: Double?
     @State private var overflows = false
@@ -70,27 +68,15 @@ struct PrivacyPage: View {
             bottom
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
-        // a tap anywhere that isn't the back chevron or the link moves on early (buttons win)
-        .contentShape(Rectangle())
-        .onTapGesture { model.tapAnywhere() }
-        .accessibilityAction(.magicTap) { model.moveOn() }
+        .accessibilityAction(.magicTap) { model.next() }
         .task { await model.run() }
         .onAppear {
             shownProgress = progress.to
             AccessibilityNotification.Announcement(PrivacyModel.arrival).post()
         }
         .onDisappear { model.pageLeft() }
-        // Switch Control moves as slowly as VoiceOver: it holds the page too
-        .onChange(of: voiceOverEnabled || switchControlEnabled, initial: true) { _, running in
-            model.voiceOver(running: running)
-        }
-        .onChange(of: model.isWaitingForVoiceOver) { _, waiting in
-            if waiting {
-                AccessibilityNotification.Announcement(PrivacyModel.finishedForVoiceOver).post()
-            }
-        }
         .sheet(isPresented: policyShown) {
-            if let url = PrivacyModel.policyURL {
+            if let url = model.policy {
                 PolicyBrowser(url: url) { model.policyClosed() }
                     .ignoresSafeArea()
             }
@@ -128,7 +114,7 @@ struct PrivacyPage: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.moveOn() }
+                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
                     .accessibilityIdentifier("privacy.title")
                     .rBalancedLines()
                     .rAppear(index: 1)
@@ -137,11 +123,11 @@ struct PrivacyPage: View {
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.moveOn() }
+                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
                     .accessibilityIdentifier("privacy.body")
                     .rBalancedLines()
                     .rAppear(index: 2)
-                if PrivacyModel.policyURL != nil {
+                if model.hasPolicy {
                     policyLink
                         .rAppear(index: 3)
                 }
@@ -170,34 +156,13 @@ struct PrivacyPage: View {
 
     // MARK: - The composer
 
-    /// Retro speaking (Paper 1F7K-0). A tap on the bar ("double-tap to cut in" for VoiceOver) moves
-    /// on, like a tap anywhere; so does its mic-off corner (there is nothing to type on this page),
-    /// so VoiceOver calls the corner "move on".
+    /// The next button: the one way on (F53). The composer's speaking bar is gone from this page, since its
+    /// taps and corner used to move on and nothing but next may.
     private var bottom: some View {
-        RVoiceComposer(
-            mode: composerMode,
-            text: .constant(""),
-            onInterrupt: { model.tapAnywhere() },
-            speakingCornerLabel: PrivacyModel.moveOnAction
-        )
-        // the inset proposes the full height; the bar keeps its own
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityAction(named: PrivacyModel.moveOnAction) { model.moveOn() }
-        .accessibilityIdentifier("privacy.composer")
-        .padding(.horizontal, margin)
-        // Paper 1F7J-0: nothing above the bar; below it, the questions' 8 over the home indicator
-        .padding(.bottom, RDimension.space2)
-    }
-
-    private var composerMode: Binding<RVoiceComposer.Mode> {
-        Binding(
-            get: { .speaking },
-            set: { mode in
-                if mode != .speaking {
-                    model.tapAnywhere()
-                }
-            }
-        )
+        RButton(title: PrivacyModel.nextTitle) { model.next() }
+            .accessibilityIdentifier("privacy.next")
+            .padding(.horizontal, margin)
+            .padding(.bottom, RDimension.space2)
     }
 
     private var policyShown: Binding<Bool> {
