@@ -37,6 +37,13 @@ extension Backend {
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).
         case onboardingComplete = "/v2/onboarding/complete"
+        case youPortrait = "/v2/you/portrait"
+        case youUnderstanding = "/v2/you/understanding"
+        case youNodeByKindByID = "/v2/you/nodes/:kind/:id"
+        case youClaimVerdict = "/v2/you/claims/:kind/:id/verdict"
+        case youSearch = "/v2/you/search"
+        case youSourceByKindByID = "/v2/you/sources/:kind/:id"
+        case sources = "/v2/sources"
         case briefsEnabled = "/v2/briefs/enabled"
     }
 

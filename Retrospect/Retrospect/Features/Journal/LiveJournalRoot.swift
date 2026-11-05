@@ -6,7 +6,7 @@
 //  or the clock changes, which builds a new page and a new load so yesterday never stays up as "today".
 //  Coming back on the same day refreshes the live journal in place instead (P09.live, `LiveJournalData.refresh`).
 //  The drawer button opens the drawer (JR-3) on the person's real entries (`JournalRootModel`); its foot opens
-//  the account page, the one place to sign out. A drawer row, or the thread's "open this entry", pushes
+//  settings, whose account page is the one place to sign out. A drawer row, or the thread's "open this entry", pushes
 //  JR-4 over the drawer (JR.live.entry).
 //
 import SwiftUI
@@ -28,7 +28,7 @@ struct LiveJournalRoot: View {
             if let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, answers: platform.firstRun?.kept ?? [:]) {
                 FirstHomePage(
                     recap: recap, celebrate: celebrate, today: today,
-                    canPlay: canPlay, openDrawer: { [account] in account.isShown = true },
+                    canPlay: canPlay, openDrawer: { [account] in account.show() },
                     makePlayer: makePlayer, isShown: !account.isShown && shellTab.isShown
                 )
             } else {

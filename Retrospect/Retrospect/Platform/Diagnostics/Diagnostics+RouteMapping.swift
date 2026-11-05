@@ -5,11 +5,11 @@
 extension Platform.Diagnostics.Route {
     init(_ path: Backend.PathTemplate) {
         self = switch path {
+        case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: Self.you(path)
         case .meta: .meta
         case .diagnostics: .diagnostics
-        case .briefsEnabled: .briefsEnabled
         case .entries: .entries
-        case .entriesToday, .briefsLatest, .guesses, .entryByID: Self.journal(path)
+        case .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID: Self.journal(path)
         case .authApple: .authApple
         case .authRefresh: .authRefresh
         case .authSignout: .authSignout
@@ -20,11 +20,25 @@ extension Platform.Diagnostics.Route {
         }
     }
 
+    private static func you(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .youPortrait: .youPortrait
+        case .youUnderstanding: .youUnderstanding
+        case .youNodeByKindByID: .youNodesByKindById
+        case .youClaimVerdict: .youClaimsByKindByIdVerdict
+        case .youSearch: .youSearch
+        case .youSourceByKindByID: .youSourcesByKindById
+        case .sources: .sources
+        default: preconditionFailure("not a You door")
+        }
+    }
+
     /// The journal's doors, kept apart so each switch stays small.
     private static func journal(_ path: Backend.PathTemplate) -> Self {
         switch path {
         case .entriesToday: .entriesToday
         case .briefsLatest: .briefsLatest
+        case .briefsEnabled: .briefsEnabled
         case .guesses: .guesses
         case .entryByID: .entriesById
         default: preconditionFailure("not a journal door: \(path.rawValue)")
@@ -56,6 +70,8 @@ extension Platform.Diagnostics.Route {
         // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
         case .account: .account
         case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: firstRun(path)
+        case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+            preconditionFailure("not a gate door")
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID,
              .briefsEnabled:
             preconditionFailure("not a gate door: \(path.rawValue)")
