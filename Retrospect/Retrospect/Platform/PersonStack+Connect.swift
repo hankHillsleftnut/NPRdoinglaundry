@@ -21,7 +21,7 @@ extension Platform.PersonStack {
             signIn: (any AccountSignIn)? = nil, health: (any HealthSource)? = SystemHealthSource(),
             deviceConnectors: [any OnDeviceConnector] = []
         ) -> Connect {
-            let connector = health.map { HealthConnector(source: $0, outbox: outbox) }
+            let connector = health.flatMap { $0.isAvailable() ? HealthConnector(source: $0, outbox: outbox) : nil }
             let connectors = deviceConnectors + (connector.map { [$0] } ?? [])
             if let connector {
                 Task { await connector.syncIfDue() }

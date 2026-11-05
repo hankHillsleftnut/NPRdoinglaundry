@@ -464,8 +464,9 @@ extension Platform {
         func scenePhaseChanged(to phase: ScenePhase) -> Task<Void, Never>? {
             switch phase {
             case .active:
-                return enqueueDiagnostics { [diagnostics] in
+                return enqueueDiagnostics { [diagnostics, person] in
                     await diagnostics.record(.event(.appForeground))
+                    await person?.group(PersonStack.Connect.self).syncHealthIfDue()
                 }
             case .background:
                 let keepAwake = backgroundTasks.begin("com.shauryanarang.Retrospect.diagnostics.flush")

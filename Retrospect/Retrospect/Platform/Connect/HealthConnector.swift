@@ -23,6 +23,7 @@ actor HealthConnector: OnDeviceConnector {
     private let calendar: Calendar
     private var stopped = false
     private var lastCheckedAt: Date?
+    private var checking = false
 
     init(source: any HealthSource, outbox: Store.Outbox, calendar: Calendar = .current, now: @escaping @Sendable () -> Date = { Date() }) {
         self.source = source
@@ -59,15 +60,21 @@ actor HealthConnector: OnDeviceConnector {
     }
 
     /// Queues the last `count` completed days (never more than 30) as `initial_backfill` batches. A day with no snapshot
-    /// is skipped; no items at all queues nothing.
+    /// holds the remaining days; no items at all queues nothing.
     func backfill(days count: Int) async throws {
         try await queueBackfill(days: completedDays(count: count))
     }
 
     private func queueBackfill(days: [Date]) async throws {
         let items = await source.items(for: days)
-        guard !stopped, !items.isEmpty else { return }
-        try await outbox.enqueueBatches(sourceID: sourceID, runType: .initialBackfill, items: items, cursorBefore: nil)
+        let byDay = Dictionary(items.map { ($0.day, $0) }) { first, _ in first }
+        var run: [HealthItem] = []
+        for day in days {
+            guard let item = byDay[dayKey(day)] else { break }
+            run.append(item)
+        }
+        guard !stopped, !run.isEmpty else { return }
+        try await outbox.enqueueBatches(sourceID: sourceID, runType: .initialBackfill, items: run, cursorBefore: nil)
     }
 
     // MARK: Later days
@@ -76,10 +83,14 @@ actor HealthConnector: OnDeviceConnector {
     /// is still allowed. Returns how many days were queued (a count, nothing else).
     @discardableResult
     func syncIfDue() async -> Int {
-        guard !stopped, source.isAvailable(), source.hasAccess(), let cursor = try? await outbox.sourceCursor(sourceID) else { return 0 }
+        guard !stopped, !checking, source.isAvailable() else { return 0 }
+        checking = true
+        defer { checking = false }
+        guard let cursor = try? await outbox.sourceCursor(sourceID) else { return 0 }
         let checked = lastCheckedAt ?? cursor.updatedAt
-        guard now().timeIntervalSince(checked) >= Self.syncInterval else { return 0 }
+        guard now().timeIntervalSince(checked) >= Self.syncInterval, await source.hasAccess(), !stopped else { return 0 }
         lastCheckedAt = now()
+        try? await outbox.touchSourceCursor(sourceID)
         let days = pendingDays(after: cursor.lastDay)
         guard !days.isEmpty else { return 0 }
         let items = await source.items(for: days)
@@ -94,7 +105,8 @@ actor HealthConnector: OnDeviceConnector {
         guard !run.isEmpty else { return 0 }
         let runType: Backend.Endpoints.SendSourceBatch.RunType = cursor.initialDone ? .incrementalSync : .initialBackfill
         do {
-            try await outbox.enqueueBatches(sourceID: sourceID, runType: runType, items: run, cursorBefore: cursor.lastDay)
+            let keys = try await outbox.enqueueBatches(sourceID: sourceID, runType: runType, items: run, cursorBefore: cursor.lastDay)
+            guard !keys.isEmpty else { return 0 }
         } catch {
             return 0
         }
@@ -120,7 +132,7 @@ actor HealthConnector: OnDeviceConnector {
         let shifted = calendar.date(byAdding: .day, value: offset, to: date) ?? date
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: shifted)

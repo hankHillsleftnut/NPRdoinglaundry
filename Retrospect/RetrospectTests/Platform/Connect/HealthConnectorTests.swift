@@ -44,6 +44,7 @@ struct HealthConnectorTests {
         gmt.timeZone = .gmt
         connector = HealthConnector(source: health, outbox: outbox, calendar: gmt, now: { now.value })
         let source = Backend.Sources.Source(id: "healthkit", name: "health", place: .onPhone, status: .syncing)
+        backend.script(Backend.Endpoints.GetSources.self, Array(repeating: .success(.init(sources: [source])), count: 20))
         backend.script(Backend.Endpoints.MarkSourceConnected.self, Array(repeating: .success(.init(source: source)), count: 4))
         backend.script(
             Backend.Endpoints.SendSourceBatch.self,
@@ -79,11 +80,12 @@ struct HealthConnectorTests {
         #expect(body.cursorAfter?.lastDay == "2026-11-02" && body.items.first?.day == "2026-10-20" && body.items.last?.day == "2026-11-02")
         await outbox.drain(reason: .manual)
         let sent = backend.sent
-        #expect(sent.count == 2)
+        #expect(sent.count == 3)
         let connected = try #require(sent[0] as? Backend.Endpoints.MarkSourceConnected)
         #expect(connected.method == .post && connected.path == .sourceConnected && connected.pathParameters == ["id": "healthkit"])
         #expect(try Backend.Coding.encoder.encode(connected.body) == Fixtures.data("06", "source.connected.request").compactJSON)
-        let batch = try #require(sent[1] as? Backend.Endpoints.SendSourceBatch)
+        #expect(sent[1] is Backend.Endpoints.GetSources)
+        let batch = try #require(sent[2] as? Backend.Endpoints.SendSourceBatch)
         #expect(batch.path == .sourceBatches && batch.idempotencyKey != nil && (batch.idempotencyKey?.uuidString.count ?? 0) >= 8)
         let fixture = try #require(try JSONSerialization.jsonObject(with: Fixtures.data("06", "source.batch.request")) as? [String: Any])
         let encoded = try #require(try JSONSerialization.jsonObject(with: Backend.Coding.encoder.encode(batch.body)) as? [String: Any])
@@ -106,11 +108,16 @@ struct HealthConnectorTests {
         #expect(try await outbox.sourceCursor("healthkit") == nil)
     }
 
-    @Test("days with no snapshot are skipped; a run with no items queues no batch and leaves the first run open")
-    func missingDaysAreSkipped() async throws {
-        health.setDays(["2026-11-01", "2026-11-02", "2026-10-25"])
+    @Test("a missing backfill day holds later days and is recovered on the next check")
+    func missingBackfillDaysStayPending() async throws {
+        health.setDays(["2026-10-20", "2026-10-22", "2026-11-01", "2026-11-02"])
         #expect(await connector.connect() == .connected)
-        #expect(try batchBodies().first?.items.map(\.day) == ["2026-10-25", "2026-11-01", "2026-11-02"])
+        #expect(try batchBodies().first?.items.map(\.day) == ["2026-10-20"])
+        #expect(try await outbox.sourceCursor("healthkit")?.lastDay == "2026-10-20")
+        health.setDays(nil)
+        now.advance(seconds: HealthConnector.syncInterval)
+        #expect(await connector.syncIfDue() == 13)
+        #expect(try batchBodies().flatMap { $0.items.map(\.day) } == dayKeys(from: "2026-10-20", count: 14))
 
         let other = try Store.LocalDatabase.inMemory()
         let now = now
@@ -138,6 +145,51 @@ struct HealthConnectorTests {
     }
 
     // MARK: Later days
+
+    @Test("a no-op check survives relaunch")
+    func checkTimeSurvivesRelaunch() async throws {
+        #expect(await connector.connect() == .connected)
+        now.advance(seconds: HealthConnector.syncInterval)
+        #expect(await connector.syncIfDue() == 0)
+        let checked = now.value
+        #expect(try await outbox.sourceCursor("healthkit")?.updatedAt == checked)
+        let now = now
+        let reopened = HealthConnector(source: health, outbox: outbox, calendar: calendar, now: { now.value })
+        now.advance(seconds: 3600)
+        #expect(await reopened.syncIfDue() == 0)
+        #expect(try await outbox.sourceCursor("healthkit")?.updatedAt == checked)
+    }
+
+    @Test("overlapping foreground checks queue each completed day once")
+    func overlappingForegroundChecksCoalesce() async throws {
+        #expect(await connector.connect() == .connected)
+        now.advance(seconds: 86400)
+        let gate = Gate()
+        health.accessGate = gate
+        let first = Task { await connector.syncIfDue() }
+        while gate.waiting == 0 {
+            await Task.yield()
+        }
+        #expect(await connector.syncIfDue() == 0)
+        gate.open()
+        #expect(await first.value == 1)
+        #expect(try batchBodies().flatMap { $0.items.map(\.day) }.count == 15)
+    }
+
+    @Test("day keys stay Gregorian when the device calendar is Buddhist")
+    func buddhistCalendarUsesGregorianKeys() async throws {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = .gmt
+        let now = now
+        let other = HealthConnector(source: health, outbox: outbox, calendar: buddhist, now: { now.value })
+        #expect(await other.connect() == .connected)
+        #expect(try await outbox.sourceCursor("healthkit")?.lastDay == "2026-11-02")
+        let connected = try database.writer.read { try Store.OutboxRow.fetchOne($0, key: Store.Outbox.connectedID("healthkit")) }
+        #expect(connected != nil)
+        now.advance(seconds: 86400)
+        #expect(await other.syncIfDue() == 1)
+        #expect(try await outbox.sourceCursor("healthkit")?.lastDay == "2026-11-03")
+    }
 
     @Test("syncIfDue twice within 6 hours queues once; after 6 hours it sends only the days after the cursor, never today")
     func syncIsDueEverySixHours() async throws {
@@ -200,17 +252,136 @@ struct HealthConnectorTests {
 
     // MARK: Privacy
 
-    @Test("the text of an item is in no log event, no description and no error")
-    func theTextStaysOutOfEveryLog() async {
+    @Test("a remote disconnect cancels already queued batches and clears the local cursor")
+    func remoteDisconnectStopsQueuedWork() async throws {
+        #expect(await connector.connect() == .connected)
+        let disconnected = Backend.Sources.Source(id: "healthkit", name: "health", place: .onPhone, status: .notConnected)
+        backend.script(Backend.Endpoints.GetSources.self, [.success(.init(sources: [disconnected]))])
+        await outbox.drain(reason: .manual)
+        #expect(backend.sent(Backend.Endpoints.SendSourceBatch.self).isEmpty)
+        #expect(try await outbox.sourceCursor("healthkit") == nil)
+        now.advance(seconds: 86400)
+        #expect(await connector.syncIfDue() == 0)
+        #expect(try batchBodies().count == 1)
+        let connected = Backend.Sources.Source(id: "healthkit", name: "health", place: .onPhone, status: .syncing)
+        backend.script(Backend.Endpoints.GetSources.self, [.success(.init(sources: [connected]))])
         #expect(await connector.connect() == .connected)
         await outbox.drain(reason: .manual)
-        backend.script(Backend.Endpoints.SendSourceBatch.self, [.failure(Backend.Failure(.invalidRequest, message: "refused"))])
+        #expect(backend.sent(Backend.Endpoints.SendSourceBatch.self).count == 1)
+    }
+
+    @Test("server lookup failure holds the stored batch without uploading")
+    func serverLookupFailureHoldsBatch() async throws {
+        #expect(await connector.connect() == .connected)
+        backend.script(Backend.Endpoints.GetSources.self, [.failure(Backend.Failure(.offline))])
+        await outbox.drain(reason: .manual)
+        #expect(backend.sent(Backend.Endpoints.SendSourceBatch.self).isEmpty)
+        let batch = try database.writer.read {
+            try Store.OutboxRow.filter(Column("operation") == "source.batch").fetchOne($0)
+        }
+        #expect(batch?.status == .pending)
+    }
+
+    @Test("the text of an item is in no log event, no description and no error")
+    func theTextStaysOutOfEveryLog() async throws {
+        #expect(await connector.connect() == .connected)
+        await outbox.drain(reason: .manual)
+        backend.script(Backend.Endpoints.SendSourceBatch.self, [.failure(Backend.Failure(.invalidRequest, message: ScriptedHealth.sentinel))])
+        let key = try #require(try await outbox.enqueueBatch(
+            sourceID: "healthkit", runType: .incrementalSync, items: [ScriptedHealth.item("2026-11-03")],
+            cursorBefore: "2026-11-02", cursorAfter: "2026-11-03"
+        ))
+        await outbox.drain(reason: .manual)
+        let failed = try database.writer.read { try Store.OutboxRow.fetchOne($0, key: key.uuidString.lowercased()) }
+        #expect(failed?.status == .dead && failed?.lastErrorCode == Backend.Failure.Kind.invalidRequest.storedCode.rawValue)
+        #expect(backend.sent(Backend.Endpoints.SendSourceBatch.self).count == 2)
         let item = ScriptedHealth.item("2026-11-02")
         #expect(item.canonicalText.contains(ScriptedHealth.sentinel))
         var seen = recorder.events.map { String(describing: $0) } + [String(describing: item), String(reflecting: item), "\(item)"]
         seen += [String(describing: Backend.Failure(.invalidRequest)), String(describing: OnDeviceResult.failed)]
         #expect(seen.allSatisfy { !$0.contains(ScriptedHealth.sentinel) && !$0.contains("8200") })
         #expect(recorder.events.isEmpty == false)
+    }
+}
+
+@Suite(.timeLimit(.minutes(1)))
+struct SystemHealthSourceTests {
+    @Test("sheet completion with no readable data never grants access or emits empty days")
+    func sheetCompletionIsNotAccess() async {
+        let source = SystemHealthSource(available: { true }, authorize: { true }, read: { _ in [] }, disableLegacySync: {})
+        #expect(await source.requestAccess() == false)
+        #expect(await source.hasAccess() == false)
+        #expect(await source.items(for: [.now]).isEmpty)
+    }
+
+    @Test("legacy uploads are disabled before showing the connector's permission sheet")
+    func legacySyncIsDisabledBeforeAuthorization() async {
+        let health = ScriptedHealth()
+        let source = SystemHealthSource(
+            available: { true }, authorize: { !health.access }, read: { await health.items(for: $0) },
+            disableLegacySync: { health.access = false }
+        )
+        #expect(await source.requestAccess())
+        #expect(health.access == false)
+    }
+
+    @Test("a completed but denied real-source sheet writes no connection, batches or cursor")
+    func deniedSheetQueuesNothing() async throws {
+        let database = try Store.LocalDatabase.inMemory()
+        let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
+        let source = SystemHealthSource(available: { true }, authorize: { true }, read: { _ in [] }, disableLegacySync: {})
+        let connector = HealthConnector(source: source, outbox: outbox)
+        #expect(await connector.connect() == .denied)
+        #expect(try await outbox.sourceCursor("healthkit") == nil)
+        #expect(try database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0)
+    }
+
+    @Test("unavailable metrics cannot masquerade as readable Health data")
+    func unavailableMetricsAreFiltered() async {
+        let empty = HealthItem(
+            day: "2026-11-02",
+            occurredAt: "2026-11-02T00:00:00Z",
+            timeZone: "UTC",
+            canonicalText: "Unavailable",
+            normalized: ["metric_availability": ["steps": false], "workout_count": 0]
+        )
+        let source = SystemHealthSource(available: { true }, authorize: { true }, read: { _ in [empty] }, disableLegacySync: {})
+        #expect(await source.requestAccess() == false)
+        #expect(await source.items(for: [.now]).isEmpty)
+        #expect(SystemHealthSource.hasReadableData(ScriptedHealth.item("2026-11-02").normalizedData))
+    }
+
+    @Test("readable data is required again after access is revoked")
+    func revokedAccessIsRechecked() async {
+        let health = ScriptedHealth()
+        let source = SystemHealthSource(available: { true }, authorize: { true }, read: { await health.items(for: $0) }, disableLegacySync: {})
+        #expect(await source.requestAccess())
+        health.setDays([])
+        #expect(await source.hasAccess() == false)
+    }
+
+    @Test("system day keys are Gregorian in the requested time zone")
+    func systemDayKeys() {
+        #expect(SystemHealthSource.dayKey(Date(timeIntervalSince1970: 1_793_707_200), timeZone: .gmt) == "2026-11-03")
+    }
+
+    @MainActor @Test("unsupported Health is never registered or offered")
+    func unsupportedHealthIsNotOffered() async throws {
+        let database = try Store.LocalDatabase.inMemory()
+        let backend = ScriptedBackend()
+        let health = ScriptedHealth()
+        health.available = false
+        let group = Platform.PersonStack.Connect.open(
+            client: backend, reachability: ManualReachability(),
+            outbox: Store.Outbox(database: database, log: Platform.Log.Recorder()), health: health
+        )
+        backend.script(Backend.Endpoints.GetSources.self, [.success(.init(sources: [
+            .init(id: "healthkit", name: "health", place: .onPhone, status: .notConnected),
+        ]))])
+        #expect(group.health == nil)
+        await group.data.refresh()
+        #expect(group.data.sources.isEmpty)
+        await group.close()
     }
 }
 
