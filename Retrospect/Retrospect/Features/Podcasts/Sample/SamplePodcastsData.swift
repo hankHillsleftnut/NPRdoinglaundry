@@ -15,6 +15,7 @@ import Observation
 enum PodcastsScenario: String, CaseIterable {
     /// PC-1 at rest, as drawn.
     case rest
+    case many
     /// Not drawn (founder-review lean): the skeleton while the library loads.
     case loading
     /// Not drawn: nothing made yet.
@@ -29,8 +30,10 @@ enum PodcastsScenario: String, CaseIterable {
 @Observable
 final class SamplePodcastsData: Flows.PodcastsData {
     private(set) var state: Flows.Podcasts.LibraryState
+    private let scenario: PodcastsScenario
 
     init(scenario: PodcastsScenario) {
+        self.scenario = scenario
         state = Self.state(for: scenario)
     }
 
@@ -41,7 +44,7 @@ final class SamplePodcastsData: Flows.PodcastsData {
 
     /// The sample always answers: a refresh shows the drawn library.
     func refresh() async {
-        state = .content(Self.library)
+        state = Self.state(for: scenario == .many ? .many : .rest)
     }
 
     func episode(id _: String) async -> Result<Flows.Podcasts.Episode, Flows.Failure> {
@@ -50,6 +53,7 @@ final class SamplePodcastsData: Flows.PodcastsData {
 
     static func state(for scenario: PodcastsScenario) -> Flows.Podcasts.LibraryState {
         switch scenario {
+        case .many: .content(manyPage(cursor: nil))
         case .rest: .content(library)
         case .loading: .loading
         case .empty: .content(Flows.Podcasts.Library(hero: nil, upcoming: Backend.Podcasts.Upcoming.nothing, items: [], nextCursor: nil))
@@ -59,6 +63,35 @@ final class SamplePodcastsData: Flows.PodcastsData {
     }
 
     // MARK: - Paper's library (1FSA-0)
+
+    func page(cursor: String?) -> Flows.Podcasts.Library {
+        Self.manyPage(cursor: cursor)
+    }
+
+    func loadMore() {
+        guard scenario == .many, let current = state.library, let cursor = current.nextCursor else { return }
+        let next = page(cursor: cursor)
+        state = .content(Flows.Podcasts.Library(
+            hero: current.hero, upcoming: current.upcoming,
+            items: current.items + next.items, nextCursor: next.nextCursor
+        ))
+    }
+
+    private static func manyPage(cursor: String?) -> Flows.Podcasts.Library {
+        let start = min(max(Int(cursor ?? "0") ?? 0, 0), 500)
+        let end = min(start + 50, 500)
+        return Flows.Podcasts.Library(
+            hero: nil, upcoming: Backend.Podcasts.Upcoming.nothing,
+            items: (start ..< end).map { index in
+                .episode(.init(
+                    id: "sample-many-\(index)", kind: .weekly, number: index + 1,
+                    title: hero.title, about: hero.about, durationSeconds: 720, timing: .measured,
+                    createdAt: now.addingTimeInterval(-Double(index) * 86400),
+                    coversFrom: nil, coversTo: nil, hasAudio: true
+                ))
+            }, nextCursor: end < 500 ? String(end) : nil
+        )
+    }
 
     /// Sample "now": tue 21 oct 2025, 9:41 in UTC.
     static let now = day(2025, 10, 21, hour: 9, minute: 41)

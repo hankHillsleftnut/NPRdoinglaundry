@@ -1,0 +1,9 @@
+[
+  {
+    "number": 501,
+    "state": "OPEN",
+    "title": "perf: launchMs +30% vs last week (nightly 2026-11-04)",
+    "labels": [{"name": "perf"}],
+    "body": "<!-- perf {\"date\":\"2026-11-04\",\"sha\":\"abcdef\",\"metrics\":{\"launchMs\":1300,\"journalScroll\":{\"hitchMsPerS\":2,\"durationMs\":600},\"drawerScroll\":{\"hitchMsPerS\":2,\"durationMs\":600},\"libraryScroll\":{\"hitchMsPerS\":2,\"durationMs\":600},\"tapToPlayingMs\":80},\"alarms\":[{\"metric\":\"launchMs\",\"percent\":30}]} -->"
+  }
+]

@@ -5,7 +5,8 @@
     ],
     "content": [
       "full",
-      "rest"
+      "rest",
+      "many"
     ],
     "empty": [
       "empty",

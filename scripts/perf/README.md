@@ -1,0 +1,9 @@
+Run `bash scripts/perf/run.sh <out>` on the self-hosted Mac with its existing `ci` iPhone 17 Pro, then `node scripts/perf/extract.mjs <out>/result.xcresult <out>/perf.json` and `node scripts/perf/compare.mjs <out>/perf.json <last-week>/perf.json`. The separate Debug scheme runs only the five nightly UI tests. Every metric is also attached as a median in `perf.json` through the public `XCTMetric` protocol.
+
+Comparison exit codes: 0 for baseline/healthy/noisy host, 1 for regression, 2 for incomplete or mismatched input. Floors apply to the absolute increase as well as the >20% relative increase. Load above 4 at run start suppresses alarms. Baselines must be exactly seven calendar days earlier on the same device. Yesterday is optional context only.
+
+The workflow checks out main, retains artifacts for 35 days, updates one open `perf` issue per regressed metric, and fails after preserving the report. The runner needs authenticated `gh`; the first alarm creates the `perf` issue label if needed. `0 10 * * *` is the specified cron (02:00 Pacific standard time; 03:00 during daylight saving).
+
+Integrator proof still requires two actual dispatches: a normal run, then `proof_alarm: true` to use a canned baseline 30% better. Save their reports and check that the alarm run fails and creates/updates the issue. Remove the proof issue and dispatch normally again. Copy `tools/perf.py` into the external pipeline's tools directory and invoke it from the integrator tick with `--root <pipeline>`; it never runs CI or changes app files.
+
+`fixtures/result.json` is a numeric representative of xcresult's typed JSON, not a simulator recording. Replace it with sanitized measurements from the first dispatch; no simulator or workflow dispatch is available in the builder sandbox. Offline tests: `node --test scripts/perf/*.test.mjs` and `python3 tools/tests/perf-test.py`.

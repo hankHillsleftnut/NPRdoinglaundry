@@ -15,7 +15,7 @@ extension Platform.Diagnostics.Route {
         case .authSignout: .authSignout
         case .guessByID: .guessesById
         case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-             .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead:
+             .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .goalsRead:
             Self.gate(path)
         }
     }
@@ -57,6 +57,16 @@ extension Platform.Diagnostics.Route {
         }
     }
 
+    /// The sources' and knows-you's doors (CN.google), kept apart so each switch stays small.
+    private static func sourcesDoor(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .sources: .sources
+        case .sourceConnect: .sourcesByIdConnect
+        case .knowsYou: .knowsYou
+        default: preconditionFailure("not a sources door: \(path.rawValue)")
+        }
+    }
+
     /// The sign-in gate's doors, kept apart so each switch stays small. A door
     /// outside the gate never reaches here (`init` sends only these, and hands first run's on to `firstRun`).
     private static func gate(_ path: Backend.PathTemplate) -> Self {
@@ -71,9 +81,9 @@ extension Platform.Diagnostics.Route {
         // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
         case .account: .account
         case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: firstRun(path)
-        case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
-            preconditionFailure("not a gate door")
-        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID:
+        case .sourceConnect, .knowsYou: sourcesDoor(path)
+        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID,
+             .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
             preconditionFailure("not a gate door: \(path.rawValue)")
         }
     }
