@@ -17,6 +17,7 @@ extension Backend {
         case guesses = "/v2/guesses"
         case entryByID = "/v2/entries/:id"
         case authApple = "/v2/auth/apple"
+        case authGoogle = "/v2/auth/google"
         case authRefresh = "/v2/auth/refresh"
         case authSignout = "/v2/auth/signout"
         case access = "/v2/access"

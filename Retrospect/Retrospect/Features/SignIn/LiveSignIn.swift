@@ -1,7 +1,7 @@
 //
 //  LiveSignIn.swift
 //  APP-ROOT: the sign-in screens' seam (`SignInCoordinating`) on the real thing: the platform's Sign in
-//  with Apple coordinator (`/v2/auth/apple`), the only way a person gets a session. It answers the screens
+//  with Apple and configured Google coordinator. It answers the screens
 //  in their words and never lets a token, a nonce or Apple's credential through.
 //
 import AuthenticationServices
@@ -17,6 +17,14 @@ final class LiveSignIn: SignInCoordinating {
 
     func prepare(_ request: ASAuthorizationAppleIDRequest) {
         coordinator.prepare(request)
+    }
+
+    var offersGoogle: Bool {
+        coordinator.offersGoogle
+    }
+
+    func google() async -> SignInResult {
+        await Self.result(of: coordinator.completeGoogle())
     }
 
     func complete(_ result: Result<ASAuthorization, any Error>) async -> SignInResult {

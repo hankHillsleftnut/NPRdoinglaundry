@@ -9,7 +9,7 @@
 import AuthenticationServices
 import Foundation
 
-/// What Sign in with Apple came to, as the screen needs it. No token ever reaches the screen.
+/// What sign-in came to, as the screen needs it. No token ever reaches the screen.
 enum SignInResult: Equatable {
     /// The session is installed. The access state says where the person goes next.
     case signedIn(firstName: String?, access: Session.AccessState)
@@ -21,8 +21,18 @@ enum SignInResult: Equatable {
 
 @MainActor
 protocol SignInCoordinating: AnyObject {
+    var offersGoogle: Bool { get }
+    func google() async -> SignInResult
     /// Before Apple's sheet: the request gets its scopes and a new nonce.
     func prepare(_ request: ASAuthorizationAppleIDRequest)
     /// After Apple's sheet: the credential goes to the server and the answer is installed.
     func complete(_ result: Result<ASAuthorization, any Error>) async -> SignInResult
+}
+
+extension SignInCoordinating {
+    var offersGoogle: Bool {
+        false
+    }
+
+    func google() async -> SignInResult { .cancelled }
 }
