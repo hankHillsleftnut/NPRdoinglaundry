@@ -20,7 +20,7 @@ final class GettingReadyModel {
     enum Phase: Equatable {
         /// The episode is being made; the person keeps talking.
         case making
-        /// The episode is made: the line is full and the host has been told.
+        /// The episode is made: unfinished answers stay editable before the host is told.
         case ready
         /// Still being made after `slowAfter`: the card's line stays, and the person can go to the journal.
         case slow
@@ -60,9 +60,17 @@ final class GettingReadyModel {
     /// The last answer handed over wasn't kept (until one is): the error haptic fires once per run.
     private(set) var isFailing = false
     /// The composer's words while typing.
-    var draft = ""
+    var draft = "" {
+        didSet {
+            if draft != oldValue {
+                spokenDraft = nil
+            }
+        }
+    }
+
     /// The composer's look: listening on arrival; muted (the field) after the mic-off corner.
     private(set) var composerMode: RVoiceComposer.Mode = .listening
+    private(set) var isPaused = false
 
     /// Each answer the seam kept, for a host that keeps the words (the sample flow).
     @ObservationIgnored var onAnswered: (Key, String) -> Void = { _, _ in }
@@ -83,9 +91,13 @@ final class GettingReadyModel {
     @ObservationIgnored private var isOnScreen = false
     /// Words heard but not sent yet (the utterance hasn't ended).
     @ObservationIgnored private var utteranceOpen = false
+    @ObservationIgnored private var carried: [String] = []
+    @ObservationIgnored private var carriedSpoken = false
+    @ObservationIgnored private var spokenDraft: String?
     @ObservationIgnored private var utterance = 0
     /// Counts sends, so a late outcome of an older one never overwrites a newer answer.
     @ObservationIgnored private var sends = 0
+    @ObservationIgnored private var pendingSends = 0
     /// `onReady` or `onLeave` has fired: the other never does.
     @ObservationIgnored private var hasExited = false
 
@@ -226,6 +238,7 @@ final class GettingReadyModel {
         guard mode != composerMode else { return }
         composerMode = mode
         if mode == .muted {
+            isPaused = false
             stopListening()
             if utteranceOpen {
                 utteranceOpen = false
@@ -235,28 +248,62 @@ final class GettingReadyModel {
                 words = Self.words(Self.split(kept), utterance: utterance, pendingLast: false)
             }
         } else if mode == .listening, isOnScreen {
+            carriedSpoken = spokenDraft == draft
+            carried = Self.split(draft)
+            draft = ""
+            if !carried.isEmpty {
+                utterance += 1
+                utteranceOpen = true
+                words = Self.words(carried, utterance: utterance, pendingLast: false)
+            }
             startListening()
         }
+    }
+
+    func finishListening() {
+        guard composerMode == .listening else { return }
+        listening?.finish()
     }
 
     /// One thing heard.
     func heard(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
+            isPaused = false
             if !utteranceOpen {
                 utteranceOpen = true
                 utterance += 1
             }
-            words = Self.words(texts, utterance: utterance, pendingLast: true)
+            words = Self.words(carried + texts, utterance: utterance, pendingLast: true)
             // what you're saying is going in as you say it (Paper draws the chip beside the live words)
             goingIn = texts.isEmpty ? kept : spokenWords
+        case .paused:
+            isPaused = true
+        case let .timedOut(texts):
+            let spoken = (carried.isEmpty || carriedSpoken) && draft.isEmpty
+            words = Self.words(carried + texts, utterance: utterance, pendingLast: false)
+            utteranceOpen = true
+            setComposerMode(.muted)
+            if spoken {
+                spokenDraft = draft
+            }
+            carried = []
         case .ended:
-            guard utteranceOpen else { return }
+            isPaused = false
+            guard utteranceOpen else {
+                setComposerMode(.muted)
+                handOffIfReady()
+                return
+            }
             utteranceOpen = false
             for index in words.indices {
                 words[index].isPending = false
             }
-            await send(spokenWords, given: .voice)
+            let spoken = spokenWords
+            let given: Flows.FirstRunQuestion.Given = carried.isEmpty || carriedSpoken ? .voice : .typed
+            carried = []
+            setComposerMode(.muted)
+            await send(spoken, given: given)
         }
     }
 
@@ -264,11 +311,12 @@ final class GettingReadyModel {
     func sendTyped(_ text: String) async {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return }
+        let given: Flows.FirstRunQuestion.Given = spokenDraft == text ? .voice : .typed
         draft = ""
         utterance += 1
         words = Self.words(Self.split(typed), utterance: utterance, pendingLast: false)
         goingIn = typed
-        await send(typed, given: .typed)
+        await send(typed, given: given)
     }
 
     // MARK: - Private
@@ -282,13 +330,21 @@ final class GettingReadyModel {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         sends += 1
+        pendingSends += 1
         let attempt = sends
+        let session = utterance
+        defer {
+            pendingSends -= 1
+            handOffIfReady()
+        }
         let outcome = await firstRun.answer(.thisWeek, text: words, given: given)
         guard attempt == sends else { return }
         switch outcome {
         case .saved:
             kept = words
-            goingIn = words
+            if session == utterance {
+                goingIn = words
+            }
             isFailing = false
             onAnswered(.thisWeek, words)
         case .failedKept:
@@ -297,7 +353,9 @@ final class GettingReadyModel {
             goingIn = kept
             draft = QuestionsModel.restored(failed: words, typed: draft)
             // the words are in the field now: show it
-            setComposerMode(.muted)
+            if session == utterance {
+                setComposerMode(.muted)
+            }
         }
     }
 
@@ -362,21 +420,21 @@ final class GettingReadyModel {
         }
     }
 
-    /// Made: a sentence still being heard goes in first (the host may leave at once), then the line
-    /// fills and the host hears it, once. Listening carries on while the page stays: what is said
-    /// after this still reaches the seam (it informs the next episodes), as "it all goes in" says.
+    /// Made: the page stays editable until every answer is explicitly sent and kept.
     private func becomeReady() async {
         guard isWaiting, !hasExited else { return }
         phase = .ready
-        if utteranceOpen {
-            utteranceOpen = false
-            for index in words.indices {
-                words[index].isPending = false
-            }
-            await send(spokenWords, given: .voice)
-        }
         episodeProgress = 1
-        guard !hasExited else { return }
+        handOffIfReady()
+    }
+
+    /// The person cleared their words after the episode was made: nothing is left to wait for.
+    func draftChanged() {
+        handOffIfReady()
+    }
+
+    private func handOffIfReady() {
+        guard phase == .ready, !hasExited, !utteranceOpen, draft.isEmpty, pendingSends == 0, !isFailing else { return }
         hasExited = true
         onReady()
     }
@@ -386,7 +444,7 @@ final class GettingReadyModel {
     static let question = "while i get your first episode ready: what's one thing you want this week to go well?"
     static let cardTitle = "your first episode"
     static let cardLine = "weaving in what you just said · ~2 min"
-    static let keepTalking = "keep talking; it all goes in."
+    static let keepTalking = "take your time. tap done to send your answer."
     /// Read when the page arrives: where you are, then the question.
     static let arrival = "getting your first episode ready. \(question)"
     /// Read when the episode is made.

@@ -85,6 +85,12 @@ private final class HeldListening: Flows.Listening {
         continuation?.finish()
         continuation = nil
     }
+
+    func finish() {
+        continuation?.yield(.ended)
+        continuation?.finish()
+        continuation = nil
+    }
 }
 
 /// A clock whose sleeps end at once (the sample listening, without waiting).
@@ -184,6 +190,63 @@ struct GettingReadyModelTests {
         #expect(model.goingIn == "the investor call")
     }
 
+    @Test("quiet hints and timeout preserve a spoken answer without sending")
+    func quietNeverSends() async {
+        let firstRun = RecordingFirstRun()
+        let model = make(episode: waiting, firstRun: firstRun)
+        await model.heard(.partial(["the", "call"]))
+        await model.heard(.paused)
+        #expect(model.isPaused)
+        #expect(firstRun.sent.isEmpty)
+        await model.heard(.timedOut(["the", "call"]))
+        #expect(model.composerMode == .muted)
+        #expect(model.draft == "the call")
+        #expect(!model.isPaused)
+        #expect(firstRun.sent.isEmpty)
+    }
+
+    @Test("after timeout the mic appends to the carried words and Done sends")
+    func resumeAfterTimeout() async {
+        let firstRun = RecordingFirstRun()
+        let listening = HeldListening()
+        let model = make(episode: waiting, firstRun: firstRun, listening: listening)
+        let run = Task { await model.run() }
+        await settle { listening.listens == 1 }
+        await model.heard(.partial(["the", "call"]))
+        await model.heard(.timedOut(["the", "call"]))
+        model.setComposerMode(.listening)
+        await model.heard(.partial(["tomorrow"]))
+        #expect(model.spokenWords == "the call tomorrow")
+        #expect(firstRun.sent.isEmpty)
+        model.finishListening()
+        await settle { !firstRun.sent.isEmpty }
+        #expect(firstRun.sent.first?.text == "the call tomorrow")
+        #expect(firstRun.sent.first?.given == .voice)
+        model.pageLeft()
+        run.cancel()
+        await run.value
+    }
+
+    @Test("editing a timed-out answer changes its origin to typed")
+    func editedTimeoutIsTyped() async {
+        let firstRun = RecordingFirstRun()
+        let listening = HeldListening()
+        let model = make(episode: waiting, firstRun: firstRun, listening: listening)
+        let run = Task { await model.run() }
+        await settle { listening.listens == 1 }
+        await model.heard(.partial(["the", "call"]))
+        await model.heard(.timedOut(["the", "call"]))
+        model.draft += " edited"
+        model.setComposerMode(.listening)
+        model.finishListening()
+        await settle { !firstRun.sent.isEmpty }
+        #expect(firstRun.sent.first?.text == "the call edited")
+        #expect(firstRun.sent.first?.given == .typed)
+        model.pageLeft()
+        run.cancel()
+        await run.value
+    }
+
     @Test("a word that changes arrives again: a new identity, so it blurs in")
     func changedWordIsNew() async {
         let model = make(episode: waiting)
@@ -268,7 +331,7 @@ struct GettingReadyModelTests {
         #expect(model.draft == "the investor")
     }
 
-    @Test("a sentence still being heard when the episode is made goes in before the host is told")
+    @Test("episode readiness keeps the page editable until Done saves every word")
     func madeMidSentence() async {
         let firstRun = RecordingFirstRun()
         let episode = waiting
@@ -278,13 +341,97 @@ struct GettingReadyModelTests {
         await model.heard(.partial(["pottery"]))
         episode.state = SampleFirstEpisode.readyState
         await model.run()
-        #expect(firstRun.sent == [.init(key: .thisWeek, text: "pottery", given: .voice)])
-        #expect(sentWhenTold == firstRun.sent)
-        #expect(model.words.allSatisfy { !$0.isPending })
-        // its end, arriving later, sends nothing more
+        #expect(firstRun.sent.isEmpty)
+        #expect(calls.ready == 0)
+        #expect(sentWhenTold.isEmpty)
+        #expect(model.composerMode == .listening)
+        await model.heard(.partial(["pottery", "tomorrow"]))
         await model.heard(.ended)
-        #expect(firstRun.sent.count == 1)
+        #expect(firstRun.sent.first?.text == "pottery tomorrow")
+        #expect(sentWhenTold == firstRun.sent)
+        #expect(model.phase == .ready)
         model.pageLeft()
+    }
+
+    @Test("clearing the draft on the ready page moves on")
+    func clearedDraftOnReadyHandsOff() async {
+        let episode = waiting
+        let model = make(episode: episode, firstRun: RecordingFirstRun())
+        await model.heard(.partial(["pottery"]))
+        await model.heard(.timedOut(["pottery"]))
+        episode.state = SampleFirstEpisode.readyState
+        await model.run()
+        #expect(calls.ready == 0)
+        model.draft = ""
+        model.draftChanged()
+        #expect(calls.ready == 1)
+    }
+
+    @Test("a timed-out draft prevents the ready handoff; failed saves keep it editable")
+    func readyWaitsForDraft() async {
+        let firstRun = RecordingFirstRun()
+        let episode = waiting
+        let model = make(episode: episode, firstRun: firstRun)
+        await model.heard(.partial(["pottery"]))
+        await model.heard(.timedOut(["pottery"]))
+        episode.state = SampleFirstEpisode.readyState
+        await model.run()
+        #expect(calls.ready == 0)
+        #expect(model.draft == "pottery")
+        firstRun.outcome = .failedKept(.network)
+        await model.sendTyped(model.draft)
+        #expect(calls.ready == 0)
+        #expect(model.draft == "pottery")
+        firstRun.outcome = .saved
+        await model.sendTyped(model.draft)
+        #expect(calls.ready == 1)
+        model.pageLeft()
+    }
+
+    @Test("ready never replaces the page while an answer is still saving")
+    func readyWaitsForSave() async {
+        let firstRun = SuspendingFirstRun()
+        let episode = waiting
+        let model = GettingReadyModel(firstRun: firstRun, episode: episode, listening: HeldListening(), clock: clock, now: { start })
+        var ready = 0
+        model.onReady = { ready += 1 }
+        await model.heard(.partial(["pottery"]))
+        let saving = Task { await model.heard(.ended) }
+        await settle { firstRun.pending == 1 }
+        episode.state = SampleFirstEpisode.readyState
+        await model.run()
+        #expect(ready == 0)
+        firstRun.finish(0, with: .saved)
+        await saving.value
+        #expect(ready == 1)
+        model.pageLeft()
+    }
+
+    @Test("an older save never mutes a new listening session, even if it fails")
+    func saveDoesNotStopNewListening() async {
+        let outcomes: [Flows.AnswerOutcome] = [.saved, .failedKept(.network)]
+        for outcome in outcomes {
+            let firstRun = SuspendingFirstRun()
+            let listening = HeldListening()
+            let model = GettingReadyModel(firstRun: firstRun, episode: waiting, listening: listening, clock: clock, now: { start })
+            let run = Task { await model.run() }
+            await settle { listening.listens == 1 }
+            await model.heard(.partial(["first"]))
+            let saving = Task { await model.heard(.ended) }
+            await settle { firstRun.pending == 1 }
+            #expect(model.composerMode == .muted)
+            model.setComposerMode(.listening)
+            await model.heard(.partial(["second"]))
+            let stops = listening.stops
+            firstRun.finish(0, with: outcome)
+            await saving.value
+            #expect(model.composerMode == .listening)
+            #expect(model.spokenWords == "second")
+            #expect(listening.stops == stops)
+            model.pageLeft()
+            run.cancel()
+            await run.value
+        }
     }
 
     @Test("sends that finish out of order: only the newest decides the chip, the kept answer and the field")
@@ -430,7 +577,7 @@ struct GettingReadyModelTests {
         #expect(GettingReadyModel.question == "while i get your first episode ready: what's one thing you want this week to go well?")
         #expect(GettingReadyModel.cardTitle == "your first episode")
         #expect(GettingReadyModel.cardLine == "weaving in what you just said · ~2 min")
-        #expect(GettingReadyModel.keepTalking == "keep talking; it all goes in.")
+        #expect(GettingReadyModel.keepTalking == "take your time. tap done to send your answer.")
         #expect(GettingReadyModel.progress == FlowProgress(from: 0.55, to: 0.92))
     }
 

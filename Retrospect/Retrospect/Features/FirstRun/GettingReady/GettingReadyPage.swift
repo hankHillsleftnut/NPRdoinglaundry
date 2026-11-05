@@ -111,6 +111,7 @@ struct GettingReadyPage: View {
             AccessibilityNotification.Announcement(GettingReadyModel.arrival).post()
         }
         .onDisappear { model.pageLeft() }
+        .onChange(of: model.draft) { _, _ in model.draftChanged() }
         .onChange(of: model.phase) { _, _ in
             if let announcement = model.announcement {
                 AccessibilityNotification.Announcement(announcement).post()
@@ -196,6 +197,7 @@ struct GettingReadyPage: View {
         ) { text in
             Task { await model.sendTyped(text) }
         }
+        .voiceAnswer(paused: model.isPaused, onDone: model.finishListening)
         // the inset proposes the full height; the bar keeps its own
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, margin)

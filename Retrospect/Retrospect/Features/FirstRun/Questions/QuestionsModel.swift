@@ -8,8 +8,8 @@
 //  without resending); once every question is answered it finishes the
 //  seam exactly once and tells the host. It never reaches the network and never logs.
 //  QU.followups.a: with an ear on the seam (`Flows.FirstRun.listening(for:)`, #201's Listening), each new question is
-//  answered out loud: the composer listens, the words land under the question one by one, a quiet
-//  ends the answer (thinking), and the words go to the seam as `.voice`. Mic off moves the words
+//  answered out loud: the composer listens, the words land under the question one by one, and Done
+//  sends the answer as `.voice`. Mic off moves the words
 //  heard so far into the field and keeps typing on (QC-3 lead); the mic listens again.
 //  QU.followups.b: a question may offer quick answers; a chip tap puts its words in the field.
 //
@@ -26,7 +26,14 @@ final class QuestionsModel {
     let questions: [Flows.FirstRunQuestion]
 
     /// The composer's words for the question on screen.
-    var draft = ""
+    var draft = "" {
+        didSet {
+            if draft != oldValue {
+                spokenDraft = nil
+            }
+        }
+    }
+
     /// Which question is on screen.
     private(set) var index: Int
     /// The words sent for each question this session, shown under the question when you go back.
@@ -47,6 +54,7 @@ final class QuestionsModel {
 
     /// What the composer shows. Typing without an ear (the page as #190 built it).
     private(set) var composer: Composer = .typing
+    private(set) var isPaused = false
     /// The words heard so far for the question on screen, in order; the last stays soft while it is
     /// still being recognised (Paper 1F6S-0). The same words ON-10 shows (#201's HeardWords).
     private(set) var heard: [GettingReadyModel.Word] = []
@@ -63,9 +71,10 @@ final class QuestionsModel {
     @ObservationIgnored private var isOnScreen = false
     /// The person turned the mic off: later questions stay typed until the mic is tapped (QC-3 lead).
     @ObservationIgnored private var prefersTyping = false
-    /// Words carried in from the field when the mic was tapped (typed): they lead what is heard,
-    /// and the answer is then sent as typed, not voice.
+    /// Words carried in from the field when the mic was tapped: they lead what is heard.
     @ObservationIgnored private var carried: [String] = []
+    @ObservationIgnored private var carriedSpoken = false
+    @ObservationIgnored private var spokenDraft: String?
     /// The ear in use for the question on screen.
     @ObservationIgnored private var ear: (any Flows.Listening)?
     /// New questions open the ear by themselves. The page turns it off under VoiceOver: the question
@@ -306,6 +315,7 @@ final class QuestionsModel {
     func talkInstead() {
         guard canListen, composer == .typing, !isSending, !isFinished else { return }
         prefersTyping = false
+        carriedSpoken = spokenDraft == draft
         carried = draft.split(whereSeparator: \.isWhitespace).map(String.init)
         draft = ""
         showHeard([], pendingLast: false)
@@ -317,6 +327,7 @@ final class QuestionsModel {
     /// Not kept: the words go back in the composer, the offline line shows, and it stays put.
     func send(_ text: String, given: Flows.FirstRunQuestion.Given = .typed) async {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let given: Flows.FirstRunQuestion.Given = spokenDraft == text ? .voice : given
         guard let key = question?.key, !words.isEmpty, !isSending, !isFinished else {
             // nothing typed is ever dropped: the composer clears itself as it hands the words
             // over, and this runs in a later Task, so the refused words go back in front of it
@@ -437,6 +448,11 @@ final class QuestionsModel {
 
     // MARK: - Listening
 
+    func finishListening() {
+        guard composer == .listening else { return }
+        ear?.finish()
+    }
+
     /// A question never answered (this session or before) on screen with nothing typed listens by
     /// itself, unless the person chose typing.
     private func listenIfDue() {
@@ -451,6 +467,7 @@ final class QuestionsModel {
         turn += 1
         let current = turn
         composer = .listening
+        isPaused = false
         self.ear = ear
         let stream = ear.listen()
         hearing = Task { [weak self] in
@@ -471,17 +488,27 @@ final class QuestionsModel {
     private func receive(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
+            isPaused = false
             showHeard(texts, pendingLast: true)
+        case .paused:
+            isPaused = true
+        case let .timedOut(texts):
+            let spoken = (carried.isEmpty || carriedSpoken) && draft.isEmpty
+            showHeard(texts, pendingLast: false)
+            stopHearing()
+            if spoken {
+                spokenDraft = draft
+            }
         case .ended:
+            isPaused = false
             hearing = nil
             // one answer per listen: a real recogniser may hold the mic until it is told
             ear?.stop()
             ear = nil
             showHeard(Array(heard.map(\.text).dropFirst(carried.count)), pendingLast: false)
             let words = heardText
-            guard heard.count > carried.count else {
-                // heard nothing new: never a bar that says "listening…" to no one, and never an
-                // answer the person didn't send (what was carried goes back in the field)
+            guard !heard.isEmpty else {
+                // Done without words returns to the field without sending an empty answer.
                 draft = Self.restored(failed: words, typed: draft)
                 heard = []
                 carried = []
@@ -489,8 +516,7 @@ final class QuestionsModel {
                 return
             }
             composer = .thinking
-            // anything carried in from the field was typed: the answer is labelled as typed
-            await send(words, given: carried.isEmpty ? .voice : .typed)
+            await send(words, given: carried.isEmpty || carriedSpoken ? .voice : .typed)
             if composer == .thinking {
                 // refused (sent while one was on its way, or after the end): the words are in the field
                 composer = .typing
@@ -515,6 +541,7 @@ final class QuestionsModel {
     /// Closes the ear. Words heard while listening go into the field (nothing said is dropped);
     /// words already on their way (thinking) stay under the question until the seam answers.
     private func stopHearing() {
+        isPaused = false
         closeEar()
         turn += 1
         if composer == .listening, !heard.isEmpty {

@@ -47,6 +47,20 @@ struct RVoiceComposer: View {
     /// The muted field's placeholder, and the name VoiceOver reads for it.
     var placeholder = "message retro…"
     var fieldLabel = "message retro"
+    struct AnswerControls {
+        let paused: Bool
+        let done: () -> Void
+    }
+
+    var answerControls: AnswerControls?
+    private var isPaused: Bool {
+        answerControls?.paused ?? false
+    }
+
+    private var onDone: (() -> Void)? {
+        answerControls?.done
+    }
+
     var onSend: (String) -> Void = { _ in }
     /// Speaking: a tap anywhere on the bar.
     var onInterrupt: () -> Void = {}
@@ -55,6 +69,13 @@ struct RVoiceComposer: View {
     var speakingCornerLabel = RVoiceComposer.typeInstead
     /// The surface: today's (the default) or Paper's box-shadows exactly (RVoiceComposerPaper.swift).
     var look = Look.current
+
+    /// First-run spoken answers require an explicit Done; quiet only changes the state line.
+    func voiceAnswer(paused: Bool, onDone: @escaping () -> Void) -> Self {
+        var composer = self
+        composer.answerControls = AnswerControls(paused: paused, done: onDone)
+        return composer
+    }
 
     @FocusState private var focused: Bool
     @Environment(\.colorSchemeContrast) private var contrast
@@ -101,6 +122,26 @@ struct RVoiceComposer: View {
         HStack(alignment: .bottom, spacing: RDimension.space3) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if onDone != nil, mode == .listening {
+                Button(action: finishAnswer) {
+                    Text("done")
+                        .rText(.label)
+                        .foregroundStyle(RColor.glowPrimaryForeground)
+                        .padding(.horizontal, RDimension.space3)
+                        .frame(minHeight: RDimension.sizeTouchTarget)
+                        .rLit()
+                }
+                .rPress()
+                .accessibilityLabel(Text("done, send answer"))
+            }
+            if onDone != nil, voice, isSend {
+                Button(action: resumeListening) {
+                    RSymbol(name: "mic", tint: RColor.iconDefault)
+                        .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
+                }
+                .rPress(small: true)
+                .accessibilityLabel(Text("resume listening"))
+            }
             cornerButton
                 .padding(.top, RDimension.space3)
                 .padding(.bottom, max(
@@ -124,13 +165,18 @@ struct RVoiceComposer: View {
                 onInterrupt()
             }
         }
-        .onChange(of: mode) { _, new in
+        .onChange(of: mode) { old, new in
             // leaving muted drops the keyboard; coming back never raises it unasked
             if new != .muted {
                 focused = false
             }
-            if let word = stateWord(new) {
+            if let word = Self.transitionAnnouncement(from: old, to: new, keepsAnswer: answerControls != nil, text: text) ?? stateWord(new) {
                 AccessibilityNotification.Announcement(word).post()
+            }
+        }
+        .onChange(of: isPaused) { _, paused in
+            if paused {
+                AccessibilityNotification.Announcement(Self.pauseHint).post()
             }
         }
         .sensoryFeedback(trigger: mode) { old, new in
@@ -145,6 +191,19 @@ struct RVoiceComposer: View {
     }
 
     // MARK: Content
+
+    static func transitionAnnouncement(from old: Mode, to new: Mode, keepsAnswer: Bool, text: String) -> String? {
+        guard keepsAnswer, old == .listening, new == .muted, !text.isEmpty else { return nil }
+        return String(localized: "stopped listening. your words are in the field.")
+    }
+
+    private func finishAnswer() {
+        onDone?()
+    }
+
+    private func resumeListening() {
+        mode = .listening
+    }
 
     @ViewBuilder private var content: some View {
         if mode == .muted {
@@ -175,7 +234,7 @@ struct RVoiceComposer: View {
                     .contentTransition(.interpolate)
             }
             .padding(.vertical, Self.growth.textInset)
-            .animation(RMotion.standard(RNumber.motionDurationSlow), value: mode)
+            .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: mode)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(stateWord(mode) ?? "")
             .accessibilityHint(mode == .speaking ? "double-tap to cut in" : "")
@@ -204,11 +263,15 @@ struct RVoiceComposer: View {
 
     private func stateWord(_ mode: Mode) -> String? {
         switch mode {
-        case .listening: "listening…"
+        case .listening: isPaused ? Self.pauseHint : "listening…"
         case .speaking: "retro is speaking…"
         case .thinking: "thinking…"
         case .muted: nil
         }
+    }
+
+    private static var pauseHint: String {
+        String(localized: "take your time. tap done when you're finished.")
     }
 
     // MARK: Corner button

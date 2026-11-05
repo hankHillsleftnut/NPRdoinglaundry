@@ -219,6 +219,11 @@ private final class WordsEar: Flows.Listening {
         return stream
     }
 
+    func finish() {
+        continuation?.yield(.ended)
+        stop()
+    }
+
     func stop() {
         stops += 1
         continuation?.finish()
