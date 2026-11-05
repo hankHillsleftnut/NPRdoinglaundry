@@ -18,6 +18,28 @@ struct LiveEntryWritesTests {
         private let lock = NSLock()
         private var answers: [(Int, String, String)] = [(200, "02", "entry.delete")]
         private var gone: Set<String> = []
+        private var mode: Mode = .normal
+
+        /// How the stubbed server treats the next deletes.
+        enum Mode {
+            case normal
+            /// The delete happens but its answer never arrives (a timeout).
+            case lostAfterDeleting
+            /// The delete never reaches the server and times out.
+            case lostBeforeDeleting
+            /// A bare 404 from somewhere that is not the contract's door.
+            case rawNotFound
+            /// The delete works, but every list the server gives still has the entry (a list answered before it).
+            case staleLists
+        }
+
+        func behave(_ next: Mode) {
+            lock.withLock { mode = next }
+        }
+
+        var behaviour: Mode {
+            lock.withLock { mode }
+        }
 
         func answer(_ next: [(Int, String, String)]) {
             lock.withLock { answers = next }
@@ -65,6 +87,17 @@ struct LiveEntryWritesTests {
             StubProtocol.register(on: session) { request in
                 let path = request.url?.path ?? ""
                 if request.httpMethod == "DELETE" {
+                    switch server.behaviour {
+                    case .lostAfterDeleting:
+                        server.forget(String(path.dropFirst("/v2/entries/".count)))
+                        throw URLError(.timedOut)
+                    case .lostBeforeDeleting:
+                        throw URLError(.timedOut)
+                    case .rawNotFound:
+                        return (HTTPURLResponse.stub(request, status: 404), Data("<html>not here</html>".utf8))
+                    case .normal, .staleLists:
+                        break
+                    }
                     let (status, folder, name) = server.nextAnswer()
                     if name == "entry.delete" || name == "error.not_found" {
                         server.forget(String(path.dropFirst("/v2/entries/".count)))
@@ -72,7 +105,11 @@ struct LiveEntryWritesTests {
                     return try (HTTPURLResponse.stub(request, status: status), Fixtures.data(folder, name))
                 }
                 if path == "/v2/entries/today" || path == "/v2/entries" {
-                    return try (HTTPURLResponse.stub(request, status: 200), Self.list(without: server.deleted, asDay: path == "/v2/entries/today"))
+                    let hidden = server.behaviour == .staleLists ? [] : server.deleted
+                    return try (HTTPURLResponse.stub(request, status: 200), Self.list(without: hidden, asDay: path == "/v2/entries/today"))
+                }
+                if request.httpMethod == "GET", path == "/v2/entries/\(LiveEntryWritesTests.sent)", !server.deleted.contains(LiveEntryWritesTests.sent) {
+                    return try (HTTPURLResponse.stub(request, status: 200), Fixtures.data("02", "entry"))
                 }
                 return try (HTTPURLResponse.stub(request, status: 404), Fixtures.data("00", "error.not_found"))
             }
@@ -109,6 +146,16 @@ struct LiveEntryWritesTests {
             try database.writer.write { try row.insert($0) }
         }
 
+        /// The outbox row that sent the entry, still holding its words (a sent item is kept as `done`).
+        func sentOutboxRow(local: String = LiveEntryWritesTests.client) throws {
+            let item = Store.OutboxRow(
+                id: local, operation: .entryCreate, entityID: local, payload: Data(LiveEntryWritesTests.words.utf8), attempts: 1,
+                nextAttemptAt: Date(timeIntervalSince1970: 1_792_591_200), status: .done, lastErrorCode: nil,
+                createdAt: Date(timeIntervalSince1970: 1_792_591_200)
+            )
+            try database.writer.write { try item.insert($0) }
+        }
+
         func hasRow(_ id: String) async -> Bool {
             await data.repository.row(id: id) != nil
         }
@@ -141,9 +188,10 @@ struct LiveEntryWritesTests {
         let phone = try Phone(now: now)
         defer { StubProtocol.clear(phone.session) }
         try phone.sentRow()
+        try phone.sentOutboxRow()
         await phone.data.load()
         #expect(ids(phone).contains(Self.client))
-        let outboxBefore = try phone.outboxCount()
+        #expect(try phone.outboxCount() == 1)
 
         let outcome = await phone.data.delete(id: Self.client)
 
@@ -158,7 +206,8 @@ struct LiveEntryWritesTests {
         #expect(await phone.data.repository.cachedToday(day: "2026-10-21")?.contains { $0.serverId == Self.sent } == false)
         let drawer = try await phone.data.entries(cursor: nil, query: nil).get()
         #expect(!drawer.items.contains { $0.serverId == Self.sent })
-        #expect(try phone.outboxCount() == outboxBefore)
+        // the outbox row that sent it kept the words: it goes with the entry, and nothing is left to replay
+        #expect(try phone.outboxCount() == 0)
         #expect(phone.requests("POST").isEmpty)
     }
 
@@ -222,6 +271,117 @@ struct LiveEntryWritesTests {
             return
         }
         #expect(await phone.hasRow(Self.client))
+    }
+
+    // MARK: a lost answer
+
+    @Test("the delete worked but its answer was lost: one read finds the entry gone and the phone finishes the removal")
+    func lostAnswerThatWorked() async throws {
+        let phone = try Phone(now: now)
+        defer { StubProtocol.clear(phone.session) }
+        try phone.sentRow()
+        try phone.sentOutboxRow()
+        await phone.data.load()
+        phone.server.behave(.lostAfterDeleting)
+
+        let outcome = await phone.data.delete(id: Self.client)
+
+        #expect(outcome == .done)
+        #expect(phone.requests("DELETE").count == 1)
+        #expect(phone.requests("GET", "/v2/entries/\(Self.sent)").count == 1)
+        #expect(!ids(phone).contains(Self.client))
+        #expect(await phone.hasRow(Self.client) == false)
+        #expect(try phone.outboxCount() == 0)
+    }
+
+    @Test("a lost answer where the server still has the entry is a failure, and the entry stays")
+    func lostAnswerThatDidNotWork() async throws {
+        let phone = try Phone(now: now)
+        defer { StubProtocol.clear(phone.session) }
+        try phone.sentRow()
+        await phone.data.load()
+        phone.server.behave(.lostBeforeDeleting)
+
+        let outcome = await phone.data.delete(id: Self.client)
+
+        guard case .failed = outcome else {
+            Issue.record("a timeout with the entry still there is not done")
+            return
+        }
+        #expect(phone.requests("GET", "/v2/entries/\(Self.sent)").count == 1)
+        #expect(ids(phone).contains(Self.client))
+        #expect(await phone.hasRow(Self.client))
+    }
+
+    @Test("a list that was on its way before the delete cannot bring the entry back")
+    func lateListGhost() async throws {
+        let phone = try Phone(now: now)
+        defer { StubProtocol.clear(phone.session) }
+        try phone.sentRow()
+        await phone.data.load()
+        phone.server.behave(.staleLists)
+
+        #expect(await phone.data.delete(id: Self.client) == .done)
+        await phone.data.afterDelete?.value
+        let drawer = try await phone.data.entries(cursor: nil, query: nil).get()
+
+        #expect(!ids(phone).contains(Self.client))
+        #expect(!drawer.items.contains { $0.serverId == Self.sent })
+        #expect(await phone.data.repository.cachedToday(day: "2026-10-21")?.contains { $0.serverId == Self.sent } == false)
+    }
+
+    @Test("a local write that fails is not called done; the entry stays and a second try finishes")
+    func localWriteFails() async throws {
+        let phone = try Phone(now: now)
+        defer { StubProtocol.clear(phone.session) }
+        try phone.sentRow()
+        await phone.data.load()
+        try await phone.database.writer.write { try $0.execute(sql: "ALTER TABLE outbox RENAME TO outbox_away") }
+
+        let outcome = await phone.data.delete(id: Self.client)
+
+        guard case .failed = outcome else {
+            Issue.record("a removal that did not write is not done")
+            return
+        }
+        #expect(ids(phone).contains(Self.client))
+        try await phone.database.writer.write { try $0.execute(sql: "ALTER TABLE outbox_away RENAME TO outbox") }
+        phone.server.answer([(404, "00", "error.not_found")])
+        #expect(await phone.data.delete(id: Self.client) == .done)
+        #expect(!ids(phone).contains(Self.client))
+    }
+
+    // MARK: not_found is only the contract's
+
+    @Test("a bare 404 that is not the contract's not_found is a failure, not a delete")
+    func rawNotFound() async throws {
+        let phone = try Phone(now: now)
+        defer { StubProtocol.clear(phone.session) }
+        try phone.sentRow()
+        await phone.data.load()
+        phone.server.behave(.rawNotFound)
+
+        let outcome = await phone.data.delete(id: Self.client)
+
+        guard case .failed = outcome else {
+            Issue.record("a wrong host's 404 is not done")
+            return
+        }
+        #expect(ids(phone).contains(Self.client))
+        #expect(await phone.hasRow(Self.client))
+    }
+
+    @Test("an id the phone cannot tie to a server copy is looked up first; a client id is never sent as a server id")
+    func clientIdIsNotServerId() async throws {
+        let phone = try Phone(now: now)
+        defer { StubProtocol.clear(phone.session) }
+        // today was never loaded and there is no row: the page's id is the client id
+        phone.server.answer([(404, "00", "error.not_found")])
+
+        let outcome = await phone.data.delete(id: Self.client)
+
+        #expect(outcome == .failed(Flows.Failure(.notFound)))
+        #expect(phone.requests("DELETE").isEmpty)
     }
 
     // MARK: (c) offline, signed out

@@ -43,12 +43,12 @@ extension EntryPage {
                 } else {
                     metaLine(meta, standing: standing)
                 }
-                if drawn.deleteFailed, !drawn.edit.editing {
-                    Text(EntryDrawnModel.deleteFailedLine)
+                if let note = drawn.deleteNote, !drawn.edit.editing {
+                    Text(note.line)
                         .rText(.metaLine)
                         .foregroundStyle(RColor.statusDangerText)
                         .padding(.top, RDimension.space3)
-                        .accessibilityIdentifier("entry.deleteFailed")
+                        .accessibilityIdentifier("entry.deleteNote")
                 }
             }
             if model.capabilities.took, !drawn.edit.editing {
@@ -70,7 +70,7 @@ extension EntryPage {
     func deleteRow(bottomInset: CGFloat) -> some View {
         if let drawn, model.capabilities.delete, !drawn.edit.editing, case let .shown(_, _, standing) = model.state,
            Self.canDelete(standing) {
-            DestructiveRow(title: "delete entry") { drawn.askDelete() }
+            DestructiveRow(title: drawn.inFlight ? "deleting…" : "delete entry") { drawn.askDelete() }
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.bottom, RDimension.space8 - bottomInset)
                 .transition(.opacity)

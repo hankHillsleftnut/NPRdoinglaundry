@@ -134,6 +134,7 @@ struct EntryScreen: View {
             savedWords: edits?.saved(for: id),
             onSave: { edits?.save($0, for: id) },
             delete: { await data.delete(id: id) },
+            isOffline: { data.isOffline },
             onDelete: onDelete ?? back
         ))
         self.back = back

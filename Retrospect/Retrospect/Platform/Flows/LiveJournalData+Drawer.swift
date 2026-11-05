@@ -3,8 +3,9 @@
 //  PL3.1d: the drawer's reads (contracts/PL3.1.md §1): every entry the person sent, newest first,
 //  a page at a time, searchable, and one entry opened. The phone's own unsent entries come first
 //  on the first page and match a search too; the server's list follows, de-duplicated; offline the
-//  drawer still shows the phone's entries and today's, never an error. Editing and deleting wait
-//  for BE1.5b (after Beta 1): they fail at once and the drawer hides the controls. After `stop()`
+//  drawer still shows the phone's entries and today's, never an error. Deleting is live (JR.edit-delete.a,
+//  in `LiveJournalData.delete`); editing still fails at once and the page hides the control until
+//  JR.edit-delete.b. After `stop()`
 //  both reads answer `signedOut`, even a list already on its way. `LiveEntriesData` (at the bottom)
 //  is the `EntriesData` face the drawer and the entry page read over this data (JR.live.drawer).
 //

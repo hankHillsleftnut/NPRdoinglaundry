@@ -112,6 +112,29 @@ struct EntryDrawnModelTests {
         #expect(!model.deleteFailed)
     }
 
+    @Test("the dialog says what a delete removes and what it leaves")
+    func dialogWords() {
+        #expect(EntryDrawnModel.dialogTitle == "delete this entry?")
+        #expect(EntryDrawnModel.dialogLine == "this removes it and what retro learned only from it. past briefs and episodes stay as they are.")
+        #expect(EntryDrawnModel.dialogConfirm == "delete it")
+    }
+
+    @Test("offline, delete entry asks nothing and says so; a refusal for no connection says the same")
+    func deleteOffline() async {
+        var asked = 0
+        let offline = EntryDrawnModel(claims: [], delete: { asked += 1; return .done }, isOffline: { true }, onDelete: {})
+        offline.askDelete()
+        #expect(!offline.showsDelete)
+        #expect(offline.deleteNote == .offline)
+        #expect(asked == 0)
+
+        let dropped = EntryDrawnModel(claims: [], delete: { .failed(Flows.Failure(.network)) }, onDelete: {})
+        dropped.askDelete()
+        await dropped.confirmDelete()
+        #expect(dropped.deleteNote == .offline)
+        #expect(!dropped.hasDeleted)
+    }
+
     @Test("a refused delete keeps the page, says so, and can be tried again")
     func deleteRefused() async {
         var pops = 0

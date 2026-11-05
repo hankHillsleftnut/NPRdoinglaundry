@@ -2,10 +2,11 @@
 //  EntryDrawnModel.swift
 //  V2.journal J2b (dark) · JR-4's drawn parts, built ahead of their doors (J-19, founder "all the code
 //  ready"): "edit" and the editing bar (N8R-0, BE1.5b), "what i took from this" with "not right"
-//  (N51-0, N7R-0, N9D-0, BE1.7) and "delete entry" with its dialog (NAB-0, BE1.6). The page shows them
-//  only where `EntryCapabilities` turns them on: the app's cut has edit on (founder 27 Oct) and the
-//  rest off; the launcher's `drawn-*` states turn them all on. On sample data the actions stay on the phone (no Backend.Client): "not right" strikes the
-//  claim and notes it, save keeps the new words, delete pops back.
+//  (N51-0, N7R-0, N9D-0, BE1.7) and "delete entry" with its dialog (NAB-0, BE1.5b). The page shows them
+//  only where `EntryCapabilities` turns them on: the live journal has delete on (JR.edit-delete.a), the
+//  rest stays off; the launcher's `drawn-*` states turn them all on. Delete asks the entry's data owner
+//  and pops only on `.done`; on sample data "not right" strikes the claim and notes it, save keeps the
+//  new words, delete drops the sample entry.
 //
 import Foundation
 import Observation
@@ -54,9 +55,10 @@ final class EntryDrawnModel {
     }
 
     static let dialogTitle = "delete this entry?"
-    static let dialogLine = "this removes it and what retro took from it. it can't be undone."
+    static let dialogLine = "this removes it and what retro learned only from it. past briefs and episodes stay as they are."
     static let dialogConfirm = "delete it"
     static let deleteFailedLine = "couldn't delete · try again"
+    static let deleteOfflineLine = "you're offline · delete it when you're back"
     static let editingNote = "retro reads it again when you save"
     static let tookTitle = "what i took from this"
 
@@ -73,14 +75,34 @@ final class EntryDrawnModel {
     private(set) var hasDeleted = false
     /// A delete is on its way to the server; a second "delete it" sends nothing.
     private(set) var inFlight = false
-    /// The last delete didn't go through: one line under the words, and the page stays.
-    private(set) var deleteFailed = false
+    /// Why the last delete didn't happen: one line under the words, and the page stays.
+    private(set) var deleteNote: DeleteNote?
+
+    enum DeleteNote: Equatable, Sendable {
+        /// The server refused or couldn't be reached.
+        case failed
+        /// The phone has no connection: nothing was asked.
+        case offline
+
+        var line: String {
+            switch self {
+            case .failed: EntryDrawnModel.deleteFailedLine
+            case .offline: EntryDrawnModel.deleteOfflineLine
+            }
+        }
+    }
+
+    var deleteFailed: Bool {
+        deleteNote == .failed
+    }
 
     let start: Start
     @ObservationIgnored private var started = false
     @ObservationIgnored private let onDelete: () -> Void
     /// Asks the entry's data owner to delete it; the page goes back only when this says `.done`.
     @ObservationIgnored private let delete: () async -> Flows.Journal.WriteOutcome
+    /// Whether the phone has no connection: a delete is not offered then (it can't be queued).
+    @ObservationIgnored private let isOffline: () -> Bool
     /// Hands a save to the entry's data owner, so the words outlive this page (reopened, they're there).
     @ObservationIgnored private let onSave: (String) -> Void
 
@@ -90,6 +112,7 @@ final class EntryDrawnModel {
         savedWords: String? = nil,
         onSave: @escaping (String) -> Void = { _ in },
         delete: @escaping () async -> Flows.Journal.WriteOutcome = { .done },
+        isOffline: @escaping () -> Bool = { false },
         onDelete: @escaping () -> Void
     ) {
         self.claims = claims
@@ -97,6 +120,7 @@ final class EntryDrawnModel {
         self.savedWords = savedWords
         self.onSave = onSave
         self.delete = delete
+        self.isOffline = isOffline
         self.onDelete = onDelete
     }
 
@@ -160,8 +184,15 @@ final class EntryDrawnModel {
         showsDelete
     }
 
+    /// "delete entry": the dialog, unless the phone is offline (a delete can't be queued, so the irreversible
+    /// question isn't asked just to fail) or one is already on its way.
     func askDelete() {
-        deleteFailed = false
+        guard !inFlight, !hasDeleted else { return }
+        if isOffline() {
+            deleteNote = .offline
+            return
+        }
+        deleteNote = nil
         showsDelete = true
     }
 
@@ -176,15 +207,15 @@ final class EntryDrawnModel {
         guard !hasDeleted, !inFlight else { return }
         inFlight = true
         showsDelete = false
-        deleteFailed = false
+        deleteNote = nil
         let outcome = await delete()
         inFlight = false
         switch outcome {
         case .done, .queued:
             hasDeleted = true
             onDelete()
-        case .failed:
-            deleteFailed = true
+        case let .failed(failure):
+            deleteNote = failure.kind == .network ? .offline : .failed
         }
     }
 }
