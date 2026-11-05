@@ -1,0 +1,149 @@
+import Foundation
+
+extension Flows {
+    /// Presentation words only. Dates and the clock are explicit so their wording is testable.
+    enum YouWords {
+        static func search(_ search: Backend.You.Search) -> Answer {
+            let found = search.outcome == .found
+            let reason: AbstainReason? = found ? nil : (
+                search.outcome == .unknown ? .unknown : AbstainReason(rawValue: search.abstain?.reason.rawValue ?? "") ?? .unknown
+            )
+            return Answer(
+                kind: found ? .found : .abstained,
+                headline: search.sentences.prefix(5).map { Cited($0.text, source: $0.cites.first) },
+                secondLine: nil,
+                secondLineIsGuess: false,
+                sources: search.sources.prefix(15).map { source in
+                    let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
+                    return SourceResult(
+                        id: source.n,
+                        meta: [source.via.rawValue, day(source.date)].compactMap { $0 }.joined(separator: " · "),
+                        words: source.snippet,
+                        backsGuessOnly: false,
+                        open: ownWords.contains(source.via) ? .entry(id: source.source.id)
+                            : .source(kind: source.source.kind.rawValue, id: source.source.id)
+                    )
+                },
+                abstainReason: reason
+            )
+        }
+
+        static func node(_ node: Backend.You.Node, now: Date, calendar: Calendar = .current) -> Node {
+            let claim = node.claim
+            let ref = NodeRef(kind: claim?.ref.kind.rawValue ?? node.ref.kind.rawValue, id: claim?.ref.id ?? node.ref.id)
+            let meta: String
+            if let claim {
+                let moved = claim.movedAt.map { relative($0, now: now, calendar: calendar) } ?? "at an unknown time"
+                meta = "\(claim.sureness.rawValue) · from \(claim.sourceCount) things · moved \(moved)"
+            } else {
+                meta = "comes up \(node.mentions ?? 0) times"
+            }
+            return Node(
+                id: ref.id, ref: ref, confirmed: claim?.confirmed ?? false, canConfirm: claim?.canConfirm ?? false,
+                kind: node.kindLabel, name: node.name, belief: claim?.text ?? node.name, meta: meta,
+                restsOn: node.evidence.sorted { ($0.date ?? "") > ($1.date ?? "") }.map(evidence),
+                linked: node.linked.map(\.label)
+            )
+        }
+
+        static func evidence(_ evidence: Backend.You.Evidence) -> Evidence {
+            let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
+            let kind: Evidence.Kind = evidence.via == .calendar ? .calendar : (ownWords.contains(evidence.via) ? .yourWords : .record)
+            let label = kind == .yourWords ? "your words" : evidence.via.rawValue
+            return Evidence(
+                id: evidence.source.kind.rawValue + ":" + evidence.source.id,
+                kind: kind,
+                meta: [day(evidence.date), label].compactMap { $0 }.joined(separator: " · "),
+                words: evidence.excerpt
+            )
+        }
+
+        static func understanding(_ understanding: Backend.You.Understanding) -> WhatIKnow {
+            let order = Backend.You.AreaID.allCases
+            let areas = understanding.areas.sorted {
+                (order.firstIndex(of: $0.id) ?? order.count) < (order.firstIndex(of: $1.id) ?? order.count)
+            }.map { area in
+                KnownArea(id: area.id.rawValue, title: title(area.id), answers: area.silent ? [] : area.answers.map { answer in
+                    KnownAnswer(
+                        id: answer.id,
+                        question: answer.question,
+                        answer: answer.answer,
+                        howSure: HowSure(words: answer.sureness.rawValue, level: answer.dots),
+                        restsOn: answer.sourceCount
+                    )
+                }, quietLine: area.silent || area.answers.isEmpty ? quiet(area.id) : nil)
+            }
+            return WhatIKnow(changedThisWeek: understanding.moved.since == nil ? nil : understanding.moved.answersChanged, areas: areas)
+        }
+
+        static func title(_ area: Backend.You.AreaID) -> String {
+            switch area {
+            case .who: "who you are"
+            case .want: "what you want"
+            case .do: "what you do"
+            case .attention: "where your attention goes"
+            case .people: "the people around you"
+            case .how: "how you work"
+            case .inTheWay: "what gets in the way"
+            case .speak: "how you speak"
+            case .unknown: "other"
+            }
+        }
+
+        /// Draft copy for the founder's batch still.
+        static func quiet(_ area: Backend.You.AreaID) -> String {
+            switch area {
+            case .who: "i'm still getting to know you. tell me about yourself whenever you like."
+            case .want: "i don't know much about what you want yet. there's room to work it out together."
+            case .do: "i'm still learning what your days hold. tell me about one whenever you like."
+            case .attention: "i'm still learning what draws your attention. tell me what stayed with you."
+            case .people: "i don't know much about your people yet. tell me about them whenever you like."
+            case .how: "i'm still learning how you work. tell me what makes a day feel good."
+            case .inTheWay: "i don't know what gets in your way yet. you can talk it through here."
+            case .speak: "i'm still getting to know your voice. say it in your own words."
+            case .unknown: "there's more to learn about you. tell me whenever you like."
+            }
+        }
+
+        static func source(_ source: Backend.You.Source) -> SourceEntry {
+            SourceEntry(
+                id: source.source.id,
+                words: source.body,
+                meta: [source.title, day(source.date)].compactMap { $0 }.joined(separator: " · "),
+                read: true,
+                supports: []
+            )
+        }
+
+        static func sources(_ sources: [Backend.You.ListedSource]) -> [SourceSummary] {
+            sources.filter { $0.status != .comingSoon }.map { SourceSummary(name: $0.name, status: $0.status) }
+        }
+
+        static func relative(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+            switch days {
+            case 0: return "today"
+            case 1: return "yesterday"
+            case 2 ... 13: return "last week"
+            default:
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.calendar = calendar
+                formatter.timeZone = calendar.timeZone
+                formatter.dateFormat = "MMMM"
+                return "in " + formatter.string(from: date).lowercased()
+            }
+        }
+
+        static func day(_ text: String?) -> String? {
+            guard let text else { return nil }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = .gmt
+            formatter.dateFormat = "yyyy-MM-dd"
+            guard let date = formatter.date(from: text) else { return nil }
+            formatter.dateFormat = "d MMM"
+            return formatter.string(from: date).lowercased()
+        }
+    }
+}

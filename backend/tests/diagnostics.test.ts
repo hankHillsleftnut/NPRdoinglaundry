@@ -336,7 +336,6 @@ const NOT_YET_BUILT = [
   '/v2/settings/voice',
   '/v2/settings/voice/samples/:persona',
   '/v2/sources/:id',
-  '/v2/sources/:id/connected',
   '/v2/sources/:id/data',
   '/v2/sources/:id/sync',
   // 07-outside.md
@@ -344,7 +343,6 @@ const NOT_YET_BUILT = [
   '/v2/notifications/:id/content',
   '/v2/notifications/preferences',
   '/v2/notifications/token',
-  '/v2/shares',
   '/v2/shares/preview',
 ];
 

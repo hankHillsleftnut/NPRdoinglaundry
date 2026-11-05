@@ -59,6 +59,8 @@ private struct EpisodeArtwork: View {
 
 struct EpisodeHeroTile: View {
     let hero: EpisodeHero
+    /// Opens the episode's player (PC.live.player); nil keeps the tile as drawn and inert, the play "not available yet".
+    var open: (() -> Void)?
 
     @Environment(\.rCompactHeight) private var compactHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -75,6 +77,19 @@ struct EpisodeHeroTile: View {
     }
 
     var body: some View {
+        if let open {
+            Button(action: open) { card }
+                .rPress(haptic: RHaptic.press)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+                .accessibilityHint("opens the player")
+                .accessibilityIdentifier("podcasts.hero")
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space0) {
             // the card's words are one element; the play stays its own, so VoiceOver reaches it
             // and hears that it isn't available yet
@@ -87,7 +102,7 @@ struct EpisodeHeroTile: View {
             .accessibilityIdentifier("podcasts.hero")
             if accessibilitySize {
                 // at accessibility sizes the play moves under the words, as the brief card's does
-                EpisodePlayPlaceholder()
+                EpisodePlayPlaceholder(available: open != nil)
                     .padding(.leading, RDimension.space2)
                     .padding(.vertical, RDimension.space2)
             }
@@ -98,7 +113,7 @@ struct EpisodeHeroTile: View {
         .overlay(alignment: .topTrailing) {
             // on the seam: half of it hangs below the panel (Paper 1FUQ-0: bottom −22, right 16)
             if !accessibilitySize {
-                EpisodePlayPlaceholder()
+                EpisodePlayPlaceholder(available: open != nil)
                     .padding(.trailing, RDimension.space2 + RDimension.space4)
                     .offset(y: RDimension.space2 + panelHeight - RDimension.sizeControlDefault / 2)
             }
@@ -148,21 +163,47 @@ struct EpisodeHeroTile: View {
 /// lit play button (V2.playbutton, after #201): the lit face from the design system's `rLit`, not a
 /// button, and VoiceOver says it isn't available yet. V2.podcasts.d swaps it for the shared button.
 struct EpisodePlayPlaceholder: View {
+    /// With a player behind the tile, the tile is the button and this is only its face.
+    var available = false
+
     var body: some View {
         RSymbol(name: "play.fill", size: .regular, tint: RColor.glowPrimaryForeground, glyphScale: RSymbol.playGlyphScale)
             .frame(width: RDimension.sizeControlDefault, height: RDimension.sizeControlDefault)
             .background { Color.clear.rLit(RDimension.radiusControl) }
             .accessibilityElement()
             .accessibilityLabel("play")
-            .accessibilityValue(PodcastsModel.notAvailableYet)
+            .accessibilityValue(available ? "" : PodcastsModel.notAvailableYet)
+            .accessibilityHidden(available)
             .accessibilityIdentifier("podcasts.hero.play")
     }
 }
 
 struct EpisodeSquareTile: View {
     let square: EpisodeSquare
+    /// Opens the episode's player (PC.live.player); nil keeps the square a plain card.
+    var open: (() -> Void)?
 
     var body: some View {
+        if let open {
+            Button(action: open) { card }
+                .rPress(haptic: RHaptic.press)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+                .accessibilityHint("opens the player")
+                .accessibilityIdentifier("podcasts.square.\(square.id)")
+        } else {
+            card
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(spoken)
+                .accessibilityIdentifier("podcasts.square.\(square.id)")
+        }
+    }
+
+    private var spoken: String {
+        "\(square.title), \(square.meta.replacingOccurrences(of: " · ", with: ", "))"
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
             EpisodeArtwork(art: square.art)
                 .aspectRatio(1, contentMode: .fit)
@@ -183,8 +224,5 @@ struct EpisodeSquareTile: View {
         .padding(RDimension.space2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .rRaised(RDimension.radiusCard)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(square.title), \(square.meta.replacingOccurrences(of: " · ", with: ", "))")
-        .accessibilityIdentifier("podcasts.square.\(square.id)")
     }
 }

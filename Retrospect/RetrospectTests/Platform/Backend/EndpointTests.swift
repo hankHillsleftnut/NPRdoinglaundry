@@ -4,6 +4,49 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct EndpointTests {
+    @Test func goalsReadIsAnAuthenticatedGetWithNoBodyOrQuery() {
+        let endpoint = Backend.Endpoints.GoalsRead()
+        #expect(endpoint.method == .get)
+        #expect(endpoint.path == .goalsRead)
+        #expect(endpoint.path.rawValue == "/v2/goals/read")
+        #expect(endpoint.requiresAuth)
+        #expect(endpoint.body == nil)
+        #expect(endpoint.query.isEmpty && endpoint.pathParameters.isEmpty)
+        #expect(endpoint.idempotencyKey == nil)
+    }
+
+    @Test func goalsReadRequestCarriesTheBearerHeader() async throws {
+        let client = FixtureServer().client()
+        let request = try await client.request(for: Backend.Endpoints.GoalsRead(), token: "goals-test-access")
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.path == "/v2/goals/read")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer goals-test-access")
+        #expect(request.httpBody == nil && request.url?.query == nil)
+    }
+
+    @Test("You's seven paths are diagnostic templates, never filled URLs")
+    func youTemplates() {
+        let paths: [Backend.PathTemplate] = [
+            .youPortrait,
+            .youUnderstanding,
+            .youNodeByKindByID,
+            .youClaimVerdict,
+            .youSearch,
+            .youSourceByKindByID,
+            .sources,
+        ]
+        #expect(paths.map(\.rawValue) == [
+            "/v2/you/portrait",
+            "/v2/you/understanding",
+            "/v2/you/nodes/:kind/:id",
+            "/v2/you/claims/:kind/:id/verdict",
+            "/v2/you/search",
+            "/v2/you/sources/:kind/:id",
+            "/v2/sources",
+        ])
+        #expect(paths.allSatisfy { Platform.Diagnostics.Route($0).rawValue == $0.rawValue })
+    }
+
     @Test("meta is a public GET with no body, no key and the default timeout")
     func metaIsAPublicGet() {
         let meta = Backend.Endpoints.Meta()
@@ -154,6 +197,22 @@ struct EndpointTests {
         #expect(episode.path == .episodeByID && episode.path.rawValue == "/v2/episodes/:id")
         #expect(episode.pathParameters == ["id": "0b6f3a52-6c1e-4d0a-9b1e-2f7c0d4e9a01"])
         #expect(episode.requiresAuth && episode.idempotencyKey == nil)
+    }
+
+    @Test("episode feedback is a POST to /v2/episodes/:id/feedback keyed by its clientFeedbackId, a tap sends the verdict only")
+    func episodeFeedbackIsKeyedByItsID() throws {
+        let id = try #require(UUID(uuidString: "AA11BB22-CC33-4D44-8E55-FF6677889900"))
+        let feedback = Backend.Endpoints.EpisodeFeedback(episodeID: "ep1", content: .init(clientFeedbackID: id, verdict: .less))
+
+        #expect(feedback.method == .post)
+        #expect(feedback.path == .episodeFeedback && feedback.path.rawValue == "/v2/episodes/:id/feedback")
+        #expect(feedback.pathParameters == ["id": "ep1"])
+        #expect(feedback.idempotencyKey == id)
+        #expect(feedback.requiresAuth)
+        #expect(feedback.content.clientFeedbackId == "aa11bb22-cc33-4d44-8e55-ff6677889900")
+        let encoded = try Backend.Coding.encoder.encode(feedback.content)
+        let sent = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: String])
+        #expect(sent == ["clientFeedbackId": "aa11bb22-cc33-4d44-8e55-ff6677889900", "verdict": "less", "given": "tap"])
     }
 
     @Test("an onboarding answer is a POST keyed by its clientEntryId, retried with the same key, sent as the contract writes it")

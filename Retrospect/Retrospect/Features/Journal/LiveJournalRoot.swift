@@ -37,10 +37,13 @@ struct LiveJournalRoot: View {
         }
         .environment(\.openAccount) { [account] in account.show() }
         .environment(\.journalData, platform.journalData)
+        .environment(\.briefShapes, platform.person?.briefShapes)
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {
+            // a cover is its own presentation: the shell's sheet host can't reach it, so sign-out's sheet needs its own host
             LiveSettingsRoot { account.isShown = false }
+                .environment(\.rSheetHostAbove, false)
         }
         .task(id: platform.personFlags.map { ObjectIdentifier($0) }) {
             doneDay = nil

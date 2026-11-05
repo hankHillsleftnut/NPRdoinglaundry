@@ -222,12 +222,4 @@ private final class CountingEntries: EntriesData {
         retries += 1
         try? await Task.sleep(for: .milliseconds(20))
     }
-
-    @Test("the foot's closure is named for the account page and called once per tap")
-    func footCallsOpenAccount() {
-        var taps = 0
-        let foot = DrawerFoot(onHomeIndicator: true, openAccount: { taps += 1 })
-        foot.openAccount()
-        #expect(taps == 1)
-    }
 }

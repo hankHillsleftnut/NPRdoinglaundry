@@ -16,8 +16,19 @@ struct WhatIKnowPage: View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .settings(title: "what i know about you", back: back))
             ScrollView {
-                if case let .content(known) = model.state {
-                    content(known)
+                switch model.state {
+                case .loading: REmptyLine(line: "loading…")
+                case let .content(known): content(known)
+                case let .offline(known):
+                    REmptyLine(line: "you're offline. try again when you're connected.", action: .init(title: "try again") { Task { await model.load() } })
+                    if let known {
+                        content(known)
+                    }
+                case let .failed(failure):
+                    REmptyLine(
+                        line: "couldn't load this. try again.",
+                        action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
+                    )
                 }
             }
         }

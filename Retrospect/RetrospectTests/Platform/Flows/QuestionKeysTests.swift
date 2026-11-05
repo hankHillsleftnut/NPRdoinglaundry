@@ -47,10 +47,15 @@ struct QuestionKeysTests {
         let source = try String(contentsOf: profile, encoding: .utf8)
         let range = try #require(source.range(of: #"QUESTION_KEYS = \[[^\]]*\]"#, options: .regularExpression))
         let declaration = String(source[range])
-        let backendKeys: Set<String> = Set(declaration.matches(of: #/'([a-z.]+)'/#).map { String($0.output.1) })
-        #expect(backendKeys.count >= 12)
+        var backendKeys: Set<String> = Set(declaration.matches(of: #/'([a-z.]+)'/#).map { String($0.output.1) })
+        #expect(backendKeys.count >= 10)
+        let retiredRange = try #require(source.range(of: #"RETIRED_QUESTION_KEYS = \[[^\]]*\]"#, options: .regularExpression))
+        let retiredDeclaration = String(source[retiredRange])
+        // the app keeps the retired keys decodable by name (FR.questions): appKeys == QUESTION_KEYS ∪ RETIRED_QUESTION_KEYS
+        backendKeys.formUnion(retiredDeclaration.matches(of: #/'([a-z.]+)'/#).map { String($0.output.1) })
         // every backend key decodes to an app key that maps back to the same name, and every mapped app key is a backend key
         let names: Set<String> = backendKeys.union(Flows.FirstRunQuestion.core.map(\.key.rawValue))
+        #expect(backendKeys.count >= 13, "the floor is 13 keys: QUESTION_KEYS plus RETIRED_QUESTION_KEYS")
         let flowKeys: [Flows.QuestionKey] = names.compactMap { Flows.QuestionKey(rawValue: $0) }.filter { $0 != Flows.QuestionKey.unknown }
         let appKeys: Set<String> = Set(flowKeys.compactMap { DoorKey(flow: $0) }.map(\.rawValue))
         // a key the app defers on purpose may already be on the backend: that is not drift (none deferred since FR.b2.struggle)

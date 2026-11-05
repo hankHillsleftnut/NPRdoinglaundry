@@ -841,8 +841,11 @@ final class ScriptedPlayback: Flows.Playback {
     }
 
     func seek(to seconds: Double) {
+        seeks.append(seconds)
         position = seconds
     }
+
+    @ObservationIgnored private(set) var seeks: [Double] = []
 
     func skip(by seconds: Double) {
         position += seconds
@@ -954,4 +957,138 @@ final class ScriptedJournalData: Flows.JournalData {
     func confirm(_: Journal.ClaimRef, mode _: Journal.CorrectionMode, note _: String?) async -> Journal.CorrectionOutcome {
         .notACorrection
     }
+}
+
+@MainActor
+struct JournalBriefShapeTests {
+    private func setup(_ store: ShapeEventStore? = ShapeEventStore()) -> (JournalViewModel, ScriptedPlayback, ScriptedJournalData) {
+        let data = ScriptedJournalData(entries: [])
+        data.brief = .loaded(.ready(JournalBriefPlayTests.brief))
+        let player = ScriptedPlayback()
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today, shapes: store)
+        model.playback = player
+        return (model, player, data)
+    }
+
+    @Test("three distinct activations compact; playing becomes mini and ended becomes played")
+    func lifecycle() async {
+        let store = ShapeEventStore()
+        let (model, player, _) = setup(store)
+        await model.readShapeRecord()
+        #expect(model.shape == .big)
+        await model.noteLook(token: 1)
+        await model.noteLook(token: 1)
+        await model.noteLook(token: 2)
+        await model.noteLook(token: 3)
+        #expect(model.record?.looks == 3)
+        #expect(model.shape == .compact)
+        #expect(model.briefCollapsed)
+        await model.play()
+        player.state = .playing
+        model.notePlayback()
+        #expect(model.shape == .mini)
+        player.state = .ended
+        model.notePlayback()
+        #expect(model.shape == .done)
+        #expect(model.briefCard?.state == .played)
+        #expect(model.briefCollapsed)
+        await model.flushShapeNotes()
+        #expect(await store.eventNames() == ["look", "look", "look", "started", "ended"])
+    }
+
+    @Test("a mini resumes once at the saved position; a done brief loads at zero")
+    func resume() async {
+        for done in [false, true] {
+            let store = ShapeEventStore(saved: .fresh(briefID: JournalBriefPlayTests.brief.id, at: Date())
+                .applying(.started, at: Date())
+                .applying(.progressed(seconds: 40, duration: 126), at: Date()))
+            if done {
+                await store.note(.ended, briefID: JournalBriefPlayTests.brief.id)
+            }
+            let (model, player, _) = setup(store)
+            await model.play()
+            #expect(player.loads.count == 1)
+            #expect(player.seeks == (done ? [] : [40]))
+            #expect(player.plays == 1)
+        }
+    }
+
+    @Test("progress writes only on a ten second step and on pause")
+    func progress() async {
+        let store = ShapeEventStore()
+        let (model, player, _) = setup(store)
+        await model.play()
+        player.state = .playing
+        model.notePlayback()
+        for seconds in [3.0, 7, 12] {
+            player.position = seconds
+            model.notePosition()
+        }
+        player.state = .paused
+        model.notePlayback()
+        await model.flushShapeNotes()
+        #expect(await store.eventNames() == ["started", "progressed", "progressed"])
+    }
+
+    @Test("without a store the sample always stays big")
+    func noStore() async {
+        let (model, player, _) = setup(nil)
+        for token in 0 ..< 5 {
+            await model.noteLook(token: token)
+        }
+        await model.play()
+        player.state = .playing
+        model.notePlayback()
+        #expect(model.shape == .big)
+        #expect(model.record == nil)
+    }
+
+    @Test("another ready id reads its own fresh record")
+    func anotherBrief() async {
+        let store = ShapeEventStore()
+        let (model, _, data) = setup(store)
+        for token in 0 ..< 3 {
+            await model.noteLook(token: token)
+        }
+        let base = JournalBriefPlayTests.brief
+        data.brief = .loaded(.ready(.init(
+            id: "another",
+            date: base.date,
+            kind: base.kind,
+            parts: base.parts,
+            audio: base.audio,
+            createdAt: base.createdAt
+        )))
+        #expect(model.shape == .big)
+        await model.readShapeRecord()
+        #expect(model.record == nil)
+        #expect(await store.readIDs() == [base.id, "another"])
+    }
+}
+
+private actor ShapeEventStore: Flows.BriefShapeStore {
+    private var saved: Flows.BriefShapeRecord?
+    private var events: [String] = []
+    private var reads: [String] = []
+
+    init(saved: Flows.BriefShapeRecord? = nil) { self.saved = saved }
+
+    func record(for briefID: String) -> Flows.BriefShapeRecord? {
+        reads.append(briefID)
+        return saved?.briefID == briefID ? saved : nil
+    }
+
+    func note(_ event: Flows.BriefShapeRecord.Event, briefID: String) {
+        saved = (saved?.briefID == briefID ? saved : nil) ?? .fresh(briefID: briefID, at: Date())
+        saved = saved?.applying(event, at: Date())
+        switch event {
+        case .look: events.append("look")
+        case .started: events.append("started")
+        case .progressed: events.append("progressed")
+        case .ended: events.append("ended")
+        }
+    }
+
+    func eventNames() -> [String] { events }
+    func readIDs() -> [String] { reads }
 }

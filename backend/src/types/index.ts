@@ -496,7 +496,7 @@ export interface PodcastSegment {
 // ============================================
 export interface AuthUser {
   id: string;
-  appleUserId: string;
+  appleUserId?: string;
   email?: string;
   /** users.token_version (migration 005); a new access token must carry it. */
   tokenVersion?: number;
@@ -508,7 +508,7 @@ export interface AuthUser {
 
 export interface JWTPayload {
   userId: string;
-  appleUserId: string;
+  appleUserId?: string;
   iat: number;
   exp: number;
 }

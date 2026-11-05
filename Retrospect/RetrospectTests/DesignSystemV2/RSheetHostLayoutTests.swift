@@ -79,6 +79,15 @@ struct RSheetHostLayoutTests {
         #expect(abs(content.maxY + insets.bottom - window.bounds.height) < 1)
     }
 
+    @Test("a page fills the safe area with no grabber or inset above its content")
+    func pageGeometry() async throws {
+        let (window, probes) = try await layOut(.page)
+        defer { window.isHidden = true }
+        let content = try #require(probes.sheetContent)
+        #expect(abs(content.minY - window.safeAreaInsets.top) < 1)
+        #expect(abs(content.maxY - (window.bounds.height - window.safeAreaInsets.bottom)) < 1)
+    }
+
     @Test("a medium sheet is half the host tall (host = screen less the status bar) and ends on the screen's edge")
     func mediumSheetGeometry() async throws {
         let (window, probes) = try await layOut(.medium)

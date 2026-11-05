@@ -9,16 +9,36 @@ import Foundation
 @MainActor
 @Observable
 final class YouModel {
-    enum Phase: Equatable {
+    enum Phase: Equatable, CustomStringConvertible, CustomDebugStringConvertible {
         case rest
         /// Waiting for the answer; a re-ask keeps the answer before it on screen (only clearing brings the
         /// map back). Nothing is drawn for waiting; the sample answers at once.
         case asking(previous: Flows.Answer?)
         case answered(Flows.Answer)
+        case failed(Flows.Failure, previous: Flows.Answer?)
+        var description: String {
+            switch self {
+            case .rest: "rest"
+            case .asking: "asking"
+            case .answered: "answered"
+            case .failed: "failed"
+            }
+        }
+
+        var debugDescription: String {
+            description
+        }
     }
 
     private(set) var phase: Phase = .rest
-    private(set) var atRest = Flows.YouAtRest(questionAbout: nil)
+    private(set) var restState: Flows.YouState<Flows.YouAtRest> = .loading
+    private(set) var nodeState: Flows.YouState<Flows.Node> = .loading
+    let nodeRefs: [String: Flows.NodeRef]
+    let showsAsk: Bool
+    var atRest: Flows.YouAtRest {
+        restState.value ?? .init(questionAbout: nil)
+    }
+
     var query = ""
     /// "only what's certain": hides the guess line and the sources that only back it.
     var onlyCertain = false
@@ -30,30 +50,50 @@ final class YouModel {
     /// words were asked twice.
     private var submission = 0
     private let data: any YouData
+    private let now: () -> ContinuousClock.Instant
+    private var lastSubmittedAt: ContinuousClock.Instant?
+    private var submittedQuestion: String?
+    private var inFlightQuestion: String?
+    private var searchTask: Task<Result<Flows.Answer, Flows.Failure>, Never>?
+    private static let debounce: Duration = .milliseconds(600)
 
-    init(data: any YouData) {
+    init(data: any YouData, nodeRefs: [String: Flows.NodeRef] = [:], showsAsk: Bool = true, now: @escaping () -> ContinuousClock.Instant = { .now }) {
         self.data = data
+        self.now = now
+        self.nodeRefs = nodeRefs
+        self.showsAsk = showsAsk
     }
 
     func load() async {
-        atRest = await data.atRest()
+        restState = await data.atRest()
     }
 
-    /// A named orb was tapped: its sheet.
-    func openNode(named name: String) async {
-        await show(data.node(named: name))
-    }
-
-    private func show(_ node: Flows.Node?) {
-        guard let node else { return }
-        self.node = node
+    /// Only a real ref can open a node; the map door is not mounted in this bite.
+    func openNode(ref: Flows.NodeRef) async {
+        nodeRef = ref
+        nodeRequest += 1
+        let mine = nodeRequest
+        nodeState = .loading
+        node = nil
         sheetOpen = true
+        let state = await data.node(ref)
+        guard mine == nodeRequest else { return }
+        nodeState = state
+        node = state.value
+    }
+
+    private var nodeRequest = 0
+    private var nodeRef: Flows.NodeRef?
+
+    func retryNode() async {
+        guard let nodeRef else { return }
+        await openNode(ref: nodeRef)
     }
 
     /// "still true": kept, and the sheet closes.
     func answer(_ answer: Flows.NodeAnswer) async {
         // once: the sheet stays tappable while it closes, so a second tap must not send it again
-        guard let node, sheetOpen else { return }
+        guard let node, node.canConfirm, !node.confirmed, sheetOpen else { return }
         sheetOpen = false
         await data.answer(answer, node: node.id)
     }
@@ -62,18 +102,55 @@ final class YouModel {
     func ask() async {
         let question = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
+        let instant = now()
+        guard inFlightQuestion != question,
+              lastSubmittedAt.map({ $0.duration(to: instant) >= Self.debounce }) ?? true
+        else { return }
+        await submit(question, at: instant)
+    }
+
+    private func submit(_ question: String, at instant: ContinuousClock.Instant) async {
+        let previous = answer
+        searchTask?.cancel()
         onlyCertain = false
         submission += 1
         let mine = submission
-        phase = .asking(previous: answer)
-        let answer = await data.ask(question)
-        // a newer submission or a clear wins: drop an answer that is no longer the latest
-        guard mine == submission, case .asking = phase else { return }
-        phase = .answered(answer)
+        lastSubmittedAt = instant
+        submittedQuestion = question
+        inFlightQuestion = question
+        phase = .asking(previous: previous)
+        let data = data
+        let task = Task { await data.ask(question) }
+        searchTask = task
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard mine == submission, !task.isCancelled, !Task.isCancelled, !data.isStopped else { return }
+        searchTask = nil
+        inFlightQuestion = nil
+        switch result {
+        case let .success(answer): phase = .answered(answer)
+        case let .failure(failure):
+            guard failure != .signedOut else { return }
+            phase = .failed(failure, previous: previous)
+        }
+    }
+
+    func retry() async {
+        guard case let .failed(failure, _) = phase, failure.canRetrySearch,
+              let question = submittedQuestion else { return }
+        await submit(question, at: now())
     }
 
     /// The field was emptied (× or by hand): back to the map.
     func clear() {
+        searchTask?.cancel()
+        searchTask = nil
+        inFlightQuestion = nil
+        submittedQuestion = nil
+        lastSubmittedAt = nil
         query = ""
         onlyCertain = false
         submission += 1
@@ -85,6 +162,7 @@ final class YouModel {
     var answer: Flows.Answer? {
         switch phase {
         case .rest: nil
+        case let .failed(_, previous): previous
         case let .asking(previous): previous
         case let .answered(answer): answer
         }

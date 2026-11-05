@@ -21,10 +21,13 @@ extension Flows {
         case struggle
         case workingOn = "working.on"
         case keepMeaning = "keep.meaning"
+        /// Retired, never asked (BE.questions); stays decodable so an older build's row is never refused.
         case highLow = "high.low"
         case people
+        /// Retired, never asked (BE.questions).
         case howStraight = "how.straight"
         case yesterday
+        /// Retired, never asked (BE.questions).
         case readingWatching = "reading.watching"
         case thisWeek = "this.week"
         case unknown
@@ -48,11 +51,10 @@ extension Flows {
             key
         }
 
-        /// The 9 core questions, in the order they are asked: the 8 of docs/second-brain/
-        /// brief-onboarding-questions.md v2 (founder may change the words: founder-review "RELEASE
-        /// 0.1" Q2) plus the struggle question the founder added on 26 Oct (pipeline screens/
-        /// DECISIONS.md "new onboarding question"; the brief predates it), in the founder's words
-        /// lowercased, wording to be adjusted later. The first is Paper ON-3–9's frame.
+        /// The 9 core questions, in the order they are asked: the approved set (founder, 2 Nov,
+        /// ON.questions-review, scopes/BE.questions.md). `high.low` is cut; `yesterday` is the backend's
+        /// own line (`QUESTION_LINES.yesterday`); `this.week` stays on getting ready. The first is Paper
+        /// ON-3–9's frame.
         static let core: [Self] = [
             Self(key: .namePlace, text: "first, what should i call you, and where are you based?"),
             Self(
@@ -67,7 +69,10 @@ extension Flows {
             ),
             Self(key: .workingOn, text: "what are you working on right now, and how is it actually going?"),
             Self(key: .keepMeaning, text: "what's one thing you keep meaning to change, and what's gotten in the way so far?"),
-            Self(key: .highLow, text: "a high point and a low point from the last few months?"),
+            Self(
+                key: .yesterday,
+                text: "walk me through yesterday: what you did, who you saw, what you'd have skipped."
+            ),
             Self(key: .people, text: "who would you call if something went wrong? anyone you wish you saw more?"),
         ]
     }

@@ -222,7 +222,8 @@ export function createAccountDeletion(deps: AccountDeletionDeps): AccountDeletio
     }
 
     let sealed: string | null = null;
-    if (apple) {
+    const appleEnabled = apple !== undefined && prep.appleUserId !== null;
+    if (apple && appleEnabled) {
       if (input.appleAuthorizationCode !== undefined) {
         if (!prep.appleUserId) throw new DoorError('invalid_credentials');
         const exchanged = await apple.exchange(input.appleAuthorizationCode, prep.appleUserId);
@@ -234,11 +235,11 @@ export function createAccountDeletion(deps: AccountDeletionDeps): AccountDeletio
       }
     }
 
-    const locked = await store.lock(input.userId, iso(deps.now()), apple !== undefined, sealed);
+    const locked = await store.lock(input.userId, iso(deps.now()), appleEnabled, sealed);
     if (locked.outcome === 'apple_confirmation_required') throw new DoorError('apple_confirmation_required');
     if (locked.outcome === 'no_user') throw new DoorError('unauthenticated');
     log({ deletionId: locked.id, step: 'request', result: locked.created ? 'locked' : 'already_locked' });
-    if (locked.created && !apple) log({ deletionId: locked.id, step: 'apple', result: 'skipped' });
+    if (locked.created && !appleEnabled) log({ deletionId: locked.id, step: 'apple', result: 'skipped' });
     start(locked.id);
     return { id: locked.id };
   }

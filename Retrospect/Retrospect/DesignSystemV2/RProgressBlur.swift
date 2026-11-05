@@ -153,38 +153,24 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
         )
     )
 
-    /// The player transcript's top: the sheet colour rises over the band's outer part.
+    /// Transcript fade geometry. TranscriptColumn applies a per-line alpha mask, without blur or tint.
     static let transcriptTop = Self(
         edge: .top,
-        band: RDimension.blurTranscriptTopBand,
-        bandCompact: RDimension.blurTranscriptTopBandCompact,
-        maxRadius: RDimension.blurTranscriptTopMax,
+        band: RDimension.space8,
+        bandCompact: nil,
+        maxRadius: RDimension.space0,
         saturation: 1,
-        tint: RBlurTint(
-            start: RColor.backgroundRaised,
-            startOpacity: 0,
-            end: RColor.backgroundRaised,
-            endOpacity: 1,
-            from: .fraction(1 - RNumber.blurTranscriptTopTint),
-            solidFrom: .fraction(1)
-        )
+        tint: nil
     )
 
-    /// The player transcript's bottom, into the transport: the sheet colour is solid at the edge.
+    /// The transcript's bottom fade, using the same per-line mask as its top.
     static let transcriptBottom = Self(
         edge: .bottom,
-        band: RDimension.blurTranscriptBottomBand,
-        bandCompact: RDimension.blurTranscriptBottomBandCompact,
-        maxRadius: RDimension.blurTranscriptBottomMax,
+        band: RDimension.space12,
+        bandCompact: nil,
+        maxRadius: RDimension.space0,
         saturation: 1,
-        tint: RBlurTint(
-            start: RColor.backgroundRaised,
-            startOpacity: 0,
-            end: RColor.backgroundRaised,
-            endOpacity: 1,
-            from: .fraction(0),
-            solidFrom: .fraction(1 - RNumber.blurTranscriptBottomTint)
-        )
+        tint: nil
     )
 
     /// The drawer's foot: canvas easing into the underlay.

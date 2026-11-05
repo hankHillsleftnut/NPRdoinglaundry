@@ -67,3 +67,15 @@ test('where, shared grant, data, dates, nullable connection and stable order', (
   const youtube = { ...toSource(INTEGRATION_CATALOG.find((e) => e.id === 'youtube')!, null), status: 'needsYou' as const };
   assert.deepEqual(order([youtube, calendar, health]).map((s) => s.id), ['healthkit', 'google_calendar', 'youtube']);
 });
+
+test('offered flips an unavailable source from comingSoon to notConnected, never touching a connection row', () => {
+  const spotify = INTEGRATION_CATALOG.find((e) => e.id === 'spotify')!;
+  assert.equal(sourceStatus(spotify, null), 'comingSoon');
+  assert.equal(sourceStatus(spotify, null, undefined, undefined, false), 'comingSoon');
+  assert.equal(sourceStatus(spotify, null, undefined, undefined, true), 'notConnected');
+  assert.equal(toSource(spotify, null, 'UTC', true).status, 'notConnected');
+  assert.equal(toSource(spotify, null).status, 'comingSoon');
+  const connected = { ...row, provider_id: 'spotify' };
+  assert.equal(sourceStatus(spotify, connected, undefined, undefined, true), 'connected');
+  assert.equal(sourceStatus(spotify, connected, undefined, undefined, false), 'connected');
+});

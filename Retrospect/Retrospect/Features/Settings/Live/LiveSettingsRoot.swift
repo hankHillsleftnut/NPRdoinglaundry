@@ -10,10 +10,10 @@ struct LiveSettingsRoot: View {
             SettingsHubV0Page(account: platform.person?.accountData.state.account, open: { path.append($0) }, back: leave)
                 .navigationDestination(for: SettingsRoute.self) { page in
                     if page == .dailyBrief, let data = platform.person?.accountData {
-                        DailyBriefV0Page(data: data) { path.removeLast() }
+                        DailyBriefV0Page(data: data) { _ = path.popLast() }
                             .id(ObjectIdentifier(data))
                     } else if page == .account {
-                        LiveAccountPage { path.removeLast() }
+                        LiveAccountPage { _ = path.popLast() }
                     }
                 }
         }

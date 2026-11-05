@@ -39,9 +39,11 @@ struct NodeSheet: View {
                     .padding(.bottom, RDimension.space4)
             }
             .scrollBounceBehavior(.basedOnSize)
-            pills
-                .padding(.top, RDimension.space4)
-                .padding(.bottom, Self.footInset)
+            if node.canConfirm, !node.confirmed {
+                pills
+                    .padding(.top, RDimension.space4)
+                    .padding(.bottom, Self.footInset)
+            }
         }
         .accessibilityIdentifier("sheet.you.node")
     }
@@ -82,7 +84,7 @@ struct NodeSheet: View {
     static func leading(for kind: Flows.Evidence.Kind) -> REvidenceRow.Leading {
         switch kind {
         case .calendar: .calendar
-        case .yourWords: .kind(symbol: kind.symbol)
+        case .yourWords, .record: .kind(symbol: kind.symbol)
         }
     }
 

@@ -9,20 +9,38 @@ import Foundation
 #if DEBUG
 @MainActor
 final class SampleYou: YouData {
-    func atRest() async -> Flows.YouAtRest {
-        Flows.YouAtRest(questionAbout: "sam")
+    enum Scenario { case content, offline, failed, spent }
+    private let scenario: Scenario
+    init(scenario: Scenario = .content) { self.scenario = scenario }
+
+    private func state<T>(_ value: T) -> Flows.YouState<T> {
+        switch scenario {
+        case .content: .content(value)
+        case .offline: .offline(nil)
+        case .failed: .failed(.server)
+        case .spent: .failed(.spent(retryAfter: 3600))
+        }
+    }
+
+    func atRest() async -> Flows.YouState<Flows.YouAtRest> {
+        state(Flows.YouAtRest(questionAbout: "sam"))
     }
 
     /// "when do i sleep best?" (any case, with or without the ?) finds Paper's answer; anything else
     /// finds nothing, as K24-0 draws it.
-    func ask(_ question: String) async -> Flows.Answer {
-        Self.asksSleep(question) ? Self.sleepAnswer : Self.nothingFound
+    func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure> {
+        switch scenario {
+        case .content: .success(Self.asksSleep(question) ? Self.sleepAnswer : Self.nothingFound)
+        case .offline: .failure(.offline)
+        case .failed: .failure(.server)
+        case .spent: .failure(.spent(retryAfter: 3600))
+        }
     }
 
     /// Every named orb opens the one person Paper draws (priya, 1GC2-0): the map's names and the sheet's
     /// don't match in Paper (YO-D3).
-    func node(named _: String) async -> Flows.Node? {
-        Self.priya
+    func node(_ ref: Flows.NodeRef) async -> Flows.YouState<Flows.Node> {
+        ref == Self.priya.ref ? state(Self.priya) : .failed(.gone)
     }
 
     func answer(_ answer: Flows.NodeAnswer, node id: String) async {
@@ -39,6 +57,7 @@ final class SampleYou: YouData {
     /// YO-4 as drawn (1GC2-0).
     static let priya = Flows.Node(
         id: "person-priya",
+        ref: .init(kind: "person", id: "person-priya"), confirmed: false, canConfirm: true,
         kind: "person",
         name: "priya",
         belief: "a close colleague. you come back lighter after time with her.",
@@ -68,9 +87,9 @@ final class SampleYou: YouData {
         secondLine: [.init("a guess: weekends help less than you think", source: 3), .init(".")],
         secondLineIsGuess: true,
         sources: [
-            .init(id: 1, meta: "apple health · 14 nights", words: "you slept 40 min longer after a run", backsGuessOnly: false, sourceID: nil),
-            .init(id: 2, meta: "journal · 3 entries", words: "\"stopped at 8, slept like a rock\"", backsGuessOnly: false, sourceID: sleepEntry.id),
-            .init(id: 3, meta: "calendar · 4 weekends", words: "no early events, no better sleep", backsGuessOnly: true, sourceID: nil),
+            .init(id: 1, meta: "apple health · 14 nights", words: "you slept 40 min longer after a run", backsGuessOnly: false, open: nil),
+            .init(id: 2, meta: "journal · 3 entries", words: "\"stopped at 8, slept like a rock\"", backsGuessOnly: false, open: .entry(id: sleepEntry.id)),
+            .init(id: 3, meta: "calendar · 4 weekends", words: "no early events, no better sleep", backsGuessOnly: true, open: nil),
         ]
     )
 
@@ -83,8 +102,8 @@ final class SampleYou: YouData {
         sources: []
     )
 
-    func source(id: String) async -> Flows.SourceEntry? {
-        id == Self.sleepEntry.id ? Self.sleepEntry : nil
+    func source(kind _: String, id: String) async -> Flows.YouState<Flows.SourceEntry> {
+        id == Self.sleepEntry.id ? state(Self.sleepEntry) : .failed(.gone)
     }
 
     /// YO-3 as drawn (1GAS-0): the journal entry behind source 2 of "when do i sleep best?".
@@ -99,8 +118,8 @@ final class SampleYou: YouData {
         ]
     )
 
-    func whatIKnow() async -> Flows.WhatIKnow {
-        Self.whatIKnow
+    func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> {
+        state(Self.whatIKnow)
     }
 
     /// YO-5 as drawn: two answers moved this week; work (two answers), health (one), family (quiet).
