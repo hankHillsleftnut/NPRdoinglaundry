@@ -10,10 +10,10 @@ import SwiftUI
 extension ScreenRegistry {
     static let journalScreens: [LaunchableScreen] = [
         LaunchableScreen(id: "journal", states: JournalScenario.allCases.map(\.rawValue)) { arguments in
-            AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full))
+            AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full, briefMini: arguments.state == "briefMini"))
         },
         LaunchableScreen(id: "JR-1", states: JournalScenario.allCases.map(\.rawValue)) { arguments in
-            AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full))
+            AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full, briefMini: arguments.state == "briefMini"))
         },
     ]
 }
@@ -21,14 +21,37 @@ extension ScreenRegistry {
 /// JR-1 on the sample data for one scenario, through the seam, the way the app will mount it.
 struct JournalLaunch: View {
     @State private var data: SampleJournalData
+    /// A player with no sound, so the card's body raises JR-2 here as it does on the live journal.
+    @State private var playback = SamplePlayback(scenario: .briefPaperPaused, clock: ContinuousClock())
+    @State private var shapes: BriefMiniLaunchStore?
 
-    init(scenario: JournalScenario) {
+    init(scenario: JournalScenario, briefMini: Bool = false) {
         _data = State(initialValue: SampleJournalData(scenario: scenario))
+        _shapes = State(initialValue: briefMini ? BriefMiniLaunchStore() : nil)
     }
 
     var body: some View {
         JournalPageContainer(today: SampleJournalContent.today)
             .environment(\.journalData, data)
+            .environment(\.playback, playback)
+            .environment(\.briefShapes, shapes)
+    }
+}
+
+private actor BriefMiniLaunchStore: Flows.BriefShapeStore {
+    private var saved = Flows.BriefShapeRecord.fresh(briefID: SampleJournalContent.brief.id, at: Date())
+        .applying(.started, at: Date())
+        .applying(.progressed(seconds: 40, duration: 126), at: Date())
+
+    func record(for briefID: String) -> Flows.BriefShapeRecord? {
+        saved.briefID == briefID ? saved : nil
+    }
+
+    func note(_ event: Flows.BriefShapeRecord.Event, briefID: String) {
+        if saved.briefID != briefID {
+            saved = .fresh(briefID: briefID, at: Date())
+        }
+        saved = saved.applying(event, at: Date())
     }
 }
 
@@ -37,7 +60,7 @@ struct JournalLabPage: View {
     var body: some View {
         let arguments = LaunchArguments.parse(ProcessInfo.processInfo.arguments)
         if arguments.unknown.isEmpty {
-            JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full)
+            JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full, briefMini: arguments.state == "briefMini")
         } else {
             // a flag the lab can't honour is shown, not ignored
             ScreenLauncher()

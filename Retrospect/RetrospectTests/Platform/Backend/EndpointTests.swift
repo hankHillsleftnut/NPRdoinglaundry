@@ -182,6 +182,22 @@ struct EndpointTests {
         #expect(episode.requiresAuth && episode.idempotencyKey == nil)
     }
 
+    @Test("episode feedback is a POST to /v2/episodes/:id/feedback keyed by its clientFeedbackId, a tap sends the verdict only")
+    func episodeFeedbackIsKeyedByItsID() throws {
+        let id = try #require(UUID(uuidString: "AA11BB22-CC33-4D44-8E55-FF6677889900"))
+        let feedback = Backend.Endpoints.EpisodeFeedback(episodeID: "ep1", content: .init(clientFeedbackID: id, verdict: .less))
+
+        #expect(feedback.method == .post)
+        #expect(feedback.path == .episodeFeedback && feedback.path.rawValue == "/v2/episodes/:id/feedback")
+        #expect(feedback.pathParameters == ["id": "ep1"])
+        #expect(feedback.idempotencyKey == id)
+        #expect(feedback.requiresAuth)
+        #expect(feedback.content.clientFeedbackId == "aa11bb22-cc33-4d44-8e55-ff6677889900")
+        let encoded = try Backend.Coding.encoder.encode(feedback.content)
+        let sent = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: String])
+        #expect(sent == ["clientFeedbackId": "aa11bb22-cc33-4d44-8e55-ff6677889900", "verdict": "less", "given": "tap"])
+    }
+
     @Test("an onboarding answer is a POST keyed by its clientEntryId, retried with the same key, sent as the contract writes it")
     func anOnboardingAnswerIsKeyedByItsClientEntryID() throws {
         let id = try #require(UUID(uuidString: "B1F0C6A2-4C1E-4A57-9D34-0F8F6F2E1A02"))

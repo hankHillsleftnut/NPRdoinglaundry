@@ -1,7 +1,7 @@
 //
 //  YouMap.swift
 //  V2.you · YO-1's map (Paper c:you-map/orbits/rest 1G6Z-0): the at-rest picture with its four names
-//  (RYouMapRest, labels on), a 390 × 360 window centred on the 354 column so it bleeds past the margins,
+//  (RYouMapRest, labels optional), a 390 × 360 window centred on the 354 column so it bleeds past the margins,
 //  and a 44 target on each named orb. RYouMapRest is leased to SI.fidelity, so it is used as it is, never
 //  edited (DISCREPANCIES YO-D19); the orb centres below are Paper's (1G75-0 … 1G78-0, the same in 1F5K-0).
 //  A tap opens that node's sheet (YO-4); with no `open` the orbs are only the picture.
@@ -11,6 +11,7 @@ import SwiftUI
 struct YouMap: View {
     /// Opens a named orb (by its name); nil: the map is only a picture.
     var open: ((String) -> Void)?
+    var labels = true
     @Environment(\.rCompactHeight) private var compact
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -40,7 +41,7 @@ struct YouMap: View {
 
     private var window: some View {
         ZStack(alignment: .topLeading) {
-            RYouMapRest(scale: scale, labels: true)
+            RYouMapRest(scale: scale, labels: labels)
             if let open {
                 ForEach(RYouMapRest.names, id: \.0) { name, _ in
                     if let centre = Self.orbCentres[name] {

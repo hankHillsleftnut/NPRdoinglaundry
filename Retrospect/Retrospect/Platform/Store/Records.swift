@@ -45,6 +45,9 @@ extension Store {
         /// `POST /v2/onboarding/complete`; one row per store (`OutboxOnboarding.completeID`), sent only once every
         /// answer row has gone out or been refused. The door is idempotent by state, so the row carries no key.
         case onboardingComplete = "onboarding.complete"
+        /// `POST /v2/episodes/:id/feedback` (PC.feedback); the entity is the episode, the row id and the key are the
+        /// feedback's own `clientFeedbackId`.
+        case episodeFeedback = "episode.feedback"
         case unknown
     }
 

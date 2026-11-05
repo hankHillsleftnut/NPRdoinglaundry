@@ -79,7 +79,8 @@ extension Platform.Media {
 
         func play(rate: Double) {
             player.defaultRate = Float(rate)
-            player.playImmediately(atRate: Float(rate))
+            // Honor automaticallyWaitsToMinimizeStalling while a new item becomes ready.
+            player.play()
         }
 
         func pause() {

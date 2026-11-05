@@ -1,5 +1,4 @@
-// YO.live.data: read-only for this bite. ask sends nothing and returns unavailable;
-// YO.ask and YO.node own the search and verdict sends.
+// Person-scoped You reads and submitted searches; closing discards every late response.
 import Foundation
 import Observation
 
@@ -20,8 +19,18 @@ final class LiveYouData: YouData {
         self.now = now
     }
 
+    var isStopped: Bool {
+        stopped
+    }
+
+    @ObservationIgnored private var searches: [UUID: Task<Backend.You.Search, any Error>] = [:]
+
     func stop() async {
         stopped = true
+        for task in searches.values {
+            task.cancel()
+        }
+        searches = [:]
         generation = [:]
         restState = .loading
         understandingState = .loading
@@ -151,6 +160,38 @@ final class LiveYouData: YouData {
         return sources[ref] ?? .loading
     }
 
-    func ask(_: String) async -> Result<Flows.Answer, Flows.Failure> { .failure(.unavailable) }
+    func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure> {
+        let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stopped, !Task.isCancelled else { return .failure(.signedOut) }
+        guard !query.isEmpty else { return .failure(.invalid) }
+        guard query.count <= 200 else { return .failure(.tooLong) }
+        let id = UUID()
+        let repository = repository
+        let task = Task { try await repository.search(.init(query: query, clientSearchId: id)) }
+        searches[id] = task
+        defer { searches[id] = nil }
+        do {
+            let value = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            guard !stopped, !Task.isCancelled else { return .failure(.signedOut) }
+            return .success(Flows.YouWords.search(value))
+        } catch is CancellationError {
+            // The model drops this sentinel, including after the person's stack closes.
+            return .failure(.signedOut)
+        } catch {
+            guard !stopped, !Task.isCancelled else { return .failure(.signedOut) }
+            if let failure = error as? Backend.Failure {
+                if failure.kind == .timedOut {
+                    return .failure(.server)
+                }
+                return .failure(failure.flowFailure)
+            }
+            return .failure((error as? Flows.Failure) ?? .server)
+        }
+    }
+
     func answer(_: Flows.NodeAnswer, node _: String) async {}
 }

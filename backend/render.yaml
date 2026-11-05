@@ -62,6 +62,8 @@ services:
         value: https://retrospect-api.onrender.com
       - key: GOOGLE_OAUTH_CLIENT_ID
         sync: false
+      - key: GOOGLE_SIGNIN_CLIENT_IDS
+        sync: false
       - key: GOOGLE_OAUTH_CLIENT_SECRET
         sync: false
       - key: SPOTIFY_CLIENT_ID

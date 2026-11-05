@@ -607,7 +607,7 @@ struct JournalBriefPlayTests {
         #expect(player.pauses == 0)
     }
 
-    @Test("a load that ends offline or failed rests the card and opens the text sheet")
+    @Test("a load that ends offline or failed rests the card and opens the sheet on the brief's words")
     func gaveUpOpensTheSheet() async throws {
         for outcome: Flows.PlaybackState in [.offline, .failed(Flows.Failure(.unknown))] {
             let (model, playback) = setUp()
@@ -615,12 +615,14 @@ struct JournalBriefPlayTests {
             player.afterLoad = outcome
             await model.play()
             #expect(model.playerShown, "\(outcome)")
+            #expect(model.briefSheet?.itemID == Self.brief.id, "\(outcome)")
+            #expect(model.briefSheet?.parts.map(\.title) == ["first", "second", "third"], "the words show even when the sound failed")
             #expect(model.briefCard?.state == .rest)
             #expect(player.plays == 0)
         }
     }
 
-    @Test("a start that fails after the tap rests the card and opens the text sheet")
+    @Test("a start that fails after the tap rests the card and opens the sheet on the brief's words")
     func failsWhileStarting() async throws {
         let (model, playback) = setUp()
         let player = try #require(playback)
@@ -631,6 +633,7 @@ struct JournalBriefPlayTests {
         model.notePlayback()
         #expect(model.briefCard?.state == .rest)
         #expect(model.playerShown)
+        #expect(model.briefSheet?.parts.count == 3)
     }
 
     @Test("a failed try is tried again on the next tap (nothing of it is loaded)")
@@ -639,14 +642,14 @@ struct JournalBriefPlayTests {
         let player = try #require(playback)
         player.afterLoad = .offline
         await model.play()
-        model.playerShown = false
+        model.closeBrief()
         player.afterLoad = .paused
         await model.play()
         #expect(player.loads.count == 2)
         #expect(player.plays == 1)
     }
 
-    @Test("a brief with no audio, or no player (the sample page), opens the text sheet at once")
+    @Test("a brief with no audio opens the sheet at once with nothing loaded; with no player there is no sheet and no dead control")
     func noSoundOpensTheSheet() async throws {
         let quiet = Journal.Brief(
             id: Self.brief.id, date: Self.brief.date, kind: .brief, parts: Self.brief.parts, audio: nil, createdAt: Self.brief.createdAt
@@ -654,20 +657,75 @@ struct JournalBriefPlayTests {
         let (silent, playback) = setUp(brief: quiet)
         await silent.play()
         #expect(silent.playerShown)
+        #expect(silent.briefSheet?.parts.count == 3)
         #expect(try #require(playback).loads.isEmpty)
 
         let (sample, _) = setUp(withPlayer: false)
         await sample.play()
-        #expect(sample.playerShown)
+        #expect(sample.playerShown == false)
+        #expect(sample.briefSheet == nil)
         #expect(sample.briefCard?.state == .rest)
     }
 
-    @Test("the card's body opens the text sheet and plays nothing")
-    func bodyOpensTheSheet() throws {
+    @Test("the card's body loads the brief without starting it, and raises the sheet on that brief; collapsing closes both")
+    func bodyOpensTheSheet() async throws {
         let (model, playback) = setUp()
-        model.open()
+        let player = try #require(playback)
+
+        await model.open()
+
+        #expect(player.loads.count == 1)
+        #expect(player.plays == 0, "a tap on the body never starts the sound")
         #expect(model.playerShown)
-        #expect(try #require(playback).loads.isEmpty)
+        #expect(model.briefSheet?.itemID == Self.brief.id)
+        #expect(model.briefSheet?.parts.count == Self.brief.parts.count)
+
+        model.briefSheet?.collapse()
+
+        #expect(model.playerShown == false)
+        #expect(model.briefSheet == nil)
+    }
+
+    @Test("the body after a play raises the sheet over the same item: no second load, the sound keeps playing")
+    func bodyWhilePlaying() async throws {
+        let (model, playback) = setUp()
+        let player = try #require(playback)
+        await model.play()
+        player.state = .playing
+        model.notePlayback()
+
+        await model.open()
+
+        #expect(player.loads.count == 1)
+        #expect(player.plays == 1)
+        #expect(player.pauses == 0)
+        #expect(player.state == .playing)
+        #expect(model.briefSheet?.itemID == Self.brief.id)
+        #expect(model.playerShown)
+    }
+
+    @Test("the player's parts carry the same titles as the sheet's words")
+    func partTitlesAgree() throws {
+        let audio = try #require(Self.brief.audio)
+        let item = JournalViewModel.item(for: Self.brief, audio: audio)
+
+        guard case let .brief(parts) = BriefSheetContent(brief: Self.brief).kind else {
+            Issue.record("expected a brief")
+            return
+        }
+        #expect(item.parts.map(\.title) == parts.map { Optional($0.title) })
+        #expect(item.parts.map(\.title) == ["first", "second", "third"])
+    }
+
+    @Test("the old text sheet is gone from the page's source")
+    func oldSheetIsGone() throws {
+        let page = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Retrospect/Features/Journal/JournalPage/JournalPage.swift")
+        let source = try String(contentsOf: page, encoding: .utf8)
+        #expect(source.contains("struct JournalPage"), "the walk really read the page")
+        #expect(!source.contains("journal.player.close"))
+        #expect(!source.contains("\"today's brief\""))
     }
 
     @Test("a call or the headphones out while it starts: the ring stops, and nothing resumes it but a tap")
@@ -716,7 +774,7 @@ struct JournalBriefPlayTests {
         #expect(model.playerShown == false)
     }
 
-    @Test("after sign-out the page keeps no player: the model holds it weakly, and the play falls back to the sheet")
+    @Test("after sign-out the page keeps no player: the model holds it weakly, and the play opens nothing")
     func noStalePlayer() async {
         let data = ScriptedJournalData(entries: [])
         data.brief = .loaded(.ready(Self.brief))
@@ -727,7 +785,8 @@ struct JournalBriefPlayTests {
         player = nil
         #expect(model.playback == nil)
         await model.play()
-        #expect(model.playerShown)
+        #expect(model.playerShown == false, "no player, no sheet")
+        #expect(model.briefSheet == nil)
     }
 }
 
@@ -792,8 +851,11 @@ final class ScriptedPlayback: Flows.Playback {
     }
 
     func seek(to seconds: Double) {
+        seeks.append(seconds)
         position = seconds
     }
+
+    @ObservationIgnored private(set) var seeks: [Double] = []
 
     func skip(by seconds: Double) {
         position += seconds
@@ -905,4 +967,138 @@ final class ScriptedJournalData: Flows.JournalData {
     func confirm(_: Journal.ClaimRef, mode _: Journal.CorrectionMode, note _: String?) async -> Journal.CorrectionOutcome {
         .notACorrection
     }
+}
+
+@MainActor
+struct JournalBriefShapeTests {
+    private func setup(_ store: ShapeEventStore? = ShapeEventStore()) -> (JournalViewModel, ScriptedPlayback, ScriptedJournalData) {
+        let data = ScriptedJournalData(entries: [])
+        data.brief = .loaded(.ready(JournalBriefPlayTests.brief))
+        let player = ScriptedPlayback()
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today, shapes: store)
+        model.playback = player
+        return (model, player, data)
+    }
+
+    @Test("three distinct activations compact; playing becomes mini and ended becomes played")
+    func lifecycle() async {
+        let store = ShapeEventStore()
+        let (model, player, _) = setup(store)
+        await model.readShapeRecord()
+        #expect(model.shape == .big)
+        await model.noteLook(token: 1)
+        await model.noteLook(token: 1)
+        await model.noteLook(token: 2)
+        await model.noteLook(token: 3)
+        #expect(model.record?.looks == 3)
+        #expect(model.shape == .compact)
+        #expect(model.briefCollapsed)
+        await model.play()
+        player.state = .playing
+        model.notePlayback()
+        #expect(model.shape == .mini)
+        player.state = .ended
+        model.notePlayback()
+        #expect(model.shape == .done)
+        #expect(model.briefCard?.state == .played)
+        #expect(model.briefCollapsed)
+        await model.flushShapeNotes()
+        #expect(await store.eventNames() == ["look", "look", "look", "started", "ended"])
+    }
+
+    @Test("a mini resumes once at the saved position; a done brief loads at zero")
+    func resume() async {
+        for done in [false, true] {
+            let store = ShapeEventStore(saved: .fresh(briefID: JournalBriefPlayTests.brief.id, at: Date())
+                .applying(.started, at: Date())
+                .applying(.progressed(seconds: 40, duration: 126), at: Date()))
+            if done {
+                await store.note(.ended, briefID: JournalBriefPlayTests.brief.id)
+            }
+            let (model, player, _) = setup(store)
+            await model.play()
+            #expect(player.loads.count == 1)
+            #expect(player.seeks == (done ? [] : [40]))
+            #expect(player.plays == 1)
+        }
+    }
+
+    @Test("progress writes only on a ten second step and on pause")
+    func progress() async {
+        let store = ShapeEventStore()
+        let (model, player, _) = setup(store)
+        await model.play()
+        player.state = .playing
+        model.notePlayback()
+        for seconds in [3.0, 7, 12] {
+            player.position = seconds
+            model.notePosition()
+        }
+        player.state = .paused
+        model.notePlayback()
+        await model.flushShapeNotes()
+        #expect(await store.eventNames() == ["started", "progressed", "progressed"])
+    }
+
+    @Test("without a store the sample always stays big")
+    func noStore() async {
+        let (model, player, _) = setup(nil)
+        for token in 0 ..< 5 {
+            await model.noteLook(token: token)
+        }
+        await model.play()
+        player.state = .playing
+        model.notePlayback()
+        #expect(model.shape == .big)
+        #expect(model.record == nil)
+    }
+
+    @Test("another ready id reads its own fresh record")
+    func anotherBrief() async {
+        let store = ShapeEventStore()
+        let (model, _, data) = setup(store)
+        for token in 0 ..< 3 {
+            await model.noteLook(token: token)
+        }
+        let base = JournalBriefPlayTests.brief
+        data.brief = .loaded(.ready(.init(
+            id: "another",
+            date: base.date,
+            kind: base.kind,
+            parts: base.parts,
+            audio: base.audio,
+            createdAt: base.createdAt
+        )))
+        #expect(model.shape == .big)
+        await model.readShapeRecord()
+        #expect(model.record == nil)
+        #expect(await store.readIDs() == [base.id, "another"])
+    }
+}
+
+private actor ShapeEventStore: Flows.BriefShapeStore {
+    private var saved: Flows.BriefShapeRecord?
+    private var events: [String] = []
+    private var reads: [String] = []
+
+    init(saved: Flows.BriefShapeRecord? = nil) { self.saved = saved }
+
+    func record(for briefID: String) -> Flows.BriefShapeRecord? {
+        reads.append(briefID)
+        return saved?.briefID == briefID ? saved : nil
+    }
+
+    func note(_ event: Flows.BriefShapeRecord.Event, briefID: String) {
+        saved = (saved?.briefID == briefID ? saved : nil) ?? .fresh(briefID: briefID, at: Date())
+        saved = saved?.applying(event, at: Date())
+        switch event {
+        case .look: events.append("look")
+        case .started: events.append("started")
+        case .progressed: events.append("progressed")
+        case .ended: events.append("ended")
+        }
+    }
+
+    func eventNames() -> [String] { events }
+    func readIDs() -> [String] { reads }
 }

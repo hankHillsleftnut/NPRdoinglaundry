@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import test, { before, after } from 'node:test';
+import type { Request, Response, Router } from 'express';
+import type { AppDeps } from '../src/app.js';
+import type { JWTVerifyGetKey, JWTPayload } from 'jose';
+import { readFileSync } from 'node:fs';
+import { createSessionRouter, AuthResponse, type SessionRouteDeps } from '../src/sessions/routes.js';
+import { freshDatabase, type PGlite } from './support/database.js';
+import { pgliteRpc } from './support/pglite-rpc.js';
+import { supabaseSessionStore } from '../src/sessions/store.js';
+import { hashNonce } from '../src/sessions/tokens.js';
+import { MemoryLimiter } from '../src/doors/limits.js';
+import { config } from '../src/utils/config.js';
+import type { UsersClient } from '../src/services/users.js';
+import { userLookupWith } from '../src/middleware/auth.js';
+import { pgliteQuery } from './support/pglite-query.js';
+
+let db: PGlite;
+let jose: typeof import('jose');
+let keys: JWTVerifyGetKey;
+type Key = Awaited<ReturnType<typeof import('jose')['generateKeyPair']>>['privateKey'];
+let privateKey: Key;
+let otherKey: Key;
+let originalIds: string[];
+let sequence = 0;
+const email = 'google-fixture@example.test';
+const nonce = () => `google-nonce-${String(++sequence).padStart(16, '0')}`;
+
+before(async () => {
+  jose = await import('jose');
+  const pair = await jose.generateKeyPair('RS256', { extractable: true });
+  privateKey = pair.privateKey;
+  keys = jose.createLocalJWKSet({ keys: [{ ...await jose.exportJWK(pair.publicKey), alg: 'RS256' }] });
+  otherKey = (await jose.generateKeyPair('RS256')).privateKey;
+  originalIds = [...config.google.signInClientIds];
+  config.google.signInClientIds.splice(0, Infinity, 'google-ios-test', 'google-web-test');
+  db = await freshDatabase();
+  // Prepared SQL only: migrations are a hard-limit directory for this bite.
+  await db.exec(readFileSync('../docs/team/contracts/google-identity-migration.sql', 'utf8'));
+});
+after(async () => {
+  config.google.signInClientIds.splice(0, Infinity, ...originalIds);
+  await db?.close();
+});
+
+function token(raw: string, claims: JWTPayload = {}, key = privateKey) {
+  return new jose.SignJWT({ sub: 'google-subject', iss: 'https://accounts.google.com', aud: 'google-ios-test',
+    exp: Math.floor(Date.now() / 1000) + 600, nonce: hashNonce(raw), email, email_verified: true, given_name: 'Sam', ...claims })
+    .setProtectedHeader({ alg: 'RS256' }).sign(key);
+}
+
+// Exercise the router with Request/Response doubles; no sockets or remote keys.
+function post(router: Router, path: string, body: unknown): Promise<{ status: number; body: any }> {
+  return new Promise((resolve, reject) => {
+    let status = 200;
+    const res = { status(n: number) { status = n; return this; }, setHeader() {}, json(answer: unknown) { resolve({ status, body: answer }); } } as unknown as Response;
+    router({ method: 'POST', url: path, body, ip: '127.0.0.1', headers: {} } as Request, res,
+      (err?: unknown) => err ? reject(err) : resolve({ status: 404, body: {} }));
+  });
+}
+
+// Real account code against Postgres, including unique violations during races.
+function accountsDb(): UsersClient {
+  const query = pgliteQuery(db);
+  return { from(table) {
+    return {
+      select: (columns: string) => query.from(table).select(columns),
+      insert(values: Record<string, unknown>) { return { select(columns: string) { return { async single() {
+        try {
+          const names = Object.keys(values);
+          const { rows } = await db.query(`INSERT INTO users (${names.join(',')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(',')}) RETURNING ${columns}`, Object.values(values));
+          return { data: rows[0], error: null };
+        } catch (err) { return { data: null, error: { code: (err as { code: string }).code, message: 'insert failed' } }; }
+      } }; } }; },
+      update() { throw new Error('sign-in must not update an existing profile'); },
+    };
+  } } as UsersClient;
+}
+
+async function harness(keySet: JWTVerifyGetKey = keys) {
+  const { verifyGoogleSignIn } = await import('../src/services/google-auth.js');
+  const { findOrCreateAppleAccount, findOrCreateGoogleAccount } = await import('../src/services/users.js');
+  const lines: unknown[] = [];
+  const store = supabaseSessionStore(pgliteRpc(db));
+  const users = userLookupWith(pgliteQuery(db));
+  const router = createSessionRouter({ store, users, now: Date.now, secret: config.jwt.secret,
+    limiter: new MemoryLimiter(), log: { door: (line) => lines.push(line) },
+    auth: (_req, _res, next) => next(), reportBug: () => undefined,
+    verifyApple: async () => { throw new Error('not Apple'); }, verifyGoogle: (value) => verifyGoogleSignIn(value, keySet),
+    accounts: { findOrCreateApple: (sub, profile) => findOrCreateAppleAccount(accountsDb(), 'users', sub, profile),
+      findOrCreateGoogle: (sub, profile) => findOrCreateGoogleAccount(accountsDb(), 'users', sub, profile) },
+  });
+  return { router, lines, users };
+}
+
+test('Google creates a Google-only row, replays fail, returning sign-ins reuse it, and refresh works', async () => {
+  const h = await harness();
+  const raw = nonce(), idToken = await token(raw);
+  const first = await post(h.router, '/google', { idToken, rawNonce: raw });
+  assert.equal(first.status, 200);
+  const data = AuthResponse.parse(first.body.data);
+  assert.equal(data.user.isNew, true);
+  assert.equal(data.user.firstName, 'Sam');
+  assert.equal(data.access.state, 'waitlisted');
+  const { rows } = await db.query('SELECT apple_user_id, google_user_id FROM users WHERE id = $1', [data.user.id]);
+  assert.deepEqual(rows, [{ apple_user_id: null, google_user_id: 'google-subject' }]);
+  const replay = await post(h.router, '/google', { idToken, rawNonce: raw });
+  assert.equal(replay.status, 401);
+  assert.equal(replay.body.error.code, 'invalid_credentials');
+  const nextRaw = nonce();
+  const again = await post(h.router, '/google', { idToken: await token(nextRaw), rawNonce: nextRaw });
+  assert.equal(again.body.data.user.id, data.user.id);
+  assert.equal(again.body.data.user.isNew, false);
+  const refresh = await post(h.router, '/refresh', { refreshToken: data.refreshToken });
+  assert.equal(refresh.status, 200);
+  AuthResponse.parse(refresh.body.data);
+  for (const value of [raw, hashNonce(raw), idToken, email, data.accessToken, data.refreshToken]) {
+    assert.equal(JSON.stringify(h.lines).includes(value), false, 'credentials must not reach logs');
+  }
+});
+
+test('bad claims, algorithms, signatures and nonces issue no sessions', async () => {
+  const h = await harness();
+  const raw = nonce();
+  const bad = await Promise.all([
+    token(raw, { aud: 'wrong' }), token(raw, { iss: 'wrong' }), token(raw, { exp: 1 }),
+    token(raw, { nonce: undefined }), token(raw, { nonce: 'wrong' }), token(raw, {}, otherKey),
+    token(raw, { sub: undefined }), token(raw, { exp: undefined }),
+    new jose.SignJWT({}).setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode('fixture-shared-key')),
+  ]);
+  bad.push(new jose.UnsecuredJWT({}).encode());
+  const before = await db.query('SELECT count(*) FROM refresh_tokens');
+  for (const idToken of bad) {
+    const answer = await post(h.router, '/google', { idToken, rawNonce: raw });
+    assert.equal(answer.status, 401);
+    assert.equal(answer.body.error.code, 'invalid_credentials');
+  }
+  assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before.rows);
+});
+
+test('empty audiences reject before fetching keys; unreachable keys remain a 5xx', async () => {
+  let fetches = 0;
+  const h = await harness(async () => { fetches++; throw new Error('fetch failed'); });
+  const raw = nonce(), idToken = await token(raw);
+  const ids = [...config.google.signInClientIds];
+  try {
+    config.google.signInClientIds.splice(0);
+    assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 401);
+    assert.equal(fetches, 0);
+  } finally { config.google.signInClientIds.splice(0, Infinity, ...ids); }
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 500);
+});
+
+test('concurrent first sign-ins create one account and never auto-link by email', async () => {
+  const { findOrCreateAppleAccount } = await import('../src/services/users.js');
+  const apple = await findOrCreateAppleAccount(accountsDb(), 'users', 'apple-same-email', { email });
+  const h = await harness();
+  const a = nonce(), b = nonce();
+  const answers = await Promise.all([a, b].map(async (raw) => post(h.router, '/google', {
+    idToken: await token(raw, { sub: 'google-race' }), rawNonce: raw,
+  })));
+  for (const answer of answers) assert.equal(answer.status, 200);
+  assert.equal(answers[0]!.body.data.user.id, answers[1]!.body.data.user.id);
+  assert.notEqual(answers[0]!.body.data.user.id, apple.userId);
+  assert.deepEqual(answers.map((a) => a.body.data.user.isNew).sort(), [false, true]);
+});
+
+test('Google-only deletion completes with Apple revocation enabled and never calls Apple', async () => {
+  const { createAccountDeletion } = await import('../src/account/deletion.js');
+  const { supabaseDeletionStore } = await import('../src/account/store.js');
+  const { supabaseAccountSummary } = await import('../src/account/summary.js');
+  const h = await harness();
+  const raw = nonce();
+  const signedIn = await post(h.router, '/google', { idToken: await token(raw, { sub: 'google-delete' }), rawNonce: raw });
+  const userId = signedIn.body.data.user.id as string;
+  const summary = await supabaseAccountSummary(pgliteRpc(db), { appleRevokeEnabled: true }).read(userId);
+  assert.equal(summary.signedInWith, 'google');
+  assert.equal(summary.deletion.needsAppleConfirmation, false);
+  const unexpected = () => { throw new Error('Google-only deletion must not call Apple'); };
+  const deletion = createAccountDeletion({
+    store: supabaseDeletionStore(pgliteRpc(db)),
+    apple: { exchange: unexpected, seal: unexpected, open: unexpected, revoke: unexpected },
+    brain: { sweep: async () => ({ kind: 'ok', grantsFailed: 0, objectsSkipped: 0 }) },
+    diagnostics: { deleteFor: async () => 0 }, now: Date.now, report: unexpected,
+    schedule: () => undefined, log: () => undefined,
+  });
+  const requested = await deletion.request({ userId });
+  assert.equal(await deletion.runNow(requested.id), 'finished');
+  assert.equal(await h.users(userId), null);
+  const result = await db.query('SELECT state, apple FROM account_deletions WHERE id = $1', [requested.id]);
+  assert.deepEqual(result.rows, [{ state: 'deleted', apple: 'skipped' }]);
+});
+
+test('both Google issuers and configured audiences work; only boolean-verified emails are used', async () => {
+  const { verifyGoogleSignIn } = await import('../src/services/google-auth.js');
+  for (const iss of ['accounts.google.com', 'https://accounts.google.com']) {
+    for (const aud of config.google.signInClientIds) {
+      const verified = await verifyGoogleSignIn(await token(nonce(), { iss, aud }), keys);
+      assert.equal(verified.email, email);
+      assert.equal(verified.firstName, 'Sam');
+    }
+  }
+  for (const email_verified of [false, 'true', undefined]) {
+    assert.equal((await verifyGoogleSignIn(await token(nonce(), { email_verified }), keys)).email, undefined);
+  }
+});
+
+test('Google body is strict, nonce is bounded, and rate limits match Apple', async () => {
+  const { router } = await harness();
+  const raw = nonce(), idToken = await token(raw);
+  for (const body of [{ idToken, rawNonce: 'short' }, { idToken, rawNonce: 'x'.repeat(129) },
+    { idToken: '', rawNonce: raw }, { idToken, rawNonce: raw, email }, { rawNonce: raw }]) {
+    assert.equal((await post(router, '/google', body)).status, 400);
+  }
+  for (let i = 5; i < 30; i++) await post(router, '/google', {});
+  assert.equal((await post(router, '/google', {})).status, 429);
+});
+
+test('prepared schema is idempotent and enforces at least one unique provider identity', async () => {
+  await db.exec(readFileSync('../docs/team/contracts/google-identity-migration.sql', 'utf8'));
+  await assert.rejects(db.query('INSERT INTO users (email) VALUES ($1)', [email]), (err: unknown) => (err as { code: string }).code === '23514');
+  await assert.rejects(db.query("INSERT INTO users (google_user_id) VALUES ('google-subject')"), (err: unknown) => (err as { code: string }).code === '23505');
+});
+
+test('over HTTP Google uses the existing invite gate, access tokens and refresh flow', async () => {
+  const { startHarness } = await import('./support/harness.js');
+  const { verifyGoogleSignIn } = await import('../src/services/google-auth.js');
+  const { findOrCreateAppleAccount, findOrCreateGoogleAccount } = await import('../src/services/users.js');
+  const h = await startHarness({
+    now: Date.now(), sessions: supabaseSessionStore(pgliteRpc(db)), userLookup: userLookupWith(pgliteQuery(db)),
+    verifyGoogle: (value) => verifyGoogleSignIn(value, keys),
+    accounts: {
+      findOrCreateApple: (sub, profile) => findOrCreateAppleAccount(accountsDb(), 'users', sub, profile),
+      findOrCreateGoogle: (sub, profile) => findOrCreateGoogleAccount(accountsDb(), 'users', sub, profile),
+    },
+  });
+  try {
+    const raw = nonce(), idToken = await token(raw, { sub: 'google-http' });
+    const signedIn = await h.request('POST', '/v2/auth/google', { idToken, rawNonce: raw });
+    assert.equal(signedIn.status, 200);
+    const data = AuthResponse.parse((signedIn.body as { data: unknown }).data);
+    assert.equal(data.access.state, 'waitlisted');
+    const headers = { Authorization: `Bearer ${data.accessToken}` };
+    const gated = await h.request('GET', '/v2/ping', undefined, headers);
+    assert.equal(gated.status, 403);
+    assert.equal((gated.body as { error: { code: string } }).error.code, 'invite_required');
+    await db.query("UPDATE users SET access = 'member' WHERE id = $1", [data.user.id]);
+    assert.equal((await h.request('GET', '/v2/ping', undefined, headers)).status, 200);
+    const refreshed = await h.request('POST', '/v2/auth/refresh', { refreshToken: data.refreshToken });
+    assert.equal(refreshed.status, 200);
+    const next = AuthResponse.parse((refreshed.body as { data: unknown }).data);
+    assert.equal((await h.request('GET', '/v2/ping', undefined, { Authorization: `Bearer ${next.accessToken}` })).status, 200);
+    for (const value of [idToken, raw, hashNonce(raw), email, data.accessToken, data.refreshToken]) {
+      assert.equal(h.logLines.join('\n').includes(value), false, 'credentials must not reach logs');
+    }
+  } finally { await h.close(); }
+});
+
+// Runs without a socket, including in the builder sandbox.
+test('POST /v2/auth/google is mounted alongside Apple and the pinned door list matches', async () => {
+  const router = createSessionRouter({ auth: (_req, _res, next) => next() } as SessionRouteDeps);
+  assert.ok(router.stack.some((layer) => layer.route?.path === '/google'));
+  const fixture = JSON.parse(readFileSync('../docs/team/contracts/fixtures/00/doors.json', 'utf8')) as { doors: { method: string; path: string }[] };
+  assert.ok(fixture.doors.some((door) => door.method === 'POST' && door.path === '/v2/auth/google'));
+  const { createApp } = await import('../src/app.js');
+  const { listV2Doors } = await import('../src/doors/doorlist.js');
+  const app = createApp({
+    agent: {} as AppDeps['agent'], diagnostics: {} as AppDeps['diagnostics'],
+    access: {} as AppDeps['access'], invites: {} as AppDeps['invites'],
+    entries: {} as AppDeps['entries'],
+    now: Date.now, users: async () => null,
+  });
+  assert.deepEqual(listV2Doors(app), fixture.doors);
+});

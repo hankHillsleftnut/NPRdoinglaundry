@@ -33,6 +33,7 @@ const responses: Record<string, z.ZodTypeAny> = {
   'search.found.json': SearchResponse,
   'search.found.certain-only.json': SearchResponse,
   'search.abstained.nothing.json': SearchResponse,
+  'search.abstained.not-answered.json': SearchResponse,
   'search.abstained.closest.json': SearchResponse,
   'understanding.json': UnderstandingResponse,
   'understanding.dayone.json': UnderstandingResponse,
