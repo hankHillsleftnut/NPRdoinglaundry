@@ -46,7 +46,12 @@ extension Backend {
         case youClaimVerdict = "/v2/you/claims/:kind/:id/verdict"
         case youSearch = "/v2/you/search"
         case youSourceByKindByID = "/v2/you/sources/:kind/:id"
+        /// Contract 06 §4: the places Retro can learn from, and their state (CN.google).
         case sources = "/v2/sources"
+        /// Contract 06 §4: start connecting an account source (the browser sign-in).
+        case sourceConnect = "/v2/sources/:id/connect"
+        /// Contract 01 §5: how well Retro knows the person.
+        case knowsYou = "/v2/knows-you"
         case goalsRead = "/v2/goals/read"
     }
 
