@@ -63,11 +63,13 @@ struct LaunchArgumentsTests {
         #expect(LaunchArguments.parse(["app", "-DesignLab"]).screen == nil)
     }
 
-    @Test("the journal is registered with every scenario")
+    @Test("both journal aliases register every scenario and the brief mini preview")
     func journalRegistered() {
-        let screen = ScreenRegistry.screen("journal")
-        #expect(screen != nil)
-        #expect(screen?.states.contains("error.network") == true)
-        #expect(screen?.states.count == JournalScenario.allCases.count)
+        let expected = JournalScenario.allCases.map(\.rawValue) + ["briefMini"]
+        for id in ["journal", "JR-1"] {
+            let screen = ScreenRegistry.screen(id)
+            #expect(screen != nil)
+            #expect(screen?.states == expected)
+        }
     }
 }

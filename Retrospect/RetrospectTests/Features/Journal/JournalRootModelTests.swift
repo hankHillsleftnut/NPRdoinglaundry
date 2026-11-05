@@ -57,6 +57,25 @@ struct JournalRootModelTests {
 
     private let now = Date(timeIntervalSince1970: 1_792_591_200)
 
+    @Test("reopening the mounted drawer reloads notes saved since its initial load")
+    func reopeningReloads() async throws {
+        let person = try Person(now: now)
+        defer { StubProtocol.clear(person.session) }
+        person.serve(["/v2/entries": (200, "02", "entries.search.empty")])
+        let model = JournalRootModel(journal: person.data)
+        await model.drawer.load()
+        #expect(model.drawer.state == .empty)
+        let id = "00000000-0000-4000-8000-0000000000a3"
+        try person.unsentRow(id, text: "new note", now: now)
+        model.openDrawer()
+        await model.reloadDrawer()
+        guard case let .list(sections) = model.drawer.state else {
+            Issue.record("expected the new note")
+            return
+        }
+        #expect(sections.flatMap(\.rows).contains { $0.id == id })
+    }
+
     @Test("the drawer button opens the drawer")
     func opensDrawer() throws {
         let person = try Person(now: now)
@@ -170,11 +189,17 @@ struct JournalRootModelTests {
 
         #expect(model.path == [rowID])
         #expect(model.drawer.hereID == rowID)
+        if case let .list(updated) = model.drawer.state {
+            #expect(updated.flatMap(\.rows).filter(\.here).map(\.id) == [rowID])
+        }
 
         model.back()
 
         #expect(model.path.isEmpty)
         #expect(model.drawer.hereID == nil)
+        if case let .list(updated) = model.drawer.state {
+            #expect(updated.flatMap(\.rows).allSatisfy { !$0.here })
+        }
     }
 
     @Test("back with another entry still under it keeps the mark on the one that is showing")
