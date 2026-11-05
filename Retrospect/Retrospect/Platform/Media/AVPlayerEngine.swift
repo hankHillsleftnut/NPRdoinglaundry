@@ -15,9 +15,9 @@ extension Platform.Media {
         private var itemObservations: [NSKeyValueObservation] = []
         private var endObserver: NSObjectProtocol?
 
-        init(player: AVPlayer = AVPlayer()) {
+        init() {
             (events, continuation) = AsyncStream.makeStream(of: EngineEvent.self, bufferingPolicy: .unbounded)
-            self.player = player
+            player = AVPlayer()
             observePlayer()
         }
 

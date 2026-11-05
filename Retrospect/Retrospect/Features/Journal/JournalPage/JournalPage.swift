@@ -240,14 +240,21 @@ struct JournalPage: View {
 
     // MARK: - The thread
 
+    /// Clip at the header and tabs, keeping the whole composer inset inside the viewport.
+    static func threadViewport(@ViewBuilder content: () -> some View) -> some View {
+        content().clipped()
+    }
+
     private var thread: some View {
-        VStack(spacing: RDimension.space0) {
-            threadScroll
-            Color.clear.frame(height: composerHeight)
-        }
-        .overlay(alignment: .bottom) {
-            composer
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        Self.threadViewport {
+            VStack(spacing: RDimension.space0) {
+                threadScroll
+                Color.clear.frame(height: composerHeight)
+            }
+            .overlay(alignment: .bottom) {
+                composer
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+            }
         }
     }
 

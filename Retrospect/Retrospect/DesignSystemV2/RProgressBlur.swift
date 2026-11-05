@@ -218,8 +218,8 @@ struct RBottomBlurLayout {
 
 extension View {
     /// A progressive blur at one edge of this view, usually a scroll view's container.
-    /// `active: false` takes the blur away (both paths) when nothing is under the band; drive it
-    /// from `onScrollGeometryChange`, so the edge costs nothing at rest.
+    /// `active: false` disables the material blur and system soft edge. The tint and content
+    /// margins remain in place; scroll geometry can drive blur activity without changing layout.
     /// `bottomInset` reserves measured floating chrome: the fade ends above it and covers down to the tabs.
     func rProgressiveBlur(_ style: RProgressiveBlurStyle, active: Bool = true, bottomInset: CGFloat? = nil) -> some View {
         modifier(RProgressiveBlurModifier(style: style, active: active, bottomInset: bottomInset))
