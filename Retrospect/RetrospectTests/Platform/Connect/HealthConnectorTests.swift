@@ -184,7 +184,7 @@ struct HealthConnectorTests {
         let other = HealthConnector(source: health, outbox: outbox, calendar: buddhist, now: { now.value })
         #expect(await other.connect() == .connected)
         #expect(try await outbox.sourceCursor("healthkit")?.lastDay == "2026-11-02")
-        let connected = try database.writer.read { try Store.OutboxRow.fetchOne($0, key: Store.Outbox.connectedID("healthkit")) }
+        let connected = try await database.writer.read { try Store.OutboxRow.fetchOne($0, key: Store.Outbox.connectedID("healthkit")) }
         #expect(connected != nil)
         now.advance(seconds: 86400)
         #expect(await other.syncIfDue() == 1)
@@ -276,7 +276,7 @@ struct HealthConnectorTests {
         backend.script(Backend.Endpoints.GetSources.self, [.failure(Backend.Failure(.offline))])
         await outbox.drain(reason: .manual)
         #expect(backend.sent(Backend.Endpoints.SendSourceBatch.self).isEmpty)
-        let batch = try database.writer.read {
+        let batch = try await database.writer.read {
             try Store.OutboxRow.filter(Column("operation") == "source.batch").fetchOne($0)
         }
         #expect(batch?.status == .pending)
@@ -292,7 +292,7 @@ struct HealthConnectorTests {
             cursorBefore: "2026-11-02", cursorAfter: "2026-11-03"
         ))
         await outbox.drain(reason: .manual)
-        let failed = try database.writer.read { try Store.OutboxRow.fetchOne($0, key: key.uuidString.lowercased()) }
+        let failed = try await database.writer.read { try Store.OutboxRow.fetchOne($0, key: key.uuidString.lowercased()) }
         #expect(failed?.status == .dead && failed?.lastErrorCode == Backend.Failure.Kind.invalidRequest.storedCode.rawValue)
         #expect(backend.sent(Backend.Endpoints.SendSourceBatch.self).count == 2)
         let item = ScriptedHealth.item("2026-11-02")
@@ -333,7 +333,7 @@ struct SystemHealthSourceTests {
         let connector = HealthConnector(source: source, outbox: outbox)
         #expect(await connector.connect() == .denied)
         #expect(try await outbox.sourceCursor("healthkit") == nil)
-        #expect(try database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0)
+        #expect(try await database.writer.read { try Store.OutboxRow.fetchCount($0) } == 0)
     }
 
     @Test("unavailable metrics cannot masquerade as readable Health data")
