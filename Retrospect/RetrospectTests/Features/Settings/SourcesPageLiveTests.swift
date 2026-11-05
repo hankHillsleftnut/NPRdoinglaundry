@@ -8,6 +8,7 @@ struct SourcesPageLiveTests {
     final class Data: Flows.SourcesData {
         var sources = SampleSettings.paperSources
         var capabilities = Flows.SourcesCapabilities(canSync: false, canDisconnect: false, canDeleteData: false)
+        var lastFailure: Flows.ConnectFailure?
         func refresh() async {}
         func connect(_ id: String) async {}
         func sync(_ id: String) async {}
@@ -56,5 +57,39 @@ struct SourcesPageLiveTests {
         let sourcesOnly = SettingsDestinations.Context(sources: live, open: { _ in }, back: {})
         #expect(SettingsDestinations.view(for: .sources, in: sourcesOnly) != nil)
         #expect(SettingsDestinations.view(for: .dailyBrief, in: sourcesOnly) == nil)
+    }
+
+    @Test func expiredRowsOfferReconnectEvenWithoutADetailPage() throws {
+        let data = Data()
+        let expired = try #require(data.sources.first { $0.status == .needsYou })
+        #expect(SourcesPage.showsReconnect(expired))
+        #expect(SourcePage(data: data, id: expired.id, back: {}).showsReconnect)
+        var unsupported = expired
+        unsupported.canConnect = false
+        #expect(!SourcesPage.showsReconnect(unsupported))
+        data.sources = [unsupported]
+        #expect(!SourcePage(data: data, id: expired.id, back: {}).showsReconnect)
+    }
+
+    @Test func failuresReachBothPagesAndTheSampleStaysQuiet() {
+        let data = Data()
+        let list = SourcesPage(data: data, open: { _ in }, back: {})
+        let detail = SourcePage(data: data, id: "calendar", back: {})
+        data.lastFailure = .offline
+        #expect(list.notice == "you're offline. try again when you're back online.")
+        #expect(detail.notice == list.notice)
+        data.lastFailure = .couldNotConnect
+        #expect(list.notice == "couldn't connect. try again.")
+        #expect(detail.notice == list.notice)
+        #expect(SampleSettings().notice == nil)
+    }
+
+    @Test func hubRowsNameTheirRoutesIncludingTheBrief() {
+        #expect(SettingsHubV0Page.row(for: .dailyBrief)?.title == "daily brief")
+        #expect(SettingsHubV0Page.row(for: .dailyBrief)?.symbol == "sun.horizon")
+        #expect(SettingsHubV0Page.row(for: .dailyBrief)?.identifier == "settings.row.dailyBrief")
+        #expect(SettingsHubV0Page.row(for: .sources)?.title == "sources")
+        #expect(SettingsHubV0Page.row(for: .account)?.identifier == "settings.row.account")
+        #expect(SettingsHubV0Page.row(for: .source("calendar")) == nil)
     }
 }

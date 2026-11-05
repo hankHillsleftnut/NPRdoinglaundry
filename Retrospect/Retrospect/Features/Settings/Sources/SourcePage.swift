@@ -37,6 +37,14 @@ struct SourcePage: View {
         hasConnectedSource && data.capabilities.canSync
     }
 
+    var notice: String? {
+        data.notice
+    }
+
+    var showsReconnect: Bool {
+        data.source(id).map(SourcesPage.showsReconnect) ?? false
+    }
+
     var showsDisconnect: Bool {
         hasConnectedSource && data.capabilities.canDisconnect
     }
@@ -54,10 +62,17 @@ struct SourcePage: View {
         let source = data.source(id)
         SettingsPageFrame(title: source?.name ?? "", groupSpacing: RDimension.space6, back: back) {
             if let source, source.status == .notConnected {
-                RSourceRowConnectPill(source: source.name) { Task { await data.connect(id) } }
+                if source.canConnect {
+                    RSourceRowConnectPill(source: source.name) { Task { await data.connect(id) } }
+                }
             } else if let source {
                 about("reads", source.reads)
                 about("helps me see", source.helpsMeSee)
+                if showsReconnect {
+                    RSourceRowConnectPill(source: source.name) { Task { await data.connect(id) } }
+                        .padding(.horizontal, RDimension.spaceScreenMargin)
+                        .accessibilityIdentifier("source.reconnect.\(id)")
+                }
                 if showsSync {
                     SettingsActionRow(
                         title: source.lastRead ?? "",
@@ -74,6 +89,7 @@ struct SourcePage: View {
                         .accessibilityIdentifier("source.lastRead.\(id)")
                 }
             }
+            SourcesNotice(words: notice)
         } danger: {
             if let source, showsDisconnect || showsDeleteData {
                 VStack(spacing: RDimension.space0) {

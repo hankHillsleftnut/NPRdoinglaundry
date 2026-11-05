@@ -7,6 +7,12 @@ import Observation
 final class LiveSourcesData: Flows.SourcesData {
     private(set) var sources: [Flows.Settings.Source] = []
     private(set) var lastFailure: Flows.ConnectFailure?
+    private var readFailed = false
+    @ObservationIgnored private var failureFromRead = false
+    var notice: String? {
+        lastFailure?.sourceNotice ?? (readFailed ? "can't reach retro right now. try again." : nil)
+    }
+
     let capabilities = Flows.SourcesCapabilities(canSync: false, canDisconnect: false, canDeleteData: false)
 
     @ObservationIgnored private let client: any Backend.Sending
@@ -33,14 +39,34 @@ final class LiveSourcesData: Flows.SourcesData {
         guard !stopped else { return }
         generation += 1
         let mine = generation
-        guard await reachability.isOnline, !stopped, mine == generation,
-              let list = try? await client.send(Backend.Endpoints.GetSources()),
-              !stopped, mine == generation else { return }
-        sources = Self.map(list.sources, now: now(), calendar: calendar)
+        let online = await reachability.isOnline
+        guard !stopped, mine == generation else { return }
+        guard online else {
+            lastFailure = .offline
+            failureFromRead = true
+            return
+        }
+        do {
+            let list = try await client.send(Backend.Endpoints.GetSources())
+            guard !stopped, mine == generation else { return }
+            readFailed = false
+            if failureFromRead {
+                lastFailure = nil
+                failureFromRead = false
+            }
+            sources = map(list.sources, now: now(), calendar: calendar)
+        } catch {
+            guard !stopped, mine == generation else { return }
+            readFailed = true
+            if (error as? Backend.Failure)?.kind == .offline {
+                lastFailure = .offline
+                failureFromRead = true
+            }
+        }
     }
 
     func connect(_ id: String) async {
-        guard !stopped else { return }
+        guard !stopped, source(id)?.canConnect == true else { return }
         if let existing = running[id] {
             await existing.value
             return
@@ -54,6 +80,7 @@ final class LiveSourcesData: Flows.SourcesData {
     }
 
     private func attempt(_ id: String) async {
+        failureFromRead = false
         guard await reachability.isOnline else {
             if !stopped {
                 lastFailure = .offline
@@ -62,11 +89,15 @@ final class LiveSourcesData: Flows.SourcesData {
         }
         guard !stopped else { return }
         lastFailure = nil
-        // Settings can be the first connect surface opened for this person.
-        if connectData.sources.isEmpty {
+        // Settings can open first, or its list can be newer than onboarding's.
+        if !connectData.sources.contains(where: { $0.id == id }) {
             await connectData.refresh()
         }
         guard !stopped else { return }
+        guard connectData.sources.contains(where: { $0.id == id }) else {
+            lastFailure = .couldNotConnect
+            return
+        }
         _ = await connectData.connect(id)
         guard !stopped else { return }
         lastFailure = connectData.lastFailure
@@ -82,20 +113,25 @@ final class LiveSourcesData: Flows.SourcesData {
         generation += 1
         sources = []
         lastFailure = nil
+        readFailed = false
+        failureFromRead = false
         for task in running.values {
             task.cancel()
         }
         running = [:]
     }
 
-    private static func map(_ listed: [Backend.Sources.Source], now: Date, calendar: Calendar) -> [Flows.Settings.Source] {
+    private func map(_ listed: [Backend.Sources.Source], now: Date, calendar: Calendar) -> [Flows.Settings.Source] {
         listed.compactMap { source in
+            let canConnect = connectData.canConnect(source)
             let status: Flows.Settings.SourceStatus
             switch source.status {
             case .connected: status = .connected
             case .syncing: status = .syncing
             case .needsYou: status = .needsYou
-            case .notConnected: status = .notConnected
+            case .notConnected:
+                guard canConnect else { return nil }
+                status = .notConnected
             case .comingSoon, .unknown: return nil
             }
             return Flows.Settings.Source(
@@ -103,7 +139,7 @@ final class LiveSourcesData: Flows.SourcesData {
                 purpose: status == .needsYou ? source.problem ?? source.purpose : source.purpose,
                 symbol: LiveConnectData.symbol(for: source.id), status: status,
                 reads: source.reads, helpsMeSee: source.helpsMeSee,
-                lastRead: LastRead.words(from: source.lastReadAt, now: now, calendar: calendar)
+                lastRead: LastRead.words(from: source.lastReadAt, now: now, calendar: calendar), canConnect: canConnect
             )
         }
     }

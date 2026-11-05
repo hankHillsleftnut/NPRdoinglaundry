@@ -99,6 +99,11 @@ final class LiveConnectData: Flows.Connect {
 
     // MARK: Connecting
 
+    /// Uses the same door and connector rules as the shared list, even before that list has loaded.
+    func canConnect(_ source: Backend.Sources.Source) -> Bool {
+        !stopped && !Self.map([source], connectors: Set(connectors.keys)).isEmpty
+    }
+
     func connect(_ id: Flows.ConnectSource.ID) async -> Flows.ConnectOutcome {
         guard !stopped else { return .notConnected }
         if let existing = running[id] {

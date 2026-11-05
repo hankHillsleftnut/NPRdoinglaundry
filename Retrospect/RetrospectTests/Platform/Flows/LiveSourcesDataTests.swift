@@ -15,8 +15,8 @@ struct LiveSourcesDataTests {
         try JSONDecoder.contract.decode(Backend.Envelope<Listed>.self, from: Fixtures.data("06", name)).data
     }
 
-    private func make() -> (LiveSourcesData, LiveConnectData) {
-        let connect = LiveConnectData(client: backend, signIn: signIn, reachability: network)
+    private func make(_ connectors: [any OnDeviceConnector] = []) -> (LiveSourcesData, LiveConnectData) {
+        let connect = LiveConnectData(client: backend, signIn: signIn, reachability: network, deviceConnectors: connectors)
         return (LiveSourcesData(client: backend, connect: connect, reachability: network, now: { now }), connect)
     }
 
@@ -27,7 +27,7 @@ struct LiveSourcesDataTests {
         backend.script(Backend.Endpoints.GetSources.self, [.success(list)])
         let (data, _) = make()
         await data.refresh()
-        let visible = list.sources.filter { $0.status != .comingSoon && $0.status != .unknown }
+        let visible = list.sources.filter { ["google_calendar", "healthkit", "youtube", "google_docs"].contains($0.id) }
         #expect(data.sources.map(\.id) == visible.map(\.id))
         #expect(data.sources.first { $0.status == .needsYou }?.purpose == "stopped reading on monday")
         #expect(data.source("google_calendar")?.status == .connected)
@@ -53,6 +53,98 @@ struct LiveSourcesDataTests {
         await data.refresh()
         await data.connect("google_calendar")
         #expect(backend.sent.isEmpty)
+    }
+
+    private struct Phone: OnDeviceConnector {
+        let sourceID = "healthkit"
+        func connect() async -> OnDeviceResult { .denied }
+    }
+
+    @Test func onlySupportedDisconnectedRowsOfferConnect() async {
+        let list = Listed(sources: [
+            .init(id: "chatgpt", name: "chatgpt", place: .file, status: .notConnected),
+            .init(id: "healthkit", name: "health", place: .onPhone, status: .notConnected),
+            .init(id: "google_calendar", name: "calendar", place: .account, status: .notConnected),
+            .init(id: "spotify", name: "spotify", place: .account, status: .notConnected),
+            .init(id: "saved_file", name: "file", place: .file, status: .connected),
+            .init(id: "expired_file", name: "file", place: .file, status: .needsYou),
+        ])
+        let (withoutHealth, _) = make()
+        backend.script(Backend.Endpoints.GetSources.self, [.success(list)])
+        await withoutHealth.refresh()
+        #expect(withoutHealth.sources.map(\.id) == ["google_calendar", "saved_file", "expired_file"])
+        #expect(withoutHealth.source("expired_file")?.canConnect == false)
+        await withoutHealth.connect("chatgpt")
+        await withoutHealth.connect("healthkit")
+        #expect(backend.sent.count == 1)
+        let (withHealth, _) = make([Phone()])
+        backend.script(Backend.Endpoints.GetSources.self, [.success(list)])
+        await withHealth.refresh()
+        #expect(withHealth.sources.map(\.id) == ["healthkit", "google_calendar", "saved_file", "expired_file"])
+        #expect(withHealth.source("healthkit")?.canConnect == true)
+    }
+
+    @Test func missingIDInANonemptySharedListReloadsBeforeConnecting() async {
+        let (data, connect) = make()
+        let calendar = Backend.Sources.Source(id: "google_calendar", name: "calendar", place: .account, status: .connected)
+        let docs = Backend.Sources.Source(id: "google_docs", name: "docs", place: .account, status: .notConnected)
+        backend.script(Backend.Endpoints.GetSources.self, [.success(Listed(sources: [calendar]))])
+        await connect.refresh()
+        let list = Listed(sources: [calendar, docs])
+        backend.script(Backend.Endpoints.GetSources.self, [.success(list), .success(list), .success(list)])
+        await data.refresh()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.failure(Backend.Failure(.upstreamUnavailable))])
+        await data.connect("google_docs")
+        #expect(backend.sent(Backend.Endpoints.ConnectSourceStart.self).map(\.id) == ["google_docs"])
+        let seam: any Flows.SourcesData = data
+        #expect(seam.lastFailure == .couldNotConnect)
+        #expect(seam.notice == "couldn't connect. try again.")
+    }
+
+    @Test func expiredGoogleGrantReconnectsThroughTheSharedDoor() async {
+        let (data, _) = make()
+        let list = Listed(sources: [.init(
+            id: "youtube", name: "youtube", place: .account, status: .needsYou, sharedGrant: "google"
+        )])
+        backend.script(Backend.Endpoints.GetSources.self, [.success(list), .success(list), .success(list)])
+        await data.refresh()
+        #expect(data.source("youtube")?.canConnect == true)
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.failure(Backend.Failure(.upstreamUnavailable))])
+        await data.connect("youtube")
+        #expect(backend.sent(Backend.Endpoints.ConnectSourceStart.self).map(\.id) == ["google_calendar"])
+        #expect(data.notice == "couldn't connect. try again.")
+    }
+
+    @Test func emptyFailedReadsAndOfflineAreVisibleThroughTheNarrowSeam() async {
+        let (data, _) = make()
+        let seam: any Flows.SourcesData = data
+        backend.script(Backend.Endpoints.GetSources.self, [.failure(Backend.Failure(.upstreamUnavailable))])
+        await data.refresh()
+        #expect(seam.notice == "can't reach retro right now. try again.")
+        backend.script(Backend.Endpoints.GetSources.self, [.success(Listed(sources: []))])
+        await data.refresh()
+        #expect(seam.notice == nil)
+        network.set(online: false)
+        await data.refresh()
+        #expect(seam.lastFailure == .offline)
+        #expect(seam.notice == "you're offline. try again when you're back online.")
+        network.set(online: true)
+        backend.script(Backend.Endpoints.GetSources.self, [.success(Listed(sources: []))])
+        await data.refresh()
+        #expect(seam.notice == nil)
+        data.stop()
+        #expect(seam.notice == nil)
+    }
+
+    @Test func offlineConnectFailureSurvivesTheFollowingSuccessfulRead() async {
+        let (data, _) = make()
+        let list = Listed(sources: [.init(id: "google_calendar", name: "calendar", place: .account, status: .notConnected)])
+        backend.script(Backend.Endpoints.GetSources.self, [.success(list), .success(list), .success(list)])
+        await data.refresh()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.failure(Backend.Failure(.offline))])
+        await data.connect("google_calendar")
+        #expect(data.lastFailure == .offline)
+        #expect(data.notice == "you're offline. try again when you're back online.")
     }
 
     @Test func offlineKeepsListAndDoesNotConnect() async throws {

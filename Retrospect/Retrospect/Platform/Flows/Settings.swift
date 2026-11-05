@@ -74,6 +74,8 @@ extension Flows {
             var helpsMeSee: String?
             /// "last read 2 min ago".
             var lastRead: String?
+            /// Whether this device has a connect door for this source.
+            var canConnect = true
 
             /// Whether this source has its own page (ST-4): one is drawn for it, and it is connected
             /// (a disconnected source only offers "connect").
@@ -93,6 +95,8 @@ extension Flows {
     protocol SourcesData: AnyObject, Observable {
         var sources: [Settings.Source] { get }
         var capabilities: SourcesCapabilities { get }
+        var lastFailure: ConnectFailure? { get }
+        var notice: String? { get }
         func refresh() async
         func connect(_ id: Settings.Source.ID) async
         func sync(_ id: Settings.Source.ID) async
@@ -128,7 +132,24 @@ extension Flows.SettingsData {
 }
 
 extension Flows.SourcesData {
+    var lastFailure: Flows.ConnectFailure? {
+        nil
+    }
+
+    var notice: String? {
+        lastFailure?.sourceNotice
+    }
+
     func source(_ id: Flows.Settings.Source.ID) -> Flows.Settings.Source? {
         sources.first { $0.id == id }
+    }
+}
+
+extension Flows.ConnectFailure {
+    var sourceNotice: String {
+        switch self {
+        case .offline: "you're offline. try again when you're back online."
+        case .couldNotConnect: "couldn't connect. try again."
+        }
     }
 }
