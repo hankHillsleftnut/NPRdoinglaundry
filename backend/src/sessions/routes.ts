@@ -6,6 +6,7 @@ import type { Limiter } from '../doors/limits.js';
 import type { DoorLogLine } from '../utils/log.js';
 import type { AppleSignIn } from '../services/apple-auth.js';
 import type { GoogleSignIn } from '../services/google-auth.js';
+import { GOOGLE_SIGN_IN_MAX_DURATION_MS } from '../services/google-auth.js';
 import { isRejectedAppleToken } from '../services/apple-errors.js';
 import type { KeepAppleToken } from '../services/apple-tokens.js';
 import { startSession, type SessionStore } from './store.js';
@@ -196,7 +197,10 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
         throw err;
       }
       if (!verified.nonce || verified.nonce !== hashNonce(body.rawNonce)) throw new DoorError('invalid_credentials');
-      if (!(await deps.store.useNonce(verified.nonce, new Date(started).toISOString()))) throw new DoorError('invalid_credentials');
+      // A slow key fetch or nonce RPC must not outlive the verifier's replay margin.
+      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
+      const nonceUsed = await deps.store.useNonce(verified.nonce, new Date(started).toISOString());
+      if (!nonceUsed || deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
       // Identity is the Google subject only; matching emails never link accounts.
       const account = await deps.accounts.findOrCreateGoogle(verified.googleUserId, {
         ...(verified.email ? { email: verified.email } : {}),

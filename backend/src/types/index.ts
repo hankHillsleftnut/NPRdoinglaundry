@@ -497,7 +497,6 @@ export interface PodcastSegment {
 export interface AuthUser {
   id: string;
   appleUserId?: string;
-  googleUserId?: string;
   email?: string;
   /** users.token_version (migration 005); a new access token must carry it. */
   tokenVersion?: number;
