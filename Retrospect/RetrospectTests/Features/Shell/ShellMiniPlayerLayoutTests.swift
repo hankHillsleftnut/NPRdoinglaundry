@@ -161,6 +161,7 @@ struct ShellMiniPlayerLayoutTests {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+        try? image.pngData()?.write(to: URL(fileURLWithPath: "/private/tmp/claude-501/pipeline-work/jr-snap-\(Int(window.bounds.height)).png"))
         guard let cgImage = image.cgImage, let data = cgImage.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
         var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
         color.resolvedColor(with: window.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
