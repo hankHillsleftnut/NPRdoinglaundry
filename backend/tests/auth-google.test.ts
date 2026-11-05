@@ -91,7 +91,7 @@ async function harness(keySet: JWTVerifyGetKey = keys) {
     accounts: { findOrCreateApple: (sub, profile) => findOrCreateAppleAccount(accountsDb(), 'users', sub, profile),
       findOrCreateGoogle: (sub, profile) => findOrCreateGoogleAccount(accountsDb(), 'users', sub, profile) },
   });
-  return { router, lines, users };
+  return { router, lines, users, store };
 }
 
 test('Google creates a Google-only row, replays fail, returning sign-ins reuse it, and refresh works', async () => {
@@ -137,6 +137,76 @@ test('used Google credentials stay rejected after nonce cleanup while the token 
   assert.equal(replay.status, 401);
   assert.equal(replay.body.error.code, 'invalid_credentials');
   assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before.rows);
+});
+
+test('Google accepts slight clock skew but refuses far-future credentials', async (t) => {
+  const now = 1_800_000_000_000;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const h = await harness();
+  for (const [ahead, status] of [[5, 200], [60, 401]] as const) {
+    const raw = nonce();
+    const idToken = await token(raw, { iat: now / 1000 + ahead });
+    assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, status);
+  }
+});
+
+test('Google replay fails at 600.x seconds, including a verification already in flight', async (t) => {
+  const now = 1_800_000_000_100;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const h = await harness();
+  const raw = nonce();
+  const idToken = await token(raw, { exp: Math.floor(now / 1000) + 3600 });
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 200);
+  const before = (await db.query('SELECT count(*) FROM refresh_tokens')).rows;
+  t.mock.timers.tick(599_000);
+  const delayed = await harness(async (...args) => {
+    const key = await keys(...args);
+    t.mock.timers.tick(1_500);
+    return key;
+  });
+  assert.equal((await post(delayed.router, '/google', { idToken, rawNonce: raw })).status, 401);
+  await supabaseSessionStore(pgliteRpc(db)).useNonce(hashNonce(nonce()), new Date().toISOString());
+  assert.deepEqual((await db.query('SELECT nonce_hash FROM auth_nonces WHERE nonce_hash = $1', [hashNonce(raw)])).rows, []);
+  const replay = await post(h.router, '/google', { idToken, rawNonce: raw });
+  assert.equal(replay.status, 401);
+  assert.equal(replay.body.error.code, 'invalid_credentials');
+  assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
+});
+
+test('Google refuses a sign-in whose key verification outlives nonce retention', async (t) => {
+  const now = 1_800_000_000_100;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const raw = nonce();
+  // Even at the end of a long key fetch this credential has an acceptable iat.
+  const idToken = await token(raw, { iat: Math.floor(now / 1000) + 601, exp: Math.floor(now / 1000) + 3600 });
+  const h = await harness(async (...args) => {
+    const key = await keys(...args);
+    t.mock.timers.tick(601_000);
+    return key;
+  });
+  const before = (await db.query('SELECT count(*) FROM refresh_tokens')).rows;
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 401);
+  assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
+});
+
+test('Google refuses a skewed credential after cleanup and a nonce operation delayed past retention', async (t) => {
+  const now = 1_800_000_000_100;
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const h = await harness();
+  const raw = nonce();
+  const idToken = await token(raw, { iat: Math.floor(now / 1000) + 5, exp: Math.floor(now / 1000) + 3600 });
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 200);
+  const before = (await db.query('SELECT count(*) FROM refresh_tokens')).rows;
+  const useNonce = h.store.useNonce;
+  h.store.useNonce = async (...args) => {
+    t.mock.timers.tick(600_500);
+    await useNonce(hashNonce(nonce()), new Date().toISOString());
+    return useNonce(...args);
+  };
+  // Verification succeeds before the await, but the nonce has gone by its return.
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 401);
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 401);
+  assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
 });
 
 test('bad claims, algorithms, signatures and nonces issue no sessions', async () => {

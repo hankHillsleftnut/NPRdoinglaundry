@@ -4,6 +4,15 @@ import { config } from '../utils/config.js';
 
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 
+const GOOGLE_CLOCK_TOLERANCE_SECONDS = 10;
+const GOOGLE_MAX_TOKEN_AGE_SECONDS = 560;
+export const GOOGLE_SIGN_IN_MAX_DURATION_MS = 5_000;
+
+// use_nonce remembers a spent nonce for 600 s from request start (migration 005).
+// Age + 2 * skew + 2 * request duration + 1 s of jose rounding is at most
+// 560 + 20 + 10 + 1 = 591 s < 600 s, including verification and nonce RPC latency.
+// The Google route bounds duration through nonce consumption, on both attempts.
+
 export interface GoogleSignIn {
   googleUserId: string;
   email?: string;
@@ -21,9 +30,8 @@ export async function verifyGoogleSignIn(idToken: string, keys: JWTVerifyGetKey 
     audience,
     algorithms: ['RS256'],
     requiredClaims: ['sub', 'exp'],
-    // use_nonce (migration 005) forgets spent nonces after 600 seconds.
-    // Require iat and reject older/future-issued tokens so cleanup cannot enable replay.
-    maxTokenAge: 600,
+    clockTolerance: GOOGLE_CLOCK_TOLERANCE_SECONDS,
+    maxTokenAge: GOOGLE_MAX_TOKEN_AGE_SECONDS,
   });
   if (!payload.sub) throw new DoorError('invalid_credentials');
   return {
