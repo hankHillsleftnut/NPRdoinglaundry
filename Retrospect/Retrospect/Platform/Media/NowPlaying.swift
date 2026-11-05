@@ -76,9 +76,21 @@ extension Platform.Media {
         let commands: AsyncStream<RemoteCommand>
         private let feed: AsyncStream<RemoteCommand>.Continuation
         private var targets: [(MPRemoteCommand, Any)] = []
+        private let id = UUID()
+        private static var releaseControls: (() -> Void)?
+        private static var ownerID: UUID?
 
         init() {
             (commands, feed) = AsyncStream.makeStream(of: RemoteCommand.self, bufferingPolicy: .unbounded)
+        }
+
+        /// Only the stack publishing an item owns targets in the process-wide command centre. Merely
+        /// opening a stack must not disable the one still playing while the old store closes.
+        private func claimControls() {
+            guard Self.ownerID != id else { return }
+            Self.releaseControls?()
+            Self.releaseControls = { [weak self] in self?.removeTargets() }
+            Self.ownerID = id
             let center = MPRemoteCommandCenter.shared()
             let feed = feed
             func add(_ command: MPRemoteCommand, _ send: @escaping @Sendable (MPRemoteCommandEvent) -> RemoteCommand?) {
@@ -99,23 +111,38 @@ extension Platform.Media {
             add(center.changePlaybackPositionCommand) { event in
                 (event as? MPChangePlaybackPositionCommandEvent).map { .seek($0.positionTime) }
             }
-            setEnabled(false)
         }
 
         isolated deinit {
-            for (command, token) in targets {
-                command.removeTarget(token)
+            removeTargets()
+            if Self.ownerID == id {
+                Self.releaseControls = nil
+                Self.ownerID = nil
+                setEnabled(false)
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             }
-            setEnabled(false)
             feed.finish()
         }
 
+        private func removeTargets() {
+            for (command, token) in targets {
+                command.removeTarget(token)
+            }
+            targets.removeAll()
+        }
+
         func update(_ info: NowPlayingInfo?) {
-            setEnabled(info != nil)
             guard let info else {
+                guard Self.ownerID == id else { return }
+                removeTargets()
+                Self.releaseControls = nil
+                Self.ownerID = nil
+                setEnabled(false)
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
                 return
             }
+            claimControls()
+            setEnabled(true)
             var words: [String: Any] = [
                 MPMediaItemPropertyTitle: info.title,
                 MPMediaItemPropertyArtist: info.artist,

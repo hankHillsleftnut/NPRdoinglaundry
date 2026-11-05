@@ -22,26 +22,79 @@ protocol AccountSignIn: AnyObject {
     func run(url: URL) async -> AccountSignInResult
 }
 
+/// The system session's lifecycle, also exercised without presenting browser UI in tests.
+@MainActor
+protocol AccountSignInSession: AnyObject {
+    func start() -> Bool
+    func cancel()
+}
+
+extension ASWebAuthenticationSession: AccountSignInSession {}
+
 /// The real sheet: `ASWebAuthenticationSession` on the `retrospect` scheme, not ephemeral so an account the
 /// person is already signed in to is reused.
 @MainActor
 final class SystemAccountSignIn: NSObject, AccountSignIn, ASWebAuthenticationPresentationContextProviding {
     static let callbackScheme = "retrospect"
-    private var session: ASWebAuthenticationSession?
+    typealias SessionFactory = @MainActor (URL, @escaping @Sendable (AccountSignInResult) -> Void) -> any AccountSignInSession
+    private let makeSession: SessionFactory?
+    private var session: (any AccountSignInSession)?
+    private var pending: CheckedContinuation<AccountSignInResult, Never>?
+    private var activeID: UUID?
+
+    init(makeSession: SessionFactory? = nil) {
+        self.makeSession = makeSession
+        super.init()
+    }
 
     func run(url: URL) async -> AccountSignInResult {
-        await withCheckedContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: Self.callbackScheme) { callback, error in
-                continuation.resume(returning: Self.result(callback: callback, error: error))
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: .cancelled)
+                    return
+                }
+                guard pending == nil else {
+                    continuation.resume(returning: .failed)
+                    return
+                }
+                pending = continuation
+                activeID = id
+                let completion: @Sendable (AccountSignInResult) -> Void = { [weak self] result in
+                    Task { @MainActor in self?.complete(result, id: id) }
+                }
+                let session: any AccountSignInSession
+                if let makeSession {
+                    session = makeSession(url, completion)
+                } else {
+                    let browser = ASWebAuthenticationSession(url: url, callbackURLScheme: Self.callbackScheme) { callback, error in
+                        completion(Self.result(callback: callback, error: error))
+                    }
+                    browser.prefersEphemeralWebBrowserSession = false
+                    browser.presentationContextProvider = self
+                    session = browser
+                }
+                self.session = session
+                if !session.start() {
+                    complete(.failed, id: id)
+                }
             }
-            session.prefersEphemeralWebBrowserSession = false
-            session.presentationContextProvider = self
-            self.session = session
-            if !session.start() {
-                self.session = nil
-                continuation.resume(returning: .failed)
-            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.complete(.cancelled, id: id, cancel: true) }
         }
+    }
+
+    private func complete(_ result: AccountSignInResult, id: UUID, cancel: Bool = false) {
+        guard activeID == id, let pending else { return }
+        let session = session
+        self.pending = nil
+        self.session = nil
+        activeID = nil
+        if cancel {
+            session?.cancel()
+        }
+        pending.resume(returning: result)
     }
 
     nonisolated func presentationAnchor(for _: ASWebAuthenticationSession) -> ASPresentationAnchor {
