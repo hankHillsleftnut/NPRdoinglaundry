@@ -161,5 +161,6 @@ private struct LiveJournalMount: View {
         }
         .environment(\.entriesData, model.entries)
         .sensoryFeedback(RHaptic.warning, trigger: model.deletes)
+        .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
     }
 }
