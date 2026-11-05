@@ -162,8 +162,9 @@ struct ShellMiniPlayerLayoutTests {
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         guard let cgImage = image.cgImage, let data = cgImage.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
-        var target: [CGFloat] = [0, 0, 0, 0]
-        color.resolvedColor(with: window.traitCollection).getRed(&target[0], green: &target[1], blue: &target[2], alpha: &target[3])
+        var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        color.resolvedColor(with: window.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let target = [red, green, blue]
         let (width, height, rowBytes) = (cgImage.width, cgImage.height, cgImage.bytesPerRow)
         let perPixel = cgImage.bitsPerPixel / 8
         let scale = CGFloat(width) / window.bounds.width
