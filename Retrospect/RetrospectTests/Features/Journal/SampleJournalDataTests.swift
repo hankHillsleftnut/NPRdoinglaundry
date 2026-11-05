@@ -21,6 +21,18 @@ struct SampleJournalDataTests {
         }
     }
 
+    @Test("many has 500 entries today")
+    func manyHas500EntriesToday() async throws {
+        let data = SampleJournalData(scenario: .many, clock: TestClock())
+        await data.load()
+        let entries = try #require(data.today.value)
+        #expect(entries.count == 500)
+        #expect(Set(entries.map(\.id)).count == 500)
+        #expect(entries.allSatisfy { $0.day == Content.today && $0.delivery == .sent })
+        #expect(entries.allSatisfy { data.acknowledgement(for: $0.clientEntryId ?? "") != nil })
+        #expect(zip(entries, entries.dropFirst()).allSatisfy { $1.createdAt.timeIntervalSince($0.createdAt) == 90 })
+    }
+
     // MARK: - Scenarios
 
     @Test("every scenario loads without a crash", arguments: JournalScenario.allCases.filter { $0 != .loading })

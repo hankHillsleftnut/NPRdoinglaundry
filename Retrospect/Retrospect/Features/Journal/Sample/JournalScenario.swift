@@ -9,6 +9,8 @@ import Foundation
 enum JournalScenario: String, CaseIterable, Sendable {
     /// Six entries today, all sent and acknowledged; the brief ready; one guess; three days in the drawer.
     case full
+    /// The nightly's deterministic 500-entry thread.
+    case many
     /// No entries; the brief being made, ready by 8:30; no guesses.
     case dayOne
     /// The brief is off: no card at all.
