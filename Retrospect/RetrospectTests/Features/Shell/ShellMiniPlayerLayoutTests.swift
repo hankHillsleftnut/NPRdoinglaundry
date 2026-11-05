@@ -46,10 +46,14 @@ struct ShellMiniPlayerLayoutTests {
         let screen: Screen
         let brief: Brief
         let probes: Probes
+        /// Opens JR-4 on a sample entry over the journal, with delete on.
+        var opensEntry = false
+        @State private var entries = SampleEntriesData(scenario: .rest)
         @State private var model = ShellModel(selection: .journal, available: [.journal])
         @State private var data = SampleJournalData(scenario: .full)
         @State private var shapes = Shapes()
         @State private var path: [String] = []
+        @State private var opened = false
         @State private var isOpen = false
 
         var body: some View {
@@ -57,6 +61,11 @@ struct ShellMiniPlayerLayoutTests {
                 tab == .journal ? AnyView(page) : nil
             }
             .environment(\.rCompactHeight, screen == .small)
+            .onAppear {
+                guard !opened else { return }
+                opened = true
+                path = opening
+            }
         }
 
         private var mini: some View {
@@ -79,12 +88,18 @@ struct ShellMiniPlayerLayoutTests {
                     Color.clear
                 } journal: {
                     journal
-                } entry: { _ in
-                    EmptyView()
+                } entry: { id in
+                    if opensEntry {
+                        EntryScreen(id: id, data: entries, capabilities: EntryCapabilities(delete: true), back: {})
+                    }
                 }
             } else {
                 journal
             }
+        }
+
+        fileprivate var opening: [String] {
+            opensEntry ? [SampleEntries.hereID] : []
         }
     }
 
@@ -137,6 +152,54 @@ struct ShellMiniPlayerLayoutTests {
         // the mini-player's height comes back through the shell's state: let the layout settle
         try await Task.sleep(for: .milliseconds(600))
         return try Laid(window: window, probes: probes, field: #require(composerField(in: window)))
+    }
+
+    /// The accessibility frame (screen points) of the element with `identifier`, found through the live hierarchy.
+    private func frame(ofIdentifier identifier: String, in object: NSObject) -> CGRect? {
+        if object.accessibilityIdentifier == identifier {
+            return object.accessibilityFrame
+        }
+        var children: [NSObject] = []
+        if let view = object as? UIView {
+            children += view.subviews
+            children += (view.accessibilityElements ?? []).compactMap { $0 as? NSObject }
+            let count = view.accessibilityElementCount()
+            if count != NSNotFound {
+                children += (0 ..< count).compactMap { view.accessibilityElement(at: $0) as? NSObject }
+            }
+        } else if let container = object as? UIAccessibilityContainer {
+            let count = container.accessibilityElementCount()
+            if count != NSNotFound {
+                children += (0 ..< count).compactMap { container.accessibilityElement?(at: $0) as? NSObject }
+            }
+        }
+        return children.lazy.compactMap { frame(ofIdentifier: identifier, in: $0) }.first
+    }
+
+    @Test("with an episode loaded, an entry's delete row sits above the mini-player and takes the tap", arguments: Screen.allCases)
+    func deleteRowClearsTheMiniPlayer(_ screen: Screen) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        if screen == .small {
+            window.frame = CGRect(x: 0, y: 0, width: 375, height: 667)
+        }
+        defer { window.isHidden = true }
+        let probes = Probes()
+        let harness = Harness(stacked: true, showsMini: true, screen: screen, brief: .card, probes: probes, opensEntry: true)
+        window.rootViewController = UIHostingController(rootView: harness)
+        window.makeKeyAndVisible()
+        var row: CGRect?
+        for _ in 0 ..< 250 where row == nil || probes.mini == nil {
+            try await Task.sleep(for: .milliseconds(20))
+            row = frame(ofIdentifier: "entry.delete", in: window)
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        let delete = try #require(frame(ofIdentifier: "entry.delete", in: window), "the delete row is on the page")
+        let mini = try #require(probes.mini)
+        #expect(delete.maxY <= mini.minY, "the mini-player covers the delete row")
+        #expect(!delete.intersects(mini))
+        #expect(window.bounds.contains(CGPoint(x: delete.midX, y: delete.midY)))
+        #expect(!mini.contains(CGPoint(x: delete.midX, y: delete.midY)), "the mini-player would take the tap")
     }
 
     @Test(
