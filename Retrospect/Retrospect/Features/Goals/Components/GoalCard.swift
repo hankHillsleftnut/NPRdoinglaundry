@@ -171,4 +171,3 @@ struct GoalBar: View {
         min(max(fraction, 0), 1)
     }
 }
-

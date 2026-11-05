@@ -2,7 +2,7 @@
 
 **Bottom line:** the tokens say how fast; the patterns say which. Eight principles sit above [motion-system.md](./motion-system.md) section 1 and do not replace it. Thirteen named patterns sit on top of the tokens, each one a modifier or a component, so later work picks a name instead of making a choice. Everything here feels like a physical object: it follows the finger, keeps its momentum, can be caught mid-flight, and honours Reduce Motion.
 
-Plan: `pipeline/state/interaction-patterns-plan-5nov.md`. The founder signs patterns off by feeling them on the lab page (`-DesignLabPage patterns`, or "interaction patterns" in the DEBUG launcher); a PR that uses a pattern names it and attaches a simulator film strip.
+Plan: `pipeline/state/interaction-patterns-plan-5nov.md`. The founder signs patterns off by feeling them on the lab page (`-DesignLab -DesignLabPage patterns`, a segmented switch for page slide, sheet rise, drawer slide and press); a PR that uses a pattern names it and attaches a simulator film strip.
 
 **How later work must use this.** A bite spec names its pattern. The PR description has a `Pattern:` line and the reviewer checks it. A new situation means a new pattern block here first, then code ("write the rule first": [process.md](../process.md)). The Codex brief includes this file.
 
@@ -75,7 +75,8 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
   - `.dim`: `opacity.pressed` for text, tabs, links. In 80, out 240.
   - `.wash`: row fills. In 80, out 240.
 - **Rule:** cards and buttons scale, words dim, rows wash. Haptic `press` on lit objects only.
-- **Reduce Motion:** scale becomes dim.
+- **Reduce Motion:** scale becomes dim; dim and wash fade over 140ms.
+- **In code:** `.rPress()` / `.rPress(small: true)`, `.rPress(kind: .dim)`, `.rPress(kind: .wash(color, radius:))`. A button style with real extras of its own (a lit surface, a hit shape, a font) reuses `RPressEffect(kind:pressed:)` inside it; a feature never writes its own opacity-and-animation pair.
 
 ### 7. Settle In Place: FINISH
 - **For:** something changing where it stands: loading to content, a text swap, a busy button, a number. **Metaphor:** ink coming into focus on the same spot. Nothing jumps.

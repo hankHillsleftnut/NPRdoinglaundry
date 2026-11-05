@@ -22,6 +22,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     static var journalEdge: CGFloat {
         RDimension.layoutDrawerPeek
     }
+
     /// Where a swipe can start to open the drawer: the screen's leading edge.
     static var edgeSwipeWidth: CGFloat {
         RDimension.space5
