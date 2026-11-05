@@ -150,7 +150,7 @@ test('Google accepts slight clock skew but refuses far-future credentials', asyn
   }
 });
 
-test('Google replay fails at 600.x seconds, including a verification already in flight', async (t) => {
+test('Google replay at 600.x seconds fails on token age alone, even after the nonce row is cleaned up', async (t) => {
   const now = 1_800_000_000_100;
   t.mock.timers.enable({ apis: ['Date'], now });
   const h = await harness();
@@ -185,7 +185,9 @@ test('Google refuses a sign-in whose key verification outlives nonce retention',
     return key;
   });
   const before = (await db.query('SELECT count(*) FROM refresh_tokens')).rows;
-  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 401);
+  const timeout = await post(h.router, '/google', { idToken, rawNonce: raw });
+  assert.equal(timeout.status, 504);
+  assert.equal(timeout.body.error.code, 'upstream_timeout');
   assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
 });
 
@@ -204,8 +206,72 @@ test('Google refuses a skewed credential after cleanup and a nonce operation del
     return useNonce(...args);
   };
   // Verification succeeds before the await, but the nonce has gone by its return.
+  const timeout = await post(h.router, '/google', { idToken, rawNonce: raw });
+  assert.equal(timeout.status, 504);
+  assert.equal(timeout.body.error.code, 'upstream_timeout');
   assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 401);
-  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 401);
+  assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
+});
+
+for (const phase of ['keys', 'nonce'] as const) {
+  test(`Google ${phase} latency respects the 15-second request budget`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_100 });
+    for (const duration of [14_999, 15_000, 15_001]) {
+      const raw = nonce(), idToken = await token(raw);
+      const h = await harness(phase === 'keys' ? async (...args) => {
+        const key = await keys(...args);
+        t.mock.timers.tick(duration);
+        return key;
+      } : keys);
+      const useNonce = h.store.useNonce;
+      let nonceCalls = 0;
+      h.store.useNonce = async (...args) => {
+        nonceCalls++;
+        if (phase === 'nonce') t.mock.timers.tick(duration);
+        return useNonce(...args);
+      };
+      const before = (await db.query<{ count: number }>('SELECT count(*) FROM refresh_tokens')).rows;
+      const answer = await post(h.router, '/google', { idToken, rawNonce: raw });
+      if (duration <= 15_000) {
+        assert.equal(answer.status, 200);
+        AuthResponse.parse(answer.body.data);
+        assert.equal(Number((await db.query<{ count: number }>('SELECT count(*) FROM refresh_tokens')).rows[0]!.count), Number(before[0]!.count) + 1);
+      } else {
+        assert.equal(answer.status, 504);
+        assert.equal(answer.body.error.code, 'upstream_timeout');
+        assert.equal(answer.body.error.message, 'That took too long. Try again.');
+        assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
+      }
+      assert.equal(nonceCalls, phase === 'keys' && duration > 15_000 ? 0 : 1);
+    }
+  });
+}
+
+test('Google cold key fetch near five seconds leaves time for the nonce RPC', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_100 });
+  const raw = nonce(), idToken = await token(raw);
+  const h = await harness(async (...args) => {
+    const key = await keys(...args);
+    t.mock.timers.tick(4_999);
+    return key;
+  });
+  const useNonce = h.store.useNonce;
+  h.store.useNonce = async (...args) => {
+    t.mock.timers.tick(1_000);
+    return useNonce(...args);
+  };
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 200);
+});
+
+test('Google token age is capped at 540 seconds plus clock tolerance', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const h = await harness();
+  const raw = nonce();
+  const idToken = await token(raw, { iat: Math.floor(Date.now() / 1000) - 551 });
+  const before = (await db.query('SELECT count(*) FROM refresh_tokens')).rows;
+  const answer = await post(h.router, '/google', { idToken, rawNonce: raw });
+  assert.equal(answer.status, 401);
+  assert.equal(answer.body.error.code, 'invalid_credentials');
   assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
 });
 
