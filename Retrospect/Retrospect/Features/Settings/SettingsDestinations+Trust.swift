@@ -17,7 +17,7 @@ extension SettingsDestinations {
                 signOutFlow(context).map { AnyView(AccountSettingsPage(
                     plan: data.plan,
                     flow: $0,
-                    delete: { try await data.deleteAccount() },
+                    deletion: .sample(),
                     back: context.back
                 )) }
             }

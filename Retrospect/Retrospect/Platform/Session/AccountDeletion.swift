@@ -75,13 +75,19 @@ extension Session {
             var isOnline: @Sendable () async -> Bool
             /// The signed-in session's Apple account; nil when not known (then the server's own check decides).
             var signedInAppleUser: @Sendable () async -> String?
+            /// Whether this account has an Apple identity to confirm with. False for a Google-only account: Apple's sheet
+            /// is never shown and no code is sent (the server needs none when it holds no Apple account for the person).
+            var needsAppleCode: @Sendable () async -> Bool
+            /// A token good for the DELETE, got BEFORE it is sent (a refresh happens here, under the hold). Throws when the
+            /// session can't produce one: then nothing was sent and nothing may be treated as deleted.
+            var prepare: @Sendable () async throws -> Void
             /// Apple's sheet. Throws `SignInError.cancelled` when the person closes it.
             var freshAppleCode: @Sendable () async throws -> AppleCode
             /// Keeps the flag; false when it couldn't be kept (then nothing is sent).
             var markPending: @Sendable () async -> Bool
             var clearPending: @Sendable () async -> Void
             var hold: @Sendable (DeletionHold) async -> Void
-            var send: @Sendable (_ appleCode: String) async throws -> Backend.AccountDeletion
+            var send: @Sendable (_ appleCode: String?) async throws -> Backend.AccountDeletion
             /// After a 401 `unauthenticated`: one refresh tells a locked account from a token that simply expired
             /// (checker m1 on #188: an expired token answers the same 401).
             var probe: @Sendable () async -> DeletionResume
@@ -94,19 +100,23 @@ extension Session {
 
         func run() async -> DeletionOutcome {
             guard await ports.isOnline() else { return .offline }
-            let apple: AppleCode
-            do {
-                apple = try await ports.freshAppleCode()
-            } catch SignInError.cancelled {
-                ports.log(.cancelledAtApple)
-                return .cancelledAtApple
-            } catch {
-                ports.log(.appleUnavailable)
-                return .failed(.appleRefused)
-            }
-            if let expected = await ports.signedInAppleUser(), expected != apple.user {
-                ports.log(.differentAppleAccount)
-                return .failed(.differentAppleAccount)
+            var appleCode: String?
+            if await ports.needsAppleCode() {
+                let apple: AppleCode
+                do {
+                    apple = try await ports.freshAppleCode()
+                } catch SignInError.cancelled {
+                    ports.log(.cancelledAtApple)
+                    return .cancelledAtApple
+                } catch {
+                    ports.log(.appleUnavailable)
+                    return .failed(.appleRefused)
+                }
+                if let expected = await ports.signedInAppleUser(), expected != apple.user {
+                    ports.log(.differentAppleAccount)
+                    return .failed(.differentAppleAccount)
+                }
+                appleCode = apple.code
             }
             guard await ports.markPending() else {
                 ports.log(.flagNotKept)
@@ -114,7 +124,17 @@ extension Session {
             }
             await ports.hold(.confirming)
             do {
-                _ = try await ports.send(apple.code)
+                try await ports.prepare()
+            } catch {
+                // a refresh refused (or no token) before the request exists: the server was never asked, so this is
+                // not "the first request's own lock". Nothing is erased and no flag waits for a launch.
+                ports.log(.refused(.other))
+                await ports.clearPending()
+                await ports.hold(.none)
+                return .failed(.notNow)
+            }
+            do {
+                _ = try await ports.send(appleCode)
                 return await underWay()
             } catch let failure as Backend.Failure {
                 return await answered(failure)
@@ -127,7 +147,10 @@ extension Session {
         }
 
         /// What a failure after sending means. `session_revoked` is the first request's own lock (QA #187); a plain
-        /// 401 is checked with one refresh. No answer, or a 5xx (which can come after the server locked the account,
+        /// 401 is checked with one refresh. A `session_revoked` here comes from the DELETE's own response, because the
+        /// token was made good before sending (`prepare`); a revocation from some other cause in that instant can't be
+        /// told apart from the deletion's lock, and the session is dead either way, so it reads as under way. No answer,
+        /// or a 5xx (which can come after the server locked the account,
         /// checker m2 on #188), keeps the flag for the next launch's question.
         private func answered(_ failure: Backend.Failure) async -> DeletionOutcome {
             switch failure.kind {
@@ -271,9 +294,22 @@ extension Platform.AppEnvironment {
         let client = client
         let reachability = reachability
         let log = log
+        // The account's own word on how this person signed in; before it has loaded, the session's provider answers.
+        let accountProvider = person?.accountData.state.account?.signedInWith
+        let usesApple: @Sendable () async -> Bool = {
+            switch accountProvider {
+            case .google: return false
+            case .apple, .unknown: return true
+            case nil:
+                let credentials = await session.signedInCredentials
+                return !(credentials?.provider == .google && credentials?.appleUserID == nil)
+            }
+        }
         let deletion = Session.AccountDeletion(ports: .init(
             isOnline: { await reachability.isOnline },
             signedInAppleUser: { await session.appleUserID },
+            needsAppleCode: { await usesApple() },
+            prepare: { _ = try await session.accessToken() },
             freshAppleCode: { try await apple.freshCode() },
             markPending: { await session.markDeletionPending() },
             clearPending: { await session.clearDeletionPending() },

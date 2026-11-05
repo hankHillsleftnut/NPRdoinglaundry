@@ -8,8 +8,8 @@ struct LiveSettingsRootTests {
     @Test func onlyAccountIsLive() {
         #expect(SettingsHubV0Page.rows == [.account])
         #expect(!AccountSettingsPage.showsPlan(account: nil))
-        #expect(!AccountSettingsPage.showsDelete(delete: nil))
-        #expect(AccountSettingsPage.showsDelete(delete: {}))
+        #expect(!AccountSettingsPage.showsDelete(deletion: nil))
+        #expect(AccountSettingsPage.showsDelete(deletion: .sample()))
         #expect(AccountSettingsPage.provider(for: .apple) == "apple")
         #expect(AccountSettingsPage.provider(for: .unknown) == "your account")
         #expect(SettingsRoutes.darkFolders.isEmpty)

@@ -36,10 +36,10 @@ final class SeenStates {
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct AccountDeletionTests {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("delete-\(UUID().uuidString)", isDirectory: true)
-    private let userID = SessionHarness.signedIn.userID
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("delete-\(UUID().uuidString)", isDirectory: true)
+    let userID = SessionHarness.signedIn.userID
 
-    private func environment(_ h: SessionHarness) -> Platform.AppEnvironment {
+    func environment(_ h: SessionHarness) -> Platform.AppEnvironment {
         let folder = folder
         let store = h.store
         return Platform.AppEnvironment(
@@ -53,13 +53,13 @@ struct AccountDeletionTests {
         )
     }
 
-    private func rows() throws -> Int {
+    func rows() throws -> Int {
         let database = try Store.LocalDatabase.onDisk(ownerUserID: userID, directory: folder)
         return try database.writer.read { try Store.OutboxRow.fetchCount($0) }
     }
 
     /// Signed in, the store open on disk with one unsent entry, a pending invite and Apple's kept first authorization.
-    private func signedInWithWords(_ h: SessionHarness, _ env: Platform.AppEnvironment) async throws {
+    func signedInWithWords(_ h: SessionHarness, _ env: Platform.AppEnvironment) async throws {
         try h.keychain.write(Data("7KQ2".utf8), account: "pending_invite_code")
         await h.store.keep(Session.KeptFirstAuthorization(appleUser: "001234.invented", givenName: "sam", familyName: nil, email: nil))
         env.startSession()
@@ -181,6 +181,46 @@ struct AccountDeletionTests {
         await observedUntil { seen.value.last == .signedOut(hasSignedInBefore: false, reason: .none) }
         #expect(!Self.flashedSignInAgain(seen.value), "no 'please sign in again' flash")
         #expect(!String(describing: h.recorder.events).contains("c0de"), "the Apple code is never in a log line")
+    }
+
+    @Test("a Google-only person: Apple's sheet is never shown, no code is sent, and the deletion goes through")
+    func googleOnlyNeverAsksApple() async throws {
+        let apple = SessionHarness.signedIn
+        let google = Session.Credentials(
+            accessToken: apple.accessToken, accessTokenExpiresAt: apple.accessTokenExpiresAt, refreshToken: apple.refreshToken,
+            userID: apple.userID, access: apple.access, firstName: apple.firstName, provider: .google, appleUserID: nil
+        )
+        let h = try SessionHarness(stored: google)
+        let env = environment(h)
+        env.startSession()
+        await observedUntil { env.outbox != nil }
+        let accepted = try Fixtures.data("06", "account.delete.response")
+        h.serve(["/v2/account": { _, _ in (202, accepted) }])
+        // an Apple sheet that would fail the person if it were ever shown
+        let sheet = FakeApple(.failure(Session.SignInError.cancelled))
+
+        let outcome = await env.deleteAccount(apple: sheet)
+
+        #expect(outcome == .deleted)
+        #expect(sheet.asked == 0, "no Apple sheet for a Google-only person")
+        let sent = try #require(h.requests(to: "/v2/account").first)
+        #expect(sent.httpMethod == "DELETE")
+        #expect(h.bodies(to: "/v2/account").first?["confirm"] as? String == "delete")
+        #expect(h.bodies(to: "/v2/account").first?["appleAuthorizationCode"] == nil, "no Apple code in the body")
+        #expect(try rows() == 0)
+    }
+
+    @Test("an Apple person is still asked, even when the sheet is cancelled (nothing sent)")
+    func applePersonStillAsksApple() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let apple = FakeApple(.failure(Session.SignInError.cancelled))
+
+        #expect(await env.deleteAccount(apple: apple) == .cancelledAtApple)
+
+        #expect(apple.asked == 1)
+        #expect(h.requests(to: "/v2/account").isEmpty)
     }
 
     @Test("session_revoked after sending is the first request's own lock: deleted, with no refresh")
