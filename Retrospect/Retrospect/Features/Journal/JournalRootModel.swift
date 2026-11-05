@@ -49,4 +49,9 @@ final class JournalRootModel {
     func openDrawer() {
         isDrawerOpen = true
     }
+
+    func reloadDrawer() async {
+        guard isDrawerOpen else { return }
+        await drawer.load()
+    }
 }

@@ -7,6 +7,21 @@ import UIKit
 /// and Paper's slot numbers in the tokens (c:tab-bar/item B4A-0: 72 × 48, icon 22). Tokens are additive.
 @MainActor
 struct RTabBarTests {
+    @Test("journal bars keep the large leading title even past the collapse threshold")
+    func journalTitle() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            func render(collapsed: Bool) throws -> UIImage {
+                let bar = RTopBar(variant: .journal(title: "journal", collapsed: collapsed, openDrawer: nil))
+                let renderer = ImageRenderer(content: bar.frame(width: 402).environment(\.colorScheme, scheme))
+                return try #require(renderer.uiImage)
+            }
+            let resting = try render(collapsed: false)
+            let scrolled = try render(collapsed: true)
+            #expect(resting.pngData() == scrolled.pngData())
+            #expect(scrolled.size.height >= RTextStyle.inkTitle.scaledSize(at: .large))
+        }
+    }
+
     @Test("four tabs, in Paper's order, lowercase")
     func order() {
         #expect(RTab.allCases.map(\.title) == ["journal", "podcasts", "goals", "you"])

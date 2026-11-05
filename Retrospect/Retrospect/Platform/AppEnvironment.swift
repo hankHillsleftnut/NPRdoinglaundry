@@ -56,7 +56,7 @@ extension Platform {
         private(set) var sessionState: Session.State?
         /// True when the signed-in person's store could not be opened; the root offers "try again" (`retryOpeningStore`).
         private(set) var storeOpenFailed = false
-        /// The one way a person signs in (PL1.4b): Sign in with Apple on `/v2/auth/apple`. It is the only
+        /// The sign-in coordinator: Apple and, when configured, Google. It is the only
         /// thing that gives `Session.Manager` a credential.
         let signIn: Session.SignInCoordinator
 
@@ -85,7 +85,6 @@ extension Platform {
         var personFlags: Store.PersonFlags? { person?.personFlags }
         /// The first run's live seam (FR.b1.data): answers through the outbox.
         var firstRun: LiveFirstRunData? { person?.firstRun }
-
         /// True once the backend has said this version is too old (PL1.6); never false again.
         var updateRequired: Bool {
             floor.updateRequired
@@ -123,8 +122,16 @@ extension Platform {
                 await invites.received(code: $0)
                 await pendingInvite.refresh() // a link that arrives signed out moves the root to the gate
             })
+            let google = Session.GoogleConfiguration.read().map {
+                Session.GoogleSignIn(
+                    client: client,
+                    installer: session,
+                    authorization: Session.SystemGoogleAuthorization(configuration: $0)
+                )
+            }
             signIn = Session.SignInCoordinator(
-                apple: Session.AppleSignIn(client: client, installer: session, log: log, keeper: firstAuthorization), log: log
+                apple: Session.AppleSignIn(client: client, installer: session, log: log, keeper: firstAuthorization),
+                log: log, google: google
             )
             self.backgroundTasks = backgroundTasks
             self.openDatabase = openDatabase

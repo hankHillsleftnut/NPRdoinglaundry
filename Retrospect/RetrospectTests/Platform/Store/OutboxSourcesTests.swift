@@ -113,6 +113,34 @@ struct OutboxSourcesTests {
         #expect(sender.sends.map(\.id) == [Store.Outbox.connectedID("healthkit"), Store.Outbox.connectedID("healthkit"), key])
     }
 
+    @Test("Health connect barriers coexist with ordered feedback behind a refused verdict")
+    func sourceBarriersAndFeedbackOrderingCoexist() async throws {
+        let outbox = outbox()
+        try await outbox.enqueueConnected(sourceID: "healthkit")
+        let connected = Store.Outbox.connectedID("healthkit")
+        let batch = try #require(try await outbox.enqueueBatch(
+            sourceID: "healthkit", runType: .initialBackfill, items: items(["2026-11-01"]), cursorBefore: nil, cursorAfter: "2026-11-01"
+        )).uuidString.lowercased()
+        let first = try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more).uuidString.lowercased()
+        let second = try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .less).uuidString.lowercased()
+        let third = try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more).uuidString.lowercased()
+        sender.script(connected, [.failure(Backend.Failure(.upstreamUnavailable))])
+        sender.script(first, [.failure(Backend.Failure(.transport)), .failure(Backend.Failure(.notFound))])
+
+        await outbox.drain(reason: .manual)
+        #expect(sender.sends.map(\.id) == [connected, first], "both pending barriers hold their later rows")
+        #expect(try rows().allSatisfy { $0.status == .pending })
+
+        now.advance(seconds: 3600)
+        await outbox.drain(reason: .retryTimer)
+        let sourceKeys = Set([connected, batch])
+        #expect(sender.sends.map(\.id).filter { sourceKeys.contains($0) } == [connected, connected, batch])
+        #expect(sender.sends.map(\.id).filter { !sourceKeys.contains($0) } == [first, first, second, third])
+        let stored = try rows()
+        #expect(stored.first { $0.id == first }?.status == .dead)
+        #expect(stored.filter { $0.id != first }.allSatisfy { $0.status == .done })
+    }
+
     @Test("the batch body and key are the same on every attempt, across a kill and reopen")
     func bytesNeverChange() async throws {
         let first = outbox()

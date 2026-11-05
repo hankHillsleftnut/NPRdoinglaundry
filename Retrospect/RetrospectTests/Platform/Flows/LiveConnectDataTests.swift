@@ -235,6 +235,128 @@ struct LiveConnectDataTests {
         #expect(second.sources.isEmpty && second.knowsYou.level == .little)
     }
 
+    @Test("different Google rows share one consent and one door request")
+    func differentRowsShareOneSession() async throws {
+        let data = try await loaded()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture(docs: .connected))])
+        signIn.holds = true
+        signIn.results = [.finished(provider: "google_docs", status: "syncing")]
+        let first = Task { await data.connect("google_docs") }
+        await observedUntil { signIn.waiting }
+        #expect(await data.connect("youtube") == .notConnected)
+        #expect(backend.sent(Backend.Endpoints.ConnectSourceStart.self).count == 1)
+        #expect(signIn.opened.count == 1)
+        signIn.release()
+        #expect(await first.value == .connected)
+    }
+
+    @Test("a shared Google needs-you row uses an offered sibling door")
+    func sharedGoogleUsesOfferedDoor() async throws {
+        let data = try await loaded()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        signIn.results = [.cancelled]
+        #expect(await data.connect("youtube") == .notConnected)
+        #expect(backend.sent(Backend.Endpoints.ConnectSourceStart.self).map(\.id) == ["google_calendar"])
+        #expect(data.lastFailure == nil)
+    }
+
+    @Test("account rows without a known offered door are hidden and cannot start a request")
+    func unsupportedAccountHasNoTap() async throws {
+        let list = Listed(sources: [Backend.Sources.Source(id: "unsupported", name: "account", place: .account, status: .needsYou)])
+        let data = try await loaded(list)
+        #expect(data.sources.isEmpty)
+        #expect(await data.connect("unsupported") == .notConnected)
+        #expect(backend.sent(Backend.Endpoints.ConnectSourceStart.self).isEmpty)
+    }
+
+    @Test("a failed source re-read after consent shows a retry failure")
+    func finishedReadFailureIsVisible() async throws {
+        let data = try await loaded()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        backend.script(Backend.Endpoints.GetSources.self, [.failure(Backend.Failure(.offline))])
+        signIn.results = [.finished(provider: "google_docs", status: "syncing")]
+        #expect(await data.connect("google_docs") == .notConnected)
+        #expect(data.lastFailure == .couldNotConnect)
+        #expect(state(data, "google_docs") == .available)
+    }
+
+    private func waitForGate(_ gate: Gate) async throws {
+        for _ in 0 ..< 10000 {
+            if gate.waiting > 0 {
+                return
+            }
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+        throw CancellationError()
+    }
+
+    @Test("stop during a direct source read prevents the meter request")
+    func stopDuringSourceRead() async throws {
+        let gate = Gate()
+        defer { gate.open() }
+        try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture("sources"))])
+        backend.hold(Backend.Endpoints.GetSources.self, behind: gate)
+        let data = make()
+        let read = Task { await data.refresh() }
+        try await waitForGate(gate)
+        data.stop()
+        gate.open()
+        await read.value
+        #expect(backend.sent(Backend.Endpoints.GetKnowsYou.self).isEmpty)
+        #expect(data.sources.isEmpty && data.lastFailure == nil)
+    }
+
+    @Test("stop during a door request cannot restore an error after cancellation")
+    func stopDuringDoorRequest() async throws {
+        let data = try await loaded()
+        let gate = Gate()
+        defer { gate.open() }
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.failure(Backend.Failure(.offline))])
+        backend.hold(Backend.Endpoints.ConnectSourceStart.self, behind: gate)
+        let pending = Task { await data.connect("google_docs") }
+        try await waitForGate(gate)
+        data.stop()
+        #expect(await pending.value == .notConnected)
+        #expect(data.lastFailure == nil && data.sources.isEmpty)
+        #expect(signIn.opened.isEmpty)
+    }
+
+    @MainActor @Observable
+    final class HeldNetwork: Backend.Reachability {
+        var waiting = false
+        private var pending: CheckedContinuation<Bool, Never>?
+        var isOnline: Bool {
+            get async {
+                waiting = true
+                return await withCheckedContinuation { pending = $0 }
+            }
+        }
+
+        nonisolated func changes() -> AsyncStream<Bool> { AsyncStream { $0.finish() } }
+
+        func release(online: Bool) {
+            pending?.resume(returning: online)
+            pending = nil
+        }
+    }
+
+    @Test("stop during reachability neither sends a door request nor records offline", arguments: [true, false])
+    func stopDuringReachability(online: Bool) async throws {
+        let network = HeldNetwork()
+        let data = LiveConnectData(client: backend, signIn: signIn, reachability: network)
+        try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture("sources"))])
+        await data.refresh()
+        let pending = Task { await data.connect("google_docs") }
+        await observedUntil { network.waiting }
+        data.stop()
+        network.release(online: online)
+        #expect(await pending.value == .notConnected)
+        #expect(backend.sent(Backend.Endpoints.ConnectSourceStart.self).isEmpty)
+        #expect(data.lastFailure == nil && data.sources.isEmpty)
+    }
+
     // MARK: Connecting on the phone
 
     @Test("an on-phone connect calls its connector; denied and unavailable are not connected with no failure; connected re-reads")

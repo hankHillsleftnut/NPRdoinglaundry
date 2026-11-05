@@ -129,7 +129,9 @@ struct PlayerSheetModelTests {
 
     // MARK: PC.feedback
 
-    @Test("without a feedback closure the verdicts do nothing and the menu is chapters and download; with one, a tap is a call, and a change of mind calls again")
+    @Test(
+        "without a feedback closure the verdicts do nothing and the menu is chapters and download; with one, a tap is a call, and a change of mind calls again"
+    )
     func giving() {
         let plain = model(.teasePaused)
         plain.give(.more)
@@ -147,6 +149,20 @@ struct PlayerSheetModelTests {
         sheet.give(.less)
         #expect(given == [.more, .less])
         #expect(sheet.givenVerdict == .less)
+    }
+
+    @Test("repeated verdict taps send once per choice, including a return to the first verdict")
+    func repeatedVerdictsAreIgnored() {
+        var given: [Backend.Podcasts.FeedbackVerdict] = []
+        let sheet = PlayerSheetModel(
+            playback: SamplePlayback(scenario: .teasePaused, clock: clock), transcript: SampleTranscript.tease, onCollapse: {},
+            feedback: { given.append($0) }
+        )
+        for verdict in [Backend.Podcasts.FeedbackVerdict.more, .more, .more, .less, .less, .more] {
+            sheet.give(verdict)
+        }
+        #expect(given == [.more, .less, .more])
+        #expect(sheet.givenVerdict == .more)
     }
 
     @Test("the \"…\" menu has two rows without feedback and four with it, the verdicts first")
