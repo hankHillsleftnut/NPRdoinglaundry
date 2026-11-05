@@ -26,7 +26,7 @@ struct AccountSettingsPage: View {
     let plan: Flows.Settings.Plan?
     let delete: (() async throws -> Void)?
     let flow: any SignOutFlowing
-    let provider: String
+    let provider: String?
     let back: () -> Void
     @State private var signingOut = false
     @State private var deleting = false
@@ -43,7 +43,8 @@ struct AccountSettingsPage: View {
     ) {
         self.account = account
         plan = account?.plan
-        provider = Self.provider(for: account?.signedInWith ?? signedInWith)
+        let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
+        provider = Self.provider(for: knownProvider ?? signedInWith)
         self.delete = delete
         self.flow = flow
         self.back = back
@@ -73,11 +74,11 @@ struct AccountSettingsPage: View {
         delete != nil
     }
 
-    static func provider(for provider: Backend.Account.SignedInWith) -> String {
+    static func provider(for provider: Backend.Account.SignedInWith) -> String? {
         switch provider {
         case .apple: "apple"
         case .google: "google"
-        case .unknown: "your account"
+        case .unknown: nil
         }
     }
 
@@ -178,7 +179,8 @@ struct AccountSettingsPage: View {
     }
 
     var signOutCaption: String {
-        "signed in with \(provider). your entries stay; sign back in any time."
+        let providerClause = provider.map { "signed in with \($0). " } ?? ""
+        return providerClause + "your entries stay; sign back in any time."
     }
 
     /// "renews on 3 march · $239.99"

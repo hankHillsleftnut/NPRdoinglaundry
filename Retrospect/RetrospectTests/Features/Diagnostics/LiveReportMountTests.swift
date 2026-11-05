@@ -50,6 +50,14 @@ struct LiveReportMountTests {
         try database.writer.read { try Store.OutboxRow.fetchAll($0) }
     }
 
+    @Test("older sessions with an unknown provider still have a report sender")
+    func unknownProviderKeepsReportSender() async throws {
+        try await signIn("user-a")
+        let sender = try #require(LiveReportMount.sender(for: platform, provider: .unknown))
+        _ = await sender.included()
+        #expect(LiveReportMount.account(in: platform.sessionState, provider: .unknown)?.provider == .apple)
+    }
+
     @Test("no open outbox, no sender: the page shows no row")
     func noOutboxNoSender() async throws {
         #expect(LiveReportMount.sender(for: platform, provider: .apple) == nil)
@@ -109,7 +117,7 @@ struct LiveReportMountTests {
     @Test("the account names the provider and the access only; an access the door can't name reads as member")
     func theAccountIsContentFree() throws {
         #expect(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .member), provider: .google)?.provider == .google)
-        #expect(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .member), provider: .unknown) == nil)
+        #expect(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .member), provider: .unknown)?.provider == .apple)
         #expect(LiveReportMount.account(in: nil, provider: .apple) == nil)
         #expect(LiveReportMount.account(in: .signedOut(hasSignedInBefore: true, reason: .none), provider: .apple) == nil)
         #expect(

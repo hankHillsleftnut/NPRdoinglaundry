@@ -18,7 +18,7 @@ extension SignOutSheet {
 
 struct SignOutSheet: View {
     let flow: any SignOutFlowing
-    var provider = "your account"
+    var provider: String?
     let dismiss: () -> Void
     /// Which button began the sign-out, so the wait keeps its words (the secondary one is not a lit "send").
     @State private var sentFirst = false
@@ -80,7 +80,8 @@ struct SignOutSheet: View {
         if case .stuck = state {
             return "some of what you wrote hasn't reached retrospect yet."
         }
-        return "your entries, episodes and everything retro knows stay safe. sign back in with \(provider) any time."
+        let providerClause = provider.map { " with \($0)" } ?? ""
+        return "your entries, episodes and everything retro knows stay safe. sign back in\(providerClause) any time."
     }
 
     static func unsentTitle(_ count: Int) -> String {

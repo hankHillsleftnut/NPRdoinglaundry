@@ -35,9 +35,9 @@ enum LiveReportMount {
     /// the session last saw, no entitlement yet. Never an email, a name or the user id: the server
     /// files the report under the token's user. Nil when nobody is signed in.
     static func account(in state: Session.State?, provider: Session.Provider) -> Diagnostics.Account? {
-        guard case let .signedIn(_, access)? = state,
-              let provider = Diagnostics.Account.Provider(rawValue: provider.rawValue)
-        else { return nil }
+        guard case let .signedIn(_, access)? = state else { return nil }
+        // The report contract has no unknown provider; preserve reporting for older saved sessions.
+        let provider = Diagnostics.Account.Provider(rawValue: provider.rawValue) ?? .apple
         // The door has no "unknown"; an access this build can't name is a person using the app.
         let named = Diagnostics.Account.Access(rawValue: access.rawValue) ?? .member
         return Diagnostics.Account(provider: provider, access: named, entitlement: .none)
