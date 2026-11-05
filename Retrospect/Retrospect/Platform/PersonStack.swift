@@ -96,7 +96,7 @@ extension Platform {
             let personFlags = Store.PersonFlags(database: database)
             let briefShapes = Store.BriefShapes(database: database)
             let repository = Platform.Repositories.Journal(database: database, client: client)
-            let journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability)
+            let journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability, conversation: client)
             let ear = LiveListening(recognizer: Platform.Speech.Recognizer())
             let firstRun = LiveFirstRunData(outbox: outbox, session: session, userID: userID, listening: ear)
             Task { await firstRun.open() }

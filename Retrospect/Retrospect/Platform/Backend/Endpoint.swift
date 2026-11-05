@@ -59,6 +59,8 @@ extension Backend {
         case goalsRead = "/v2/goals/read"
         /// Contract 02 §3: the morning brief switch (ST.live.brief).
         case briefsEnabled = "/v2/briefs/enabled"
+        /// Contract 02 §2 (BE.conversation): what the person wrote reaches Retro once; the reply comes back whole.
+        case conversation = "/v2/conversation"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

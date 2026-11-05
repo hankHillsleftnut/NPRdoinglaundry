@@ -144,7 +144,7 @@ final class JournalViewModel {
     /// The thread, oldest first; empty while loading or failed.
     var thread: [Item] {
         guard case let .loaded(entries) = data.today else { return [] }
-        return Self.items(entries: entries, acknowledgement: data.acknowledgement(for:), guess: data.guesses.first, today: today)
+        return Self.items(entries: entries, acknowledgement: data.retroLine(for:), guess: data.guesses.first, today: today)
     }
 
     var briefCard: BriefCard? {
@@ -580,5 +580,14 @@ extension JournalViewModel {
     /// The journal keeps its large title independently of the brief card.
     var titleCollapsed: Bool {
         false
+    }
+}
+
+extension Flows.JournalData {
+    /// What Retro says under a sent entry: its real reply when one came (a silent one says nothing), else the
+    /// fixed line (offline, a failure, or the reply still on its way).
+    func retroLine(for clientEntryId: String) -> String? {
+        guard let reply = reply(for: clientEntryId) else { return acknowledgement(for: clientEntryId) }
+        return reply.isEmpty ? nil : reply
     }
 }
