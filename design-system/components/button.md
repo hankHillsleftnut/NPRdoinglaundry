@@ -48,7 +48,7 @@ Secondary: cream body (`surface.secondaryAction`), 1pt white inner border with a
 ## Rules
 1. **MUST** use one primary per screen. *Because* two lit buttons leave the person guessing which one is the next step.
 2. **NEVER** put the glow on anything but primary and destructive. *Because* the glow means "this is next"; a glowing share competes with continue.
-3. **MUST** keep the label while pending; show the dots over it and keep the width. *Because* a new label changes the width and what VoiceOver reads mid-press.
+3. **MUST** keep the label in layout and in VoiceOver while pending, fully invisible under the dots, so the width stays and nothing overlaps. *Because* a new label changes the width and what VoiceOver reads mid-press, and a faint label under the dots collides with them (interaction-patterns, Settle In Place).
 4. **MUST** use destructive only on the confirming button in a dialog; the trigger is a bubble or a row. *Because* red before anything is at stake alarms and takes weight from the real moment.
 5. **MUST** say why a button is disabled, in text beside it. *Because* a dead button with no reason reads as broken.
 6. **SHOULD** label with a verb and its object, lowercase: "continue", "delete everything", "$4.99 a month".

@@ -67,7 +67,7 @@ struct RSourceRow: View {
         .background {
             if let open {
                 Button(action: open) { Color.clear.contentShape(Rectangle()) }
-                    .buttonStyle(RSourceRowPressStyle())
+                    .rPress(kind: .wash())
                     .accessibilityHidden(true)
             }
         }
@@ -108,19 +108,6 @@ private struct RSourceRowOpenAction: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-private struct RSourceRowPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? RColor.surfaceSubtle : .clear)
-            .animation(
-                configuration.isPressed || reduceMotion ? nil : RMotion.standard(RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
     }
 }
 

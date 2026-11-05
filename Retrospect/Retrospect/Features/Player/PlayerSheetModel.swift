@@ -136,6 +136,15 @@ final class PlayerSheetModel {
         playback.item?.title ?? ""
     }
 
+    /// The chapter being read, found by the part's id (`currentPart` is an id, not a position), or nil
+    /// when there is no real chapter name: the episode's title is already the header, never shown twice.
+    var readingTitle: String? {
+        guard let item = playback.item, let id = playback.currentPart,
+              let chapter = item.parts.first(where: { $0.id == id })?.title,
+              !chapter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return chapter
+    }
+
     /// What share hands the system share sheet (founder Q3 = B: a line of text until episodes have links).
     var shareText: String {
         title.isEmpty ? "retrospect" : "\(title) · retrospect"

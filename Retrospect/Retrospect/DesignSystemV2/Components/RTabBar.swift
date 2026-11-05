@@ -69,7 +69,7 @@ struct RTabBar: View {
                 } label: {
                     RTabBarItem(tab: tab, selected: tab == selection, showsLabel: !typeSize.isAccessibilitySize)
                 }
-                .buttonStyle(RTabPressStyle())
+                .rPress(kind: .dim)
                 .disabled(!available.contains(tab))
                 .accessibilityLabel(tab.title)
                 .accessibilityHint(available.contains(tab) ? Text(verbatim: "") : Text("not built yet"))
@@ -130,20 +130,6 @@ private struct RTabBarItem: View {
         .contentShape(Rectangle())
         // tab-bar.md "change": old weight down, new weight up over 140ms; Reduce Motion: at once
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: selected)
-    }
-}
-
-/// Pressed: the slot dims to opacity.pressed at once, and comes back over 240ms.
-private struct RTabPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? RNumber.opacityPressed : 1)
-            .animation(
-                configuration.isPressed || reduceMotion ? nil : RMotion.standard(RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
     }
 }
 

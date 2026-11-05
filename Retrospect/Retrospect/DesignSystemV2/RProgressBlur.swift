@@ -160,6 +160,24 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
         )
     )
 
+    /// The status-bar edge of any scroll page (Soft Edge `pageTop`, interaction-patterns.md; founder walk
+    /// W10: a title scrolled up ran under the clock with no fade). The journal top's band and blur
+    /// (`blur.journalTop`), with the page's own surface as the tint: pass `tint: nil` for a page whose
+    /// surface is not one colour (a wash), so no mismatched strip shows. Pair it with `active:` the page
+    /// overflows, so a page that fits is left alone.
+    static func pageTop(tint surface: Color? = RColor.backgroundCanvas) -> Self {
+        Self(
+            edge: .top,
+            band: RDimension.blurJournalTopBand,
+            bandCompact: nil,
+            maxRadius: RDimension.blurJournalTopMax,
+            saturation: 1,
+            tint: surface.map {
+                RBlurTint(start: $0, startOpacity: 0, end: $0, endOpacity: 1, from: .fraction(0), solidFrom: .fraction(1))
+            }
+        )
+    }
+
     /// Transcript fade geometry. TranscriptColumn applies a per-line alpha mask, without blur or tint.
     static let transcriptTop = Self(
         edge: .top,

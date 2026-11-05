@@ -47,7 +47,6 @@ private struct EpisodeRouteSheet: View {
         Group {
             if let sheet = model?.sheet {
                 PlayerSheet(model: sheet, partLabel: .counted, onTapLine: nil)
-                    .rMenuHost()
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }

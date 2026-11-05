@@ -164,7 +164,7 @@ private struct RFieldSlotStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? RNumber.opacityPressed : 1)
+            .modifier(RPressEffect(kind: .dim, pressed: configuration.isPressed))
             .contentShape(Rectangle().inset(by: (visual - RDimension.sizeTouchTarget) / 2))
     }
 }

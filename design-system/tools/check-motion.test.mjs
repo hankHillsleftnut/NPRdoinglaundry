@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkText, scanTree, allowlistPath, defaultTargets } from './check-motion.mjs';
+import { checkText, analyzeInteraction, scanTree, allowlistPath, interactionListPath, defaultTargets } from './check-motion.mjs';
 
 const file = 'Retrospect/Retrospect/Features/Example/ExamplePage.swift';
 const messages = (text, allowlist = {}) => checkText(file, text, allowlist).map((p) => p.message);
@@ -121,4 +121,38 @@ test('the real tree scans clean on main, and the allowlist equals a fresh scan',
   const listed = Object.fromEntries(Object.entries(allowlist).map(([k, v]) => [k, v.opacityTransitions]));
   assert.deepEqual(listed, fresh, 'motion-allowlist.json must equal a fresh scan (it only shrinks)');
   for (const [, v] of Object.entries(allowlist)) assert.ok(v.why && v.why.length > 3, 'every allowlist entry needs a why');
+});
+
+test('(g) a bare hidden navigation bar and (h) a bottom slide-up fail unless the list allows them', () => {
+  const f = 'Retrospect/Retrospect/Features/Example/ExamplePage.swift';
+  const hidden = '    .toolbar(.hidden, for: .navigationBar)';
+  const slide = '    .transition(reduceMotion ? .opacity : .move(edge: .bottom))';
+  assert.equal(analyzeInteraction(f, hidden, {}).problems.length, 1);
+  assert.equal(analyzeInteraction(f, slide, {}).problems.length, 1);
+  assert.equal(analyzeInteraction(f, hidden, { [f]: { hiddenToolbars: 1 } }).problems.length, 0);
+  // the list only shrinks: allowing more than there is fails, a second one fails
+  assert.equal(analyzeInteraction(f, 'let x = 1', { [f]: { hiddenToolbars: 1 } }).problems.length, 1);
+  assert.equal(analyzeInteraction(f, `${hidden}\n${hidden}`, { [f]: { hiddenToolbars: 1 } }).problems.length, 1);
+  // a wrapped call is still found
+  assert.equal(analyzeInteraction(f, '    .toolbar(\n        .hidden,\n        for: .navigationBar\n    )', {}).problems.length, 1);
+  assert.equal(analyzeInteraction(f, '    .transition(.move(\n        edge: .bottom\n    ))', {}).problems.length, 1);
+  // .rPushedPage(), comments, strings and the design system itself pass
+  assert.equal(analyzeInteraction(f, '    .rPushedPage()', {}).problems.length, 0);
+  assert.equal(analyzeInteraction(f, '    // .toolbar(.hidden, for: .navigationBar)', {}).problems.length, 0);
+  assert.equal(analyzeInteraction('Retrospect/Retrospect/DesignSystemV2/RPushedPage.swift', hidden, {}).problems.length, 0);
+});
+
+test('the interaction list equals a fresh scan', () => {
+  const { interaction } = scanTree(defaultTargets);
+  const listed = JSON.parse(readFileSync(interactionListPath, 'utf8'));
+  const fresh = {};
+  for (const [f, c] of Object.entries(interaction)) {
+    const e = {};
+    if (c.hiddenToolbars) e.hiddenToolbars = c.hiddenToolbars;
+    if (c.bottomSlides) e.bottomSlides = c.bottomSlides;
+    if (Object.keys(e).length) fresh[f] = e;
+  }
+  const strip = Object.fromEntries(Object.entries(listed).map(([k, v]) => [k, { ...v, why: undefined }]));
+  for (const v of Object.values(strip)) delete v.why;
+  assert.deepEqual(strip, fresh);
 });

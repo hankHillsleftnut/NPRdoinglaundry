@@ -14,11 +14,13 @@ extension Store {
         var reference: String?
         /// Where the account stands after `onboarding.complete` (`member`), for the session to keep.
         var access: Session.AccessState?
+        var disconnectedSourceID: String?
 
         init(
             serverID: String? = nil, reading: Reading? = nil, createdAt: Date? = nil, day: String? = nil, reference: String? = nil,
-            access: Session.AccessState? = nil
+            access: Session.AccessState? = nil, disconnectedSourceID: String? = nil
         ) {
+            self.disconnectedSourceID = disconnectedSourceID
             self.reference = reference
             self.serverID = serverID
             self.reading = reading

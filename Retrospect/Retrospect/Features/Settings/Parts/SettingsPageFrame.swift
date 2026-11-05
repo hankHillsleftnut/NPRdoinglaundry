@@ -70,7 +70,7 @@ extension View {
     /// What every settings page wears: the page's own menu host (quick picks) and no system bar.
     func settingsPageChrome() -> some View {
         rMenuHost()
-            .toolbar(.hidden, for: .navigationBar)
+            .rPushedPage()
     }
 }
 

@@ -77,10 +77,12 @@ struct YouStack<Root: View>: View {
     var body: some View {
         NavigationStack(path: $navigator.path) {
             root()
-                .toolbar(.hidden, for: .navigationBar)
+                .rPushedPage()
+                .shellMiniPlayerRoom()
                 .navigationDestination(for: YouRoute.self) { route in
                     YouDestination(route: route, data: data, navigator: navigator, opensBeliefs: opensBeliefs)
-                        .toolbar(.hidden, for: .navigationBar)
+                        .rPushedPage()
+                        .shellMiniPlayerRoom()
                 }
         }
         // another group's page lands on this stack, so its back returns here (only where the host joins it)

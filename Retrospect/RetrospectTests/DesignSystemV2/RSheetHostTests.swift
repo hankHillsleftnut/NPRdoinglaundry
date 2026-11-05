@@ -31,9 +31,15 @@ struct RSheetHostTests {
         #expect(!RSheetProgress.dismisses(dragDown: 10, velocity: 799))
     }
 
-    @Test("past the top the overshoot shrinks by 0.55")
+    @Test("past the top the pull starts at 0.55 of the finger and stiffens, never passing the sheet's height")
     func rubberBand() {
-        #expect(abs(RSheetProgress.rubberBanded(overshoot: -100) - -55) < 0.0001)
+        // a small pull is almost 0.55 of the finger (the old flat rule), a long one is much less
+        let small = RSheetProgress.rubberBanded(overshoot: -1, range: 800)
+        #expect(abs(small - -0.55) < 0.01)
+        let long = RSheetProgress.rubberBanded(overshoot: -400, range: 800)
+        #expect(long > -400 * 0.55)
+        #expect(long < 0)
+        #expect(RSheetProgress.rubberBanded(overshoot: -100_000, range: 800) > -800)
     }
 
     @Test("the sheet's offset follows the drag one to one")
