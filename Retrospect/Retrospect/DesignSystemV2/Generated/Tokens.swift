@@ -808,6 +808,8 @@ public enum RDimension {
     public static let layoutSheetGrabberGap: CGFloat = 18
     /// Side inset of sheet content.
     public static let layoutSheetInset: CGFloat = 28
+    /// How much of the journal stays in view when the drawer is open: the way back, and the card the drawer slides under.
+    public static let layoutDrawerPeek: CGFloat = 74
 }
 
 /// Corner shape from radius.style. Views draw corners through RShape, never a bare Capsule() or RoundedRectangle.
@@ -994,6 +996,8 @@ public enum RNumber {
     public static let motionGestureDismissVelocity: Double = 800
     /// How much a sheet resists being pulled up past its top (iOS-like).
     public static let motionGestureRubberBand: Double = 0.55
+    /// A drawer swipe goes through when its projected end passes this share of the travel; otherwise it springs back.
+    public static let motionGestureDrawerCommit: Double = 0.3333
     /// One full float cycle. Never under 4s.
     public static let motionLifeFloatPeriod: Double = 5
     /// Ambient motion resumes this long after the last touch.

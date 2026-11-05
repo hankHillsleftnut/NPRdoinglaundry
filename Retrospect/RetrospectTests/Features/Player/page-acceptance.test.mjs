@@ -6,10 +6,11 @@ const source = path => readFileSync(new URL(`../../../Retrospect/${path}`, impor
 
 test('the page labels the current chapter above its transcript', () => {
   const sheet = source('Features/Player/PlayerSheet.swift');
-  assert.match(sheet, /Text\(model\.readingTitle\)/);
-  assert.ok(sheet.indexOf('Text(model.readingTitle)') < sheet.indexOf('TranscriptColumn('));
+  assert.match(sheet, /if let reading = model\.readingTitle/);
+  assert.match(sheet, /Text\(reading\)/);
+  assert.ok(sheet.indexOf('Text(reading)') < sheet.indexOf('TranscriptColumn('));
   const model = source('Features/Player/PlayerSheetModel.swift');
-  assert.match(model, /var readingTitle: String/);
+  assert.match(model, /var readingTitle: String\?/);
   assert.match(model, /playback\.currentPart/);
 });
 

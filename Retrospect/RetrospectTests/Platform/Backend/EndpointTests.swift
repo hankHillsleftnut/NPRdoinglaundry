@@ -154,6 +154,23 @@ struct EndpointTests {
         #expect(Backend.unrecordedPaths == [.invitePreview, .account])
     }
 
+    @Test func briefEnabledIsAnAuthenticatedPutSentOnce() async throws {
+        let endpoint = Backend.Endpoints.SetBriefEnabled(enabled: false)
+        #expect(endpoint.method == .put && endpoint.path == .briefsEnabled)
+        #expect(endpoint.retry == .never && endpoint.timeout == .seconds(20))
+        #expect(endpoint.requiresAuth && endpoint.idempotencyKey == nil)
+        let request = try await FixtureServer().client().request(for: endpoint, token: "shape-access")
+        #expect(request.httpMethod == "PUT")
+        #expect(request.url?.path == "/v2/briefs/enabled")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer shape-access")
+        #expect(request.httpBody == Data(#"{"enabled":false}"#.utf8))
+        let response = try JSONDecoder.contract.decode(
+            Backend.Envelope<Backend.Endpoints.SetBriefEnabled.Response>.self,
+            from: Fixtures.data("02", "briefs.enabled.response")
+        )
+        #expect(response.data.enabled)
+    }
+
     @Test("every path template is a /v2 path")
     func everyPathTemplateIsAV2Path() {
         #expect(Backend.PathTemplate.allCases.allSatisfy { $0.rawValue.hasPrefix("/v2/") || $0 == .invitePreview })

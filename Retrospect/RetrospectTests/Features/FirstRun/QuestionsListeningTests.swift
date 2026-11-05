@@ -4,16 +4,73 @@ import Observation
 import Testing
 
 /// QU.followups.a: answering out loud on the questions page (Paper 1F6C-0; founder decision 4). The
-/// ear's events drive the composer and the words under the question; a quiet sends them as `.voice`;
+/// ear's events drive the composer and the words under the question; Done sends them as `.voice`;
 /// mic off, the mic, back, failure and the page leaving never drop a word or let a late one land.
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct QuestionsListeningTests {
     typealias Key = Flows.QuestionKey
 
+    @Test("hint and timeout never send; the mic appends and Done sends")
+    func pauseNeverSends() async {
+        let ear = ScriptedEar()
+        let data = EaredFirstRun(ear: ear)
+        let model = QuestionsModel(data: data)
+        await model.appear()
+        ear.word("hello")
+        ear.say(.paused)
+        await until { model.isPaused }
+        #expect(model.isPaused)
+        #expect(model.composer == .listening)
+        #expect(data.sent.isEmpty)
+        ear.say(.timedOut(["hello"]))
+        await until { model.composer == .typing }
+        #expect(model.draft == "hello")
+        #expect(data.sent.isEmpty)
+        model.talkInstead()
+        ear.word("again")
+        await until { model.heardText == "hello again" }
+        model.finishListening()
+        await until { !data.sent.isEmpty }
+        #expect(data.sent.first?.text == "hello again")
+        #expect(data.sent.first?.given == .voice)
+    }
+
+    @Test("editing a timed-out draft makes the resumed answer typed")
+    func editedTimeoutIsTyped() async {
+        let ear = ScriptedEar()
+        let data = EaredFirstRun(ear: ear)
+        let model = QuestionsModel(data: data)
+        await model.appear()
+        ear.word("hello")
+        ear.say(.timedOut(["hello"]))
+        await until { model.composer == .typing }
+        model.draft += " edited"
+        model.talkInstead()
+        model.finishListening()
+        await until { !data.sent.isEmpty }
+        #expect(data.sent.first?.text == "hello edited")
+        #expect(data.sent.first?.given == .typed)
+    }
+
+    @Test("Done during the quiet hint sends the spoken words")
+    func doneWhilePaused() async {
+        let ear = ScriptedEar()
+        let data = EaredFirstRun(ear: ear)
+        let model = QuestionsModel(data: data)
+        await model.appear()
+        ear.word("hello")
+        ear.say(.paused)
+        await until { model.isPaused }
+        #expect(data.sent.isEmpty)
+        model.finishListening()
+        await until { !data.sent.isEmpty }
+        #expect(data.sent.first == Sent(key: .namePlace, text: "hello", given: .voice))
+    }
+
     // MARK: Listening → thinking → next
 
-    @Test("an open question listens; words land in order; a quiet sends them as voice and the next question listens")
+    @Test("an open question listens; words land in order; Done sends them as voice and the next question listens")
     func listensAndSendsVoice() async {
         let ear = ScriptedEar()
         let data = EaredFirstRun(ear: ear)
@@ -62,7 +119,7 @@ struct QuestionsListeningTests {
         #expect(model.offline)
     }
 
-    @Test("a quiet with nothing heard never sends and never leaves 'listening…' on")
+    @Test("Done with nothing heard never sends and never leaves 'listening…' on")
     func nothingHeard() async {
         let ear = ScriptedEar()
         let data = EaredFirstRun(ear: ear)
@@ -193,7 +250,7 @@ struct QuestionsListeningTests {
         #expect(model.question?.key == .namePlace)
     }
 
-    @Test("the mic, then a quiet with nothing new: the carried words go back in the field, nothing is sent")
+    @Test("Done after resuming sends the carried words even when nothing new was heard")
     func nothingNewHeard() async {
         let ear = ScriptedEar()
         let data = EaredFirstRun(ear: ear)
@@ -202,13 +259,11 @@ struct QuestionsListeningTests {
         model.typeInstead()
         model.draft = "sam, half typed"
         model.talkInstead()
-        ear.say(.ended)
-        for _ in 0 ..< 5000 where model.composer != .typing {
+        model.finishListening()
+        for _ in 0 ..< 5000 where data.sent.isEmpty {
             await Task.yield()
         }
-        #expect(model.composer == .typing)
-        #expect(model.draft == "sam, half typed")
-        #expect(data.sent.isEmpty)
+        #expect(data.sent.first?.text == "sam, half typed")
         #expect(ear.stops >= 1)
     }
 
@@ -349,6 +404,12 @@ private final class ScriptedEar: Flows.Listening {
         let (stream, continuation) = AsyncStream.makeStream(of: Flows.Heard.self)
         self.continuation = continuation
         return stream
+    }
+
+    func finish() {
+        continuation?.yield(.ended)
+        continuation?.finish()
+        continuation = nil
     }
 
     func stop() {

@@ -56,6 +56,9 @@ final class ForceUpdateModel {
 
     static let title = "there's a newer retrospect."
     static let line = "this version can't keep up any more. update to keep going; nothing you've saved is lost."
+    /// Shown only when this build has no store link (no button): the way forward without one. PROPOSED copy,
+    /// the founder's words to confirm.
+    static let noLinkLine = "open the app store and look for retrospect there."
     static let button = "update"
     static let buttonLabel = "update retrospect in the App Store"
 }

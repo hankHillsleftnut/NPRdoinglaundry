@@ -195,6 +195,201 @@ struct LiveAccountDataTests {
         #expect(await repository.lastAccount() == account)
     }
 
+    @Test func briefSaveIsOptimisticRollsBackAndNeverCrossesSessions() async throws {
+        typealias SetBrief = Backend.Endpoints.SetBriefEnabled
+        let body = try Self.changed(Fixtures.data("06", "account.apple"), key: "briefEnabled", value: true)
+        let account = try JSONDecoder.contract.decode(Backend.Account.self, from: Self.payload(body))
+        let backend = ScriptedBackend()
+        let gate = Gate()
+        defer { gate.open() }
+        backend.script(Backend.Endpoints.AccountSummary.self, [.success(account)])
+        backend.script(SetBrief.self, [.success(.init(enabled: false))])
+        let repository = Platform.Repositories.Account(client: backend)
+        let data = LiveAccountData(repository: repository)
+        await data.load()
+        backend.hold(SetBrief.self, behind: gate)
+        let saving = Task { try await data.setBrief(enabled: false) }
+        try await waitUntil { gate.waiting == 1 }
+        #expect(data.state.account?.briefEnabled == false)
+        #expect(backend.sent(SetBrief.self).count == 1)
+        #expect(backend.sent(SetBrief.self).first?.body?.enabled == false)
+        gate.open()
+        try await saving.value
+        #expect(data.state.account?.briefEnabled == false)
+        #expect(await repository.lastAccount()?.briefEnabled == false)
+
+        backend.hold(SetBrief.self, behind: nil)
+        backend.script(SetBrief.self, [.success(.init(enabled: true)), .failure(.init(.internal))])
+        try await data.setBrief(enabled: false)
+        #expect(data.state.account?.briefEnabled == true)
+        await #expect(throws: Backend.Failure(.internal)) { try await data.setBrief(enabled: false) }
+        #expect(data.state.account?.briefEnabled == true)
+        #expect(await repository.lastAccount()?.briefEnabled == true)
+
+        serve(body)
+        await self.data.load()
+        network.set(online: false)
+        await self.data.refresh()
+        let sent = StubProtocol.requests(on: session).count
+        await #expect(throws: Backend.Failure(.offline)) { try await self.data.setBrief(enabled: false) }
+        #expect(self.data.state.account?.briefEnabled == true)
+        #expect(StubProtocol.requests(on: session).count == sent)
+        network.set(online: true)
+        await self.data.refresh()
+        try serve(Fixtures.data("00", "error.internal"), status: 500)
+        await #expect(throws: Backend.Failure(.internal)) { try await self.data.setBrief(enabled: false) }
+        #expect(self.data.state.account?.briefEnabled == true)
+        #expect(StubProtocol.requests(on: session).filter { $0.url?.path == "/v2/briefs/enabled" }.count == 1)
+
+        let held = Gate()
+        defer { held.open() }
+        backend.script(SetBrief.self, [.success(.init(enabled: false))])
+        backend.hold(SetBrief.self, behind: held)
+        let late = Task { try? await data.setBrief(enabled: false) }
+        try await waitUntil { held.waiting == 1 }
+        await data.stop()
+        let count = backend.sent(SetBrief.self).count
+        _ = try? await data.setBrief(enabled: true)
+        #expect(backend.sent(SetBrief.self).count == count)
+        #expect(await repository.lastAccount() == nil)
+        held.open()
+        await late.value
+        #expect(data.state == .loading)
+        #expect(await repository.lastAccount() == nil)
+
+        let (sessionA, holdA) = HoldingProtocol.session(answering: body)
+        defer { HoldingProtocol.release(holdA) }
+        let clientA = Backend.Client(
+            configuration: .resolve(.local, info: [:], isRelease: false), session: sessionA, tokens: Tokens(),
+            reachability: network, clock: TestClock(), log: log
+        )
+        let stackA = try open("person-a", client: clientA)
+        let loadingA = Task { await stackA.accountData.load() }
+        try await waitUntil { HoldingProtocol.held(holdA) == 1 }
+        HoldingProtocol.release(holdA)
+        await loadingA.value
+        let savingA = Task { try? await stackA.accountData.setBrief(enabled: false) }
+        try await waitUntil { HoldingProtocol.held(holdA) == 1 }
+        #expect(stackA.accountData.state.account?.briefEnabled == false)
+        await stackA.close()
+        let stackB = try open("person-b")
+        serve(body)
+        await stackB.accountData.load()
+        #expect(stackB.accountData.state.account?.briefEnabled == true)
+        HoldingProtocol.answer(holdA, with: Data(#"{"success":true,"data":{"enabled":false}}"#.utf8))
+        HoldingProtocol.release(holdA)
+        await savingA.value
+        #expect(stackA.accountData.state == .loading)
+        #expect(stackB.accountData.state.account?.briefEnabled == true)
+        await stackB.close()
+    }
+
+    private static func account(brief: Bool) throws -> Backend.Account {
+        let body = try changed(Fixtures.data("06", "account.apple"), key: "briefEnabled", value: brief)
+        return try JSONDecoder.contract.decode(Backend.Account.self, from: payload(body))
+    }
+
+    @Test func aSaveIsTriedAfterAnOfflineReadOnceTheConnectionIsBack() async throws {
+        typealias SetBrief = Backend.Endpoints.SetBriefEnabled
+        let backend = ScriptedBackend()
+        let account = try Self.account(brief: true)
+        backend.script(Backend.Endpoints.AccountSummary.self, [.success(account), .failure(.init(.offline))])
+        backend.script(SetBrief.self, [.failure(.init(.offline)), .success(.init(enabled: false))])
+        let data = LiveAccountData(repository: Platform.Repositories.Account(client: backend))
+        await data.load()
+        await data.refresh()
+        let offline = data.state
+        #expect(offline == .offline(Flows.Account(account)))
+        await #expect(throws: Backend.Failure(.offline)) { try await data.setBrief(enabled: false) }
+        #expect(backend.sent(SetBrief.self).count == 1)
+        #expect(data.state == offline)
+        try await data.setBrief(enabled: false)
+        #expect(backend.sent(SetBrief.self).count == 2)
+        #expect(data.state.account?.briefEnabled == false)
+        #expect(data.state == .content(data.state.account ?? Flows.Account(account)))
+    }
+
+    @Test func aReadStartedDuringASaveNeverOverwritesTheSavedValue() async throws {
+        typealias SetBrief = Backend.Endpoints.SetBriefEnabled
+        let backend = ScriptedBackend()
+        let on = try Self.account(brief: true)
+        let held = Gate()
+        defer { held.open() }
+        backend.script(Backend.Endpoints.AccountSummary.self, [.success(on), .success(on), .success(on)])
+        backend.script(SetBrief.self, [.success(.init(enabled: false))])
+        let repository = Platform.Repositories.Account(client: backend)
+        let data = LiveAccountData(repository: repository)
+        await data.load()
+        backend.hold(SetBrief.self, behind: held)
+        let saving = Task { try await data.setBrief(enabled: false) }
+        try await waitUntil { held.waiting == 1 }
+        await data.refresh()
+        #expect(data.state.account?.briefEnabled == false)
+        #expect(await repository.lastAccount()?.briefEnabled == false)
+        held.open()
+        try await saving.value
+        #expect(data.state.account?.briefEnabled == false)
+        // A read that started before the save landed and answered after it carries the old value too.
+        let slow = Gate()
+        defer { slow.open() }
+        backend.hold(Backend.Endpoints.AccountSummary.self, behind: slow)
+        let reading = Task { await data.refresh() }
+        try await waitUntil { slow.waiting == 1 }
+        backend.hold(SetBrief.self, behind: nil)
+        backend.script(SetBrief.self, [.success(.init(enabled: true))])
+        try await data.setBrief(enabled: true)
+        slow.open()
+        await reading.value
+        #expect(data.state.account?.briefEnabled == true)
+        #expect(await repository.lastAccount()?.briefEnabled == true)
+    }
+
+    @Test func aRefusedSaveGoesBackToTheConfirmedValueEvenAfterAReadFailedMeanwhile() async throws {
+        typealias SetBrief = Backend.Endpoints.SetBriefEnabled
+        let backend = ScriptedBackend()
+        let held = Gate()
+        defer { held.open() }
+        try backend.script(Backend.Endpoints.AccountSummary.self, [.success(Self.account(brief: true)), .failure(.init(.offline))])
+        backend.script(SetBrief.self, [.failure(.init(.internal))])
+        let data = LiveAccountData(repository: Platform.Repositories.Account(client: backend))
+        await data.load()
+        backend.hold(SetBrief.self, behind: held)
+        let saving = Task { try await data.setBrief(enabled: false) }
+        try await waitUntil { held.waiting == 1 }
+        await data.refresh()
+        #expect(data.state.account?.briefEnabled == false)
+        held.open()
+        await #expect(throws: Backend.Failure(.internal)) { try await saving.value }
+        #expect(data.state.account?.briefEnabled == true)
+    }
+
+    @Test func savesFromSeveralPageVisitsReachTheServerInOrderAndEndOnTheLastChoice() async throws {
+        typealias SetBrief = Backend.Endpoints.SetBriefEnabled
+        let backend = ScriptedBackend()
+        let held = Gate()
+        defer { held.open() }
+        try backend.script(Backend.Endpoints.AccountSummary.self, [.success(Self.account(brief: true))])
+        backend.script(SetBrief.self, [.success(.init(enabled: false)), .success(.init(enabled: true))])
+        backend.hold(SetBrief.self, behind: held)
+        let repository = Platform.Repositories.Account(client: backend)
+        let first = LiveAccountData(repository: repository)
+        await first.load()
+        let firstSave = Task { try await first.setBrief(enabled: false) }
+        try await waitUntil { held.waiting == 1 }
+        // The person goes back and opens the page again before the first save has answered.
+        let second = LiveAccountData(repository: repository)
+        await second.load()
+        let secondSave = Task { try await second.setBrief(enabled: true) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(backend.sent(SetBrief.self).map { $0.body?.enabled } == [false])
+        held.open()
+        try await firstSave.value
+        try await secondSave.value
+        #expect(backend.sent(SetBrief.self).map { $0.body?.enabled } == [false, true])
+        #expect(await repository.lastAccount()?.briefEnabled == true)
+        #expect(second.state.account?.briefEnabled == true)
+    }
+
     private func open(
         _ userID: String, client: Backend.Client? = nil, sender: (any Store.OutboxSending)? = nil
     ) throws -> Platform.PersonStack {
@@ -220,6 +415,10 @@ struct LiveAccountDataTests {
             configuration.urlCache = nil
             lock.withLock { bodies[id] = body }
             return (URLSession(configuration: configuration), id)
+        }
+
+        static func answer(_ id: String, with body: Data) {
+            lock.withLock { bodies[id] = body }
         }
 
         static func held(_ id: String) -> Int {

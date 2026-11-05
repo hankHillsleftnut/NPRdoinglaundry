@@ -147,7 +147,7 @@ struct RGuessCard: View {
                     // the line keeps Paper's 12 rhythm; its hit area reaches 44 beyond the words
                     .contentShape(Rectangle().inset(by: -(RDimension.sizeTouchTarget - RDimension.space4) / 2))
             }
-            .buttonStyle(RDimPressStyle())
+            .rPress(kind: .dim)
         } else {
             whyText
                 .rText(.metaLine)
@@ -264,18 +264,6 @@ final class RAnswerOnce {
         isSending = true
         defer { isSending = false }
         await action()
-    }
-}
-
-/// A tappable line: it dims to opacity.sourcePressed while held.
-private struct RDimPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? RNumber.opacitySourcePressed : 1)
-            .animation(
-                RMotion.standard(configuration.isPressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
     }
 }
 

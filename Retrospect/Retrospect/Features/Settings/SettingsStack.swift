@@ -23,7 +23,7 @@ enum SettingsRoute: Hashable {
 @MainActor
 enum SettingsDestinations {
     struct Context {
-        let data: any Flows.SettingsData
+        let data: (any Flows.SettingsData)?
         let open: (SettingsRoute) -> Void
         let back: () -> Void
         /// Closes this route only if it is still the top page (an awaited action ending after the
@@ -34,6 +34,32 @@ enum SettingsDestinations {
         var signedInWith: Backend.Account.SignedInWith = .unknown
         /// Raises a sheet over the shell (ST-2 "play today's" → JR-2), when the host can; nil: inert.
         var present: ((AppSheet) -> Void)?
+        let sources: any Flows.SourcesData
+
+        init(
+            data: any Flows.SettingsData, open: @escaping (SettingsRoute) -> Void, back: @escaping () -> Void,
+            close: @escaping (SettingsRoute) -> Void = { _ in }, signOut: (any SignOutFlowing)? = nil,
+            present: ((AppSheet) -> Void)? = nil, sources: (any Flows.SourcesData)? = nil
+        ) {
+            self.data = data
+            self.open = open
+            self.back = back
+            self.close = close
+            self.signOut = signOut
+            self.present = present
+            self.sources = sources ?? data
+        }
+
+        init(
+            sources: any Flows.SourcesData, open: @escaping (SettingsRoute) -> Void, back: @escaping () -> Void,
+            close: @escaping (SettingsRoute) -> Void = { _ in }
+        ) {
+            data = nil
+            self.sources = sources
+            self.open = open
+            self.back = back
+            self.close = close
+        }
     }
 
     static func view(for page: SettingsRoute, in context: Context) -> AnyView? {
@@ -59,15 +85,27 @@ enum SettingsDestinations {
     private static func first(_ page: SettingsRoute, in context: Context) -> AnyView? {
         switch page {
         case .dailyBrief:
-            AnyView(DailyBriefPage(data: context.data, back: context.back, playToday: playToday(context)))
-        case .sources:
-            AnyView(SourcesPage(data: context.data, open: context.open, back: context.back))
-        case let .source(id):
-            context.data.source(id)?.hasPage == true
-                ? AnyView(SourcePage(data: context.data, id: id, back: context.back) { context.close(.source(id)) })
-                : nil
+            context.data.map { AnyView(DailyBriefPage(data: $0, back: context.back, playToday: playToday(context))) }
+        case .sources, .source:
+            sourcesView(for: page, data: context.sources, open: context.open, back: context.back, close: context.close)
         default:
             nil
+        }
+    }
+
+    /// The live host has only sources data; it does not manufacture sample brief or voice settings.
+    static func sourcesView(
+        for page: SettingsRoute, data: any Flows.SourcesData, open: @escaping (SettingsRoute) -> Void,
+        back: @escaping () -> Void, close: @escaping (SettingsRoute) -> Void = { _ in }
+    ) -> AnyView? {
+        switch page {
+        case .sources:
+            AnyView(SourcesPage(data: data, open: open, back: back))
+        case let .source(id):
+            data.source(id)?.hasPage == true
+                ? AnyView(SourcePage(data: data, id: id, back: back) { close(.source(id)) })
+                : nil
+        default: nil
         }
     }
 }

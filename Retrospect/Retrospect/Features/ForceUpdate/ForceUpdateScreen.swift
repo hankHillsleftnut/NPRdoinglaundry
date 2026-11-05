@@ -40,7 +40,7 @@ struct ForceUpdateScreen: View {
 
     private var page: some View {
         VStack(spacing: compact ? RDimension.space5 : RDimension.space6) {
-            RMark()
+            RMark(style: .glyphDisc)
             // title and line as Paper's purpose page (privacy `1F7Y-0`): ink title, 12 apart
             VStack(spacing: RDimension.space3) {
                 Text(ForceUpdateModel.title)
@@ -54,6 +54,15 @@ struct ForceUpdateScreen: View {
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                if !model.canUpdate {
+                    // no store link in this build: there is no button, so say where to go instead (W20)
+                    Text(ForceUpdateModel.noLinkLine)
+                        .rText(.body)
+                        .foregroundStyle(RColor.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("forceupdate.noLink")
+                }
             }
         }
         .padding(.horizontal, margin)

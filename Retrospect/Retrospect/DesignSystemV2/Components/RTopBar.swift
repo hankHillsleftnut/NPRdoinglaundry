@@ -241,11 +241,7 @@ private struct RBarTextStyle: ButtonStyle {
             .rText(style)
             .foregroundStyle(color)
             .lineLimit(1)
-            .opacity(configuration.isPressed ? RNumber.opacityPressed : 1)
-            .animation(
-                RMotion.standard(configuration.isPressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
+            .modifier(RPressEffect(kind: .dim, pressed: configuration.isPressed))
             .frame(minWidth: RDimension.sizeTouchTarget, minHeight: RDimension.sizeTouchTarget)
             .contentShape(Rectangle())
     }

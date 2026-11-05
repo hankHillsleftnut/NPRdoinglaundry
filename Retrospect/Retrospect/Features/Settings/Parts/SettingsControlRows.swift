@@ -31,7 +31,7 @@ struct SettingsSwitchRow: View {
             } label: {
                 Color.clear.contentShape(Rectangle())
             }
-            .buttonStyle(RListRowStyle())
+            .rPress(kind: .wash())
             .accessibilityHidden(true)
         }
         .sensoryFeedback(RHaptic.select, trigger: rowTick)

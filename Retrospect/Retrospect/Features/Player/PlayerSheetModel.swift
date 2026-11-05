@@ -136,12 +136,12 @@ final class PlayerSheetModel {
         playback.item?.title ?? ""
     }
 
-    /// The chapter being read, or the episode's title when chapters aren't available.
-    var readingTitle: String {
-        guard let item = playback.item, let index = playback.currentPart,
-              item.parts.indices.contains(index),
-              let chapter = item.parts[index].title,
-              !chapter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return title }
+    /// The chapter being read, found by the part's id (`currentPart` is an id, not a position), or nil
+    /// when there is no real chapter name: the episode's title is already the header, never shown twice.
+    var readingTitle: String? {
+        guard let item = playback.item, let id = playback.currentPart,
+              let chapter = item.parts.first(where: { $0.id == id })?.title,
+              !chapter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return chapter
     }
 

@@ -20,6 +20,8 @@ struct SignInScreen: View {
     /// The home indicator's inset, read from the layout: Paper ends the bottom zone 40 from the screen's
     /// edge, which is this inset plus the rest.
     @State private var bottomInset: CGFloat = 0
+    /// The page is taller than the screen (large type): only then does its top edge soften.
+    @State private var overflows = false
 
     /// From xxLarge up the failure line wraps; it then takes layout room instead of floating.
     private var largeType: Bool {
@@ -45,6 +47,13 @@ struct SignInScreen: View {
                     .frame(minHeight: proxy.size.height, alignment: .top)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // W10: scrolled up, the title runs under the clock; a soft top edge (no tint: the wash isn't one colour)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentSize.height > geometry.containerSize.height
+                } action: { _, now in
+                    overflows = now
+                }
+                .rProgressiveBlur(.pageTop(tint: nil), active: overflows)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: RDimension.space0) {

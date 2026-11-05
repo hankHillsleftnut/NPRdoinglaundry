@@ -9,6 +9,9 @@
 //   (e) a bare .transition(.opacity) (a pure cross-fade double-prints letters) unless the file is
 //       at its count in motion-allowlist.json; the list only shrinks: a count above OR below fails
 //   (f) UIScreen.main.bounds                      use size classes / GeometryReader / safe area
+// Two more rules, as lists that only shrink (interaction-allowlist.json; a count above OR below fails):
+//   (g) a bare .toolbar(.hidden, for: .navigationBar) in Features/   use .rPushedPage() (Page Slide)
+//   (h) .move(edge: .bottom) in Features/                            use rSheet (Sheet Rise)
 // Scans DesignSystemV2/, Features/ and Platform/ by default (old Views/ is retired and not linted).
 // Generated/, RMotionExtras.swift and RMotionLab.swift (where the tokens live) are exempt.
 // A line opts out with `// motion-ok: <reason>` (a reason is required) or `// literal-ok: <reason>`.
@@ -167,6 +170,40 @@ export const analyze = (file, text, allowlist) => {
   problems.sort((x, y) => x.line - y.line);
   return { problems, bare };
 };
+
+// (g) and (h): counted per file in Features/, against interaction-allowlist.json (patterns in
+// design-system/principles/interaction-patterns.md). Returns the counts and any problems.
+export const interactionListPath = join(repoRoot, 'design-system/tools/interaction-allowlist.json');
+const hiddenToolbarRe = /\.toolbar\(\s*\.hidden\s*,\s*for:\s*\.navigationBar\s*\)/g;
+const bottomSlideRe = /\.move\(\s*edge:\s*\.bottom\s*\)/g;
+export const analyzeInteraction = (file, text, list = {}) => {
+  const counts = { hiddenToolbars: 0, bottomSlides: 0 };
+  if (!file.includes('/Features/')) return { problems: [], counts };
+  const problems = [];
+  const [code, raw, comments] = stripLines(text);
+  const entry = list[file] || {};
+  const seen = { hiddenToolbars: 0, bottomSlides: 0 };
+  // matched across lines (SwiftFormat may wrap the call), so the code is joined and each match mapped back to its line
+  const joined = code.join('\n');
+  const rulesG = [
+    ['hiddenToolbars', hiddenToolbarRe, 'hidden navigation bar: use .rPushedPage() (Page Slide, interaction-patterns.md)'],
+    ['bottomSlides', bottomSlideRe, '.move(edge: .bottom) slide-up: use rSheet (Sheet Rise, interaction-patterns.md)'],
+  ];
+  for (const [key, re, msg] of rulesG) {
+    for (const m of joined.matchAll(re)) {
+      const line = joined.slice(0, m.index).split('\n').length;
+      if (optOut(comments[line - 1])) continue;
+      counts[key]++;
+      seen[key]++;
+      if (seen[key] > (entry[key] || 0)) problems.push({ file, line, message: entry[key] ? `${msg} (list allows ${entry[key]})` : msg, source: raw[line - 1].trim() });
+    }
+  }
+  for (const [key] of rulesG) {
+    if ((entry[key] || 0) > counts[key]) problems.push({ file, line: 0, message: `tighten interaction-allowlist.json: allows ${entry[key]} ${key} here, found ${counts[key]}`, source: '' });
+  }
+  return { problems, counts };
+};
+
 export const checkText = (file, text, allowlist) => analyze(file, text, allowlist).problems;
 
 export const scanTree = (targets, allowlist = JSON.parse(readFileSync(allowlistPath, 'utf8'))) => {
@@ -179,17 +216,26 @@ export const scanTree = (targets, allowlist = JSON.parse(readFileSync(allowlistP
   targets.forEach(walk);
   const problems = [];
   const bareOpacity = {};
+  const interaction = {};
+  const interactionList = existsSync(interactionListPath) ? JSON.parse(readFileSync(interactionListPath, 'utf8')) : {};
   for (const abs of files) {
     const file = relative(repoRoot, abs);
-    const found = analyze(file, readFileSync(abs, 'utf8'), allowlist);
+    const text = readFileSync(abs, 'utf8');
+    const found = analyze(file, text, allowlist);
     problems.push(...found.problems);
     bareOpacity[file] = found.bare;
+    const inter = analyzeInteraction(file, text, interactionList);
+    problems.push(...inter.problems);
+    interaction[file] = inter.counts;
+  }
+  for (const file of Object.keys(interactionList)) {
+    if (!(file in interaction)) problems.push({ file, line: 0, message: 'tighten interaction-allowlist.json: file not scanned (moved, deleted or outside the lint tree)', source: '' });
   }
   // allowlist entries whose file is gone or outside the scan
   for (const file of Object.keys(allowlist)) {
     if (!(file in bareOpacity)) problems.push({ file, line: 0, message: 'tighten the allowlist: file not scanned (moved, deleted or outside the lint tree)', source: '' });
   }
-  return { problems, files, bareOpacity };
+  return { problems, files, bareOpacity, interaction };
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -25,13 +25,18 @@ extension EnvironmentValues {
 /// Asks the launcher's question when ST-4 first appears, then forgets it.
 struct SourcePageLaunchAsk: ViewModifier {
     @Binding var asking: SourcePage.Asking?
+    let capabilities: Flows.SourcesCapabilities
     @Environment(\.sourcePageLaunchQuestion) private var question
 
     func body(content: Content) -> some View {
         content.onAppear {
             guard let launched = question?.asking else { return }
-            asking = launched
             question?.asking = nil
+            switch launched {
+            case .disconnect where capabilities.canDisconnect: asking = launched
+            case .delete where capabilities.canDeleteData: asking = launched
+            default: break
+            }
         }
     }
 }

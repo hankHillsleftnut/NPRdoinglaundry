@@ -44,6 +44,13 @@ struct ForceUpdateModelTests {
         #expect(ForceUpdateModel.title == "there's a newer retrospect.")
     }
 
+    @Test("with no store link the page says where to go instead, in lowercase")
+    func noLinkLine() {
+        #expect(ForceUpdateModel.noLinkLine == ForceUpdateModel.noLinkLine.lowercased())
+        #expect(ForceUpdateModel.noLinkLine.contains("app store"))
+        #expect(!ForceUpdateModel(storeURL: nil, open: { _ in }).canUpdate)
+    }
+
     @Test("the launcher lists the three states")
     func launcher() {
         #expect(ScreenRegistry.screen("PX")?.states == ["rest", "offline", "noStoreLink", "cover"])
