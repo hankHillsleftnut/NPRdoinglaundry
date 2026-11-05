@@ -52,14 +52,14 @@ struct LiveReportMountTests {
 
     @Test("no open outbox, no sender: the page shows no row")
     func noOutboxNoSender() async throws {
-        #expect(LiveReportMount.sender(for: platform) == nil)
+        #expect(LiveReportMount.sender(for: platform, provider: .apple) == nil)
 
         states.yield(.signedIn(userID: "user-a", access: .member))
         for _ in 0 ..< 200 where platform.sessionState == nil {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(platform.outbox == nil)
-        #expect(LiveReportMount.sender(for: platform) == nil, "signed in, but the store isn't open yet")
+        #expect(LiveReportMount.sender(for: platform, provider: .apple) == nil, "signed in, but the store isn't open yet")
     }
 
     @Test("signed in with the store open, there is a sender, and the counts never read the phone")
@@ -67,7 +67,7 @@ struct LiveReportMountTests {
         try await signIn("user-a")
         let spy = DeviceSpy()
 
-        let sender = try #require(LiveReportMount.sender(for: platform, device: spy.read))
+        let sender = try #require(LiveReportMount.sender(for: platform, provider: .apple, device: spy.read))
         _ = await sender.included()
 
         #expect(spy.reads == 0, "the free-disk read is for a send only (reason 7D9E.1)")
@@ -77,7 +77,7 @@ struct LiveReportMountTests {
     func aSendAfterTheStackClosedWritesNothing() async throws {
         try await signIn("user-a")
         let spy = DeviceSpy()
-        let sender = try #require(LiveReportMount.sender(for: platform, device: spy.read))
+        let sender = try #require(LiveReportMount.sender(for: platform, provider: .apple, device: spy.read))
 
         await platform.closeStore(erasing: false)
         let outcome = await sender.send(note: "after the session ended")
@@ -96,28 +96,30 @@ struct LiveReportMountTests {
     @Test("the sender is rebuilt for a new outbox and gone without one")
     func theSenderFollowsTheOutbox() async throws {
         try await signIn("user-a")
-        let before = try #require(LiveReportMount.sender(for: platform))
+        let before = try #require(LiveReportMount.sender(for: platform, provider: .apple))
 
         await platform.closeStore(erasing: true)
-        #expect(LiveReportMount.sender(for: platform) == nil)
+        #expect(LiveReportMount.sender(for: platform, provider: .apple) == nil)
         try await signIn("user-b")
-        let after = try #require(LiveReportMount.sender(for: platform))
+        let after = try #require(LiveReportMount.sender(for: platform, provider: .apple))
 
         #expect(before !== after)
     }
 
     @Test("the account names the provider and the access only; an access the door can't name reads as member")
     func theAccountIsContentFree() throws {
-        #expect(LiveReportMount.account(in: nil) == nil)
-        #expect(LiveReportMount.account(in: .signedOut(hasSignedInBefore: true, reason: .none)) == nil)
+        #expect(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .member), provider: .google)?.provider == .google)
+        #expect(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .member), provider: .unknown) == nil)
+        #expect(LiveReportMount.account(in: nil, provider: .apple) == nil)
+        #expect(LiveReportMount.account(in: .signedOut(hasSignedInBefore: true, reason: .none), provider: .apple) == nil)
         #expect(
-            LiveReportMount.account(in: .signedIn(userID: "user-a", access: .waitlisted))
+            LiveReportMount.account(in: .signedIn(userID: "user-a", access: .waitlisted), provider: .apple)
                 == Diagnostics.Account(provider: .apple, access: .waitlisted, entitlement: .none)
         )
-        #expect(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .unknown))?.access == .member)
+        #expect(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .unknown), provider: .apple)?.access == .member)
 
         let encoded = try JSONSerialization.jsonObject(
-            with: Backend.Coding.encoder.encode(#require(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .member))))
+            with: Backend.Coding.encoder.encode(#require(LiveReportMount.account(in: .signedIn(userID: "user-a", access: .member), provider: .apple)))
         ) as? NSDictionary
         #expect(Set(encoded?.allKeys.compactMap { $0 as? String } ?? []) == ["provider", "access", "entitlement"], "no id, no email, no name")
     }

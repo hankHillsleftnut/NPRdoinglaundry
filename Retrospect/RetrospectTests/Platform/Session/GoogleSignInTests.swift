@@ -7,6 +7,17 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct GoogleSignInTests {
+    @Test("a full client id and its prefix give the same configuration")
+    func fullClientID() throws {
+        let prefix = try #require(Session.GoogleConfiguration(clientIDPrefix: "123-invented"))
+        let full = try #require(Session.GoogleConfiguration(clientIDPrefix: " 123-invented.apps.googleusercontent.com\n"))
+        #expect(full.clientID == prefix.clientID)
+        #expect(full.callbackScheme == prefix.callbackScheme)
+        #expect(full.redirectURI == prefix.redirectURI)
+        #expect(Session.GoogleConfiguration(clientIDPrefix: ".apps.googleusercontent.com") == nil)
+        #expect(Session.GoogleConfiguration(clientIDPrefix: "invalid.id.apps.googleusercontent.com") == nil)
+    }
+
     private final class FakeGoogle: Session.GoogleAuthorizing {
         var outcome: Session.GoogleAuthorization = .success(idToken: "invented.google.token")
         var hashes: [String] = []

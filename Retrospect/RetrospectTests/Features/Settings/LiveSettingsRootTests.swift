@@ -5,6 +5,28 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct LiveSettingsRootTests {
+    @Test func accountAndSheetNameTheActualProvider() {
+        for provider in [Backend.Account.SignedInWith.google, .apple] {
+            let flow = SampleSignOutFlow(unsent: 0)
+            let page = AccountSettingsPage(plan: nil, signedInWith: provider, flow: flow, delete: nil, back: {})
+            let sheet = SignOutSheet(flow: flow, provider: page.provider, dismiss: {})
+            #expect(page.signOutCaption.contains(provider.rawValue))
+            #expect(sheet.body(for: .asking(unsent: 0)).contains(provider.rawValue))
+            #expect(page.signOutCaption.contains("apple") == (provider == .apple))
+            #expect(sheet.body(for: .asking(unsent: 0)).contains("apple") == (provider == .apple))
+            let account = Flows.Account(Backend.Account(
+                signedInWith: provider, plan: nil, deletion: .init(needsAppleConfirmation: false),
+                memberSince: nil, briefEnabled: nil
+            ))
+            let live = AccountSettingsPage(account: account, flow: flow, back: {})
+            #expect(live.provider == page.provider)
+            let fallback = AccountSettingsPage(account: nil, signedInWith: provider, flow: flow, back: {})
+            #expect(fallback.signOutCaption == live.signOutCaption)
+        }
+        let unknown = AccountSettingsPage(plan: nil, flow: SampleSignOutFlow(unsent: 0), delete: nil, back: {})
+        #expect(!unknown.signOutCaption.contains("apple"))
+    }
+
     @Test func onlyAccountIsLive() {
         #expect(SettingsHubV0Page.rows == [.account])
         #expect(!AccountSettingsPage.showsPlan(account: nil))

@@ -1,18 +1,21 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import OSLog
 import UIKit
 
 extension Session {
     /// One build setting supplies both the OAuth id and its reversed callback scheme.
-    /// Set GOOGLE_SIGN_IN_CLIENT_ID_PREFIX to the part before `.apps.googleusercontent.com`.
+    /// Accepts a full client id or the part before `.apps.googleusercontent.com`.
     /// Unset (including an unexpanded build setting) keeps the live button hidden.
     struct GoogleConfiguration: Sendable {
         let clientID: String
         let callbackScheme: String
 
         init?(clientIDPrefix: String) {
-            let prefix = clientIDPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+            let setting = clientIDPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+            let suffix = ".apps.googleusercontent.com"
+            let prefix = setting.hasSuffix(suffix) ? String(setting.dropLast(suffix.count)) : setting
             guard !prefix.isEmpty, prefix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
             clientID = prefix + ".apps.googleusercontent.com"
             callbackScheme = "com.googleusercontent.apps." + prefix
@@ -94,6 +97,7 @@ extension Session {
     /// Google's browser sheet and public-client token exchange; no SDK or client secret.
     @MainActor
     final class SystemGoogleAuthorization: NSObject, GoogleAuthorizing, ASWebAuthenticationPresentationContextProviding {
+        private static let logger = Logger(subsystem: "com.retrospect", category: "GoogleSignIn")
         private let configuration: GoogleConfiguration
         private let exchange: Backend.GoogleTokenExchange
         private var sheet: ASWebAuthenticationSession?
@@ -119,8 +123,12 @@ extension Session {
                 return .cancelled
             } catch {
                 let error = error as NSError
-                return error.domain == ASWebAuthenticationSessionError.errorDomain
-                    && error.code == ASWebAuthenticationSessionError.canceledLogin.rawValue ? .cancelled : .failed
+                if error.domain == ASWebAuthenticationSessionError.errorDomain,
+                   error.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                    return .cancelled
+                }
+                Self.logger.error("google_authorization_failed")
+                return .failed
             }
         }
 
@@ -162,8 +170,8 @@ extension Session {
         }
 
         func presentationAnchor(for _: ASWebAuthenticationSession) -> ASPresentationAnchor {
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            return windows.first(where: \.isKeyWindow) ?? windows.first ?? ASPresentationAnchor()
         }
     }
 

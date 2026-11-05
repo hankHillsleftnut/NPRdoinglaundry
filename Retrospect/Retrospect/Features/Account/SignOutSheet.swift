@@ -18,7 +18,7 @@ extension SignOutSheet {
 
 struct SignOutSheet: View {
     let flow: any SignOutFlowing
-    var provider = "apple"
+    var provider = "your account"
     let dismiss: () -> Void
     /// Which button began the sign-out, so the wait keeps its words (the secondary one is not a lit "send").
     @State private var sentFirst = false
@@ -76,7 +76,7 @@ struct SignOutSheet: View {
     }
 
     /// "stay safe" is true only for what was sent; with words still on the phone the sheet says so.
-    private func body(for state: SignOutState) -> String {
+    func body(for state: SignOutState) -> String {
         if case .stuck = state {
             return "some of what you wrote hasn't reached retrospect yet."
         }
