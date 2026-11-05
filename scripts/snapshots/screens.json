@@ -413,7 +413,9 @@
       "miniPlayer",
       "sheet",
       "blend",
-      "blendPlayer"
+      "blendPlayer",
+      "journalMini",
+      "journalBriefMini"
     ]
   }
 ]

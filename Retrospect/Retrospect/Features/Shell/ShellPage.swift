@@ -37,7 +37,9 @@
 //  behind it (SCREEN-MAP §2). The mini-player, when the host gives one, floats space3 (12) above the
 //  bar on the 24 margins on every tab (part 45; mini-player.md), stays put on a tab change, rises
 //  space3 and fades in over motion.duration.slow (280, Reduce Motion: fade only) and steps aside with
-//  the bar for the keyboard. Pages end above it, so it never covers their content.
+//  the bar for the keyboard. Pages end above it, so it never covers their content. A NavigationStack
+//  drops safe area added in SwiftUI, so a page inside one asks for the room again with
+//  `.shellMiniPlayerRoom()` (JR.mini-overlap).
 //
 import SwiftUI
 import UIKit
@@ -126,6 +128,25 @@ struct ShellTabContext: Equatable {
 extension EnvironmentValues {
     /// The shell's word to the page this view is in. Outside the shell: shown, never re-tapped.
     @Entry var shellTab = ShellTabContext(isShown: true, reselects: 0)
+    /// The room the mini-player takes above the bar right now; 0 outside the shell or while it isn't showing.
+    @Entry var shellMiniPlayerRoom: CGFloat = 0
+}
+
+extension View {
+    /// Keeps this view clear of the shell's mini-player from inside a NavigationStack. The shell pads its
+    /// pages' safe area, but a NavigationStack's content doesn't inherit safe area added in SwiftUI: apply
+    /// this inside the stack, on the root and on each destination. Outside a stack it would pad twice.
+    func shellMiniPlayerRoom() -> some View {
+        modifier(ShellMiniPlayerRoom())
+    }
+}
+
+private struct ShellMiniPlayerRoom: ViewModifier {
+    @Environment(\.shellMiniPlayerRoom) private var room
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, room)
+    }
 }
 
 struct ShellPage: View {
@@ -170,7 +191,8 @@ struct ShellPage: View {
                 .environment(\.rShellTabEdge, .tabBarBlend)
                 .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.selection)
                 // the pages end above the mini-player: it never covers their content (mini-player.md rule)
-                .safeAreaPadding(.bottom, floatingMiniPlayer == nil ? RDimension.space0 : miniPlayerHeight + RDimension.space3)
+                .environment(\.shellMiniPlayerRoom, miniPlayerRoom)
+                .safeAreaPadding(.bottom, miniPlayerRoom)
                 .overlay(alignment: .bottom) {
                     if let floatingMiniPlayer {
                         floatingMiniPlayer
@@ -235,6 +257,11 @@ struct ShellPage: View {
     /// The mini-player while it may show: something is loaded and the keyboard is down.
     private var floatingMiniPlayer: AnyView? {
         keyboardUp ? nil : miniPlayer
+    }
+
+    /// What the mini-player takes from the bottom of the pages: nothing while it isn't showing.
+    private var miniPlayerRoom: CGFloat {
+        floatingMiniPlayer == nil ? RDimension.space0 : miniPlayerHeight + RDimension.space3
     }
 
     /// Rises space3 and fades in (mini-player.md motion); Reduce Motion: the fade only.
