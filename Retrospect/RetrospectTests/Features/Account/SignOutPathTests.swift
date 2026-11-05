@@ -34,6 +34,10 @@ struct SignOutPathTests {
         sites(matching: pattern, in: code().filter { !(outsideSandbox && inSandbox($0.path)) })
     }
 
+    private static func files(naming needle: String, outsideSandbox: Bool = true) -> [String] {
+        code().filter { $0.text.contains(needle) && !(outsideSandbox && inSandbox($0.path)) }.map(\.path).sorted()
+    }
+
     @Test("exactly one call site outside the sandbox mounts LiveAccountPage")
     func oneAccountPageMount() {
         #expect(Self.sites(matching: #"\bLiveAccountPage\s*[({]"#) == [Self.accountPageMount])
