@@ -4,6 +4,8 @@ import SwiftUI
 struct SettingsHubV0Page: View {
     static let rows: [SettingsRoute] = [.account]
     let open: (SettingsRoute) -> Void
+    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route.
+    var openInvite: () -> Void = {}
     let back: () -> Void
 
     var body: some View {
@@ -14,6 +16,8 @@ struct SettingsHubV0Page: View {
                         RSettingsRow(title: "account", symbol: RTab.you.symbol, trailing: .nav) { open(page) }
                             .accessibilityIdentifier("settings.row.account")
                     }
+                    RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
+                        .accessibilityIdentifier("settings.row.invite")
                 }
             }
         }
