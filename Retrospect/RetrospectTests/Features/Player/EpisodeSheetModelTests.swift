@@ -10,7 +10,8 @@ private typealias Podcasts = Flows.Podcasts
 @Observable
 private final class ScriptedPodcasts: Flows.PodcastsData {
     var state: Podcasts.LibraryState = .loading
-    let answer: Result<Podcasts.Episode, Flows.Failure>
+    var answer: Result<Podcasts.Episode, Flows.Failure>
+    var waitForAnswer: (() async -> Void)?
     private(set) var asked: [String] = []
 
     init(_ answer: Result<Podcasts.Episode, Flows.Failure>) {
@@ -21,6 +22,7 @@ private final class ScriptedPodcasts: Flows.PodcastsData {
     func refresh() async {}
     func episode(id: String) async -> Result<Podcasts.Episode, Flows.Failure> {
         asked.append(id)
+        await waitForAnswer?()
         return answer
     }
 }
@@ -41,12 +43,14 @@ private final class RecordingPlayback: Flows.Playback {
     /// What `load` ends in for an item with no parts (the resolve path's answer).
     var failLoadWithoutParts = false
     var loadFailureState: Flows.PlaybackState = .offline
+    var waitForLoad: (() async -> Void)?
 
     func load(_ item: Flows.PlaybackItem) async {
         loads += 1
         self.item = item
         position = 0
         state = failLoadWithoutParts && item.parts.isEmpty ? loadFailureState : .paused
+        await waitForLoad?()
     }
 
     func play() { plays += 1; state = .playing }
@@ -242,6 +246,79 @@ struct EpisodeSheetModelTests {
         #expect(playback.plays == 1)
         #expect(playback.state == .playing)
         #expect(try #require(again.sheet).transcript == episode.transcript)
+    }
+
+    @Test("a dismissed or cancelled request never replaces the episode already playing", arguments: [false, true])
+    func lateOpenCannotReplacePlayback(cancelled: Bool) async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        await playback.load(Flows.PlaybackItem(id: "current", kind: .episode, title: "current", parts: [], durationSeconds: 90))
+        playback.play()
+        playback.position = 30
+        let podcasts = ScriptedPodcasts(.success(episode))
+        var resume: CheckedContinuation<Void, Never>?
+        podcasts.waitForAnswer = { await withCheckedContinuation { resume = $0 } }
+        let model = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: podcasts, playback: playback, onCollapse: {})
+        let task = Task { await model.load() }
+        while resume == nil {
+            await Task.yield()
+        }
+        if cancelled {
+            task.cancel()
+        } else {
+            model.collapse()
+        }
+        resume?.resume()
+        await task.value
+        #expect(playback.item?.id == "current")
+        #expect(playback.position == 30)
+        #expect(playback.loads == 1)
+        #expect(playback.plays == 1)
+        #expect(model.sheet == nil)
+    }
+
+    @Test("closing or cancelling during audio resolution does not start playback", arguments: [false, true])
+    func lateResolutionCannotPlay(cancelled: Bool) async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        var resume: CheckedContinuation<Void, Never>?
+        playback.waitForLoad = { await withCheckedContinuation { resume = $0 } }
+        let sheet = model(.success(episode), playback: playback)
+        let task = Task { await sheet.load() }
+        while resume == nil {
+            await Task.yield()
+        }
+        if cancelled {
+            task.cancel()
+        } else {
+            sheet.collapse()
+        }
+        resume?.resume()
+        await task.value
+        #expect(playback.plays == 0)
+    }
+
+    @Test("retry restores the open sheet's words without reloading or restarting playback")
+    func retryRestoresWords() async throws {
+        let episode = try EpisodePlayableTests.episode("episode.v2")
+        let playback = RecordingPlayback()
+        playback.failLoadWithoutParts = true
+        let podcasts = ScriptedPodcasts(.failure(Flows.Failure(.network)))
+        let model = EpisodeSheetModel(episodeID: episode.id, title: nil, podcasts: podcasts, playback: playback, onCollapse: {})
+        await model.load()
+        let sheet = try #require(model.sheet)
+        #expect(sheet.transcript.lines.isEmpty)
+        podcasts.answer = .success(episode)
+        playback.play()
+        playback.position = 30
+        for _ in 0 ..< 200 where sheet.transcript.lines.isEmpty {
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(sheet.transcript == episode.transcript)
+        #expect(playback.loads == 1)
+        #expect(playback.plays == 1)
+        #expect(playback.position == 30)
     }
 
     @Test("another episode still asks and loads")

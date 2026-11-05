@@ -69,9 +69,9 @@ struct MiniPlayerContent: Equatable {
         default: break
         }
         var words: [String] = []
-        if let currentPart, item.parts.indices.contains(currentPart),
-           let title = item.parts[currentPart].title, !title.isEmpty {
-            words += ["chapter \(currentPart + 1)", title]
+        if let currentPart, let index = item.parts.firstIndex(where: { $0.id == currentPart }),
+           let title = item.parts[index].title, !title.isEmpty {
+            words += ["chapter \(index + 1)", title]
         }
         if let duration, duration - position > 0 {
             // a started minute counts: 7:18 left reads "8 min left"
