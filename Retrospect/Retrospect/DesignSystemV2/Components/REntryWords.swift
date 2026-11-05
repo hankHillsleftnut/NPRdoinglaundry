@@ -151,24 +151,12 @@ struct RConversationLink: View {
             .frame(minWidth: RDimension.sizeTouchTarget, minHeight: RDimension.sizeTouchTarget)
             .contentShape(Rectangle())
         }
-        .buttonStyle(RLinkPressStyle())
+        .rPress(kind: .dim)
         .accessibilityAddTraits(.isLink)
     }
 
     /// The chevron's box (E31-0: 14).
     static let chevronSize = RDimension.sizeIconChevron
-}
-
-/// A link dims to opacity.pressed while held, in 80 and out over 240.
-private struct RLinkPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? RNumber.opacityPressed : 1)
-            .animation(
-                RMotion.standard(configuration.isPressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
-    }
 }
 
 #if DEBUG

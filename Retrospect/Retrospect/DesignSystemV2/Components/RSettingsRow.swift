@@ -58,7 +58,7 @@ struct RSettingsRow: View {
 
     var body: some View {
         control
-            .buttonStyle(RListRowStyle())
+            .rPress(kind: .wash())
             .disabled(disabled)
             // a switch ticks on every change; in a choice group only the newly chosen row ticks,
             // so one choice is one haptic, not one per row that changed
@@ -223,22 +223,6 @@ struct RSettingsRow: View {
         case let .toggle(isOn): isOn.wrappedValue ? "on" : "off"
         default: ""
         }
-    }
-}
-
-/// Pressed: surface.subtle at once, back over 240ms; Reduce Motion: no fade (part 22).
-/// Every list row presses this way (settings, evidence): Paper's row master draws pressed as
-/// surface.subtle (part 22).
-struct RListRowStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? RColor.surfaceSubtle : .clear)
-            .animation(
-                configuration.isPressed || reduceMotion ? nil : RMotion.standard(RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
     }
 }
 

@@ -37,7 +37,7 @@ struct GoalCard: View {
     var body: some View {
         if let open {
             Button(action: open) { card }
-                .buttonStyle(GoalCardPressStyle())
+                .rPress()
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityText)
                 .accessibilityHint("opens the goal")
@@ -172,14 +172,3 @@ struct GoalBar: View {
     }
 }
 
-/// The card dims a touch while held (opacity.pressed), in fast, out slower; no scale on a whole card.
-private struct GoalCardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? RNumber.opacityPressed : 1)
-            .animation(
-                RMotion.standard(configuration.isPressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut),
-                value: configuration.isPressed
-            )
-    }
-}

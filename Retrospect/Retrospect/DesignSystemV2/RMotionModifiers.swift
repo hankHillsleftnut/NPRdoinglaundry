@@ -10,23 +10,60 @@ import UIKit
 
 // MARK: - Press
 
-/// Touch down shrinks in 80ms on the standard curve; release springs back on snappy.
-/// Pass a haptic for lit or destructive actions (it fires once, on touch down).
-struct RPressStyle: ButtonStyle {
-    var scale: CGFloat = RNumber.motionScalePress
-    var haptic: SensoryFeedback?
+/// The three ways a tappable thing answers a touch (interaction-patterns.md, Press): cards and buttons
+/// scale, words dim, rows wash.
+enum RPressKind: Equatable {
+    /// 0.98 for a large thing, 0.94 for a small one: in over 80ms, back on `snappy`. Reduce Motion: dims.
+    case scale(small: Bool = false)
+    /// Words, tabs and links dim to `opacity.pressed`: in over 80ms, back over 240ms.
+    case dim
+    /// A row's fill: `color` (default `surface.subtle`) on a `radius` corner (square when nil), in over
+    /// 80ms and back over 240ms.
+    case wash(Color = RColor.surfaceSubtle, radius: CGFloat? = nil)
+}
+
+/// The press look for one kind, for a button style that has extras of its own (a hit shape, a font).
+/// Everything else uses `rPress(kind:)`.
+struct RPressEffect: ViewModifier {
+    let kind: RPressKind
+    let pressed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Dim and wash come in at once and go back slowly; under Reduce Motion both are the 140ms fade.
+    private var fade: Animation {
+        reduceMotion
+            ? RMotion.standard(RNumber.motionDurationFast)
+            : RMotion.standard(pressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut)
+    }
+
+    func body(content: Content) -> some View {
+        switch kind {
+        case let .scale(small):
+            content
+                .scaleEffect(pressed && !reduceMotion ? (small ? RNumber.motionScalePressSmall : RNumber.motionScalePress) : 1)
+                .opacity(pressed && reduceMotion ? RNumber.opacityPressed : 1)
+                .animation(pressed ? RMotion.standard(RNumber.motionDurationPressIn) : RMotion.snappy, value: pressed)
+        case .dim:
+            content
+                .opacity(pressed ? RNumber.opacityPressed : 1)
+                .animation(fade, value: pressed)
+        case let .wash(color, radius):
+            content
+                .background(pressed ? color : .clear, in: RShape.rect(radius ?? RDimension.space0))
+                .animation(fade, value: pressed)
+        }
+    }
+}
+
+/// Touch down answers in 80ms on the standard curve; release comes back (scale on snappy, dim and wash
+/// over 240ms). Pass a haptic for lit or destructive actions (it fires once, on touch down).
+struct RPressStyle: ButtonStyle {
+    var kind: RPressKind = .scale()
+    var haptic: SensoryFeedback?
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
-            .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
-            .animation(
-                configuration.isPressed
-                    ? RMotion.standard(RNumber.motionDurationPressIn)
-                    : RMotion.snappy,
-                value: configuration.isPressed
-            )
+            .modifier(RPressEffect(kind: kind, pressed: configuration.isPressed))
             .sensoryFeedback(trigger: configuration.isPressed) { _, pressed in
                 pressed ? haptic : nil
             }
@@ -34,9 +71,15 @@ struct RPressStyle: ButtonStyle {
 }
 
 extension View {
-    /// Applies the press response to a Button's label. Use 0.94 (`small: true`) for small controls.
+    /// Applies the press response to a Button's label. `small: true` is the 0.94 scale for small controls.
     func rPress(small: Bool = false, haptic: SensoryFeedback? = nil) -> some View {
-        buttonStyle(RPressStyle(scale: small ? RNumber.motionScalePressSmall : RNumber.motionScalePress, haptic: haptic))
+        buttonStyle(RPressStyle(kind: .scale(small: small), haptic: haptic))
+    }
+
+    /// The press response of one kind: `.scale` for cards and buttons, `.dim` for words, tabs and links,
+    /// `.wash` for rows.
+    func rPress(kind: RPressKind, haptic: SensoryFeedback? = nil) -> some View {
+        buttonStyle(RPressStyle(kind: kind, haptic: haptic))
     }
 }
 
