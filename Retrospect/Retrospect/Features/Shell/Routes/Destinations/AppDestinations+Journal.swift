@@ -71,7 +71,6 @@ private struct BriefRouteSheet: View {
     var body: some View {
         if let model {
             BriefSheet(model: model)
-                .rMenuHost()
         } else {
             // with no player behind it (nothing injected one) the sheet closes at once: never a blank sheet
             RColor.backgroundCanvas.onAppear {
