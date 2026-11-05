@@ -136,6 +136,15 @@ final class PlayerSheetModel {
         playback.item?.title ?? ""
     }
 
+    /// The chapter being read, or the episode's title when chapters aren't available.
+    var readingTitle: String {
+        guard let item = playback.item, let index = playback.currentPart,
+              item.parts.indices.contains(index),
+              let chapter = item.parts[index].title,
+              !chapter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return title }
+        return chapter
+    }
+
     /// What share hands the system share sheet (founder Q3 = B: a line of text until episodes have links).
     var shareText: String {
         title.isEmpty ? "retrospect" : "\(title) · retrospect"
