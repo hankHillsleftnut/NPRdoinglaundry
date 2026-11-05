@@ -45,7 +45,8 @@ after(async () => {
 
 function token(raw: string, claims: JWTPayload = {}, key = privateKey) {
   return new jose.SignJWT({ sub: 'google-subject', iss: 'https://accounts.google.com', aud: 'google-ios-test',
-    exp: Math.floor(Date.now() / 1000) + 600, nonce: hashNonce(raw), email, email_verified: true, given_name: 'Sam', ...claims })
+    iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 600,
+    nonce: hashNonce(raw), email, email_verified: true, given_name: 'Sam', ...claims })
     .setProtectedHeader({ alg: 'RS256' }).sign(key);
 }
 
@@ -119,6 +120,25 @@ test('Google creates a Google-only row, replays fail, returning sign-ins reuse i
   }
 });
 
+test('used Google credentials stay rejected after nonce cleanup while the token is unexpired', async (t) => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const h = await harness();
+  const raw = nonce();
+  const idToken = await token(raw, { exp: Math.floor(now / 1000) + 3600 });
+  assert.equal((await post(h.router, '/google', { idToken, rawNonce: raw })).status, 200);
+  const before = await db.query('SELECT count(*) FROM refresh_tokens');
+  t.mock.timers.tick(601_000);
+  // Run the real cleanup and prove the spent nonce has actually been forgotten.
+  await supabaseSessionStore(pgliteRpc(db)).useNonce(hashNonce(nonce()), new Date().toISOString());
+  assert.deepEqual((await db.query('SELECT nonce_hash FROM auth_nonces WHERE nonce_hash = $1', [hashNonce(raw)])).rows, []);
+  assert.ok(jose.decodeJwt(idToken).exp! > Math.floor(Date.now() / 1000));
+  const replay = await post(h.router, '/google', { idToken, rawNonce: raw });
+  assert.equal(replay.status, 401);
+  assert.equal(replay.body.error.code, 'invalid_credentials');
+  assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before.rows);
+});
+
 test('bad claims, algorithms, signatures and nonces issue no sessions', async () => {
   const h = await harness();
   const raw = nonce();
@@ -126,6 +146,9 @@ test('bad claims, algorithms, signatures and nonces issue no sessions', async ()
     token(raw, { aud: 'wrong' }), token(raw, { iss: 'wrong' }), token(raw, { exp: 1 }),
     token(raw, { nonce: undefined }), token(raw, { nonce: 'wrong' }), token(raw, {}, otherKey),
     token(raw, { sub: undefined }), token(raw, { exp: undefined }),
+    token(raw, { iat: undefined }), token(raw, { iat: 'invalid' as unknown as number }),
+    token(raw, { iat: Math.floor(Date.now() / 1000) - 601 }),
+    token(raw, { iat: Math.floor(Date.now() / 1000) + 60 }),
     new jose.SignJWT({}).setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode('fixture-shared-key')),
   ]);
   bad.push(new jose.UnsecuredJWT({}).encode());
