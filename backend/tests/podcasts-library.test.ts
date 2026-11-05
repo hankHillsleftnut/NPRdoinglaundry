@@ -80,16 +80,20 @@ before(async () => {
 });
 test.after(() => h.close());
 
-/** What the suite's person's library is. */
-const userLibrary = (): Library => ({
-  hero: {
-    id: USER_EPISODE, kind: 'weekly', number: 6, title: 'the week the plan met the calendar', durationSeconds: 612, timing: 'estimated',
+/** What the suite's person's library is: the brief (15 Jan, voiced) is newer than the episode, so it leads; `hero` stays the newest episode. */
+const userLibrary = (): Library => {
+  const episode = {
+    id: USER_EPISODE, kind: 'weekly' as const, number: 6, title: 'the week the plan met the calendar', durationSeconds: 612, timing: 'estimated' as const,
     createdAt: '2027-01-14T16:00:02.114Z', coversFrom: '2027-01-01', coversTo: '2027-01-14', hasAudio: true,
-  },
-  upcoming: { state: 'none' },
-  items: [{ kind: 'brief', brief: { id: USER_BRIEF, date: '2027-01-15', title: 'a quieter monday than usual', durationSeconds: 248, hasAudio: true } }],
-  nextCursor: null,
-});
+  };
+  return {
+    hero: episode,
+    lead: { kind: 'brief', brief: { id: USER_BRIEF, date: '2027-01-15', title: 'a quieter monday than usual', durationSeconds: 248, hasAudio: true } },
+    upcoming: { state: 'none' },
+    items: [{ kind: 'episode', episode }],
+    nextCursor: null,
+  };
+};
 
 doorSuite({
   method: 'GET', path: '/v2/podcasts', bucket: 'read',
@@ -307,6 +311,55 @@ test('the newest ready episode is the hero and is never in items; the rest merge
   }
 });
 
+// Founder, 5 Nov (F65): the newest ready item leads, brief or episode.
+test('the newest item leads when it is a voiced brief: lead is the brief, hero stays the newest episode, and the brief is not under earlier', async () => {
+  const p = await person();
+  const episode = await insertEpisode(p.id, { created: '2027-01-10T16:00:00.000Z', title: 'newest episode' });
+  const older = await insertEpisode(p.id, { created: '2027-01-03T16:00:00.000Z' });
+  const brief = await insertBrief(p.id, { date: '2027-01-12', created: '2027-01-12T08:00:00.000Z', audio: { seconds: 200, first: 'today in a line.' } });
+  const olderBrief = await insertBrief(p.id, { date: '2027-01-05', created: '2027-01-05T08:00:00.000Z' });
+  const lib = await library(p.auth);
+  assert.equal(lib.lead?.kind, 'brief');
+  assert.equal(lib.lead?.kind === 'brief' && lib.lead.brief.id, brief);
+  assert.equal(lib.hero?.id, episode, 'hero is still the newest episode: onboarding and upcoming key off it, and older builds draw it');
+  assert.deepEqual(lib.items.map(idOf), [episode, olderBrief, older], 'the lead is not repeated; the newest episode is still listed');
+  for (const limit of [1, 2, 3]) {
+    const all = await walk(p.auth, limit);
+    assert.deepEqual(all.ids, [episode, olderBrief, older], `limit ${limit}`);
+    assert.ok(!all.ids.includes(brief), 'the lead is never under earlier');
+    for (const later of all.pages.slice(1)) assert.equal('lead' in later, false, 'the lead comes on the first page only');
+  }
+});
+
+test('the newest item leads when it is an episode: lead is that episode, the same as hero, and it is not under earlier', async () => {
+  const p = await person();
+  const episode = await insertEpisode(p.id, { created: '2027-01-12T16:00:00.000Z' });
+  const brief = await insertBrief(p.id, { date: '2027-01-10', created: '2027-01-10T08:00:00.000Z', audio: { seconds: 200, first: 'a line.' } });
+  const lib = await library(p.auth);
+  assert.equal(lib.lead?.kind === 'episode' && lib.lead.episode.id, episode);
+  assert.equal(lib.hero?.id, episode);
+  assert.deepEqual(lib.items.map(idOf), [brief]);
+  const all = await walk(p.auth, 1);
+  assert.ok(!all.ids.includes(episode));
+});
+
+test('a newer brief with no audio yet does not lead; it waits under earlier. A brief alone leads, and hero stays null', async () => {
+  const p = await person();
+  const episode = await insertEpisode(p.id, { created: '2027-01-10T16:00:00.000Z' });
+  const silent = await insertBrief(p.id, { date: '2027-01-12', created: '2027-01-12T08:00:00.000Z' });
+  let lib = await library(p.auth);
+  assert.equal(lib.lead?.kind === 'episode' && lib.lead.episode.id, episode);
+  assert.deepEqual(lib.items.map(idOf), [silent]);
+
+  const q = await person();
+  const only = await insertBrief(q.id, { date: '2027-01-12', created: '2027-01-12T08:00:00.000Z', audio: { seconds: 90, first: 'one line.' } });
+  lib = await library(q.auth);
+  assert.equal(lib.hero, null, 'no episode: hero is null, so `upcoming` is still computed for it');
+  assert.equal(lib.lead?.kind === 'brief' && lib.lead.brief.id, only);
+  assert.deepEqual(lib.items, []);
+  assert.ok(lib.upcoming, 'upcoming still comes, keyed to episodes only');
+});
+
 test('items sharing one timestamp page without repeats or gaps, episodes before briefs, then by id', async () => {
   const p = await person();
   const at = '2027-01-08T12:00:00.000Z';
@@ -487,7 +540,8 @@ test('a brief is titled by its first sentence, cut at 80, and has a duration onl
   const q = await person();
   await insertBrief(q.id, { date: '2027-01-04', created: '2027-01-04T08:00:00.000Z', audio: { seconds: 60, first: `${'y'.repeat(79)}🎧 then the rest.` } });
   const emoji = await library(q.auth);
-  assert.equal(emoji.items[0]?.kind === 'brief' && emoji.items[0].brief.title, `${'y'.repeat(79)}🎧`);
+  // the one voiced brief leads (Founder, 5 Nov)
+  assert.equal(emoji.lead?.kind === 'brief' && emoji.lead.brief.title, `${'y'.repeat(79)}🎧`);
   await insertBrief(p.id, { date: '2027-01-03', created: '2027-01-03T08:00:00.000Z', through: 'two things from the weekend. one more.' });
   const lib = await library(p.auth);
   assert.deepEqual(lib.items, [{ kind: 'brief', brief: { id: (lib.items[0] as { brief: { id: string } }).brief.id, date: '2027-01-03', title: 'two things from the weekend', hasAudio: false } }]);

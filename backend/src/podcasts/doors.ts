@@ -4,13 +4,13 @@ import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
 import type { BriefStore } from '../briefs/store.js';
 import type { FirstEpisode, PodcastStore } from './store.js';
-import { beforeFor, decodeCursor, libraryResponse, mergePage } from './map.js';
+import { beforeFor, decodeCursor, libraryResponse, mergePage, pickLead } from './map.js';
 import { episodeResponse } from './episode-map.js';
 import { FeedbackRequest, feedbackHash, toFeedback, type FeedbackStore } from './feedback.js';
 
 /**
  * The podcasts tab (BE3.x.lib; contract 03 §2, Paper PC-1):
- *   GET /v2/podcasts?cursor=&limit=   { hero, upcoming, items, nextCursor }
+ *   GET /v2/podcasts?cursor=&limit=   { hero, lead, upcoming, items, nextCursor }
  * Reads `podcast_episodes` and `daily_briefs` from the shared database; the
  * brain is never called, so the tab keeps working when the brain is down.
  * The log line carries counts only (items listed, unknown episode kinds),
@@ -43,6 +43,8 @@ const LibraryQuery = z.object({
 const EpisodeById = z.object({ id: z.string().uuid() }).strict();
 
 export const LIBRARY_DEFAULT_LIMIT = 20;
+/** How many of the newest briefs are searched for the lead (a voiced one; the few without audio yet are skipped). */
+export const LEAD_WINDOW = 20;
 
 export function mountPodcastDoors(router: Router, door: DoorFactory, deps: PodcastDoorDeps): void {
   router.get('/podcasts', door({
@@ -54,14 +56,23 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
       if (q.cursor !== undefined && cursor === null) throw new DoorError('invalid_request');
       const limit = q.limit ?? LIBRARY_DEFAULT_LIMIT;
       // One more than a page from each source tells whether anything is left; one more
-      // episode again because the hero is taken out of the list.
-      const [episodes, briefs] = await Promise.all([
+      // again because the lead is taken out of the list.
+      const [episodes, briefs, newest] = await Promise.all([
         deps.podcasts.library(ctx.userId, cursor ? beforeFor('episode', cursor) : null, limit + 2),
-        deps.briefs.listBeforeCreated(ctx.userId, cursor ? beforeFor('brief', cursor) : null, limit + 1),
+        deps.briefs.listBeforeCreated(ctx.userId, cursor ? beforeFor('brief', cursor) : null, limit + 2),
+        // Every page needs the lead to leave it out of the list, so it is found from the newest briefs, never from the page.
+        deps.briefs.listBeforeCreated(ctx.userId, null, LEAD_WINDOW),
       ]);
-      // The hero is the newest ready episode: the first row of a first page, else asked for.
+      // The hero is the newest ready episode: the first row of a first page, else asked for. It stays what it
+      // was (onboarding and `upcoming` key off it; older builds draw it). The lead (Founder, 5 Nov) is the
+      // newest ready item of either kind, on the first page only, and is the one item taken out of the list.
       const hero = cursor === null ? (episodes[0] ?? null) : ((await deps.podcasts.library(ctx.userId, null, 1))[0] ?? null);
-      const { page, nextCursor } = mergePage(episodes.filter((e) => e.id !== hero?.id), briefs, limit);
+      const lead = pickLead(hero, newest);
+      const { page, nextCursor } = mergePage(
+        episodes.filter((e) => !(lead?.kind === 'episode' && e.id === lead.row.id)),
+        briefs.filter((b) => !(lead?.kind === 'brief' && b.id === lead.row.id)),
+        limit,
+      );
       let upcoming: FirstEpisode | undefined;
       let firstEpisodeFailures = 0;
       if (cursor === null && hero === null) {
@@ -72,11 +83,11 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
           firstEpisodeFailures = 1;
         }
       }
-      return { ...libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null, upcoming), firstEpisodeFailures };
+      return { ...libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null, upcoming, cursor === null ? lead : null), firstEpisodeFailures };
     },
     map: (r) => r.library,
     logCounts: (r) => ({
-      events: r.library.items.length + (r.library.hero ? 1 : 0),
+      events: r.library.items.length + (r.library.lead || r.library.hero ? 1 : 0),
       ...(r.unknownKinds ? { nulledFields: r.unknownKinds } : {}),
       ...(r.firstEpisodeFailures ? { failures: r.firstEpisodeFailures } : {}),
     }),

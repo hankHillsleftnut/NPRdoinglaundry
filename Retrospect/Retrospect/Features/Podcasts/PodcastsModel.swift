@@ -12,7 +12,7 @@ enum EpisodeArt: Equatable {
     case weekly, brief, first, calls
 }
 
-/// PC-1's hero: this week's episode (Paper 1FUK-0).
+/// PC-1's big card: the newest ready item, an episode or a brief (Paper 1FUK-0; Founder, 5 Nov).
 struct EpisodeHero: Equatable, Identifiable {
     let id: String
     /// The panel's corner line ("this week · 12 min").
@@ -120,8 +120,37 @@ struct EpisodeWords {
 
     func content(_ library: Flows.Podcasts.Library) -> PodcastsContent {
         PodcastsContent(
-            hero: library.hero.map(hero),
+            hero: lead(library),
             earlier: library.items.compactMap(square)
+        )
+    }
+
+    /// The big card: the library's lead (the server already left it out of the items); a server that sends none, or a lead
+    /// this build can't word, shows the newest episode as before.
+    private func lead(_ library: Flows.Podcasts.Library) -> EpisodeHero? {
+        switch library.lead {
+        case let .episode(episode):
+            return hero(episode)
+        case let .brief(brief):
+            if let card = hero(brief) {
+                return card
+            }
+        case .unknown, nil:
+            break
+        }
+        return library.hero.map(hero)
+    }
+
+    /// A brief on the big card: "today's brief", "today · 4 min"; nil for a day that doesn't read.
+    func hero(_ brief: Backend.Podcasts.BriefSummary) -> EpisodeHero? {
+        guard let date = Self.isoDay(brief.date, calendar: calendar) else { return nil }
+        let when = calendar.isDate(date, inSameDayAs: now) ? "today" : day(date)
+        return EpisodeHero(
+            id: brief.id,
+            label: brief.durationSeconds.map { "\(when) · \(minutes($0))" } ?? when,
+            title: briefTitle(date),
+            subline: nil,
+            art: .brief
         )
     }
 

@@ -35,8 +35,8 @@ extension AppDestinations {
         }
 
         static func sheet(for sheet: AppSheet, in context: AppRouteContext) -> AnyView? {
-            guard case .brief = sheet else { return nil }
-            return AnyView(BriefRouteSheet(context: context))
+            guard case let .brief(id) = sheet else { return nil }
+            return AnyView(BriefRouteSheet(id: id, context: context))
         }
 
         static let notBuilt: Set<AppRoute.Kind> = []
@@ -62,10 +62,16 @@ private struct EntryRoutePage: View {
     }
 }
 
-/// JR-2 on the environment's player and brief, built once per rise; the collapse closes the sheet.
+/// JR-2 on the environment's player and brief, built once per rise; the collapse closes the sheet. Outside the demo
+/// there is no injected source: the sheet then opens on the person's own ready brief (the journal's slot, the same one
+/// the journal card plays) and plays it through the one player, when that brief is the one asked for (the podcasts
+/// card's lead, Founder 5 Nov). Anything else (no brief, another day's, no player) closes at once, never a blank sheet.
 private struct BriefRouteSheet: View {
+    let id: String?
     let context: AppRouteContext
     @Environment(\.briefSheetSource) private var source
+    @Environment(\.playback) private var playback
+    @Environment(Platform.AppEnvironment.self) private var platform: Platform.AppEnvironment?
     @State private var model: BriefSheetModel?
 
     var body: some View {
@@ -73,13 +79,31 @@ private struct BriefRouteSheet: View {
             BriefSheet(model: model)
         } else {
             // with no player behind it (nothing injected one) the sheet closes at once: never a blank sheet
-            RColor.backgroundCanvas.onAppear {
+            RColor.backgroundCanvas.task {
                 if let source {
                     model = BriefSheetModel(playback: source.playback, content: source.content, onCollapse: context.back)
+                } else if let live = await liveModel() {
+                    model = live
                 } else {
                     context.back()
                 }
             }
         }
+    }
+
+    private func liveModel() async -> BriefSheetModel? {
+        guard let playback, let data = platform?.journalData else { return nil }
+        if case .loading = data.brief {
+            await data.load()
+        }
+        guard case let .loaded(.ready(brief)) = data.brief, id == nil || brief.id == id else { return nil }
+        if playback.item?.id != brief.id, let audio = brief.audio {
+            await playback.load(JournalViewModel.item(for: brief, audio: audio))
+            playback.play()
+        }
+        return BriefSheetModel(
+            playback: playback, content: BriefSheetContent(brief: brief), itemID: brief.id,
+            headline: "today's brief", hasAudio: brief.audio != nil, onCollapse: context.back
+        )
     }
 }

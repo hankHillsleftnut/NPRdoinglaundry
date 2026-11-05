@@ -1,8 +1,8 @@
 import Foundation
 
 extension Backend.Endpoints {
-    /// `GET /v2/podcasts` (contract 03 §2): the library, newest first, a page at a time. The hero (the newest ready
-    /// episode) and `upcoming` come on the first page only; the hero is never repeated in `items`.
+    /// `GET /v2/podcasts` (contract 03 §2): the library, newest first, a page at a time. The lead (the newest ready item, a brief
+    /// or an episode), the hero (the newest ready episode) and `upcoming` come on the first page only; the lead is never repeated in `items`.
     struct PodcastLibrary: Backend.Endpoint {
         typealias Response = Backend.Podcasts.Library
 
@@ -146,13 +146,40 @@ extension Backend {
 
         /// `GET /v2/podcasts`'s answer.
         struct Library: Decodable, Sendable, Equatable {
-            /// The newest ready episode; nil when there is none yet, and on every page after the first.
+            /// The newest ready episode; nil when there is none yet, and on every page after the first. Onboarding's
+            /// "ready" and `upcoming` key off it, never off `lead`.
             let hero: EpisodeSummary?
+            /// The newest ready item, a brief or an episode (Founder, 5 Nov): what the big card shows and plays. First page
+            /// only; nil from a server that doesn't send it (the card then shows `hero`), and for a kind this build doesn't know.
+            let lead: LibraryItem?
             /// First page only.
             let upcoming: Upcoming?
             let items: [LibraryItem]
             /// Nil on the last page.
             let nextCursor: String?
+
+            init(hero: EpisodeSummary?, lead: LibraryItem? = nil, upcoming: Upcoming?, items: [LibraryItem], nextCursor: String?) {
+                self.hero = hero
+                self.lead = lead
+                self.upcoming = upcoming
+                self.items = items
+                self.nextCursor = nextCursor
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case hero, lead, upcoming, items, nextCursor
+            }
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                hero = try container.decodeIfPresent(EpisodeSummary.self, forKey: .hero)
+                // Never fails the page: a lead this build can't read is no lead, and the card falls back to the hero.
+                let lead = try? container.decodeIfPresent(LibraryItem.self, forKey: .lead)
+                self.lead = lead == .unknown ? nil : lead
+                upcoming = try container.decodeIfPresent(Upcoming.self, forKey: .upcoming)
+                items = try container.decode([LibraryItem].self, forKey: .items)
+                nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
+            }
         }
 
         enum SourceKind: String, Flows.ContractEnum {
