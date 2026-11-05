@@ -1,6 +1,11 @@
 import Foundation
 
 extension Backend {
+    struct GoogleSignInBody: Codable, Sendable, Equatable {
+        let idToken: String
+        let rawNonce: String
+    }
+
     /// What sign-in and refresh answer (contract 00 §3): the token pair, who
     /// signed in and where their account stands.
     struct AuthResponse: Decodable, Sendable, Equatable {
@@ -97,6 +102,27 @@ extension Backend {
 }
 
 extension Backend.Endpoints {
+    struct GoogleSignIn: Backend.Endpoint {
+        typealias Body = Backend.GoogleSignInBody
+        typealias Response = Backend.AuthResponse
+
+        let body: Body?
+
+        init(_ body: Body) { self.body = body }
+
+        var method: Backend.Method {
+            .post
+        }
+
+        var path: Backend.PathTemplate {
+            .authGoogle
+        }
+
+        var requiresAuth: Bool {
+            false
+        }
+    }
+
     /// `POST /v2/auth/apple` (public): Apple's credential with the raw nonce.
     struct AppleSignIn: Backend.Endpoint {
         typealias Body = Backend.AppleSignInBody

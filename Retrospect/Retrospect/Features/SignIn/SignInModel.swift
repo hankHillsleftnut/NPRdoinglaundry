@@ -49,11 +49,25 @@ final class SignInModel {
         coordinator.prepare(request)
     }
 
+    var offersGoogle: Bool {
+        coordinator.offersGoogle
+    }
+
+    func googleStarted() async {
+        guard offersGoogle, buttons == .rest else { return }
+        phase = .signingIn
+        await apply(coordinator.google())
+    }
+
     /// Apple's sheet closed. Only a usable credential starts the sign-in; a dismissed sheet is silent.
     func appleFinished(_ result: Result<ASAuthorization, any Error>) async {
         guard phase != .signingIn else { return }
         phase = .signingIn
-        switch await coordinator.complete(result) {
+        await apply(coordinator.complete(result))
+    }
+
+    private func apply(_ result: SignInResult) {
+        switch result {
         case .cancelled:
             phase = .rest
         case .failed:

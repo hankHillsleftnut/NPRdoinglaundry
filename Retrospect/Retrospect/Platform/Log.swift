@@ -259,23 +259,13 @@ extension Platform.Log {
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
             case .entries: logger.info("request /v2/entries: status \(status), \(ms) ms")
             case .entriesToday, .briefsLatest, .guesses, .entryByID: record(sentJournal: path, status: status, ms: ms)
-            case .authApple: logger.info("request /v2/auth/apple: status \(status), \(ms) ms")
+            case .authApple, .authGoogle: record(sentAuth: path, status: status, ms: ms)
             case .authRefresh: logger.info("request /v2/auth/refresh: status \(status), \(ms) ms")
             case .authSignout: logger.info("request /v2/auth/signout: status \(status), \(ms) ms")
             case .guessByID: logger.info("request /v2/guesses/:id: status \(status), \(ms) ms")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
                  .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead:
                 record(sentInvite: path, status: status, ms: ms)
-            }
-        }
-
-        private func record(sentJournal path: Backend.PathTemplate, status: Int, ms: Int) {
-            switch path {
-            case .entriesToday: logger.info("request /v2/entries/today: status \(status), \(ms) ms")
-            case .briefsLatest: logger.info("request /v2/briefs/latest: status \(status), \(ms) ms")
-            case .guesses: logger.info("request /v2/guesses: status \(status), \(ms) ms")
-            case .entryByID: logger.info("request /v2/entries/:id: status \(status), \(ms) ms")
-            default: break
             }
         }
 
@@ -338,7 +328,7 @@ extension Platform.Log {
             case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
             case .entries: logger.error("unknown error code from /v2/entries")
             case .entriesToday, .briefsLatest, .guesses, .entryByID: record(unknownCodeFromJournal: path)
-            case .authApple: logger.error("unknown error code from /v2/auth/apple")
+            case .authApple, .authGoogle: record(unknownAuth: path)
             case .authRefresh: logger.error("unknown error code from /v2/auth/refresh")
             case .authSignout: logger.error("unknown error code from /v2/auth/signout")
             case .guessByID: logger.error("unknown error code from /v2/guesses/:id")
@@ -436,7 +426,7 @@ extension Platform.Log {
             case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
             case .entries: logger.info("401 on /v2/entries: refreshed and replayed once")
             case .entriesToday, .briefsLatest, .guesses, .entryByID: record(replayedJournal: path)
-            case .authApple: logger.info("401 on /v2/auth/apple: refreshed and replayed once")
+            case .authApple, .authGoogle: record(replayedAuth: path)
             case .authRefresh: logger.info("401 on /v2/auth/refresh: refreshed and replayed once")
             case .authSignout: logger.info("401 on /v2/auth/signout: refreshed and replayed once")
             case .guessByID: logger.info("401 on /v2/guesses/:id: refreshed and replayed once")
@@ -457,7 +447,8 @@ extension Platform.Log {
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(replayedFirstRun: path)
             case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
-            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID: break
+            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authGoogle,
+                 .authRefresh, .authSignout, .guessByID: break
             }
         }
 
@@ -633,6 +624,42 @@ extension Platform.Log.SystemSink {
         case .youSearch: logger.info("401 on /v2/you/search: refreshed and replayed once")
         case .youSourceByKindByID: logger.info("401 on /v2/you/sources/:kind/:id: refreshed and replayed once")
         case .sources: logger.info("401 on /v2/sources: refreshed and replayed once")
+        default: break
+        }
+    }
+}
+
+extension Platform.Log.SystemSink {
+    private func record(sentAuth path: Backend.PathTemplate, status: Int, ms: Int) {
+        switch path {
+        case .authApple: logger.info("request /v2/auth/apple: status \(status), \(ms) ms")
+        case .authGoogle: logger.info("request /v2/auth/google: status \(status), \(ms) ms")
+        default: break
+        }
+    }
+
+    private func record(unknownAuth path: Backend.PathTemplate) {
+        switch path {
+        case .authApple: logger.error("unknown error code from /v2/auth/apple")
+        case .authGoogle: logger.error("unknown error code from /v2/auth/google")
+        default: break
+        }
+    }
+
+    private func record(replayedAuth path: Backend.PathTemplate) {
+        switch path {
+        case .authApple: logger.info("401 on /v2/auth/apple: refreshed and replayed once")
+        case .authGoogle: logger.info("401 on /v2/auth/google: refreshed and replayed once")
+        default: break
+        }
+    }
+
+    private func record(sentJournal path: Backend.PathTemplate, status: Int, ms: Int) {
+        switch path {
+        case .entriesToday: logger.info("request /v2/entries/today: status \(status), \(ms) ms")
+        case .briefsLatest: logger.info("request /v2/briefs/latest: status \(status), \(ms) ms")
+        case .guesses: logger.info("request /v2/guesses: status \(status), \(ms) ms")
+        case .entryByID: logger.info("request /v2/entries/:id: status \(status), \(ms) ms")
         default: break
         }
     }
