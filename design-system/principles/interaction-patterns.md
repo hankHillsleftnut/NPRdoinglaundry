@@ -84,6 +84,12 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Busy button:** the label stays in layout and in VoiceOver but is fully invisible under the dots. The width stays and nothing overlaps (changes [button](../components/button.md) rule 3).
 - **Reduce Motion:** 140 fade.
 
+### 7b. Quick Swap: EXISTS (F50, 5 Nov)
+- **For:** one line of text replacing another in the same place, where the person is waiting on it: the next onboarding question. **Metaphor:** a card flipped off a stack: the old one is gone before the new one lands. Nothing overlaps.
+- **Tokens:** out `motion.duration.instant` 80 on `exit`; in `motion.duration.fast` 140 on `standard`, delayed by the out, blur both ways (`blurReplace`). Under 250 ms start to finish, against Settle In Place's 480.
+- **Reduce Motion:** 140 fade, no blur.
+- **In code:** `.rQuickSwap()` on the new line (keyed with `.id`), both kept in one `ZStack(alignment: .topLeading)` so the layout never moves, and `.animation(_:value:)` on the key. Settle In Place stays for a line changing where it stands without being replaced.
+
 ### 8. Step Turn: FINISH, waits on the founder (W15)
 - **For:** onboarding steps and questions. **Metaphor:** turning a page in a notebook; back turns it the other way. Values as today.
 

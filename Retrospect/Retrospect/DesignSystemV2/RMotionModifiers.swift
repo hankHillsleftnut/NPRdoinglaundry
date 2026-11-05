@@ -206,6 +206,41 @@ extension View {
     }
 }
 
+// MARK: - Quick swap (one line replacing another)
+
+extension AnyTransition {
+    /// Quick Swap (interaction-patterns 14): the old text blurs out in `instant` 80 on `exit`, and only
+    /// then the new text blurs in on `fast` 140 on `standard`, so the two never overlap. About 220 in all
+    /// against Settle In Place's 480. Reduce Motion: a 140ms cross-fade, no blur.
+    static func rQuickSwap(reduceMotion: Bool) -> AnyTransition {
+        if reduceMotion {
+            return AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast))
+        }
+        return .asymmetric(
+            insertion: AnyTransition(.blurReplace)
+                .animation(RMotion.standard(RNumber.motionDurationFast).delay(RNumber.motionDurationInstant)),
+            removal: AnyTransition(.blurReplace).animation(RMotion.exit(RNumber.motionDurationInstant))
+        )
+    }
+}
+
+private struct RQuickSwap: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.transition(.rQuickSwap(reduceMotion: reduceMotion))
+    }
+}
+
+extension View {
+    /// A line that is replaced by another in the same place (the next question): out fast, then in, no
+    /// overlap. The parent keeps both in one `ZStack` so the swap never moves the layout, and gives the
+    /// change `.animation(_:value:)` so it is animated. Pattern: Quick Swap.
+    func rQuickSwap() -> some View {
+        modifier(RQuickSwap())
+    }
+}
+
 // MARK: - Life (ambient float)
 
 private struct RLastTouchKey: EnvironmentKey { static let defaultValue: Date = .distantPast }
