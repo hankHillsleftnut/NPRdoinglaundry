@@ -1,6 +1,6 @@
 import Foundation
-import SwiftUI
 @testable import Retrospect
+import SwiftUI
 import Testing
 
 /// LO.move: the app has exactly one Log Out path from the release root (R8, App Store 5.1.1; GOAL hard
@@ -41,8 +41,10 @@ struct SignOutPathTests {
 
     @Test("two mounts in one file, or a parenthesised mount, are both counted")
     func countsCallSites() {
-        let two = [(path: "A.swift", text: "LiveAccountPage { x }\nLiveAccountPage(onClose: y)"),
-                   (path: "B.swift", text: "struct LiveAccountPage: View {")]
+        let two = [
+            (path: "A.swift", text: "LiveAccountPage { x }\nLiveAccountPage(onClose: y)"),
+            (path: "B.swift", text: "struct LiveAccountPage: View {"),
+        ]
         #expect(Self.sites(matching: #"\bLiveAccountPage\s*[({]"#, in: two) == ["A.swift", "A.swift"])
     }
 
@@ -68,9 +70,11 @@ struct SignOutPathTests {
 
     @Test("the foot's way in is live: the journal root fills openAccount with the presenter's show, and the drawer gets it")
     func footWayInIsNotInert() throws {
-        let root = try #require(Self.code().first { $0.path == Self.accountPageMount })
+        // The journal owns the presenter and cover; the settings stack mounts the account destination.
+        let root = try #require(Self.code().first { $0.path == "Features/Journal/LiveJournalRoot.swift" })
         // the environment value is set to an action that shows the account page (not the inert default)
         #expect(root.text.contains(#".environment(\.openAccount) { [account] in account.show() }"#))
+        #expect(root.text.contains("LiveSettingsRoot {"))
         // the drawer is handed that action, never a literal no-op
         #expect(root.text.contains("openAccount: openAccount"))
         #expect(!root.text.contains("openAccount: {}"))
