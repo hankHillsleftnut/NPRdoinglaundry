@@ -12,11 +12,24 @@ struct LiveAccountPage: View {
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var flow: LiveSignOutFlow?
     @State private var reportSender: Platform.Diagnostics.LiveReportSender?
+    @State private var storedProvider: Session.Provider = .unknown
+
+    private var provider: Session.Provider {
+        if let signedInWith = platform.person?.accountData.state.account?.signedInWith,
+           signedInWith != .unknown {
+            return Session.Provider(rawValue: signedInWith.rawValue) ?? .unknown
+        }
+        return storedProvider
+    }
 
     var body: some View {
         Group {
             if let flow {
-                AccountSettingsPage(account: platform.person?.accountData.state.account, flow: flow, back: back)
+                AccountSettingsPage(
+                    account: platform.person?.accountData.state.account,
+                    signedInWith: Backend.Account.SignedInWith(rawValue: provider.rawValue) ?? .unknown,
+                    flow: flow, back: back
+                )
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }
@@ -24,13 +37,16 @@ struct LiveAccountPage: View {
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.reportSender, reportSender)
         .onChange(of: reportKey, initial: true) {
-            reportSender = LiveReportMount.sender(for: platform)
+            reportSender = LiveReportMount.sender(for: platform, provider: provider)
         }
         .task(id: platform.person.map(ObjectIdentifier.init)) {
             flow = nil
+            storedProvider = .unknown
             let person = platform.person
+            let credentials = await platform.session.signedInCredentials
             let made = await LiveSignOutFlow.make(platform: platform)
             guard !Task.isCancelled, platform.person === person else { return }
+            storedProvider = credentials?.provider ?? .unknown
             flow = made
             await person?.accountData.load()
         }
@@ -38,11 +54,16 @@ struct LiveAccountPage: View {
 
     /// What the sender is built from: which outbox is open, and whether someone is signed in.
     private var reportKey: ReportKey {
-        ReportKey(outbox: platform.outbox.map(ObjectIdentifier.init), signedIn: LiveReportMount.account(in: platform.sessionState) != nil)
+        ReportKey(
+            outbox: platform.outbox.map(ObjectIdentifier.init),
+            signedIn: LiveReportMount.account(in: platform.sessionState, provider: provider) != nil,
+            provider: provider
+        )
     }
 
     private struct ReportKey: Equatable {
         let outbox: ObjectIdentifier?
         let signedIn: Bool
+        let provider: Session.Provider
     }
 }

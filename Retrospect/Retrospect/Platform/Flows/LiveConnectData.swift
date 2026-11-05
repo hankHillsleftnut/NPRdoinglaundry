@@ -99,6 +99,11 @@ final class LiveConnectData: Flows.Connect {
 
     // MARK: Connecting
 
+    /// Uses the same door and connector rules as the shared list, even before that list has loaded.
+    func canConnect(_ source: Backend.Sources.Source) -> Bool {
+        !stopped && !Self.map([source], connectors: Set(connectors.keys)).isEmpty
+    }
+
     func connect(_ id: Flows.ConnectSource.ID) async -> Flows.ConnectOutcome {
         guard !stopped else { return .notConnected }
         if let existing = running[id] {
@@ -284,7 +289,7 @@ final class LiveConnectData: Flows.Connect {
     }
 
     /// The SF Symbol in the row's well: a small closed table by id, a generic one for anything else.
-    private static func symbol(for id: String) -> String {
+    static func symbol(for id: String) -> String {
         switch id {
         case "google_calendar": "calendar"
         case "google_docs": "doc.text"
