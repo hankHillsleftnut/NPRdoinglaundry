@@ -353,6 +353,20 @@ struct GettingReadyModelTests {
         model.pageLeft()
     }
 
+    @Test("clearing the draft on the ready page moves on")
+    func clearedDraftOnReadyHandsOff() async {
+        let episode = waiting
+        let model = make(episode: episode, firstRun: RecordingFirstRun())
+        await model.heard(.partial(["pottery"]))
+        await model.heard(.timedOut(["pottery"]))
+        episode.state = SampleFirstEpisode.readyState
+        await model.run()
+        #expect(calls.ready == 0)
+        model.draft = ""
+        model.draftChanged()
+        #expect(calls.ready == 1)
+    }
+
     @Test("a timed-out draft prevents the ready handoff; failed saves keep it editable")
     func readyWaitsForDraft() async {
         let firstRun = RecordingFirstRun()

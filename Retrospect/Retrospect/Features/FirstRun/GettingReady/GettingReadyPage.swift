@@ -111,6 +111,7 @@ struct GettingReadyPage: View {
             AccessibilityNotification.Announcement(GettingReadyModel.arrival).post()
         }
         .onDisappear { model.pageLeft() }
+        .onChange(of: model.draft) { _, _ in model.draftChanged() }
         .onChange(of: model.phase) { _, _ in
             if let announcement = model.announcement {
                 AccessibilityNotification.Announcement(announcement).post()

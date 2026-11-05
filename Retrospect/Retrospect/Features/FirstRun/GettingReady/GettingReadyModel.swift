@@ -428,6 +428,11 @@ final class GettingReadyModel {
         handOffIfReady()
     }
 
+    /// The person cleared their words after the episode was made: nothing is left to wait for.
+    func draftChanged() {
+        handOffIfReady()
+    }
+
     private func handOffIfReady() {
         guard phase == .ready, !hasExited, !utteranceOpen, draft.isEmpty, pendingSends == 0, !isFailing else { return }
         hasExited = true
