@@ -93,7 +93,7 @@ extension JournalViewModel {
     var shape: Flows.BriefShape {
         guard shapes != nil, let brief else { return .big }
         switch player?.state {
-        case .buffering, .playing, .paused: return .mini
+        case .buffering, .playing: return .mini
         default: return Flows.BriefShape.resolve(record?.briefID == brief.id ? record : nil, now: Date())
         }
     }

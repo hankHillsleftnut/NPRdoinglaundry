@@ -5,6 +5,31 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct BriefSheetModelTests {
+    @Test("text-only briefs keep their own words and title over an unrelated player")
+    func textOnly() {
+        let playback = SamplePlayback(scenario: .briefPaperPaused, clock: TestClock())
+        let sheet = BriefSheetModel(
+            playback: playback, content: SampleBrief.heavierWeek, itemID: "text-only",
+            headline: "today's brief", hasAudio: false, onCollapse: {}
+        )
+        #expect(sheet.title == "today's brief")
+        #expect(sheet.showsWords)
+        #expect(!sheet.canControlPlayback)
+        #expect(sheet.now?.title == "the fundraise article you sent")
+        playback.seek(to: 200)
+        #expect(sheet.currentIndex == 0)
+        #expect(sheet.next.count == 2)
+        let emptyPlayback = ScriptedPlayback()
+        let emptySheet = BriefSheetModel(
+            playback: emptyPlayback, content: SampleBrief.heavierWeek, itemID: "text-only",
+            headline: "today's brief", hasAudio: false, onCollapse: {}
+        )
+        #expect(emptyPlayback.item == nil)
+        #expect(emptySheet.showsWords)
+        #expect(emptySheet.now != nil)
+        #expect(!emptySheet.canControlPlayback)
+    }
+
     private let clock = TestClock()
 
     private func model(

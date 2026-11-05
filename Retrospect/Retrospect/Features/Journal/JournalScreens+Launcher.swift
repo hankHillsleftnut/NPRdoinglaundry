@@ -9,10 +9,10 @@ import SwiftUI
 
 extension ScreenRegistry {
     static let journalScreens: [LaunchableScreen] = [
-        LaunchableScreen(id: "journal", states: JournalScenario.allCases.map(\.rawValue)) { arguments in
+        LaunchableScreen(id: "journal", states: JournalScenario.allCases.map(\.rawValue) + ["briefMini"]) { arguments in
             AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full, briefMini: arguments.state == "briefMini"))
         },
-        LaunchableScreen(id: "JR-1", states: JournalScenario.allCases.map(\.rawValue)) { arguments in
+        LaunchableScreen(id: "JR-1", states: JournalScenario.allCases.map(\.rawValue) + ["briefMini"]) { arguments in
             AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full, briefMini: arguments.state == "briefMini"))
         },
     ]

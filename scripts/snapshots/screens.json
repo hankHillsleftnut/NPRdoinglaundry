@@ -117,7 +117,8 @@
       "correction.notACorrection",
       "voice",
       "deleteDialog",
-      "editing"
+      "editing",
+      "briefMini"
     ]
   },
   {
@@ -154,7 +155,8 @@
       "correction.notACorrection",
       "voice",
       "deleteDialog",
-      "editing"
+      "editing",
+      "briefMini"
     ]
   },
   {
