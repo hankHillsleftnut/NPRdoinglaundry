@@ -6,11 +6,13 @@ extension Platform.PersonStack {
     @MainActor
     final class Connect: Group {
         let data: LiveConnectData
+        let sources: LiveSourcesData
         /// Health's connector when the device has Health (CN.health); nil otherwise.
         let health: HealthConnector?
 
-        private init(data: LiveConnectData, health: HealthConnector?) {
+        private init(data: LiveConnectData, sources: LiveSourcesData, health: HealthConnector?) {
             self.data = data
+            self.sources = sources
             self.health = health
         }
 
@@ -26,10 +28,12 @@ extension Platform.PersonStack {
             if let connector {
                 Task { await connector.syncIfDue() }
             }
+            let data = LiveConnectData(
+                client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: connectors
+            )
             return Connect(
-                data: LiveConnectData(
-                    client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: connectors
-                ),
+                data: data,
+                sources: LiveSourcesData(client: client, connect: data, reachability: reachability),
                 health: connector
             )
         }
@@ -41,6 +45,7 @@ extension Platform.PersonStack {
 
         /// Erases the shown list, refuses any answer or sheet still on its way, and stops Health queueing.
         func close() async {
+            sources.stop()
             data.stop()
             await health?.stop()
         }
@@ -49,5 +54,9 @@ extension Platform.PersonStack {
     /// The person's connect data; read it as `platform.person?.connectData`.
     var connectData: LiveConnectData {
         group(Connect.self).data
+    }
+
+    var sources: LiveSourcesData {
+        group(Connect.self).sources
     }
 }

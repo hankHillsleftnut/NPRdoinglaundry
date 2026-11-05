@@ -83,9 +83,26 @@ extension Flows {
         }
     }
 
+    struct SourcesCapabilities: Equatable, Sendable {
+        var canSync = true
+        var canDisconnect = true
+        var canDeleteData = true
+    }
+
+    @MainActor
+    protocol SourcesData: AnyObject, Observable {
+        var sources: [Settings.Source] { get }
+        var capabilities: SourcesCapabilities { get }
+        func refresh() async
+        func connect(_ id: Settings.Source.ID) async
+        func sync(_ id: Settings.Source.ID) async
+        func disconnect(_ id: Settings.Source.ID) async
+        func deleteData(of id: Settings.Source.ID) async
+    }
+
     /// The settings, as the settings pages read and change them. Writes apply at once.
     @MainActor
-    protocol SettingsData: AnyObject, Observable {
+    protocol SettingsData: SourcesData {
         var brief: Settings.Brief { get }
         /// The times the brief's quick pick offers.
         var briefTimes: [Settings.LocalTime] { get }
@@ -94,21 +111,23 @@ extension Flows {
         var voiceName: String { get }
         /// How straight retro is, in a word ("honest"), shown on ST-1; ST-6 changes it.
         var straightnessName: String { get }
-        var sources: [Settings.Source] { get }
 
         func setBrief(isOn: Bool)
         func setBrief(time: Settings.LocalTime)
         func setBrief(length: Settings.BriefLength)
         func setTalkOrRead(_ value: Settings.TalkOrRead)
-
-        func connect(_ id: Settings.Source.ID) async
-        func sync(_ id: Settings.Source.ID) async
-        func disconnect(_ id: Settings.Source.ID) async
-        func deleteData(of id: Settings.Source.ID) async
     }
 }
 
 extension Flows.SettingsData {
+    var capabilities: Flows.SourcesCapabilities {
+        .init()
+    }
+
+    func refresh() async {}
+}
+
+extension Flows.SourcesData {
     func source(_ id: Flows.Settings.Source.ID) -> Flows.Settings.Source? {
         sources.first { $0.id == id }
     }

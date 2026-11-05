@@ -17,6 +17,20 @@ private final class NoEpisodes: Flows.PodcastsData {
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct PersonStackTests {
+    @Test func sourcesBelongToTheConnectGroupAndStopWithThePerson() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+        #expect(stack.sources === stack.group(Platform.PersonStack.Connect.self).sources)
+        let otherDatabase = try Store.LocalDatabase.inMemory(ownerUserID: "user-b")
+        let (other, _) = Self.open(on: otherDatabase, userID: "user-b")
+        #expect(stack.sources !== other.sources)
+        await stack.close()
+        await stack.sources.refresh()
+        await stack.sources.connect("google_calendar")
+        #expect(stack.sources.sources.isEmpty && other.sources.sources.isEmpty)
+        await other.close()
+    }
+
     @Test func goalsGroupOpensAndClosesWithThePerson() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let (stack, _) = Self.open(on: database)
@@ -66,12 +80,12 @@ struct PersonStackTests {
     }
 
     private static func open(
-        on database: Store.LocalDatabase, sender: (any Store.OutboxSending)? = nil,
+        on database: Store.LocalDatabase, userID: String = "user-a", sender: (any Store.OutboxSending)? = nil,
         nowPlaying: (any Platform.Media.NowPlayingSink)? = nil
     ) -> (Platform.PersonStack, Platform.AppEnvironment) {
         let environment = Platform.AppEnvironment.preview()
         let stack = Platform.PersonStack.open(
-            database: database, userID: "user-a",
+            database: database, userID: userID,
             using: .init(client: environment.client, session: environment.session, reachability: environment.reachability, log: environment.log),
             sender: sender, nowPlaying: nowPlaying
         )

@@ -10,9 +10,10 @@
 import SwiftUI
 
 struct SourcesPage: View {
-    let data: any Flows.SettingsData
+    let data: any Flows.SourcesData
     let open: (SettingsRoute) -> Void
     let back: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         SettingsPageFrame(title: "sources", back: back) {
@@ -27,12 +28,20 @@ struct SourcesPage: View {
                             connect: { Task { await data.connect(source.id) } },
                             open: source.hasPage ? { open(.source(source.id)) } : nil
                         )
-                        .accessibilityIdentifier("sources.row.\(source.id)")
+                        .accessibilityIdentifier(Self.rowIdentifier(source.id))
                     }
                 }
             }
         }
+        .task(id: ObjectIdentifier(data)) { await data.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await data.refresh() }
+            }
+        }
     }
+
+    static func rowIdentifier(_ id: String) -> String { "sources.row.\(id)" }
 
     static func rowState(_ status: Flows.Settings.SourceStatus) -> RSourceRow.State {
         switch status {

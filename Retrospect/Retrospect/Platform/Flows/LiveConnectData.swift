@@ -242,7 +242,7 @@ final class LiveConnectData: Flows.Connect {
     }
 
     /// The SF Symbol in the row's well: a small closed table by id, a generic one for anything else.
-    private static func symbol(for id: String) -> String {
+    static func symbol(for id: String) -> String {
         switch id {
         case "google_calendar": "calendar"
         case "google_docs": "doc.text"

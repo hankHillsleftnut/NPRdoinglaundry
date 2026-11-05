@@ -13,7 +13,7 @@ struct SourcePage: View {
         case disconnect, delete
     }
 
-    let data: any Flows.SettingsData
+    let data: any Flows.SourcesData
     let id: Flows.Settings.Source.ID
     let back: () -> Void
     /// After a disconnect: leave this page, if it is still the one showing.
@@ -22,7 +22,7 @@ struct SourcePage: View {
     @State private var syncing = false
 
     init(
-        data: any Flows.SettingsData,
+        data: any Flows.SourcesData,
         id: Flows.Settings.Source.ID,
         back: @escaping () -> Void,
         leave: @escaping () -> Void = {}
@@ -33,43 +33,75 @@ struct SourcePage: View {
         self.leave = leave
     }
 
+    var showsSync: Bool {
+        hasConnectedSource && data.capabilities.canSync
+    }
+
+    var showsDisconnect: Bool {
+        hasConnectedSource && data.capabilities.canDisconnect
+    }
+
+    var showsDeleteData: Bool {
+        hasConnectedSource && data.capabilities.canDeleteData
+    }
+
+    private var hasConnectedSource: Bool {
+        guard let source = data.source(id) else { return false }
+        return source.status != .notConnected
+    }
+
     var body: some View {
         let source = data.source(id)
         SettingsPageFrame(title: source?.name ?? "", groupSpacing: RDimension.space6, back: back) {
-            if let source {
+            if let source, source.status == .notConnected {
+                RSourceRowConnectPill(source: source.name) { Task { await data.connect(id) } }
+            } else if let source {
                 about("reads", source.reads)
                 about("helps me see", source.helpsMeSee)
-                SettingsActionRow(
-                    title: source.lastRead ?? "",
-                    pill: "sync now",
-                    pending: syncing || source.status == .syncing,
-                    action: sync
-                )
+                if showsSync {
+                    SettingsActionRow(
+                        title: source.lastRead ?? "",
+                        pill: "sync now",
+                        pending: syncing || source.status == .syncing,
+                        action: sync
+                    )
+                    .accessibilityIdentifier("source.sync.\(id)")
+                } else if let lastRead = source.lastRead {
+                    Text(lastRead)
+                        .rText(.rowTitle)
+                        .foregroundStyle(RColor.textPrimary)
+                        .padding(.horizontal, RDimension.spaceScreenMargin)
+                        .accessibilityIdentifier("source.lastRead.\(id)")
+                }
             }
         } danger: {
-            if let source {
+            if let source, showsDisconnect || showsDeleteData {
                 VStack(spacing: RDimension.space0) {
-                    RSettingsRow(
-                        title: "disconnect…",
-                        subline: "stops reading; keeps what it read",
-                        symbol: "exclamationmark.circle",
-                        trailing: .none,
-                        danger: true
-                    ) { asking = .disconnect }
-                    RSettingsRow(
-                        title: "delete what it read…",
-                        subline: "removes it from what retro knows",
-                        symbol: "exclamationmark.circle",
-                        trailing: .none,
-                        danger: true
-                    ) { asking = .delete }
+                    if showsDisconnect {
+                        RSettingsRow(
+                            title: "disconnect…",
+                            subline: "stops reading; keeps what it read",
+                            symbol: "exclamationmark.circle",
+                            trailing: .none,
+                            danger: true
+                        ) { asking = .disconnect }
+                    }
+                    if showsDeleteData {
+                        RSettingsRow(
+                            title: "delete what it read…",
+                            subline: "removes it from what retro knows",
+                            symbol: "exclamationmark.circle",
+                            trailing: .none,
+                            danger: true
+                        ) { asking = .delete }
+                    }
                 }
                 .accessibilityIdentifier("source.danger.\(source.id)")
             }
         }
         .rDialog(isPresented: isAsking) { dialog }
         #if DEBUG
-        .modifier(SourcePageLaunchAsk(asking: $asking))
+        .modifier(SourcePageLaunchAsk(asking: $asking, capabilities: data.capabilities))
         #endif
     }
 
@@ -123,6 +155,7 @@ struct SourcePage: View {
     }
 
     private func sync() {
+        guard showsSync else { return }
         syncing = true
         Task {
             await data.sync(id)
@@ -133,6 +166,7 @@ struct SourcePage: View {
     /// Stops reading, then back to the list, where the source now offers "connect".
     private func disconnect() {
         asking = nil
+        guard showsDisconnect else { return }
         Task {
             await data.disconnect(id)
             leave()
@@ -141,6 +175,7 @@ struct SourcePage: View {
 
     private func deleteData() {
         asking = nil
+        guard showsDeleteData else { return }
         Task { await data.deleteData(of: id) }
     }
 }
