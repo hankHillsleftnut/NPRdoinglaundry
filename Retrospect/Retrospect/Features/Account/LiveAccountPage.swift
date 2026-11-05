@@ -21,6 +21,7 @@ struct LiveAccountPage: View {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         .environment(\.reportSender, reportSender)
         .onChange(of: reportKey, initial: true) {
             reportSender = LiveReportMount.sender(for: platform)

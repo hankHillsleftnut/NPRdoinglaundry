@@ -25,11 +25,43 @@ struct LiveSettingsRootTests {
                 && !file.path.contains("DesignSystemV2/RLab")
                 && !ApprovedRouteGroups.darkFolders.contains { file.path.hasPrefix($0 + "/") }
         }.map { (path: $0.path, text: Scan.stripped($0.text)) }
-        #expect(files.filter { $0.text.contains("LiveSettingsRoot {") }.map(\.path) == ["Features/Journal/LiveJournalRoot.swift"])
+        let mounts = files.filter {
+            $0.path != "Features/Settings/Live/LiveSettingsRoot.swift" && Self.namesSettingsRoot($0.text)
+        }
+        #expect(mounts.map(\.path) == ["Features/Journal/LiveJournalRoot.swift"])
         let oldPage = #/\bAccountPage\s*\(/#
         #expect(files.filter { $0.text.firstMatch(of: oldPage) != nil }.isEmpty)
         let foot = try #require(files.first { $0.path == "Features/Entries/Drawer/Components/DrawerFoot.swift" })
         #expect(foot.text.contains("openAccount"))
+    }
+
+    private static func namesSettingsRoot(_ text: String) -> Bool {
+        text.firstMatch(of: #/\bLiveSettingsRoot\b/#) != nil
+    }
+
+    @Test func mountCheckRecognizesBothInitializerForms() {
+        #expect(Self.namesSettingsRoot("LiveSettingsRoot { leave() }"))
+        #expect(Self.namesSettingsRoot("LiveSettingsRoot(leave: leave)"))
+        #expect(!Self.namesSettingsRoot("OtherLiveSettingsRoot(leave: leave)"))
+    }
+
+    @Test func accountBackRemainsSafeWhenThePathIsAlreadyEmpty() throws {
+        let file = try #require(ReleaseRouteTableTests.swiftFiles(in: ReleaseRouteTableTests.appRoot).first {
+            $0.path == "Features/Settings/Live/LiveSettingsRoot.swift"
+        })
+        let code = ReleaseRouteTableTests.stripped(file.text)
+        // popLast is safe after an edge swipe has already popped, including a second back tap.
+        #expect(code.contains("LiveAccountPage { _ = path.popLast() }"))
+        #expect(!code.contains("path.removeLast()"))
+    }
+
+    @Test func accountLoadingCanvasHidesTheSystemNavigationBar() throws {
+        let file = try #require(ReleaseRouteTableTests.swiftFiles(in: ReleaseRouteTableTests.appRoot).first {
+            $0.path == "Features/Account/LiveAccountPage.swift"
+        })
+        let code = ReleaseRouteTableTests.stripped(file.text)
+        let outerModifier = #/\}\s*\}\s*\.toolbar\(\.hidden, for: \.navigationBar\)/#
+        #expect(code.firstMatch(of: outerModifier) != nil)
     }
 
     private struct Tokens: Backend.TokenProviding {

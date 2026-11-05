@@ -9,7 +9,7 @@ struct LiveSettingsRoot: View {
             SettingsHubV0Page(open: { path.append($0) }, back: leave)
                 .navigationDestination(for: SettingsRoute.self) { page in
                     if page == .account {
-                        LiveAccountPage { path.removeLast() }
+                        LiveAccountPage { _ = path.popLast() }
                     }
                 }
         }
