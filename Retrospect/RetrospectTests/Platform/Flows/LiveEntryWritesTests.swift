@@ -66,7 +66,7 @@ struct LiveEntryWritesTests {
                 let path = request.url?.path ?? ""
                 if request.httpMethod == "DELETE" {
                     let (status, folder, name) = server.nextAnswer()
-                    if status == 200, name == "entry.delete" {
+                    if name == "entry.delete" || name == "error.not_found" {
                         server.forget(String(path.dropFirst("/v2/entries/".count)))
                     }
                     return try (HTTPURLResponse.stub(request, status: status), Fixtures.data(folder, name))
