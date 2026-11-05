@@ -237,8 +237,9 @@ struct OutboxSourcesTests {
         #expect(Store.Outbox.outcome(of: Backend.Failure(.notFound), operation: operation) == .retry)
     }
 
-    @Test("source rows keep their bytes beyond the normal retry limit", arguments: [Store.OutboxOperation.sourceConnected, .sourceBatch], [
-        Backend.Failure.Kind.upstreamUnavailable, .notFound,
+    @Test("source rows keep their bytes beyond the normal retry limit", arguments: [
+        (Store.OutboxOperation.sourceConnected, Backend.Failure.Kind.upstreamUnavailable),
+        (.sourceConnected, .notFound), (.sourceBatch, .upstreamUnavailable), (.sourceBatch, .notFound),
     ])
     func sourceRowsSurviveOutage(operation: Store.OutboxOperation, code: Backend.Failure.Kind) async throws {
         let outbox = outbox()
