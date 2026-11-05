@@ -11,16 +11,13 @@ import Testing
 struct QuestionsListeningTests {
     typealias Key = Flows.QuestionKey
 
-    @Test("hint and timeout never send; the mic appends and Done sends")
+    @Test("a timeout never sends; the mic appends and the ear's end sends")
     func pauseNeverSends() async {
         let ear = ScriptedEar()
         let data = EaredFirstRun(ear: ear)
         let model = QuestionsModel(data: data)
         await model.appear()
         ear.word("hello")
-        ear.say(.paused)
-        await until { model.isPaused }
-        #expect(model.isPaused)
         #expect(model.composer == .listening)
         #expect(data.sent.isEmpty)
         ear.say(.timedOut(["hello"]))
@@ -53,19 +50,21 @@ struct QuestionsListeningTests {
         #expect(data.sent.first?.given == .typed)
     }
 
-    @Test("Done during the quiet hint sends the spoken words")
-    func doneWhilePaused() async {
+    @Test("F47: the ear ending the answer (five quiet seconds after speech) sends the words and moves to the next question, with no Done")
+    func quietEndsAndAdvances() async {
         let ear = ScriptedEar()
         let data = EaredFirstRun(ear: ear)
         let model = QuestionsModel(data: data)
         await model.appear()
         ear.word("hello")
-        ear.say(.paused)
-        await until { model.isPaused }
         #expect(data.sent.isEmpty)
-        model.finishListening()
+        #expect(model.composer == .listening)
+        // the live ear sends `.ended` itself once the pause is over; nobody taps anything
+        ear.say(.ended)
         await until { !data.sent.isEmpty }
         #expect(data.sent.first == Sent(key: .namePlace, text: "hello", given: .voice))
+        await until { model.question?.key != .namePlace }
+        #expect(model.question?.key == .yearFromNow)
     }
 
     // MARK: Listening → thinking → next

@@ -173,7 +173,7 @@ struct GettingReadyModelTests {
         #expect(model.words.map(\.isPending) == [true])
         await model.heard(.partial(["the", "investor", "call", "on", "thursday"]))
         #expect(model.words.map(\.isPending) == [false, false, false, false, true])
-        #expect(model.goingIn == "the investor call on thursday")
+        #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
         #expect(model.spokenWords == "the investor call on thursday")
     }
 
@@ -187,21 +187,18 @@ struct GettingReadyModelTests {
         #expect(firstRun.sent == [.init(key: .thisWeek, text: "the investor call", given: .voice)])
         #expect(calls.answered == ["the investor call"])
         #expect(model.words.allSatisfy { !$0.isPending })
-        #expect(model.goingIn == "the investor call")
+        #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
     }
 
-    @Test("quiet hints and timeout preserve a spoken answer without sending")
+    @Test("a timeout preserves a spoken answer without sending")
     func quietNeverSends() async {
         let firstRun = RecordingFirstRun()
         let model = make(episode: waiting, firstRun: firstRun)
         await model.heard(.partial(["the", "call"]))
-        await model.heard(.paused)
-        #expect(model.isPaused)
         #expect(firstRun.sent.isEmpty)
         await model.heard(.timedOut(["the", "call"]))
         #expect(model.composerMode == .muted)
         #expect(model.draft == "the call")
-        #expect(!model.isPaused)
         #expect(firstRun.sent.isEmpty)
     }
 
@@ -269,7 +266,7 @@ struct GettingReadyModelTests {
         #expect(firstRun.sent == [.init(key: .thisWeek, text: "the call", given: .typed)])
         #expect(model.draft.isEmpty)
         #expect(model.spokenWords == "the call")
-        #expect(model.goingIn == "the call")
+        #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
     }
 
     @Test("empty words are never sent")
@@ -294,13 +291,13 @@ struct GettingReadyModelTests {
         #expect(model.isFailing)
         #expect(model.draft == "the investor call")
         #expect(model.composerMode == .muted)
-        #expect(model.goingIn == "the board meeting")
+        #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
         #expect(calls.answered.isEmpty)
 
         firstRun.outcome = .saved
         await model.sendTyped(model.draft)
         #expect(!model.isFailing)
-        #expect(model.goingIn == "the investor call")
+        #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
     }
 
     @Test("switching to typing mid-sentence stops listening and moves the unsent words into the field")
@@ -312,7 +309,7 @@ struct GettingReadyModelTests {
         model.setComposerMode(.muted)
         #expect(listening.stops >= 1)
         #expect(model.draft == "the investor")
-        #expect(model.goingIn == nil)
+        #expect(model.summary == nil)
         // the words moved into the field: none stay on the page, soft or otherwise
         #expect(model.words.isEmpty)
         #expect(firstRun.sent.isEmpty)
@@ -450,7 +447,7 @@ struct GettingReadyModelTests {
         await typed.value
         firstRun.finish(0, with: .failedKept(.network))
         await voice.value
-        #expect(model.goingIn == "the board meeting")
+        #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
         #expect(answered == ["the board meeting"])
         #expect(model.draft.isEmpty)
         #expect(!model.isFailing)
@@ -567,7 +564,7 @@ struct GettingReadyModelTests {
     @Test("a kept answer comes back: shown whole under the question and on the chip")
     func resumeShowsKept() {
         let model = make(episode: waiting, kept: "the investor call on thursday")
-        #expect(model.goingIn == "the investor call on thursday")
+        #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
         #expect(model.words.map(\.text) == ["the", "investor", "call", "on", "thursday"])
         #expect(model.words.allSatisfy { !$0.isPending })
     }
@@ -577,7 +574,7 @@ struct GettingReadyModelTests {
         #expect(GettingReadyModel.question == "while i get your first episode ready: what's one thing you want this week to go well?")
         #expect(GettingReadyModel.cardTitle == "your first episode")
         #expect(GettingReadyModel.cardLine == "weaving in what you just said · ~2 min")
-        #expect(GettingReadyModel.keepTalking == "take your time. tap done to send your answer.")
+        #expect(GettingReadyModel.keepTalking == "keep talking; it all goes in.")
         #expect(GettingReadyModel.progress == FlowProgress(from: 0.55, to: 0.92))
     }
 

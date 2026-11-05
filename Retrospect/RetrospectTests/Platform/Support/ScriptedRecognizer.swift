@@ -5,6 +5,7 @@ import Foundation
 final class ScriptedRecognizer: Platform.Speech.Recognizing {
     var availability = Platform.Speech.Availability.available
     var access = Platform.Speech.Access.allowed
+    var level = 0.0
     private(set) var requests = 0
     private(set) var starts = 0
     private(set) var stops = 0

@@ -47,19 +47,6 @@ struct RVoiceComposer: View {
     /// The muted field's placeholder, and the name VoiceOver reads for it.
     var placeholder = "message retro…"
     var fieldLabel = "message retro"
-    struct AnswerControls {
-        let paused: Bool
-        let done: () -> Void
-    }
-
-    var answerControls: AnswerControls?
-    private var isPaused: Bool {
-        answerControls?.paused ?? false
-    }
-
-    private var onDone: (() -> Void)? {
-        answerControls?.done
-    }
 
     var onSend: (String) -> Void = { _ in }
     /// Speaking: a tap anywhere on the bar.
@@ -69,11 +56,19 @@ struct RVoiceComposer: View {
     var speakingCornerLabel = RVoiceComposer.typeInstead
     /// The surface: today's (the default) or Paper's box-shadows exactly (RVoiceComposerPaper.swift).
     var look = Look.current
+    /// A live read of the voice level, polled every frame while listening (the ear's meter). Nil rests the bars.
+    /// (Declared after `onSend`, so the init's trailing closure is still the send.)
+    var levelSource: (() -> Double?)?
+    /// Onboarding's spoken answers: stopping the mic keeps the heard words in the field (and says so).
+    /// The answer ends by itself after a pause (F47), so there is no Done button.
+    var keepsAnswer = false
 
-    /// First-run spoken answers require an explicit Done; quiet only changes the state line.
-    func voiceAnswer(paused: Bool, onDone: @escaping () -> Void) -> Self {
+    /// Onboarding's spoken answers (the questions, getting ready): the ear ends an answer after a
+    /// pause and the words go in; the bars follow `level`, read live each frame.
+    func voiceAnswer(level: @escaping () -> Double?) -> Self {
         var composer = self
-        composer.answerControls = AnswerControls(paused: paused, done: onDone)
+        composer.keepsAnswer = true
+        composer.levelSource = level
         return composer
     }
 
@@ -122,32 +117,18 @@ struct RVoiceComposer: View {
         HStack(alignment: .bottom, spacing: RDimension.space3) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if onDone != nil, mode == .listening {
-                Button(action: finishAnswer) {
-                    Text("done")
-                        .rText(.label)
-                        .foregroundStyle(RColor.glowPrimaryForeground)
-                        .padding(.horizontal, RDimension.space3)
-                        .frame(minHeight: RDimension.sizeTouchTarget)
-                        .rLit()
+            // the resume mic and the corner share one 32 slot and one inset, so their centres line up (F49)
+            HStack(spacing: RDimension.space1) {
+                if keepsAnswer, voice, isSend {
+                    resumeButton
                 }
-                .rPress()
-                .accessibilityLabel(Text("done, send answer"))
+                cornerButton
             }
-            if onDone != nil, voice, isSend {
-                Button(action: resumeListening) {
-                    RSymbol(name: "mic", tint: RColor.iconDefault)
-                        .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
-                }
-                .rPress(small: true)
-                .accessibilityLabel(Text("resume listening"))
-            }
-            cornerButton
-                .padding(.top, RDimension.space3)
-                .padding(.bottom, max(
-                    RDimension.space3,
-                    Self.growth.bottomInset(centring: RDimension.sizeControlSmall, at: dynamicTypeSize)
-                ))
+            .padding(.top, RDimension.space3)
+            .padding(.bottom, max(
+                RDimension.space3,
+                Self.growth.bottomInset(centring: RDimension.sizeControlSmall, at: dynamicTypeSize)
+            ))
         }
         .padding(.leading, RDimension.space5)
         .padding(.trailing, RDimension.space3)
@@ -170,13 +151,8 @@ struct RVoiceComposer: View {
             if new != .muted {
                 focused = false
             }
-            if let word = Self.transitionAnnouncement(from: old, to: new, keepsAnswer: answerControls != nil, text: text) ?? stateWord(new) {
+            if let word = Self.transitionAnnouncement(from: old, to: new, keepsAnswer: keepsAnswer, text: text) ?? stateWord(new) {
                 AccessibilityNotification.Announcement(word).post()
-            }
-        }
-        .onChange(of: isPaused) { _, paused in
-            if paused {
-                AccessibilityNotification.Announcement(Self.pauseHint).post()
             }
         }
         .sensoryFeedback(trigger: mode) { old, new in
@@ -195,10 +171,6 @@ struct RVoiceComposer: View {
     static func transitionAnnouncement(from old: Mode, to new: Mode, keepsAnswer: Bool, text: String) -> String? {
         guard keepsAnswer, old == .listening, new == .muted, !text.isEmpty else { return nil }
         return String(localized: "stopped listening. your words are in the field.")
-    }
-
-    private func finishAnswer() {
-        onDone?()
     }
 
     private func resumeListening() {
@@ -247,7 +219,14 @@ struct RVoiceComposer: View {
         Group {
             switch mode {
             case .listening:
-                RWaveform(mode: .listening, level: level)
+                if let levelSource {
+                    // the ear's meter, read every frame so the bars move with the voice (F52)
+                    TimelineView(.animation) { _ in
+                        RWaveform(mode: .listening, level: levelSource())
+                    }
+                } else {
+                    RWaveform(mode: .listening, level: level)
+                }
             case .speaking:
                 RWaveform(mode: .speaking, level: level)
             case .thinking:
@@ -263,18 +242,28 @@ struct RVoiceComposer: View {
 
     private func stateWord(_ mode: Mode) -> String? {
         switch mode {
-        case .listening: isPaused ? Self.pauseHint : "listening…"
+        case .listening: "listening…"
         case .speaking: "retro is speaking…"
         case .thinking: "thinking…"
         case .muted: nil
         }
     }
 
-    private static var pauseHint: String {
-        String(localized: "take your time. tap done when you're finished.")
-    }
-
     // MARK: Corner button
+
+    /// The mic that resumes talking beside the lit send: the corner's 32 circle, so it sits on its centre.
+    private var resumeButton: some View {
+        Button(action: resumeListening) {
+            ZStack {
+                Circle().fill(RColor.surfaceWash)
+                RSymbol(name: "mic", tint: RColor.iconDefault, weight: .medium, glyphScale: 0.74) // literal-ok: as the corner's mic
+            }
+            .frame(width: RDimension.sizeControlSmall, height: RDimension.sizeControlSmall)
+            .contentShape(Circle().inset(by: (RDimension.sizeControlSmall - RDimension.sizeTouchTarget) / 2))
+        }
+        .rPress(small: true)
+        .accessibilityLabel(Text("resume listening"))
+    }
 
     private var cornerButton: some View {
         Button(action: cornerAction) {

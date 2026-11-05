@@ -218,19 +218,22 @@ struct FlowHostTests {
         #expect(store.saved?.step == .privacy)
         #expect(model.answers.count == page.questions.count)
 
-        // Retro reads to the end (instant clock): privacy is done, on to connect; not the end of the walk
+        // Retro reading to the end moves nothing (F53); only next goes on to connect, and that is not the end of the walk
         let privacy = model.makePrivacy(clock: FlowImmediateClock())
         await privacy.run()
+        #expect(!privacy.hasLeft)
+        #expect(model.step == .privacy)
+        privacy.next()
         #expect(privacy.hasLeft)
         #expect(model.step == .connect)
         #expect(model.isAtEnd == false)
     }
 
-    @Test("privacy: a tap moves on early to connect; connect's back returns to privacy; privacy's back to the questions")
+    @Test("privacy: next moves on to connect; connect's back returns to privacy; privacy's back to the questions")
     func privacyMoves() {
         let model = flow(MemoryFlowStore(), start: .privacy)
         let tapped = model.makePrivacy(clock: FlowImmediateClock())
-        tapped.tapAnywhere()
+        tapped.next()
         #expect(tapped.hasLeft)
         #expect(model.step == .connect)
         // a left page never fires again: a later back on it moves nothing
@@ -533,7 +536,7 @@ struct FlowHostTests {
             kept: again.answers[.thisWeek],
             clock: FlowImmediateClock()
         )
-        #expect(resumed.goingIn == "the investor call on thursday")
+        #expect(resumed.summary == nil)
         #expect(resumed.spokenWords == "the investor call on thursday")
     }
 

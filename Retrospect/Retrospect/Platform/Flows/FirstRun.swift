@@ -107,8 +107,6 @@ extension Flows {
     enum Heard: Equatable, Sendable {
         /// The words of the utterance so far, in order. The last one may still change (it is pending).
         case partial([String])
-        /// Quiet after words: keep listening and offer Done.
-        case paused
         /// The mic stopped without sending. Keep these words in the editable draft.
         case timedOut([String])
         /// The person tapped Done: every word is final and the answer can go in.
@@ -122,6 +120,14 @@ extension Flows {
         func listen() -> AsyncStream<Heard>
         func finish()
         func stop()
+        /// The live voice level, 0...1, or nil when there is none to show (the bars then rest).
+        var level: Double? { get }
+    }
+}
+
+extension Flows.Listening {
+    var level: Double? {
+        nil
     }
 }
 

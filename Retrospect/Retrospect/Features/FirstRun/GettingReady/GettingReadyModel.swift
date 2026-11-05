@@ -51,8 +51,9 @@ final class GettingReadyModel {
     private(set) var phase: Phase = .making
     /// The words under the question: the utterance being heard, or the last typed answer.
     private(set) var words: [Word] = []
-    /// What the chip shows: the words going in now, or the last answer kept.
-    private(set) var goingIn: String?
+    /// What the "going in" bubble shows: a real summary of what the person said (F54). No backend source
+    /// supplies one yet, so this stays nil and the bubble stays hidden; the person's literal words are never shown there.
+    private(set) var summary: String?
     /// The card's line, 0…1.
     private(set) var episodeProgress: Double = 0
     /// Counts answers that weren't kept, so the page says so once each.
@@ -70,7 +71,6 @@ final class GettingReadyModel {
 
     /// The composer's look: listening on arrival; muted (the field) after the mic-off corner.
     private(set) var composerMode: RVoiceComposer.Mode = .listening
-    private(set) var isPaused = false
 
     /// Each answer the seam kept, for a host that keeps the words (the sample flow).
     @ObservationIgnored var onAnswered: (Key, String) -> Void = { _, _ in }
@@ -120,7 +120,6 @@ final class GettingReadyModel {
         }
         if let kept, !kept.isEmpty {
             self.kept = kept
-            goingIn = kept
             words = Self.words(Self.split(kept), utterance: 0, pendingLast: false)
         }
         // the first frame draws the line where the wait is, not at 0; the hand-off waits for `run()`,
@@ -238,12 +237,10 @@ final class GettingReadyModel {
         guard mode != composerMode else { return }
         composerMode = mode
         if mode == .muted {
-            isPaused = false
             stopListening()
             if utteranceOpen {
                 utteranceOpen = false
                 draft = QuestionsModel.restored(failed: spokenWords, typed: draft)
-                goingIn = kept
                 // the half-heard words now live in the field; the page shows the last kept answer
                 words = Self.words(Self.split(kept), utterance: utterance, pendingLast: false)
             }
@@ -260,6 +257,12 @@ final class GettingReadyModel {
         }
     }
 
+    /// The live voice level for the waveform, 0...1 (nil: the bars rest).
+    var level: Double? {
+        composerMode == .listening ? listening?.level : nil
+    }
+
+    /// Ends the answer now. No Done button any more (F47): the ear ends it after five quiet seconds.
     func finishListening() {
         guard composerMode == .listening else { return }
         listening?.finish()
@@ -269,16 +272,11 @@ final class GettingReadyModel {
     func heard(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
-            isPaused = false
             if !utteranceOpen {
                 utteranceOpen = true
                 utterance += 1
             }
             words = Self.words(carried + texts, utterance: utterance, pendingLast: true)
-            // what you're saying is going in as you say it (Paper draws the chip beside the live words)
-            goingIn = texts.isEmpty ? kept : spokenWords
-        case .paused:
-            isPaused = true
         case let .timedOut(texts):
             let spoken = (carried.isEmpty || carriedSpoken) && draft.isEmpty
             words = Self.words(carried + texts, utterance: utterance, pendingLast: false)
@@ -289,7 +287,6 @@ final class GettingReadyModel {
             }
             carried = []
         case .ended:
-            isPaused = false
             guard utteranceOpen else {
                 setComposerMode(.muted)
                 handOffIfReady()
@@ -315,7 +312,6 @@ final class GettingReadyModel {
         draft = ""
         utterance += 1
         words = Self.words(Self.split(typed), utterance: utterance, pendingLast: false)
-        goingIn = typed
         await send(typed, given: given)
     }
 
@@ -342,15 +338,11 @@ final class GettingReadyModel {
         switch outcome {
         case .saved:
             kept = words
-            if session == utterance {
-                goingIn = words
-            }
             isFailing = false
             onAnswered(.thisWeek, words)
         case .failedKept:
             failures += 1
             isFailing = true
-            goingIn = kept
             draft = QuestionsModel.restored(failed: words, typed: draft)
             // the words are in the field now: show it
             if session == utterance {
@@ -444,7 +436,7 @@ final class GettingReadyModel {
     static let question = "while i get your first episode ready: what's one thing you want this week to go well?"
     static let cardTitle = "your first episode"
     static let cardLine = "weaving in what you just said · ~2 min"
-    static let keepTalking = "take your time. tap done to send your answer."
+    static let keepTalking = "keep talking; it all goes in."
     /// Read when the page arrives: where you are, then the question.
     static let arrival = "getting your first episode ready. \(question)"
     /// Read when the episode is made.

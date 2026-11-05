@@ -8,8 +8,8 @@
 //  without resending); once every question is answered it finishes the
 //  seam exactly once and tells the host. It never reaches the network and never logs.
 //  QU.followups.a: with an ear on the seam (`Flows.FirstRun.listening(for:)`, #201's Listening), each new question is
-//  answered out loud: the composer listens, the words land under the question one by one, and Done
-//  sends the answer as `.voice`. Mic off moves the words
+//  answered out loud: the composer listens, the words land under the question one by one, and five quiet
+//  seconds after speech (the ear's) end the answer and send it as `.voice`; there is no Done (F47). Mic off moves the words
 //  heard so far into the field and keeps typing on (QC-3 lead); the mic listens again.
 //  QU.followups.b: a question may offer quick answers; a chip tap puts its words in the field.
 //
@@ -54,7 +54,6 @@ final class QuestionsModel {
 
     /// What the composer shows. Typing without an ear (the page as #190 built it).
     private(set) var composer: Composer = .typing
-    private(set) var isPaused = false
     /// The words heard so far for the question on screen, in order; the last stays soft while it is
     /// still being recognised (Paper 1F6S-0). The same words ON-10 shows (#201's HeardWords).
     private(set) var heard: [GettingReadyModel.Word] = []
@@ -448,6 +447,13 @@ final class QuestionsModel {
 
     // MARK: - Listening
 
+    /// The live voice level for the waveform, 0...1 (nil: the bars rest).
+    var level: Double? {
+        composer == .listening ? ear?.level : nil
+    }
+
+    /// Ends the answer now. The onboarding page has no Done button any more: the ear itself ends it after
+    /// five quiet seconds (F47, `LiveListening.quietAfter`); this stays for the model's own tests and callers.
     func finishListening() {
         guard composer == .listening else { return }
         ear?.finish()
@@ -467,7 +473,6 @@ final class QuestionsModel {
         turn += 1
         let current = turn
         composer = .listening
-        isPaused = false
         self.ear = ear
         let stream = ear.listen()
         hearing = Task { [weak self] in
@@ -488,10 +493,7 @@ final class QuestionsModel {
     private func receive(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
-            isPaused = false
             showHeard(texts, pendingLast: true)
-        case .paused:
-            isPaused = true
         case let .timedOut(texts):
             let spoken = (carried.isEmpty || carriedSpoken) && draft.isEmpty
             showHeard(texts, pendingLast: false)
@@ -500,7 +502,6 @@ final class QuestionsModel {
                 spokenDraft = draft
             }
         case .ended:
-            isPaused = false
             hearing = nil
             // one answer per listen: a real recogniser may hold the mic until it is told
             ear?.stop()
@@ -541,7 +542,6 @@ final class QuestionsModel {
     /// Closes the ear. Words heard while listening go into the field (nothing said is dropped);
     /// words already on their way (thinking) stay under the question until the seam answers.
     private func stopHearing() {
-        isPaused = false
         closeEar()
         turn += 1
         if composer == .listening, !heard.isEmpty {

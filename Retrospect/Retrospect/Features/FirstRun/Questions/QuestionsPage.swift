@@ -11,8 +11,8 @@
 //  (a cross-fade with Reduce Motion; the M13 type-out is out of scope). Margins 24 (20 on SE).
 //  Data comes only through `Flows.FirstRun`, sample or live; the host hears `onDone` once.
 //  QU.followups.a: with an ear on the seam the composer listens (Paper 1F6E-0: bars, "listening…",
-//  mic off) and your words land under the question as they are heard (#201's HeardWords); Done
-//  ends the answer ("thinking…"). Mic off types; the mic listens again. Without an ear: as above.
+//  mic off) and your words land under the question as they are heard (#201's HeardWords); five quiet
+//  seconds end the answer ("thinking…"); no Done button (F47). Mic off types; the mic listens again. Without an ear: as above.
 //
 import SwiftUI
 
@@ -96,10 +96,15 @@ struct QuestionsPage: View {
                 composer
             }
         }
-        .background(RColor.backgroundCanvas)
+        // behind the keyboard too: its rounded top corners would show the window's white (F48)
+        .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
         // a send that wasn't kept: the error haptic and the offline line read out, once each
         .rErrorHaptic(isFailing: model.offline)
         .modifier(ListeningHaptics(composer: model.composer))
+        // the next question is the next page: a tick as it arrives (F51)
+        .sensoryFeedback(trigger: model.question?.key) { old, new in
+            old != nil && new != nil ? RHaptic.select : nil
+        }
         .rErrorAnnouncement(model.offline ? model.failureLine : nil, attempt: model.failures)
         // a new question replaced the last: VoiceOver hears it (not on open; the screen reads itself)
         .onChange(of: model.question?.key) {
@@ -159,44 +164,53 @@ struct QuestionsPage: View {
 
     // MARK: - The question
 
-    @ViewBuilder
+    /// One question at a time, in one place: the old blurs out and only then the new blurs in (Quick Swap,
+    /// F50), so the two never overlap. The ZStack keeps the swap from moving the layout.
     private var question: some View {
-        if let current = model.question {
-            VStack(alignment: .leading, spacing: RDimension.space6) {
-                Text(current.text)
-                    .rText(.inkTitle)
-                    .foregroundStyle(RColor.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("questions.question")
-                if !model.heard.isEmpty {
-                    HeardWords(words: model.heard, identifier: "questions.heard")
-                } else if let answer = model.answer {
-                    Text(answer)
-                        .rText(.answerWords)
-                        .foregroundStyle(RColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("questions.answer")
-                }
-                if !model.quickAnswers.isEmpty {
-                    quickAnswers
-                }
-                if model.offline {
-                    Text(model.failureLine)
-                        .rText(.textMd)
-                        .foregroundStyle(RColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .rBlurReplace()
-                        .accessibilityIdentifier("questions.offline")
-                }
+        ZStack(alignment: .topLeading) {
+            if let current = model.question {
+                questionColumn(current)
             }
-            .frame(maxWidth: RDimension.layoutReadingWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .id(current.key)
-            .rBlurReplace()
-            // the offline line comes and goes with its own blur; what's around it moves on the spring
-            .animation(motion, value: model.offline)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.exit(RNumber.motionDurationFast), value: model.question?.key)
+    }
+
+    private func questionColumn(_ current: Flows.FirstRunQuestion) -> some View {
+        VStack(alignment: .leading, spacing: RDimension.space6) {
+            Text(current.text)
+                .rText(.inkTitle)
+                .foregroundStyle(RColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("questions.question")
+            if !model.heard.isEmpty {
+                HeardWords(words: model.heard, identifier: "questions.heard")
+            } else if let answer = model.answer {
+                Text(answer)
+                    .rText(.answerWords)
+                    .foregroundStyle(RColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("questions.answer")
+            }
+            if !model.quickAnswers.isEmpty {
+                quickAnswers
+            }
+            if model.offline {
+                Text(model.failureLine)
+                    .rText(.textMd)
+                    .foregroundStyle(RColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rBlurReplace()
+                    .accessibilityIdentifier("questions.offline")
+            }
+        }
+        .frame(maxWidth: RDimension.layoutReadingWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(current.key)
+        .rQuickSwap()
+        // the offline line comes and goes with its own blur; what's around it moves on the spring
+        .animation(motion, value: model.offline)
     }
 
     /// Paper c:onboarding/quick-answers (MH9-0): chips wrapping 8 apart both ways.
@@ -252,7 +266,7 @@ struct QuestionsPage: View {
         ) { text in
             Task { await model.send(text) }
         }
-        .voiceAnswer(paused: model.isPaused, onDone: model.finishListening)
+        .voiceAnswer(level: { model.level })
         // the inset proposes the scroll view's height; the bar keeps its own
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, margin)

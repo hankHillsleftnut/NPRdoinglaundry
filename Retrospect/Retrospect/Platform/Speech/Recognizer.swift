@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import Speech
 
 extension Platform {
@@ -23,6 +24,8 @@ extension Platform.Speech {
         /// Stop supplying audio, but let recognition deliver its final result before cancellation.
         func finish()
         func stop()
+        /// The live input level, 0...1 (RMS of the latest buffer, eased); 0 when not listening.
+        var level: Double { get }
     }
 
     /// Speech is always on-device. Missing models and the simulator fall back to typing.
@@ -36,6 +39,24 @@ extension Platform.Speech {
         private var interruption: NSObjectProtocol?
         private var generation = 0
         private var sessionActive = false
+        /// Written on the audio thread, read on the main actor.
+        private let meter = OSAllocatedUnfairLock(initialState: 0.0)
+
+        var level: Double {
+            meter.withLock { $0 }
+        }
+
+        /// Maps a buffer's RMS to 0...1 (speech sits well under full scale), easing down slower than up.
+        nonisolated private static func level(of buffer: AVAudioPCMBuffer, previous: Double) -> Double {
+            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+            var sum: Float = 0
+            for index in 0 ..< Int(buffer.frameLength) {
+                sum += samples[index] * samples[index]
+            }
+            let rms = Double((sum / Float(buffer.frameLength)).squareRoot())
+            let target = min(1, rms * 8)
+            return target > previous ? target : previous * 0.8 + target * 0.2
+        }
 
         init() {
             #if targetEnvironment(simulator)
@@ -94,8 +115,10 @@ extension Platform.Speech {
                 let engine = AVAudioEngine()
                 self.engine = engine
                 let input = engine.inputNode
+                let meter = meter
                 input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
                     request.append(buffer)
+                    meter.withLock { $0 = Self.level(of: buffer, previous: $0) }
                 }
                 task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                     let words = result?.bestTranscription.segments.map(\.substring)
@@ -159,6 +182,7 @@ extension Platform.Speech {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
             sessionActive = false
+            meter.withLock { $0 = 0 }
             continuation?.finish()
             continuation = nil
         }

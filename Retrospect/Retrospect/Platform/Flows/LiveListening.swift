@@ -3,8 +3,9 @@ import Foundation
 /// One person's on-device ear. Only closed, content-free events reach the log.
 @MainActor
 final class LiveListening: Flows.Listening {
-    static let quietAfter: Duration = .seconds(4)
-    static let timeoutAfter: Duration = .seconds(20)
+    /// F47: five seconds of quiet after speech ends the answer, as if Done were tapped. Onboarding only
+    /// (this ear belongs to the first run); the journal's voice never sends on a pause.
+    static let quietAfter: Duration = .seconds(5)
     static let finalResultWait: Duration = .milliseconds(500)
 
     private let recognizer: any Platform.Speech.Recognizing
@@ -20,6 +21,11 @@ final class LiveListening: Flows.Listening {
     private var generation = 0
     private var started = false
     private var words: [String] = []
+
+    /// The voice level, 0...1, while the mic is open (the waveform beside "listening…" moves with it).
+    var level: Double? {
+        started ? recognizer.level : nil
+    }
 
     var availability: Platform.Speech.Availability {
         refused ? .unavailable : recognizer.availability
@@ -105,25 +111,19 @@ final class LiveListening: Flows.Listening {
         }
     }
 
-    private static func waitForQuiet<C: Clock>(_ clock: C, hint: @MainActor () -> Void) async throws where C.Duration == Duration {
-        let start = clock.now
-        try await clock.sleep(until: start.advanced(by: quietAfter), tolerance: nil)
-        try Task.checkCancellation()
-        hint()
-        try await clock.sleep(until: start.advanced(by: timeoutAfter), tolerance: nil)
+    private static func sleepQuiet<C: Clock>(on clock: C) async throws where C.Duration == Duration {
+        try await clock.sleep(until: clock.now.advanced(by: quietAfter), tolerance: nil)
     }
 
     private func waitForQuiet(_ current: Int) {
         let clock = clock
         quiet = Task { [weak self] in
             do {
-                try await Self.waitForQuiet(clock) { [weak self] in
-                    guard let self, generation == current else { return }
-                    continuation?.yield(.paused)
-                }
+                try await Self.sleepQuiet(on: clock)
             } catch { return }
             guard let self, generation == current, !Task.isCancelled else { return }
-            timeOut()
+            quiet = nil
+            finish()
         }
     }
 
