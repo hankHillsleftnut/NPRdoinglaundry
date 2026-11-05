@@ -15,39 +15,11 @@
     "bottomSlides": 1,
     "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
   },
-  "Retrospect/Retrospect/Features/Goals/GoalPage.swift": {
-    "hiddenToolbars": 1,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
-  "Retrospect/Retrospect/Features/Goals/GoalsStack.swift": {
-    "hiddenToolbars": 1,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
   "Retrospect/Retrospect/Features/Journal/LiveJournalRoot.swift": {
     "hiddenToolbars": 2,
     "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
   },
   "Retrospect/Retrospect/Features/Launcher/Registry/JournalV2Screens+Launcher.swift": {
-    "hiddenToolbars": 2,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
-  "Retrospect/Retrospect/Features/Settings/Parts/SettingsPageFrame.swift": {
-    "hiddenToolbars": 1,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
-  "Retrospect/Retrospect/Features/Shell/Routes/AppRoutes.swift": {
-    "hiddenToolbars": 2,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
-  "Retrospect/Retrospect/Features/Shell/Routes/Destinations/AppDestinations+Journal.swift": {
-    "hiddenToolbars": 1,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
-  "Retrospect/Retrospect/Features/Shell/Routes/Destinations/AppDestinations+Settings.swift": {
-    "hiddenToolbars": 1,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
-  "Retrospect/Retrospect/Features/You/YouStack.swift": {
     "hiddenToolbars": 2,
     "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
   }

@@ -43,7 +43,7 @@ struct GoalsStack: View {
             GoalsPage(model: model, openGoal: { goal in
                 path.append(.goal(id: goal.id))
             }, canOpen: { canOpen($0.id) })
-                .toolbar(.hidden, for: .navigationBar)
+                .rPushedPage()
                 .navigationDestination(for: GoalsRoute.self) { route in
                     switch route {
                     case let .goal(id):

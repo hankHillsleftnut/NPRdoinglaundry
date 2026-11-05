@@ -193,10 +193,10 @@ struct AppRouteStack<Root: View>: View {
     var body: some View {
         NavigationStack(path: $path) {
             root()
-                .toolbar(.hidden, for: .navigationBar)
+                .rPushedPage()
                 .navigationDestination(for: AppRoute.self) { route in
                     AppRoutes.page(for: route, in: context(for: route))
-                        .toolbar(.hidden, for: .navigationBar)
+                        .rPushedPage()
                 }
         }
         .appRoutePush { path.append($0) }

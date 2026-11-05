@@ -58,7 +58,7 @@ private struct EntryRoutePage: View {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .rPushedPage()
     }
 }
 
