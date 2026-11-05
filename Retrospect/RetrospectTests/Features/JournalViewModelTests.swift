@@ -41,7 +41,8 @@ struct JournalViewModelTests {
             Issue.record("the guess sits after the last acknowledgement")
         }
         #expect(model.briefCard?.state == .rest)
-        #expect(model.briefCard?.headline == SampleJournalContent.brief.parts[0].text)
+        #expect(model.briefCard?.headline == "today's brief")
+        #expect(model.briefCard?.subline == SampleJournalContent.brief.parts[0].text)
         #expect(model.isOnline)
     }
 
