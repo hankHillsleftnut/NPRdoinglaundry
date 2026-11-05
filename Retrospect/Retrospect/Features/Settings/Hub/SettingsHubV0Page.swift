@@ -11,7 +11,7 @@ struct SettingsHubV0Page: View {
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
     /// The kept account, for the value the brief row shows.
-    let account: Flows.Account?
+    var account: Flows.Account?
     let open: (SettingsRoute) -> Void
     /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route.
     var openInvite: () -> Void = {}
