@@ -198,9 +198,10 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       }
       if (!verified.nonce || verified.nonce !== hashNonce(body.rawNonce)) throw new DoorError('invalid_credentials');
       // A slow key fetch or nonce RPC must not outlive the verifier's replay margin.
-      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
+      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
       const nonceUsed = await deps.store.useNonce(verified.nonce, new Date(started).toISOString());
-      if (!nonceUsed || deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
+      if (!nonceUsed) throw new DoorError('invalid_credentials');
+      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
       // Identity is the Google subject only; matching emails never link accounts.
       const account = await deps.accounts.findOrCreateGoogle(verified.googleUserId, {
         ...(verified.email ? { email: verified.email } : {}),
