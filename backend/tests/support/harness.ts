@@ -70,6 +70,7 @@ export async function startHarness(opts: {
   agentRoutes?: AgentRoutes; users?: AuthUser[]; now?: number; v2Router?: AppDeps['v2Router'];
   speechSynth?: AppDeps['speechSynth']; sessions?: AppDeps['sessions'];
   verifyApple?: AppDeps['verifyApple']; accounts?: AppDeps['accounts'];
+  verifyGoogle?: AppDeps['verifyGoogle'];
   diagnostics?: AppDeps['diagnostics'];
   briefs?: AppDeps['briefs']; signAudio?: AppDeps['signAudio']; guesses?: AppDeps['guesses'];
   access?: AppDeps['access']; invites?: AppDeps['invites']; entries?: AppDeps['entries'];
@@ -131,6 +132,7 @@ export async function startHarness(opts: {
     diagnostics: opts.diagnostics ?? createDiagnosticsStore(memoryDiagnostics().backend),
     ...(opts.sessions ? { sessions: opts.sessions } : {}),
     ...(opts.verifyApple ? { verifyApple: opts.verifyApple } : {}),
+    ...(opts.verifyGoogle ? { verifyGoogle: opts.verifyGoogle } : {}),
     ...(opts.accounts ? { accounts: opts.accounts } : {}),
     // Tests that use access or invites pass real stores (PGlite); anything else touching them fails loudly.
     access: opts.access ?? notConfigured('access'),

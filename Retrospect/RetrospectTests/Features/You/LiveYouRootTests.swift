@@ -13,9 +13,10 @@ struct LiveYouRootTests {
     }
     #endif
 
-    @Test func liveTabsAndRemainingEmptyTab() {
+    @Test func allTabsAreLive() {
+        #expect(LiveShellRoot.content(for: .journal) == .journal)
         #expect(LiveShellRoot.content(for: .you) == .you)
-        #expect(LiveShellRoot.content(for: .podcasts) == .empty(.podcasts))
+        #expect(LiveShellRoot.content(for: .podcasts) == .podcasts)
         #expect(LiveShellRoot.content(for: .goals) == .goals)
         #expect(YouRoutes.darkFolders.isEmpty)
         #expect(!ApprovedRouteGroups.darkFolders.contains("Features/You"))

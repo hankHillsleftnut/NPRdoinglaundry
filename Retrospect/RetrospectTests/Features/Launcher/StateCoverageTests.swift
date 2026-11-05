@@ -66,9 +66,10 @@ struct StateCoverageTests {
         #expect(!StateCoverage.isLit(group: "journal · v2", folders: folders, dark: dark))
         #expect(!StateCoverage.isLit(group: "goals", folders: folders, dark: dark))
         #expect(!StateCoverage.isLit(group: "nowhere", folders: folders, dark: dark))
-        // the real dark groups with their gaps: reported, and the check returns nothing for them
+        // the real dark groups with their gaps: reported, and the check returns nothing for them. The journal's
+        // V2 group was lit by JR.mount.drawer: its gaps are exemptions now, not dark gaps
         let gaps = try StateCoverage.darkGaps()
-        #expect(gaps.contains { $0.hasPrefix("JR-2 (journal · v2)") })
+        #expect(!gaps.contains { $0.hasPrefix("JR-2 (journal · v2)") })
         for group in ScreenRegistry.groups where group.name == "journal · v2" {
             #expect(try StateCoverage.check(group: group).isEmpty)
         }

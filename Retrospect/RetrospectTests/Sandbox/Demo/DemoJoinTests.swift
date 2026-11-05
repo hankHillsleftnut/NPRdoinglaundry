@@ -50,21 +50,22 @@ struct DemoJoinTests {
         #expect(navigator.path == [.source("s1")])
     }
 
-    @Test("the brief card raises the host's sheet when it has one, else the text sheet")
+    @Test("the brief card raises the host's sheet when it has one; with no host sheet and no player it opens nothing")
     func briefCardOpensTheSheet() async {
         let hosted = JournalViewModel(data: SampleJournalData(scenario: .full), today: SampleJournalContent.today)
         await hosted.load()
         var opened = 0
         hosted.openBrief = { opened += 1 }
-        hosted.open()
+        await hosted.open()
         await hosted.play()
         #expect(opened == 2)
         #expect(hosted.playerShown == false)
 
         let alone = JournalViewModel(data: SampleJournalData(scenario: .full), today: SampleJournalContent.today)
         await alone.load()
-        alone.open()
-        #expect(alone.playerShown)
+        await alone.open()
+        #expect(alone.playerShown == false, "no player, no sheet")
+        #expect(alone.briefSheet == nil)
     }
 
     @Test("-DemoTab opens the app on that tab; none or an unknown one is the journal")

@@ -126,4 +126,39 @@ struct PlayerSheetModelTests {
         #expect(ScreenRegistry.screen("player")?.states == ["tease", "tease-still", "tease-paused", "tease-ended"])
         #expect(ScreenRegistry.allIDs.filter { $0 == "player" }.count == 1)
     }
+
+    // MARK: PC.feedback
+
+    @Test("without a feedback closure the verdicts do nothing and the menu is chapters and download; with one, a tap is a call, and a change of mind calls again")
+    func giving() {
+        let plain = model(.teasePaused)
+        plain.give(.more)
+        #expect(plain.givenVerdict == nil)
+        #expect(plain.menuItems == [.more(.chapters), .more(.download)])
+
+        var given: [Backend.Podcasts.FeedbackVerdict] = []
+        let sheet = PlayerSheetModel(
+            playback: SamplePlayback(scenario: .teasePaused, clock: clock), transcript: SampleTranscript.tease, onCollapse: {},
+            feedback: { given.append($0) }
+        )
+        sheet.give(.more)
+        #expect(given == [.more])
+        #expect(sheet.givenVerdict == .more)
+        sheet.give(.less)
+        #expect(given == [.more, .less])
+        #expect(sheet.givenVerdict == .less)
+    }
+
+    @Test("the \"…\" menu has two rows without feedback and four with it, the verdicts first")
+    func menuRows() {
+        let sheet = PlayerSheetModel(
+            playback: SamplePlayback(scenario: .teasePaused, clock: clock), transcript: SampleTranscript.tease, onCollapse: {},
+            feedback: { _ in }
+        )
+        #expect(model(.teasePaused).menuItems.count == 2)
+        #expect(sheet.menuItems.count == 4)
+        #expect(sheet.menuItems.prefix(2) == [.feedback(.moreLikeThis), .feedback(.lessLikeThis)])
+        #expect(PlayerSheetModel.FeedbackItem.allCases.map(\.title) == ["more like this", "less like this"])
+        #expect(PlayerSheetModel.FeedbackItem.allCases.map(\.verdict) == [.more, .less])
+    }
 }
