@@ -6,23 +6,43 @@ extension Platform.PersonStack {
     @MainActor
     final class Connect: Group {
         let data: LiveConnectData
+        /// Health's connector when the device has Health (CN.health); nil otherwise.
+        let health: HealthConnector?
 
-        private init(data: LiveConnectData) {
+        private init(data: LiveConnectData, health: HealthConnector?) {
             self.data = data
+            self.health = health
         }
 
+        /// `health` is the Health the platform has (the real one by default; nil on a device without it, and no
+        /// Health row is then shown). The sync for the days since the last look starts here, when the stack opens.
         static func open(
-            client: any Backend.Sending, reachability: any Backend.Reachability,
-            signIn: (any AccountSignIn)? = nil, deviceConnectors: [any OnDeviceConnector] = []
+            client: any Backend.Sending, reachability: any Backend.Reachability, outbox: Store.Outbox,
+            signIn: (any AccountSignIn)? = nil, health: (any HealthSource)? = SystemHealthSource(),
+            deviceConnectors: [any OnDeviceConnector] = []
         ) -> Connect {
-            Connect(data: LiveConnectData(
-                client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: deviceConnectors
-            ))
+            let connector = health.map { HealthConnector(source: $0, outbox: outbox) }
+            let connectors = deviceConnectors + (connector.map { [$0] } ?? [])
+            if let connector {
+                Task { await connector.syncIfDue() }
+            }
+            return Connect(
+                data: LiveConnectData(
+                    client: client, signIn: signIn ?? SystemAccountSignIn(), reachability: reachability, deviceConnectors: connectors
+                ),
+                health: connector
+            )
         }
 
-        /// Erases the shown list and refuses any answer or sheet still on its way.
+        /// Looks for new completed days (the app calls this on every foreground; it sends at most once every 6 hours).
+        func syncHealthIfDue() async {
+            _ = await health?.syncIfDue()
+        }
+
+        /// Erases the shown list, refuses any answer or sheet still on its way, and stops Health queueing.
         func close() async {
             data.stop()
+            await health?.stop()
         }
     }
 
