@@ -41,6 +41,8 @@ final class LiveConnectData: Flows.Connect {
     @ObservationIgnored private let connectors: [String: any OnDeviceConnector]
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var accountDoors: [String: String] = [:]
+    @ObservationIgnored private var runningAccount: String?
     /// One attempt per source at a time: a second tap gets the first's outcome.
     @ObservationIgnored private var running: [String: Task<Flows.ConnectOutcome, Never>] = [:]
 
@@ -59,47 +61,73 @@ final class LiveConnectData: Flows.Connect {
         stopped = true
         generation += 1
         sources = []
+        accountDoors = [:]
         knowsYou = Flows.KnowsYou(filled: 1, steps: Self.meterSteps, level: .little)
         lastFailure = nil
         for task in running.values {
             task.cancel()
         }
         running = [:]
+        runningAccount = nil
     }
 
     // MARK: Reading
 
     func refresh() async {
-        guard !stopped else { return }
+        _ = await readSources()
+    }
+
+    /// Reports a failed or superseded source read so a completed consent never resets silently.
+    private func readSources() async -> Bool {
+        guard !stopped, !Task.isCancelled else { return false }
         generation += 1
         let mine = generation
-        guard let listed = try? await client.send(Backend.Endpoints.GetSources()) else { return }
+        guard let listed = try? await client.send(Backend.Endpoints.GetSources()), !stopped, !Task.isCancelled, mine == generation else { return false }
         let meter = try? await client.send(Backend.Endpoints.GetKnowsYou())
         // Only the newest look is shown, and never after stop().
-        guard !stopped, mine == generation else { return }
+        guard !stopped, !Task.isCancelled, mine == generation else { return false }
         sources = Self.map(listed.sources, connectors: Set(connectors.keys))
+        accountDoors = Dictionary(listed.sources.compactMap { source in
+            guard source.place == .account, let door = Self.accountDoor(for: source) else { return nil }
+            return (source.id, door)
+        }, uniquingKeysWith: { first, _ in first })
         if let meter {
             knowsYou = Self.knowsYou(from: meter)
         }
+        return true
     }
 
     // MARK: Connecting
+
+    /// Uses the same door and connector rules as the shared list, even before that list has loaded.
+    func canConnect(_ source: Backend.Sources.Source) -> Bool {
+        !stopped && !Self.map([source], connectors: Set(connectors.keys)).isEmpty
+    }
 
     func connect(_ id: Flows.ConnectSource.ID) async -> Flows.ConnectOutcome {
         guard !stopped else { return .notConnected }
         if let existing = running[id] {
             return await existing.value
         }
+        // Account sources share the system sheet, and Google's rows share one grant.
+        if sources.first(where: { $0.id == id })?.kind == .account {
+            guard runningAccount == nil else { return .notConnected }
+            runningAccount = id
+        }
         let task = Task { await attempt(id) }
         running[id] = task
         let outcome = await task.value
         if !stopped {
             running[id] = nil
+            if runningAccount == id {
+                runningAccount = nil
+            }
         }
         return outcome
     }
 
     private func attempt(_ id: String) async -> Flows.ConnectOutcome {
+        guard !stopped, !Task.isCancelled else { return .notConnected }
         lastFailure = nil
         guard let source = sources.first(where: { $0.id == id }) else { return .notConnected }
         switch source.kind {
@@ -129,14 +157,17 @@ final class LiveConnectData: Flows.Connect {
     }
 
     private func connectAccount(_ source: Flows.ConnectSource) async -> Flows.ConnectOutcome {
-        guard await reachability.isOnline else {
+        guard let door = accountDoors[source.id] else { return .notConnected }
+        let online = await reachability.isOnline
+        guard !stopped, !Task.isCancelled else { return .notConnected }
+        guard online else {
             lastFailure = .offline
             return .notConnected
         }
         mark(source.id, as: .connecting)
         let started: Backend.Sources.Started
         do {
-            started = try await client.send(Backend.Endpoints.ConnectSourceStart(id: source.id))
+            started = try await client.send(Backend.Endpoints.ConnectSourceStart(id: door))
         } catch {
             return failed(source, offline: (error as? Backend.Failure)?.kind == .offline)
         }
@@ -146,6 +177,10 @@ final class LiveConnectData: Flows.Connect {
         }
         let result = await signIn.run(url: url)
         guard !stopped else { return .notConnected }
+        return await finishSignIn(result, source: source)
+    }
+
+    private func finishSignIn(_ result: AccountSignInResult, source: Flows.ConnectSource) async -> Flows.ConnectOutcome {
         switch result {
         case .cancelled:
             restore(source)
@@ -154,7 +189,9 @@ final class LiveConnectData: Flows.Connect {
             return failed(source)
         case let .finished(_, status):
             guard status == "syncing" else { return failed(source) }
-            await refresh()
+            let read = await readSources()
+            guard !stopped else { return .notConnected }
+            guard read else { return failed(source) }
             return finish(source)
         }
     }
@@ -170,6 +207,7 @@ final class LiveConnectData: Flows.Connect {
     }
 
     private func failed(_ source: Flows.ConnectSource, offline: Bool = false) -> Flows.ConnectOutcome {
+        guard !stopped, !Task.isCancelled else { return .notConnected }
         restore(source)
         lastFailure = offline ? .offline : .couldNotConnect
         return .notConnected
@@ -218,7 +256,7 @@ final class LiveConnectData: Flows.Connect {
             let group: Flows.SourceGroup
             let kind: Flows.SourceKind
             switch source.place {
-            case .account:
+            case .account where accountDoor(for: source) != nil:
                 (group, kind) = (.yourOtherApps, .account)
             case .onPhone where connectors.contains(source.id):
                 (group, kind) = (.onThisIphone, .onDevice)
@@ -232,6 +270,15 @@ final class LiveConnectData: Flows.Connect {
         }
     }
 
+    /// Only Google doors are guaranteed by this app's contract. Other account doors depend on server switches
+    /// the list does not expose. Shared Google rows re-grant through the always-offered calendar sibling.
+    private static func accountDoor(for source: Backend.Sources.Source) -> String? {
+        if source.id == "google_calendar" || source.id == "google_docs" {
+            return source.id
+        }
+        return source.sharedGrant == "google" ? "google_calendar" : nil
+    }
+
     private static func state(of status: Backend.Sources.Status) -> Flows.ConnectSource.State? {
         switch status {
         case .notConnected: .available
@@ -242,7 +289,7 @@ final class LiveConnectData: Flows.Connect {
     }
 
     /// The SF Symbol in the row's well: a small closed table by id, a generic one for anything else.
-    private static func symbol(for id: String) -> String {
+    static func symbol(for id: String) -> String {
         switch id {
         case "google_calendar": "calendar"
         case "google_docs": "doc.text"

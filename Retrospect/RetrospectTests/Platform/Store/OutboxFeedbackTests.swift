@@ -22,13 +22,13 @@ struct OutboxFeedbackTests {
         database = try Store.LocalDatabase.inMemory()
     }
 
-    private func outbox(sender: (any Store.OutboxSending)? = nil) -> Store.Outbox {
+    private func outbox(sender: (any Store.OutboxSending)? = nil, retryImmediately: Bool = false) -> Store.Outbox {
         let client = Backend.Client(
             configuration: .resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false),
             session: session, tokens: Tokens(), reachability: ManualReachability(), clock: TestClock(), log: recorder
         )
         return Store.Outbox(
-            database: database, sender: sender ?? Store.ClientSender(client: client), jitter: { $0 }, pick: { _ in 0 },
+            database: database, sender: sender ?? Store.ClientSender(client: client), jitter: { retryImmediately ? .zero : $0 }, pick: { _ in 0 },
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) }, log: recorder
         )
     }
@@ -136,8 +136,91 @@ struct OutboxFeedbackTests {
         #expect(sender.sends.map(\.payload).first == sender.sends.map(\.payload).last)
     }
 
+    struct RefusalScenario: Sendable {
+        let exhaustedRetries: Bool
+        let queuedBeforeRefusal: Bool
+    }
+
+    @Test(
+        "second and third verdicts pass a refused feedback row in order",
+        arguments: [
+            RefusalScenario(exhaustedRetries: false, queuedBeforeRefusal: false),
+            RefusalScenario(exhaustedRetries: false, queuedBeforeRefusal: true),
+            RefusalScenario(exhaustedRetries: true, queuedBeforeRefusal: false),
+            RefusalScenario(exhaustedRetries: true, queuedBeforeRefusal: true),
+        ]
+    )
+    func laterVerdictsPassRefusedFeedback(scenario: RefusalScenario) async throws {
+        let sender = ScriptedSender()
+        let outbox = outbox(sender: sender, retryImmediately: true)
+        let first = try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more)
+        let firstKey = first.uuidString.lowercased()
+        let attempts = scenario.exhaustedRetries ? 5 : 1
+        let failure = Backend.Failure(scenario.exhaustedRetries ? .transport : .notFound)
+        sender.script(firstKey, Array(repeating: .failure(failure), count: attempts))
+        var later: [UUID] = []
+        if scenario.queuedBeforeRefusal {
+            try await later.append(outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .less))
+            try await later.append(outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more))
+        }
+        // With no later rows, each manual trigger advances one immediately due retry.
+        for _ in 0 ..< attempts {
+            await outbox.drain(reason: .manual)
+        }
+        #expect(try row(first).status == .dead)
+        if !scenario.queuedBeforeRefusal {
+            try await later.append(outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .less))
+            try await later.append(outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more))
+        }
+        await outbox.drain(reason: .manual)
+        #expect(try rows().map(\.status) == [.dead, .done, .done])
+        #expect(sender.sends.map(\.id) == Array(repeating: firstKey, count: attempts) + later.map { $0.uuidString.lowercased() })
+        #expect(try rows().map(\.entityID) == ["ep1", "ep1", "ep1"])
+        for sent in sender.sends {
+            let body = try Backend.Coding.decoder.decode(Backend.Endpoints.EpisodeFeedback.Body.self, from: sent.payload)
+            #expect(body.clientFeedbackId == sent.id)
+        }
+    }
+
+    @Test("second and third taps reach the episode feedback endpoint with their own keys after a refusal")
+    func laterTapsReachTheServer() async throws {
+        defer { StubProtocol.clear(session) }
+        let firstKey = feedbackID.uuidString.lowercased()
+        StubProtocol.register(on: session) { request in
+            let body = try #require(request.httpBody)
+            let feedback = try Backend.Coding.decoder.decode(Backend.Endpoints.EpisodeFeedback.Body.self, from: body)
+            if feedback.clientFeedbackId == firstKey {
+                return try (HTTPURLResponse.stub(request, status: 404), Fixtures.data("03", "error.not_found"))
+            }
+            return try (HTTPURLResponse.stub(request, status: 201), Fixtures.data("03", "feedback.response"))
+        }
+        let outbox = outbox()
+        try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more, id: feedbackID)
+        let second = try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .less)
+        let third = try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more)
+        await outbox.drain(reason: .manual)
+        let requests = StubProtocol.requests(on: session)
+        #expect(requests.map { $0.value(forHTTPHeaderField: "Idempotency-Key") } == [firstKey, second.uuidString.lowercased(), third.uuidString.lowercased()])
+        #expect(requests.map(\.httpMethod) == ["POST", "POST", "POST"])
+        #expect(requests.map { $0.url?.path } == Array(repeating: "/v2/episodes/ep1/feedback", count: 3))
+        #expect(try rows().map(\.status) == [.dead, .done, .done])
+    }
+
+    @Test("pending feedback keeps later choices in order while waiting for retry")
+    func pendingFeedbackStillBlocksLaterChoices() async throws {
+        let sender = ScriptedSender()
+        let outbox = outbox(sender: sender)
+        let first = try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more)
+        sender.script(first.uuidString.lowercased(), [.failure(Backend.Failure(.transport))])
+        try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .less)
+        try await outbox.enqueueEpisodeFeedback(episodeID: "ep1", verdict: .more)
+        await outbox.drain(reason: .manual)
+        #expect(sender.sends.map(\.id) == [first.uuidString.lowercased()])
+        #expect(try rows().map(\.status) == [.pending, .pending, .pending])
+    }
+
     @Test("after the outbox is stopped nothing is sent")
-    func stoppedSendsNothing() async throws {
+    func stoppedSendsNothing() async {
         defer { StubProtocol.clear(session) }
         StubProtocol.register(on: session) { request in
             try (HTTPURLResponse.stub(request, status: 201), Fixtures.data("03", "feedback.response"))

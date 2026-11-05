@@ -7,6 +7,49 @@ import Testing
 struct PlayerSheetModelTests {
     private let clock = TestClock()
 
+    @Test("the reading label follows chapter boundaries and seeks backwards")
+    func readingChapter() {
+        let playback = SamplePlayback(scenario: .weeklyEpisodeStill, clock: clock)
+        let sheet = PlayerSheetModel(playback: playback, transcript: SampleEpisodeTranscript.weekly, onCollapse: {})
+        for part in SamplePlayback.weeklyEpisode.parts.reversed() {
+            playback.seek(to: part.startSeconds)
+            #expect(sheet.readingTitle == part.title)
+        }
+    }
+
+    @Test("no chapters, untitled or blank chapters and a newly loaded item draw no label: the header already shows the title")
+    func readingTitleFallback() async {
+        let sheet = model(.teasePaused)
+        #expect(sheet.readingTitle == nil)
+        let item = Flows.PlaybackItem(id: "no-chapters", kind: .episode, title: "Episode title", parts: [], durationSeconds: 60)
+        await sheet.playback.load(item)
+        #expect(sheet.readingTitle == nil)
+        let blank = Flows.PlaybackItem(
+            id: "blank", kind: .episode, title: "Episode title",
+            parts: [.init(id: 0, title: "   ", text: "words", startSeconds: 0)], durationSeconds: 60
+        )
+        await sheet.playback.load(blank)
+        #expect(sheet.readingTitle == nil)
+    }
+
+    @Test("the label is found by the part's id, not its position")
+    func readingTitleById() async {
+        let sheet = model(.teasePaused)
+        let item = Flows.PlaybackItem(
+            id: "ids", kind: .episode, title: "Episode title",
+            parts: [
+                .init(id: 1, title: "first", text: "a", startSeconds: 0),
+                .init(id: 5, title: "second", text: "b", startSeconds: 30),
+            ],
+            durationSeconds: 60
+        )
+        await sheet.playback.load(item)
+        sheet.playback.seek(to: 10)
+        #expect(sheet.readingTitle == "first")
+        sheet.playback.seek(to: 40)
+        #expect(sheet.readingTitle == "second")
+    }
+
     private func model(_ scenario: Flows.PlaybackScenario, onCollapse: @escaping () -> Void = {}) -> PlayerSheetModel {
         PlayerSheetModel(
             playback: SamplePlayback(scenario: scenario, clock: clock),
@@ -129,7 +172,9 @@ struct PlayerSheetModelTests {
 
     // MARK: PC.feedback
 
-    @Test("without a feedback closure the verdicts do nothing and the menu is chapters and download; with one, a tap is a call, and a change of mind calls again")
+    @Test(
+        "without a feedback closure the verdicts do nothing and the menu is chapters and download; with one, a tap is a call, and a change of mind calls again"
+    )
     func giving() {
         let plain = model(.teasePaused)
         plain.give(.more)
@@ -147,6 +192,20 @@ struct PlayerSheetModelTests {
         sheet.give(.less)
         #expect(given == [.more, .less])
         #expect(sheet.givenVerdict == .less)
+    }
+
+    @Test("repeated verdict taps send once per choice, including a return to the first verdict")
+    func repeatedVerdictsAreIgnored() {
+        var given: [Backend.Podcasts.FeedbackVerdict] = []
+        let sheet = PlayerSheetModel(
+            playback: SamplePlayback(scenario: .teasePaused, clock: clock), transcript: SampleTranscript.tease, onCollapse: {},
+            feedback: { given.append($0) }
+        )
+        for verdict in [Backend.Podcasts.FeedbackVerdict.more, .more, .more, .less, .less, .more] {
+            sheet.give(verdict)
+        }
+        #expect(given == [.more, .less, .more])
+        #expect(sheet.givenVerdict == .more)
     }
 
     @Test("the \"…\" menu has two rows without feedback and four with it, the verdicts first")

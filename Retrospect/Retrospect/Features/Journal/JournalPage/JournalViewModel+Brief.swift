@@ -21,8 +21,12 @@ extension JournalViewModel {
             return
         }
         guard let brief, let playback else { return }
+        await readShapeRecord()
         if playback.item?.id != brief.id, let audio = brief.audio {
             await playback.load(Self.item(for: brief, audio: audio))
+            if player?.state == .paused {
+                resumeShapePosition(playback, duration: audio.durationSeconds, replay: record?.doneAt != nil)
+            }
         }
         presentBrief()
     }
@@ -38,6 +42,8 @@ extension JournalViewModel {
             playback: playback,
             content: BriefSheetContent(brief: brief),
             itemID: brief.id,
+            headline: "today's brief",
+            hasAudio: brief.audio != nil,
             onCollapse: { [weak self] in self?.closeBrief() }
         )
         playerShown = true

@@ -3,8 +3,8 @@
 //  PI0: sign in with Apple. The splash for a first-time phone (the promise, then one way in) and
 //  "welcome back" for a returning one, from Paper `1F4Q-0` and AC-1 `1GXR-0` (values read from the
 //  part generators `p47_signin_returning.py` and the handoff, Paper Desktop being closed). The You map
-//  at rest (C38.1, RYouMapRest) sits behind the words, with Paper's orb names on the splash. Live is
-//  Apple only; on sample data "Continue with Google" is there too, as Paper draws it (decision 12).
+//  at rest (C38.1, RYouMapRest) sits behind the words, with Paper's orb names on the splash. Live Google appears only
+//  with client configuration; the launcher keeps its sample tap.
 //  Welcome back carries "new here? get started" top-right (AC-1 `1GY6-0`, placed by the founder 27 Oct),
 //  which opens the splash; both looks end with the legal line. No lit object: Apple's black button leads.
 //
@@ -20,6 +20,8 @@ struct SignInScreen: View {
     /// The home indicator's inset, read from the layout: Paper ends the bottom zone 40 from the screen's
     /// edge, which is this inset plus the rest.
     @State private var bottomInset: CGFloat = 0
+    /// The page is taller than the screen (large type): only then does its top edge soften.
+    @State private var overflows = false
 
     /// From xxLarge up the failure line wraps; it then takes layout room instead of floating.
     private var largeType: Bool {
@@ -45,6 +47,13 @@ struct SignInScreen: View {
                     .frame(minHeight: proxy.size.height, alignment: .top)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // W10: scrolled up, the title runs under the clock; a soft top edge (no tint: the wash isn't one colour)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentSize.height > geometry.containerSize.height
+                } action: { _, now in
+                    overflows = now
+                }
+                .rProgressiveBlur(.pageTop(tint: nil), active: overflows)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: RDimension.space0) {
@@ -234,9 +243,7 @@ struct SignInScreen: View {
         return { [model] in model.startFresh() }
     }
 
-    /// "Continue with Google" exists only where it works: on sample taps (`-Flow sample`, the launcher,
-    /// decision 12), where it signs the sample person in exactly as the Apple tap does. No real Google
-    /// sign-in exists yet, so a live screen has no Google button at all.
+    /// The launcher keeps its sample Google tap without needing live configuration.
     static func offersGoogle(sampleTaps: Bool) -> Bool {
         #if DEBUG
         sampleTaps
@@ -247,12 +254,13 @@ struct SignInScreen: View {
 
     /// What the Google button does here, or nil when it isn't there.
     var googleAction: (() -> Void)? {
-        guard Self.offersGoogle(sampleTaps: sampleTaps) else { return nil }
         #if DEBUG
-        return { [model] in Task { await Self.sampleGoogle(model) } }
-        #else
-        return nil
+        if Self.offersGoogle(sampleTaps: sampleTaps) {
+            return { [model] in Task { await Self.sampleGoogle(model) } }
+        }
         #endif
+        guard model.offersGoogle else { return nil }
+        return { [model] in Task { await model.googleStarted() } }
     }
 
     #if DEBUG

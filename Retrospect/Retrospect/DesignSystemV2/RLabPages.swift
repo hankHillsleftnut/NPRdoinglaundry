@@ -41,6 +41,7 @@ struct RLabPage: Identifiable {
         RLabPage("motion") { RMotionLab() },
         RLabPage("offline") { ROfflineLineGallery() },
         RLabPage("parts") { RPartsLabPage() },
+        RLabPage("patterns") { RInteractionLab() },
         RLabPage("report") { SendReportGallery() },
         RLabPage("retro") { RRetroLineGallery() },
         RLabPage("scrubber") { RScrubberGallery() },

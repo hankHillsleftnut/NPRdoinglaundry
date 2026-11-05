@@ -378,7 +378,11 @@ extension Platform.Media {
             guard loadedURL != nil else { return }
             switch event {
             case let .time(seconds):
+                let previousPart = currentPart
                 position = seconds
+                if currentPart != previousPart {
+                    publish()
+                }
             case let .duration(seconds):
                 duration = seconds
                 publish()

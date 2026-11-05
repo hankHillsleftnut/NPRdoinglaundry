@@ -59,7 +59,7 @@ struct REvidenceRow: View {
             Button(action: action) {
                 row
             }
-            .buttonStyle(RListRowStyle())
+            .rPress(kind: .wash())
             // one element: "14 oct, your words, <the full excerpt>, button"
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityText)

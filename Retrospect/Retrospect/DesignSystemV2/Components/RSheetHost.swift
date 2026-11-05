@@ -67,9 +67,20 @@ enum RSheetProgress {
         height * (1 - Swift.min(p, 1))
     }
 
-    /// A finger past the top: the overshoot shrinks by motion.gesture.rubberBand.
-    static func rubberBanded(overshoot: CGFloat) -> CGFloat {
-        overshoot * RNumber.motionGestureRubberBand
+    /// A finger past the top: the pull starts at motion.gesture.rubberBand of the finger and stiffens
+    /// from there (RGesture.rubberBand), never passing `range` (the sheet's height).
+    static func rubberBanded(overshoot: CGFloat, range: CGFloat) -> CGFloat {
+        RGesture.rubberBand(overshoot: overshoot, range: range)
+    }
+
+    /// The start speed for a sheet settling back to its detent. `velocity` is the finger's, points a
+    /// second, positive down. Dragged down short of the line, the rest is above, so heading up is toward
+    /// it. Pulled past the top (`stretch` > 0) the rest is below, so heading down is toward it.
+    static func snapRelease(velocity: CGFloat, progress: Double, stretch: CGFloat, height: CGFloat) -> Double {
+        if stretch > 0 {
+            return RGesture.release(velocity: velocity, distance: stretch)
+        }
+        return RGesture.release(velocity: -velocity, distance: CGFloat(1 - progress) * height)
     }
 
     /// Whether a release closes the sheet: dragged down past motion.gesture.dismissDistance, or
@@ -172,8 +183,10 @@ struct RSheetHost<Content: View>: View {
 private struct RSheetHostBody<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
-    /// Where the sheet is, 0 closed to 1 at rest (past 1 while rubber-banding).
+    /// Where the sheet is, 0 closed to 1 at rest.
     @State private var progress: Double = 0
+    /// How far a pull past the top has stretched the sheet upward (rubber band); 0 except mid-drag.
+    @State private var stretch: CGFloat = 0
     /// The request being shown; kept while it closes so the content doesn't vanish mid-motion.
     @State private var shown: RSheetRequest?
     /// The request asked for now; one that arrives while another sheet closes opens after it.
@@ -260,11 +273,14 @@ private struct RSheetHostBody<Content: View>: View {
         }
     }
 
-    /// The release's velocity decides whether it closes (`dismisses`); the token spring carries
-    /// the motion, so a flick and a slow drag past the distance leave on the same curve.
-    private func close() {
-        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetDismiss) {
+    /// The release's velocity decides whether it closes (`dismisses`) and is handed to the token
+    /// spring, so a flick leaves faster than a slow drag past the distance (`velocity`: points a
+    /// second, positive down; zero for a tap on the scrim).
+    private func close(velocity: CGFloat = 0) {
+        let toGo = RGesture.release(velocity: velocity, distance: CGFloat(progress) * sheetHeight)
+        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetDismissReleased(velocity: toGo)) {
             progress = 0
+            stretch = 0
         } completion: {
             guard progress == 0 else { return }
             let closed = shown
@@ -277,9 +293,13 @@ private struct RSheetHostBody<Content: View>: View {
         }
     }
 
-    private func snapBack() {
-        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheet) {
+    /// Back to the detent with the finger's speed: a hand that was still heading down eases in, one
+    /// that was heading up carries on a little and settles.
+    private func snapBack(velocity: CGFloat = 0) {
+        let toGo = RSheetProgress.snapRelease(velocity: velocity, progress: progress, stretch: stretch, height: sheetHeight)
+        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetReleased(velocity: toGo)) {
             progress = 1
+            stretch = 0
         } completion: {
             settled += 1
         }
@@ -303,12 +323,24 @@ private struct RSheetHostBody<Content: View>: View {
             if request.detent == .page {
                 sheetContent(request)
                     .padding(.horizontal, RDimension.layoutSheetInset)
+                    .frame(maxWidth: RDimension.layoutSheetMaxWidth)
+                    .frame(maxWidth: .infinity)
                     .background { RColor.backgroundRaised.ignoresSafeArea() }
             } else {
                 RSheetPanel { sheetContent(request) }
             }
         }
         .frame(height: sheetHeight)
+        // the host's own menu layer sits at the sheet's level, so a menu's veil reaches the sheet's
+        // edges (W30): a host on the padded content inside would leave white margins
+        .rMenuHost()
+        // pulled past the top, the sheet stretches: the surface follows the finger and fills the gap below
+        .background(alignment: .bottom) {
+            RColor.backgroundRaised
+                .frame(height: stretch)
+                .offset(y: stretch)
+        }
+        .offset(y: -stretch)
         .offset(y: reduceMotion ? RDimension.space0 : RSheetProgress.offset(progress, height: sheetHeight))
         .opacity(reduceMotion ? RSheetProgress.scrimOpacity(progress) : 1)
         .simultaneousGesture(drag)
@@ -346,8 +378,10 @@ private struct RSheetHostBody<Content: View>: View {
                 dragging = true
                 if down >= 0 {
                     progress = RSheetProgress.progress(dragDown: down, height: sheetHeight)
+                    stretch = 0
                 } else {
-                    progress = RSheetProgress.progress(dragDown: RSheetProgress.rubberBanded(overshoot: down), height: sheetHeight)
+                    progress = 1
+                    stretch = reduceMotion ? 0 : -RSheetProgress.rubberBanded(overshoot: down, range: sheetHeight)
                 }
             }
             .onEnded { value in
@@ -355,9 +389,9 @@ private struct RSheetHostBody<Content: View>: View {
                 dragging = false
                 let down = value.translation.height
                 if RSheetProgress.dismisses(dragDown: down, velocity: value.velocity.height) {
-                    close()
+                    close(velocity: value.velocity.height)
                 } else {
-                    snapBack()
+                    snapBack(velocity: value.velocity.height)
                 }
             }
     }

@@ -6,6 +6,14 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct RVoiceComposerTests {
+    @Test("VoiceOver announces that timed-out words remain in the field")
+    func timeoutAnnouncement() {
+        let announcement = RVoiceComposer.transitionAnnouncement(from: .listening, to: .muted, keepsAnswer: true, text: "hello")
+        #expect(announcement == "stopped listening. your words are in the field.")
+        #expect(RVoiceComposer.transitionAnnouncement(from: .listening, to: .muted, keepsAnswer: true, text: "") == nil)
+        #expect(RVoiceComposer.transitionAnnouncement(from: .listening, to: .muted, keepsAnswer: false, text: "hello") == nil)
+    }
+
     @Test("voice off: no corner while the field is empty; the send once there are words")
     func voiceOffCorner() {
         #expect(!RVoiceComposer.showsCorner(voice: false, mode: .muted, text: ""))

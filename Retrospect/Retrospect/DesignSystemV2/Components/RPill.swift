@@ -150,22 +150,10 @@ struct RChoicePill: View {
             // composer's corner does), so rows of chips are not spread apart by their hit areas
             .contentShape(RShape.pill.inset(by: (RDimension.sizeControlMedium - RDimension.sizeTouchTarget) / 2))
         }
-        .buttonStyle(RChoicePressStyle())
+        .rPress(small: true)
         .animation(RMotion.standard(RNumber.motionDurationBase), value: isOn)
         .sensoryFeedback(RHaptic.select, trigger: taps)
         .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-/// The choice pill's press: the weighted small press scale (craft 1.9), none with Reduce Motion.
-private struct RChoicePressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        return configuration.label
-            .scaleEffect(pressed && !reduceMotion ? RNumber.motionScalePressSmall : 1)
-            .animation(RMotion.standard(pressed ? RNumber.motionDurationPressIn : RNumber.motionDurationPressOut), value: pressed)
     }
 }
 

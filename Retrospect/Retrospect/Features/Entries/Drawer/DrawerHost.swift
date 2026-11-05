@@ -7,6 +7,9 @@
 //  The status bar stays over both layers. Opens from the journal's drawer button or a swipe from
 //  the screen's leading edge; closes from a tap or a swipe on the journal's edge, or VoiceOver's
 //  escape. Moves on the sheet spring; with Reduce Motion it fades instead of sliding far.
+//  Drawer Slide (principles/interaction-patterns.md): the journal follows the finger 1:1, stiffens past
+//  either end (RGesture.rubberBand), goes through when its projected end passes motion.gesture.drawerCommit
+//  of the travel, and lands on the spring carrying the finger's speed (a flick arrives faster than a nudge).
 //
 import SwiftUI
 
@@ -17,15 +20,21 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
 
     /// How much of the journal stays in view when the drawer is open (build notes: screen − 74).
     static var journalEdge: CGFloat {
-        74
-    } // literal-ok: Paper 1FP7-0 sits at 328 on a 402 screen; no size token yet (J-27)
+        RDimension.layoutDrawerPeek
+    }
+
     /// Where a swipe can start to open the drawer: the screen's leading edge.
     static var edgeSwipeWidth: CGFloat {
         RDimension.space5
     }
 
-    // a drag that doesn't commit springs back on the same spring, not a jump
-    @GestureState(resetTransaction: Transaction(animation: RMotion.sheet)) private var drag: CGFloat = 0
+    /// The finger's travel while it is down (leading is positive); back to zero on release.
+    @State private var drag: CGFloat = 0
+    /// True while a finger is down on either swipe; its end without `onEnded` (the system took the
+    /// touch) puts the journal back on the spring.
+    @GestureState private var touching = false
+    /// The release's spring, carrying the finger's speed, for the change of `isOpen` it causes.
+    @State private var releasing: Animation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -33,7 +42,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
             let insets = proxy.safeAreaInsets
             let width = proxy.size.width + insets.leading + insets.trailing
             let travel = max(width - Self.journalEdge, RDimension.space0)
-            let offset = min(max((isOpen ? travel : 0) + drag, 0), travel)
+            let offset = Self.position(isOpen: isOpen, drag: drag, travel: travel)
             let progress = travel > 0 ? offset / travel : 0
 
             ZStack(alignment: .topLeading) {
@@ -54,7 +63,15 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                     .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: true), including: isOpen ? .subviews : .all)
                     .overlay(alignment: .leading) { closeStrip(offset: offset, travel: travel) }
             }
-            .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheet, value: isOpen)
+            .animation(Self.motion(releasing: releasing, reduceMotion: reduceMotion), value: isOpen)
+            .onChange(of: touching) { _, down in
+                guard !down else { return }
+                // after onEnded had its turn: a cancelled drag never got one
+                Task { @MainActor in
+                    guard drag != 0 else { return }
+                    withAnimation(RMotion.gated(RMotion.sheet, reduceMotion: reduceMotion)) { drag = 0 }
+                }
+            }
             // VoiceOver's two-finger scrub closes the drawer
             .accessibilityAction(.escape) { isOpen = false }
         }
@@ -102,21 +119,57 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         }
     }
 
+    /// The animation for a change of `isOpen`: the release's own spring while one is settling, else the sheet spring.
+    static func motion(releasing: Animation?, reduceMotion: Bool) -> Animation {
+        RMotion.gated(releasing ?? RMotion.sheet, reduceMotion: reduceMotion)
+    }
+
+    /// Where the journal's leading edge is: the resting place plus the finger, stiffening past either end.
+    static func position(isOpen: Bool, drag: CGFloat, travel: CGFloat) -> CGFloat {
+        let raw = (isOpen ? travel : 0) + drag
+        if raw < 0 {
+            return RGesture.rubberBand(overshoot: raw, range: travel)
+        }
+        if raw > travel {
+            return travel + RGesture.rubberBand(overshoot: raw - travel, range: travel)
+        }
+        return raw
+    }
+
+    /// Whether a release changes the drawer: the projected end (where the finger was heading) has
+    /// passed `motion.gesture.drawerCommit` of the travel, in the direction that opens or closes it.
+    static func opensAfterRelease(isOpen: Bool, projected: CGFloat, travel: CGFloat) -> Bool {
+        if isOpen {
+            return !RGesture.commits(projected: -projected, travel: travel, share: RNumber.motionGestureDrawerCommit)
+        }
+        return RGesture.commits(projected: projected, travel: travel, share: RNumber.motionGestureDrawerCommit)
+    }
+
     /// `fromEdgeOnly`: only a drag that starts within the leading edge counts (the open swipe).
     private func swipe(travel: CGFloat, fromEdgeOnly: Bool) -> some Gesture {
         DragGesture(minimumDistance: RDimension.space2, coordinateSpace: .global)
-            .updating($drag) { value, state, _ in
+            .updating($touching) { _, state, _ in state = true }
+            .onChanged { value in
                 guard !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth else { return }
-                state = value.translation.width
+                releasing = nil
+                drag = value.translation.width
             }
             .onEnded { value in
                 guard !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth else { return }
-                let moved = value.predictedEndTranslation.width
-                // past a third of the way, it goes; otherwise it springs back
-                if isOpen, moved < -travel / 3 {
-                    isOpen = false
-                } else if !isOpen, moved > travel / 3 {
-                    isOpen = true
+                let from = Self.position(isOpen: isOpen, drag: drag, travel: travel)
+                let opens = Self.opensAfterRelease(isOpen: isOpen, projected: value.predictedEndTranslation.width, travel: travel)
+                // the finger's speed toward where the drawer will rest
+                let target = opens ? travel : 0
+                let toGo = RGesture.release(velocity: (target >= from ? 1 : -1) * value.velocity.width, distance: target - from)
+                let spring = RMotion.sheetReleased(velocity: toGo)
+                releasing = spring
+                withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : spring) {
+                    drag = 0
+                    isOpen = opens
+                } completion: {
+                    // the flick's spring and start speed belong to this release alone: a later change of
+                    // `isOpen` (the button, VoiceOver's escape, a route) goes back to the plain spring
+                    releasing = nil
                 }
             }
     }

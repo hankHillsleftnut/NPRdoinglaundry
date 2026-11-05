@@ -2,7 +2,7 @@
 
 **Bottom line:** nothing in Retrospect moves on a straight line. Things with weight move on springs and settle with a small, calibrated bounce. Fades and colour changes ease on curves. Every haptic lands on the frame where the motion lands. A few quiet moments of life make the app feel awake: a toast that floats, map nodes that breathe, a card that settles a little off-axis. Every motion gets a visual pass on a real phone before it ships.
 
-This is the reference for the Swift build (M14). The SwiftUI names given here are what the code uses. `principles/motion-and-transitions.md` keeps the research and the choreography rules; this file is the system. The per-screen moments are in `docs/design/microinteractions-plan.md`.
+This is the reference for the Swift build (M14). The SwiftUI names given here are what the code uses. `principles/motion-and-transitions.md` keeps the research and the choreography rules; this file is the system. The per-screen moments are in `docs/design/microinteractions-plan.md`. Which motion goes with which situation is in [interaction-patterns.md](./interaction-patterns.md): eight principles and thirteen named patterns built on these tokens.
 
 Founder's brief, 21 Oct: *"good easing curves, nice springs, elements that feel good and bounce and move around once in a while… little pop-ups that move a little… everything smooth and well calibrated; the ramps are really important… nothing linear… a visual pass for every one when implemented."*
 
@@ -180,6 +180,7 @@ No motion is done until it passes this on a real iPhone (ProMotion 120Hz) and on
 
 - `RMotion` (generated from tokens): `static let snappy: Animation = .spring(response: 0.25, dampingFraction: 0.82)`, `standard(_ duration:)`, `exit(_:)`, `move(_:)`, `reveal`. Views never write a raw `.spring(...)` or a number.
 - `RHaptic`: maps each token to `SensoryFeedback`, plus `RHaptic.typeOn()` on a prepared soft generator.
-- Modifiers: `.rPress(scale:haptic:)`, `.rAppear(index:)` (the stagger), `.rPop(trigger:)`, `.rFloat(amplitude:period:)` (ambient, which checks the §7 gates itself), `.rShake(trigger:)`, `.rBlurReplace()`, `.rScrollLag()`.
+- Gestures: `RGesture` (release velocity, rubber band, commit rule) and `.rAnimation(_:value:)` / `RMotion.gated` (the one Reduce Motion gate); `.rPushedPage(canSwipeBack:)` for a pushed page. See [interaction-patterns.md](./interaction-patterns.md).
+- Modifiers: `.rPress(small:haptic:)` (the scale press, 0.98 or 0.94) and `.rPress(kind:haptic:)` (three kinds: scale, dim, wash), `.rAppear(index:)` (the stagger), `.rPop(trigger:)`, `.rFloat(amplitude:period:)` (ambient, which checks the §7 gates itself), `.rShake(trigger:)`, `.rBlurReplace()`, `.rScrollLag()`.
 - Every modifier reads `@Environment(\.accessibilityReduceMotion)` and swaps itself for the cross-fade, so screens never branch on it.
 - Each component's `#Preview` includes an interaction preview (a button that runs the transition) so the motion can be judged in Xcode before it reaches a screen.

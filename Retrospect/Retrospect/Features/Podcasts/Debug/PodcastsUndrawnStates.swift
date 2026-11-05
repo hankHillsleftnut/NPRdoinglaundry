@@ -10,7 +10,7 @@ import SwiftUI
 
 struct PodcastsUndrawnStates<Library: View>: View {
     static var emptyLine: String {
-        "your episodes appear here every sunday."
+        PodcastsPage.emptyLine
     }
 
     static var errorLine: String {
@@ -27,7 +27,7 @@ struct PodcastsUndrawnStates<Library: View>: View {
         case .loading:
             loading
         case .empty:
-            REmptyLine(line: Self.emptyLine, symbol: RTab.podcasts.symbol)
+            REmptyLine(line: Self.emptyLine, subline: PodcastsPage.emptySubline, symbol: RTab.podcasts.symbol)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .frame(maxHeight: .infinity)
         case let .offline(content):

@@ -2,7 +2,7 @@
 //  RErrorState.swift
 //  M14 C39.3: what went wrong and "try again" (design-system/components/loading-and-empty.md,
 //  reference §C39; Paper legacy c5 "brief card / couldn't load" 20R-0). The message in Geist 12
-//  status.dangerText, then the neutral "try again" pill with the retry glyph. It blurs in
+//  status.dangerText, then the raised "try again" pill with the retry glyph. It blurs in
 //  (`rBlurReplace`). The host owns the feedback: `.rErrorHaptic(isFailing:)` buzzes once per
 //  error and `.rErrorAnnouncement(_:attempt:)` tells VoiceOver each time an attempt fails. The
 //  failure's words are never written here: pass its own plain message (contract 00:
@@ -25,7 +25,7 @@ struct RErrorState: View {
                 .rText(.metaLine)
                 .foregroundStyle(RColor.statusDangerText)
                 .fixedSize(horizontal: false, vertical: true)
-            RPill(title: "try again", symbol: "arrow.clockwise", action: retry)
+            RPill(title: "try again", symbol: "arrow.clockwise", style: .raised, action: retry)
                 .accessibilityIdentifier("error.tryAgain")
         }
         .frame(maxWidth: .infinity, alignment: .leading)

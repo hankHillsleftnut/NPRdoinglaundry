@@ -37,7 +37,7 @@ struct GoalPage: View {
             }
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        .rPushedPage()
         .task { await model.load() }
         .onChange(of: model.state) { _, state in
             if state == .gone {

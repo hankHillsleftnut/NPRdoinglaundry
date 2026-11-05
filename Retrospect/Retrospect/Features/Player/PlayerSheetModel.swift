@@ -93,7 +93,7 @@ final class PlayerSheetModel {
     static let notAvailableYet = "not available yet"
 
     let playback: any Flows.Playback
-    let transcript: Flows.Transcript
+    private(set) var transcript: Flows.Transcript
     @ObservationIgnored private let onCollapse: () -> Void
     /// The collapse is handed over once; a second tap while the sheet leaves does nothing.
     private(set) var hasCollapsed = false
@@ -112,15 +112,21 @@ final class PlayerSheetModel {
         self.feedback = feedback
     }
 
+    /// Audio can recover after the episode's first request failed; keep the same sheet and its decisions.
+    func updateTranscript(_ transcript: Flows.Transcript) {
+        guard transcript.itemID == self.transcript.itemID else { return }
+        self.transcript = transcript
+    }
+
     /// The "…" menu's rows: the two verdicts first when feedback is wired, then chapters and download.
     var menuItems: [MenuItem] {
         (feedback == nil ? [] : FeedbackItem.allCases.map(MenuItem.feedback)) + MoreItem.allCases.map(MenuItem.more)
     }
 
-    /// A tap on "more like this" / "less like this": handed on once per tap (a second tap with the other verdict is the
-    /// person changing their mind). Nothing happens without a `feedback` closure.
+    /// A changed verdict is handed on once; repeating the current choice queues nothing.
+    /// Nothing happens without a `feedback` closure.
     func give(_ verdict: Backend.Podcasts.FeedbackVerdict) {
-        guard let feedback else { return }
+        guard let feedback, verdict != givenVerdict else { return }
         givenVerdict = verdict
         feedback(verdict)
     }
@@ -128,6 +134,15 @@ final class PlayerSheetModel {
     /// The header's line: the episode's title (26PP-0), read live so a late `load(_:)` still fills it.
     var title: String {
         playback.item?.title ?? ""
+    }
+
+    /// The chapter being read, found by the part's id (`currentPart` is an id, not a position), or nil
+    /// when there is no real chapter name: the episode's title is already the header, never shown twice.
+    var readingTitle: String? {
+        guard let item = playback.item, let id = playback.currentPart,
+              let chapter = item.parts.first(where: { $0.id == id })?.title,
+              !chapter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return chapter
     }
 
     /// What share hands the system share sheet (founder Q3 = B: a line of text until episodes have links).

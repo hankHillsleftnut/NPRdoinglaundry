@@ -11,7 +11,7 @@
 //  (a cross-fade with Reduce Motion; the M13 type-out is out of scope). Margins 24 (20 on SE).
 //  Data comes only through `Flows.FirstRun`, sample or live; the host hears `onDone` once.
 //  QU.followups.a: with an ear on the seam the composer listens (Paper 1F6E-0: bars, "listening…",
-//  mic off) and your words land under the question as they are heard (#201's HeardWords); a quiet
+//  mic off) and your words land under the question as they are heard (#201's HeardWords); Done
 //  ends the answer ("thinking…"). Mic off types; the mic listens again. Without an ear: as above.
 //
 import SwiftUI
@@ -252,6 +252,7 @@ struct QuestionsPage: View {
         ) { text in
             Task { await model.send(text) }
         }
+        .voiceAnswer(paused: model.isPaused, onDone: model.finishListening)
         // the inset proposes the scroll view's height; the bar keeps its own
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, margin)

@@ -34,6 +34,7 @@ struct DrawerFoot: View {
         .accessibilityLabel("settings · account")
         .accessibilityValue(Self.version)
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { openAccount() }
         .accessibilityIdentifier("drawer.account")
         .padding(.horizontal, RDimension.space4)
         // a home-button phone has no bottom inset: keep the row 16 off the edge

@@ -115,6 +115,11 @@ final class SampleListening: Flows.Listening {
         continuation.onTermination = { _ in quiet.cancel() }
     }
 
+    func finish() {
+        continuation?.yield(.ended)
+        stop()
+    }
+
     func stop() {
         continuation?.finish()
         continuation = nil

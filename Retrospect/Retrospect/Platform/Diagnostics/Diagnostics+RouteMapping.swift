@@ -10,7 +10,7 @@ extension Platform.Diagnostics.Route {
         case .diagnostics: .diagnostics
         case .entries: .entries
         case .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID: Self.journal(path)
-        case .authApple: .authApple
+        case .authApple, .authGoogle: path == .authApple ? .authApple : .authGoogle
         case .authRefresh: .authRefresh
         case .authSignout: .authSignout
         case .guessByID: .guessesById
@@ -85,8 +85,8 @@ extension Platform.Diagnostics.Route {
         case .account: .account
         case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: firstRun(path)
         case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
-        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID, .authApple, .authRefresh, .authSignout,
-             .guessByID,
+        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID, .authApple, .authGoogle, .authRefresh,
+             .authSignout, .guessByID,
              .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
             preconditionFailure("not a gate door: \(path.rawValue)")
         }

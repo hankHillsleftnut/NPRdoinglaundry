@@ -20,6 +20,8 @@ extension Platform.Speech {
         var availability: Availability { get }
         func requestAccess() async -> Access
         func transcribe() -> AsyncStream<Transcript>
+        /// Stop supplying audio, but let recognition deliver its final result before cancellation.
+        func finish()
         func stop()
     }
 
@@ -133,6 +135,13 @@ extension Platform.Speech {
             stop()
             output?.yield(.ended)
             output?.finish()
+        }
+
+        func finish() {
+            engine?.stop()
+            engine?.inputNode.removeTap(onBus: 0)
+            engine = nil
+            request?.endAudio()
         }
 
         func stop() {

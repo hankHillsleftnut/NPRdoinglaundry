@@ -9,10 +9,10 @@ import SwiftUI
 
 extension ScreenRegistry {
     static let journalScreens: [LaunchableScreen] = [
-        LaunchableScreen(id: "journal", states: JournalScenario.allCases.map(\.rawValue)) { arguments in
+        LaunchableScreen(id: "journal", states: JournalScenario.allCases.map(\.rawValue) + ["briefMini"]) { arguments in
             AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full, briefMini: arguments.state == "briefMini"))
         },
-        LaunchableScreen(id: "JR-1", states: JournalScenario.allCases.map(\.rawValue)) { arguments in
+        LaunchableScreen(id: "JR-1", states: JournalScenario.allCases.map(\.rawValue) + ["briefMini"]) { arguments in
             AnyView(JournalLaunch(scenario: JournalScenario(rawValue: arguments.state) ?? .full, briefMini: arguments.state == "briefMini"))
         },
     ]
@@ -38,7 +38,7 @@ struct JournalLaunch: View {
     }
 }
 
-private actor BriefMiniLaunchStore: Flows.BriefShapeStore {
+actor BriefMiniLaunchStore: Flows.BriefShapeStore {
     private var saved = Flows.BriefShapeRecord.fresh(briefID: SampleJournalContent.brief.id, at: Date())
         .applying(.started, at: Date())
         .applying(.progressed(seconds: 40, duration: 126), at: Date())

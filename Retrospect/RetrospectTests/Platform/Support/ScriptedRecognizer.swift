@@ -8,6 +8,7 @@ final class ScriptedRecognizer: Platform.Speech.Recognizing {
     private(set) var requests = 0
     private(set) var starts = 0
     private(set) var stops = 0
+    private(set) var finishes = 0
     private var continuation: AsyncStream<Platform.Speech.Transcript>.Continuation?
 
     func requestAccess() async -> Platform.Speech.Access {
@@ -23,6 +24,8 @@ final class ScriptedRecognizer: Platform.Speech.Recognizing {
     }
 
     func say(_ event: Platform.Speech.Transcript) { continuation?.yield(event) }
+
+    func finish() { finishes += 1 }
 
     func stop() {
         stops += 1

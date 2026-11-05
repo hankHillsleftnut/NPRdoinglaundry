@@ -27,8 +27,18 @@ struct PlayerSheet: View {
     var body: some View {
         PlayerSheetLayout {
             PlayerSheetHeader(title: model.title, shareText: model.shareText, onCollapse: model.collapse)
-            TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
-                .frame(maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: RDimension.space2) {
+                if let reading = model.readingTitle {
+                    Text(reading)
+                        .rText(.playerHeaderTitle)
+                        .foregroundStyle(RColor.textPrimary)
+                        .lineLimit(1) // as the header above it: a long chapter name never eats the transcript's room
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("player.readingTitle")
+                }
+                TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
+                    .frame(maxHeight: .infinity)
+            }
             CorrectThisPart()
                 .frame(maxWidth: .infinity, alignment: .leading)
             RScrubber(playback: model.playback, partLabel: partLabel)

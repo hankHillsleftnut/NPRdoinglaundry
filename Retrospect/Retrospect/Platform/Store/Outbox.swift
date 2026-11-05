@@ -263,7 +263,7 @@ extension Store {
             var paused = false
             var tally = Tally()
             for queued in due where !Task.isCancelled && !stopped {
-                guard let item = try? markInFlight(queued) else { continue }
+                guard (try? canSendSourceBatch(queued)) == true, let item = try? markInFlight(queued) else { continue }
                 let startedAt = now()
                 do {
                     let result = try await send(item, with: sender)
@@ -380,6 +380,11 @@ extension Store {
             var due: [OutboxRow] = []
             // `onboarding.complete` is decided after every other row: it goes only once no answer is on its way (OutboxOnboarding)
             for row in rows where row.operation != .unknown && row.operation != .onboardingComplete {
+                // A refused verdict is final for that tap, not for every later choice on the episode.
+                // Keep pending feedback ordered, and preserve refused-row barriers for other operations.
+                if row.operation == .episodeFeedback, row.status == .dead {
+                    continue
+                }
                 // a source's batches wait for its `source.connected` (OutboxSources)
                 if Self.waitsForConnected(row, among: rows) {
                     // one more pass sends it as soon as the connect this pass is sending has landed
@@ -427,6 +432,7 @@ extension Store {
         private func markDone(_ item: OutboxRow, result: OutboxSendResult) throws {
             let pick = pick
             try database.writer.write { db in
+                if let sourceID = result.disconnectedSourceID { return try Self.disconnectSource(sourceID, in: db) }
                 try Self.setItem(item.id, ItemChange(status: .done, nextAttemptAt: item.nextAttemptAt, attempts: item.attempts + 1, code: nil), db)
                 if item.operation == .diagnosticsSend {
                     // Delivered: the report's bytes aren't kept (the rings they came from are the device's own).
@@ -461,6 +467,7 @@ extension Store {
 
         private func markDead(_ item: OutboxRow, attempts: Int, code: FailureCode) throws {
             try database.writer.write { db in
+                try Self.rewindSourceCursor(item, in: db)
                 try Self.setItem(item.id, ItemChange(status: .dead, nextAttemptAt: item.nextAttemptAt, attempts: attempts, code: code.rawValue), db)
                 try Self.setEntry(of: item, EntryChange(state: .failed, attempts: attempts, failureCode: code.rawValue), db)
             }
@@ -526,10 +533,6 @@ extension Store {
             )
         }
 
-        private static func milliseconds(since start: Date, now: Date) -> Int {
-            max(0, Int((now.timeIntervalSince(start) * 1000).rounded()))
-        }
-
         /// `YYYY-MM-DD` of `date` in `timeZone`: the person's day.
         static func day(of date: Date, in timeZone: TimeZone) -> String {
             var calendar = Calendar(identifier: .gregorian)
@@ -541,6 +544,10 @@ extension Store {
 }
 
 extension Store.Outbox {
+    private static func milliseconds(since start: Date, now: Date) -> Int {
+        max(0, Int((now.timeIntervalSince(start) * 1000).rounded()))
+    }
+
     /// One sleeping task, for the earliest pending item that isn't due yet.
     private func scheduleRetryWake() {
         retryWake?.cancel()

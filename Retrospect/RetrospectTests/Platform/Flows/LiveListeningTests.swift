@@ -11,18 +11,22 @@ struct LiveListeningTests {
         var finished = false
 
         func collect(_ stream: AsyncStream<Flows.Heard>) async {
-            for await event in stream { events.append(event) }
+            for await event in stream {
+                events.append(event)
+            }
             finished = true
         }
     }
 
     private func settle(_ condition: () -> Bool) async {
-        for _ in 0 ..< 5000 where !condition() { await Task.yield() }
+        for _ in 0 ..< 5000 where !condition() {
+            await Task.yield()
+        }
         #expect(condition())
     }
 
-    @Test("words arrive in order; quiet ends the answer 1.6 seconds after the last partial")
-    func quietEndsAnswer() async {
+    @Test("quiet hints after four seconds and times out after twenty without sending")
+    func quietKeepsAnswer() async {
         let recognizer = ScriptedRecognizer()
         let clock = TestClock()
         let log = Platform.Log.Recorder()
@@ -36,14 +40,128 @@ struct LiveListeningTests {
         clock.advance(by: .seconds(1))
         recognizer.say(.partial(words: ["the", "investor"], final: true))
         await settle { heard.events.count == 2 && clock.pendingSleeps == 1 }
-        clock.advance(by: .seconds(1))
+        clock.advance(by: .seconds(3))
+        for _ in 0 ..< 100 {
+            await Task.yield()
+        }
+        #expect(heard.events == [.partial(["the"]), .partial(["the", "investor"])])
         #expect(!heard.finished)
-        clock.advance(by: .milliseconds(600))
+        clock.advance(by: .seconds(2))
+        await settle { heard.events.contains(.paused) && clock.pendingSleeps == 1 }
+        #expect(!heard.events.contains(.ended))
+        clock.advance(by: .seconds(16))
         await task.value
-        #expect(heard.events == [.partial(["the"]), .partial(["the", "investor"]), .ended])
+        #expect(heard.events == [.partial(["the"]), .partial(["the", "investor"]), .paused, .timedOut(["the", "investor"])])
         #expect(recognizer.stops == 1)
         #expect(log.events == [.listening(.started), .listening(.ended)])
         #expect(ContentCheck.values(in: log.events).isEmpty)
+    }
+
+    @Test("Done ends the answer with its words before the quiet hint")
+    func doneEndsAnswer() async {
+        let recognizer = ScriptedRecognizer()
+        let ear = LiveListening(recognizer: recognizer)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["hello"], final: false))
+        await settle { heard.events.count == 1 }
+        ear.finish()
+        await task.value
+        #expect(heard.events == [.partial(["hello"]), .ended])
+        #expect(recognizer.stops == 1)
+    }
+
+    @Test("Done drains audio and accepts the last words before sending the final result")
+    func doneWaitsForFinalWords() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["last"], final: false))
+        await settle { heard.events.count == 1 }
+        ear.finish()
+        #expect(recognizer.finishes == 1)
+        #expect(recognizer.stops == 0)
+        recognizer.say(.partial(words: ["last", "word"], final: false))
+        await settle { heard.events.count == 2 }
+        #expect(!heard.events.contains(.ended))
+        recognizer.say(.partial(words: ["last", "word."], final: true))
+        await task.value
+        #expect(heard.events == [.partial(["last"]), .partial(["last", "word"]), .partial(["last", "word."]), .ended])
+        #expect(recognizer.stops == 1)
+    }
+
+    @Test("Done has a bounded drain when no final result arrives")
+    func doneDrainDeadline() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["hello"], final: false))
+        await settle { heard.events.count == 1 && clock.pendingSleeps == 1 }
+        ear.finish()
+        await settle { clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(1))
+        await task.value
+        #expect(heard.events == [.partial(["hello"]), .ended])
+    }
+
+    @Test("leaving during the final drain cancels it without sending; repeated Done drains once")
+    func stopWhileDraining() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["hello"], final: false))
+        await settle { heard.events.count == 1 }
+        ear.finish()
+        ear.finish()
+        #expect(recognizer.finishes == 1)
+        ear.stop()
+        clock.advance(by: .seconds(1))
+        await task.value
+        #expect(heard.events == [.partial(["hello"])])
+        await settle { clock.heldSleeps == 0 }
+    }
+
+    @Test("more words clear the quiet deadline; Done still sends after the hint")
+    func speakingAgainResetsQuiet() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["hello"], final: false))
+        await settle { heard.events.count == 1 && clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(5))
+        await settle { heard.events.contains(.paused) && clock.pendingSleeps == 1 }
+        recognizer.say(.partial(words: ["hello", "again"], final: false))
+        await settle { heard.events.count == 3 && clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(3))
+        for _ in 0 ..< 100 {
+            await Task.yield()
+        }
+        #expect(heard.events == [.partial(["hello"]), .paused, .partial(["hello", "again"])])
+        clock.advance(by: .seconds(2))
+        await settle { heard.events.count == 4 }
+        ear.finish()
+        recognizer.say(.partial(words: ["hello", "again"], final: true))
+        await task.value
+        #expect(heard.events.last == .ended)
+        #expect(!heard.events.contains(.timedOut(["hello", "again"])))
     }
 
     @Test("refused access finishes without ended or starting an engine, and never asks again")
@@ -86,7 +204,7 @@ struct LiveListeningTests {
         await settle { clock.heldSleeps == 0 }
     }
 
-    @Test("silence stays open after ten seconds; an interruption ends only a spoken answer")
+    @Test("silence stays open; an interruption keeps a spoken answer without sending")
     func silenceAndInterruption() async {
         let recognizer = ScriptedRecognizer()
         let clock = TestClock()
@@ -97,13 +215,15 @@ struct LiveListeningTests {
         await settle { recognizer.starts == 1 }
         clock.advance(by: .seconds(10))
         recognizer.say(.ended)
-        for _ in 0 ..< 100 { await Task.yield() }
+        for _ in 0 ..< 100 {
+            await Task.yield()
+        }
         #expect(!heard.finished)
         #expect(heard.events.isEmpty)
         recognizer.say(.partial(words: ["hello"], final: false))
         recognizer.say(.ended)
         await task.value
-        #expect(heard.events == [.partial(["hello"]), .ended])
+        #expect(heard.events == [.partial(["hello"]), .timedOut(["hello"])])
     }
 
     @Test("an unavailable recognizer never asks access or starts")

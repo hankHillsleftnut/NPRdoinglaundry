@@ -107,15 +107,20 @@ extension Flows {
     enum Heard: Equatable, Sendable {
         /// The words of the utterance so far, in order. The last one may still change (it is pending).
         case partial([String])
-        /// The utterance ended: every word is final and the answer can go in.
+        /// Quiet after words: keep listening and offer Done.
+        case paused
+        /// The mic stopped without sending. Keep these words in the editable draft.
+        case timedOut([String])
+        /// The person tapped Done: every word is final and the answer can go in.
         case ended
     }
 
     /// Listening for one page. `listen()` streams what is heard until the page stops it (or the
-    /// stream ends); `stop()` ends it at once.
+    /// stream ends); `finish()` sends on Done, while `stop()` closes it without sending.
     @MainActor
     protocol Listening: AnyObject {
         func listen() -> AsyncStream<Heard>
+        func finish()
         func stop()
     }
 }

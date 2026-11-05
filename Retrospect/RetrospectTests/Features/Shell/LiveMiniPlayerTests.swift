@@ -81,6 +81,21 @@ struct LiveMiniPlayerTests {
         #expect(made?.phase == .paused)
     }
 
+    @Test("chapter IDs identify parts rather than array positions")
+    func chapterIDsAreNotPositions() {
+        let item = Flows.PlaybackItem(
+            id: "e", kind: .episode, title: "episode",
+            parts: [
+                .init(id: 1, title: "first", text: "", startSeconds: 0),
+                .init(id: 5, title: "second", text: "", startSeconds: 30),
+            ], durationSeconds: 120
+        )
+        for (id, expected) in [(1, "chapter 1 · first · 2 min left"), (5, "chapter 2 · second · 2 min left"), (9, "2 min left")] {
+            let made = MiniPlayerContent.make(item: item, state: .playing, position: 0, duration: nil, currentPart: id)
+            #expect(made?.subline == expected)
+        }
+    }
+
     @Test("the shell shows it for an episode that is loaded, not for a brief or nothing")
     func shellTag() throws {
         let episode = try #require(weekly().item)

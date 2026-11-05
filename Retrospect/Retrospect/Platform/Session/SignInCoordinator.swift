@@ -10,8 +10,8 @@ extension Session {
         func complete(_ result: Result<ASAuthorization, any Error>) async throws -> SignInOutcome
     }
 
-    /// The one way a person signs in on the new backend (PL1.4b): Sign in with Apple through
-    /// `/v2/auth/apple`, handing `Session.Manager` its credential. Nothing else installs one.
+    /// Apple and configured Google sign-in on the new backend, handing `Session.Manager`
+    /// its credential through the same installer.
     ///
     /// A screen puts `SignInWithAppleButton(onRequest: coordinator.prepare, onCompletion: { coordinator.finish($0) })`
     /// on itself and reads `phase`. The coordinator never shows anything: a cancelled sheet is quiet
@@ -43,10 +43,36 @@ extension Session {
 
         @ObservationIgnored private let apple: any AppleSigningIn
         @ObservationIgnored private let log: any Platform.LogSink
+        @ObservationIgnored private let google: GoogleSignIn?
 
-        init(apple: any AppleSigningIn, log: any Platform.LogSink) {
+        init(apple: any AppleSigningIn, log: any Platform.LogSink, google: GoogleSignIn? = nil) {
             self.apple = apple
             self.log = log
+            self.google = google
+        }
+
+        var offersGoogle: Bool {
+            google != nil
+        }
+
+        func completeGoogle() async -> Completion {
+            guard let google else { return .cancelled }
+            guard phase != .signingIn else { return .alreadyRunning }
+            phase = .signingIn
+            outcome = nil
+            do {
+                let signedIn = try await google.run()
+                outcome = signedIn
+                phase = .idle
+                log.record(.signedIn(provider: .google, isNew: signedIn.isNew))
+                return .signedIn(signedIn)
+            } catch {
+                phase = Self.phase(after: error)
+                switch phase {
+                case let .failed(failure): return .failed(failure)
+                default: return .cancelled
+                }
+            }
         }
 
         /// The button's `onRequest`: asks for the name and email and binds a new nonce.

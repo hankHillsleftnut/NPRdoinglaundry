@@ -81,7 +81,8 @@ struct RButton: View {
             // ("no invitation? join t…" at AX3)
             .lineLimit(variant == .text ? nil : 1)
             .multilineTextAlignment(.center)
-            .opacity(status == .pending ? 0.35 : 1) // literal-ok: label kept faint under the pending dots
+            // pending: the label stays in layout (the width holds) and in VoiceOver, but is invisible under the dots (W14)
+            .opacity(status == .pending ? 0 : 1)
             .overlay {
                 if status == .pending {
                     RPendingDots()

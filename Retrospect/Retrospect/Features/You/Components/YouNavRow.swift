@@ -22,7 +22,7 @@ struct YouNavRow: View {
             label.accessibilityElement(children: .combine)
         } else {
             Button { action?() } label: { label }
-                .buttonStyle(RListRowStyle())
+                .rPress(kind: .wash())
                 .accessibilityElement(children: .combine)
                 .youInert(action == nil)
         }

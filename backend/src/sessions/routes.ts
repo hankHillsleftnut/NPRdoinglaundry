@@ -5,6 +5,7 @@ import { DoorError, sendError, type DoorErrorCode } from '../doors/errors.js';
 import type { Limiter } from '../doors/limits.js';
 import type { DoorLogLine } from '../utils/log.js';
 import type { AppleSignIn } from '../services/apple-auth.js';
+import { APPLE_SIGN_IN_MAX_DURATION_MS } from '../services/apple-auth.js';
 import type { GoogleSignIn } from '../services/google-auth.js';
 import { GOOGLE_SIGN_IN_MAX_DURATION_MS } from '../services/google-auth.js';
 import { isRejectedAppleToken } from '../services/apple-errors.js';
@@ -145,7 +146,12 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       }
       // The nonce binds this token to this sign-in attempt, once (replay protection).
       if (!verified.nonce || verified.nonce !== hashNonce(body.rawNonce)) throw new DoorError('invalid_credentials');
-      if (!(await deps.store.useNonce(verified.nonce, new Date(started).toISOString()))) throw new DoorError('invalid_credentials');
+      // A slow key fetch or nonce RPC must not outlive the verifier's replay margin.
+      if (deps.now() - started > APPLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
+      const nonceUsed = await deps.store.useNonce(verified.nonce, new Date(started).toISOString());
+      if (!nonceUsed) throw new DoorError('invalid_credentials');
+      // The nonce is spent: a retryable timeout would replay a dead body. Require a fresh sign-in.
+      if (deps.now() - started > APPLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
 
       // Only Apple's verified email; the copy the app passes along is unverified.
       const email = verified.email;

@@ -110,6 +110,16 @@ struct JournalViewModelTests {
         #expect(JournalViewModel.dayLabel("2026-10-20", today: "2026-10-21") == "tue 20 oct")
     }
 
+    @Test("scrolling keeps the journal title large while the brief still collapses")
+    func titleNeverCollapses() async {
+        let model = await model(.full)
+        for distance: CGFloat in [0, RDimension.space2, RDimension.space2 + 1, RDimension.blurJournalTopBand] {
+            model.collapsed = JournalViewModel.collapsed(distanceToBottom: distance)
+            #expect(!model.titleCollapsed)
+        }
+        #expect(model.collapsed, "the brief card still collapses")
+    }
+
     @Test("the collapse happens past 8pt from the bottom, and the top band grows to 80")
     func scroll() {
         #expect(!JournalViewModel.collapsed(distanceToBottom: 8))
@@ -961,6 +971,40 @@ final class ScriptedJournalData: Flows.JournalData {
 
 @MainActor
 struct JournalBriefShapeTests {
+    @Test("opening a saved brief restores once before either play control is used")
+    func openResumes() async {
+        let store = ShapeEventStore(saved: .fresh(briefID: JournalBriefPlayTests.brief.id, at: Date())
+            .applying(.started, at: Date())
+            .applying(.progressed(seconds: 40, duration: 126), at: Date()))
+        let (model, player, _) = setup(store)
+        await model.open()
+        #expect(player.seeks == [40])
+        #expect(player.plays == 0)
+        player.position = 50
+        model.closeBrief()
+        await model.open()
+        #expect(player.seeks == [40])
+        await model.play()
+        #expect(player.plays == 1)
+        #expect(player.loads.count == 1)
+    }
+
+    @Test("opening an unstarted brief keeps the card until playback starts")
+    func openingKeepsCard() async {
+        let (model, player, _) = setup()
+        await model.open()
+        #expect(player.state == .paused)
+        #expect(model.shape == .big)
+        model.closeBrief()
+        #expect(model.shape == .big)
+        player.state = .playing
+        model.notePlayback()
+        player.state = .paused
+        model.notePlayback()
+        #expect(model.shape == .mini)
+        await model.flushShapeNotes()
+    }
+
     private func setup(_ store: ShapeEventStore? = ShapeEventStore()) -> (JournalViewModel, ScriptedPlayback, ScriptedJournalData) {
         let data = ScriptedJournalData(entries: [])
         data.brief = .loaded(.ready(JournalBriefPlayTests.brief))

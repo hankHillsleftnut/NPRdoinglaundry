@@ -14,6 +14,8 @@ struct RMark: View {
     enum Style {
         /// The 38 wordless disc of the first-run pages.
         case disc
+        /// The 38 disc with the glyph in it: a page that stands on the mark alone (the force-update page).
+        case glyphDisc
         /// The 22 disc with the glyph at the start of the player sheet's header.
         case header
         /// The 16 disc with the glyph at the top of a home-screen widget (EX-4).
@@ -52,13 +54,14 @@ struct RMark: View {
     private var hasGlyph: Bool {
         switch style {
         case .disc: false
-        case .header, .widget: true
+        case .glyphDisc, .header, .widget: true
         }
     }
 
     private var glyphWidth: CGFloat {
         switch style {
         case .widget: RDimension.sizeWidgetMarkGlyph
+        case .glyphDisc: size * RDimension.sizePlayerHeaderMarkGlyph / RDimension.sizePlayerHeaderMark // the header's glyph-to-disc share
         case .header, .disc: RDimension.sizePlayerHeaderMarkGlyph
         }
     }
@@ -79,7 +82,7 @@ private struct MarkShadow: ViewModifier {
 
     func body(content: Content) -> some View {
         switch style {
-        case .disc:
+        case .disc, .glyphDisc:
             content
                 .shadow(color: RColor.depthShadowContact, radius: 1, y: 1) // literal-ok: Paper c:the-mark contact 0 1 2
                 .shadow(color: RColor.depthShadowCast, radius: 3.5, y: 6) // literal-ok: Paper c:the-mark cast 0 6 7

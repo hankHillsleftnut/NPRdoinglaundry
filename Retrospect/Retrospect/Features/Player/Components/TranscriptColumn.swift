@@ -104,11 +104,12 @@ private struct TranscriptScrollEdges: ViewModifier {
     }
 }
 
-/// Each line is drawn once. Only non-current lines fade into the page at the column's edges.
+/// Only non-current lines fade into the page at the column's edges.
 private struct TranscriptLineText: View {
     let text: String
     let isCurrent: Bool
     let edges: TranscriptEdges
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The line's frame in the scroll view's visible coordinates, and the column's height.
     @State private var place = TranscriptEdges.Place()
@@ -142,11 +143,76 @@ private struct TranscriptLineText: View {
     }
 
     private var words: some View {
-        Text(text)
-            .rText(.transcriptLine)
-            .foregroundStyle(isCurrent ? RColor.textPrimary : RColor.textTertiary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
+        let style = RTextStyle.transcriptLine
+        let size = style.scaledSize(at: dynamicTypeSize)
+        // split on ordinary whitespace only: a no-break space is the author's way of keeping two words together
+        let tokens = text.split(whereSeparator: { $0.isWhitespace && $0 != "\u{00A0}" && $0 != "\u{202F}" }).map(String.init)
+        return TranscriptWordsLayout(lineHeight: size * style.leading) {
+            ForEach(Array(tokens.enumerated()), id: \.offset) { index, word in
+                let token = index == tokens.count - 1 ? word : word + " "
+                ZStack(alignment: .leading) {
+                    // Both weights take part in measurement, even while this line is regular.
+                    Text(verbatim: token).bold().hidden()
+                    Text(verbatim: token).hidden()
+                    Text(verbatim: token)
+                        .bold(isCurrent)
+                }
+                .rText(.transcriptLine)
+            }
+        }
+        .foregroundStyle(isCurrent ? RColor.textPrimary : RColor.textTertiary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Word boxes reserve the larger width of both weights. Playback changes their ink, never their
+/// positions or the paragraph's height. Long words still receive the column's width and may wrap.
+struct TranscriptWordsLayout: SwiftUI.Layout {
+    let lineHeight: CGFloat
+
+    static func frames(width: CGFloat, sizes: [CGSize], lineHeight: CGFloat) -> [CGRect] {
+        var x = RDimension.space0
+        var y = RDimension.space0
+        var rowHeight = lineHeight
+        return sizes.map { size in
+            if x > 0, x + size.width > width {
+                x = RDimension.space0
+                y += rowHeight
+                rowHeight = lineHeight
+            }
+            let frame = CGRect(x: x, y: y, width: size.width, height: size.height)
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+            return frame
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let sizes = sizes(width: proposal.width, subviews: subviews)
+        let width = proposal.width ?? sizes.reduce(RDimension.space0) { $0 + $1.width }
+        let frames = Self.frames(width: width, sizes: sizes, lineHeight: lineHeight)
+        return CGSize(width: width, height: frames.map(\.maxY).max() ?? RDimension.space0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let frames = Self.frames(width: bounds.width, sizes: sizes(width: bounds.width, subviews: subviews), lineHeight: lineHeight)
+        for (index, subview) in subviews.enumerated() {
+            let frame = frames[index]
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func sizes(width: CGFloat?, subviews: Subviews) -> [CGSize] {
+        subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            guard let width, ideal.width > width else { return ideal }
+            return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
     }
 }
 

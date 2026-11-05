@@ -11,7 +11,7 @@ struct GoalReadWordsTests {
         #expect(GoalReadWords.label(for: "future") == nil)
         #expect(GoalReadWords.guess == "Retro thinks")
         #expect(GoalReadWords.footer == "This is what Retro is noticing so far. It can be wrong.")
-        #expect(GoalReadWords.empty == "Retro is still getting to know you.")
+        #expect(GoalReadWords.empty == "What you want and what you're working towards will appear here. Retro looks for these in what you write or say.")
         #expect(GoalReadWords.offline == "you're offline")
         #expect(GoalReadWords.failed == "retro couldn't load this. try again.")
         #expect(GoalReadWords.retry == "try again")
