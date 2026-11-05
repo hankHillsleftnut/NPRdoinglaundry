@@ -303,6 +303,8 @@ private struct RSheetHostBody<Content: View>: View {
             if request.detent == .page {
                 sheetContent(request)
                     .padding(.horizontal, RDimension.layoutSheetInset)
+                    .frame(maxWidth: RDimension.layoutSheetMaxWidth)
+                    .frame(maxWidth: .infinity)
                     .background { RColor.backgroundRaised.ignoresSafeArea() }
             } else {
                 RSheetPanel { sheetContent(request) }
