@@ -42,19 +42,26 @@ struct YouModelTests {
 
     @Test("asking again from an answer replaces it with the new one (never back to the map)")
     func reask() async {
-        let model = await asked(SampleYou.sleepQuestion)
+        var instant = ContinuousClock.now
+        let model = YouModel(data: SampleYou(), now: { instant })
+        model.query = SampleYou.sleepQuestion
+        await model.ask()
+        instant += .milliseconds(600)
         model.query = SampleYou.unansweredQuestion
         await model.ask()
         #expect(model.answer == SampleYou.nothingFound)
     }
 
-    @Test("the same question asked twice: only the latest answer lands, whichever returns first", arguments: [false, true])
+    @Test("different questions: only the latest answer lands, whichever returns first", arguments: [false, true])
     func latestSubmissionWins(newerReturnsFirst: Bool) async {
         let data = SteppedYou()
-        let model = YouModel(data: data)
+        var instant = ContinuousClock.now
+        let model = YouModel(data: data, now: { instant })
         model.query = SampleYou.sleepQuestion
         let first = Task { await model.ask() }
         await data.waitForPending(1)
+        instant += .milliseconds(600)
+        model.query = SampleYou.unansweredQuestion
         let second = Task { await model.ask() }
         await data.waitForPending(2)
         if newerReturnsFirst {
@@ -95,7 +102,7 @@ struct YouModelTests {
 
     @Test("only the journal source opens a page (YO-3); the others open nothing yet")
     func sourcePages() {
-        #expect(SampleYou.sleepAnswer.sources.map(\.sourceID) == [nil, SampleYou.sleepEntry.id, nil])
+        #expect(SampleYou.sleepAnswer.sources.map(\.open) == [nil, .entry(id: SampleYou.sleepEntry.id), nil])
     }
 
     @Test("citations: unicode superscripts as Paper writes them, words not links (the source rows are the way in)")
@@ -108,14 +115,14 @@ struct YouModelTests {
     @Test("YO-1 and YO-2 are registered with their states")
     func registered() {
         #expect(ScreenRegistry.screen("YO-1")?.states == ["rest"])
-        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing"])
+        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing", "offline", "spent"])
     }
 
     @Test("a named orb opens priya's sheet (the one person drawn); still true keeps it and closes")
     func node() async {
         let data = SampleYou()
         let model = YouModel(data: data)
-        await model.openNode(named: "work")
+        await model.openNode(ref: SampleYou.priya.ref)
         #expect(model.sheetOpen)
         #expect(model.node == SampleYou.priya)
         #expect(model.node?.header == "person · priya")
@@ -143,5 +150,95 @@ struct YouModelTests {
     @Test("the title bar carries Paper's 'list' pill, then your picture (1G7Y-0)")
     func trailing() {
         #expect(YouPage.trailing == [.list, .picture])
+    }
+}
+
+extension YouModelTests {
+    @Test func rapidAndDuplicateSubmissionsDoNotSpendAgain() async {
+        let data = SteppedYou()
+        var instant = ContinuousClock.now
+        let model = YouModel(data: data, now: { instant })
+        model.query = "first"
+        let first = Task { await model.ask() }
+        await data.waitForPending(1)
+        instant += .milliseconds(100)
+        model.query = "second"
+        await model.ask()
+        #expect(data.calls == 1)
+        instant += .seconds(1)
+        model.query = "  first  "
+        await model.ask()
+        #expect(data.calls == 1)
+        data.reply(at: 0, SampleYou.sleepAnswer)
+        await first.value
+        #expect(model.answer == SampleYou.sleepAnswer)
+    }
+
+    @Test func retryUsesSubmittedWordsAndOnlyRetryableFailures() async {
+        let data = SteppedYou()
+        let model = YouModel(data: data)
+        model.query = "original"
+        let first = Task { await model.ask() }
+        await data.waitForPending(1)
+        data.fail(at: 0, .offline)
+        await first.value
+        #expect(model.phase == .failed(.offline, previous: nil))
+        model.query = "edited but not submitted"
+        let retry = Task { await model.retry() }
+        await data.waitForPending(2)
+        #expect(data.questions == ["original", "original"])
+        data.fail(at: 1, .spent(retryAfter: 3600))
+        await retry.value
+        await model.retry()
+        #expect(data.calls == 2)
+        #expect(model.phase == .failed(.spent(retryAfter: 3600), previous: nil))
+    }
+
+    @Test func clearCancelsAndDropsALateAnswer() async {
+        let data = SteppedYou()
+        let model = YouModel(data: data)
+        model.query = "fixture question"
+        let asking = Task { await model.ask() }
+        await data.waitForPending(1)
+        model.clear()
+        data.reply(at: 0, SampleYou.sleepAnswer)
+        await asking.value
+        #expect(model.phase == .rest)
+        #expect(model.answer == nil)
+        #expect(data.cancelled == 1)
+    }
+}
+
+extension YouModelTests {
+    @Test func failedReaskKeepsThePreviousAnswerForRetry() async {
+        let data = SteppedYou()
+        var instant = ContinuousClock.now
+        let model = YouModel(data: data, now: { instant })
+        model.query = "first"
+        let first = Task { await model.ask() }
+        await data.waitForPending(1)
+        data.reply(at: 0, SampleYou.sleepAnswer)
+        await first.value
+        instant += .milliseconds(600)
+        model.query = "second"
+        let second = Task { await model.ask() }
+        await data.waitForPending(2)
+        data.fail(at: 1, .server)
+        await second.value
+        #expect(model.phase == .failed(.server, previous: SampleYou.sleepAnswer))
+        let retry = Task { await model.retry() }
+        await data.waitForPending(3)
+        #expect(model.phase == .asking(previous: SampleYou.sleepAnswer))
+        data.reply(at: 2, SampleYou.nothingFound)
+        await retry.value
+        #expect(model.phase == .answered(SampleYou.nothingFound))
+    }
+
+    @Test func searchFailureWordsAndRetryRules() {
+        #expect(Flows.Failure.offline.searchLine == "you're offline")
+        #expect(Flows.Failure.server.searchLine == "retro couldn't reach your bank. try again.")
+        #expect(Flows.Failure.spent(retryAfter: 3600).searchLine == "that's enough asking for today.")
+        #expect(!Flows.Failure.spent(retryAfter: 3600).canRetrySearch)
+        #expect(!Flows.Failure.tooLong.canRetrySearch)
     }
 }

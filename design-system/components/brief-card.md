@@ -38,7 +38,7 @@ Today's brief at the top of Journal: press play, it briefs you, and it keeps pla
 | rest (not started) | as above | none | none |
 | pressed (play) | 0.94, pressed gradient; the card itself does not move | 80 / 240 | `haptic.press` |
 | pressed (card body) | card 0.98 | 80 / 240 | none |
-| playing | the card does not change (founder, 20 Oct: "I still prefer this" over a card that morphs); the mini-player and the player sheet show playback | — | none |
+| playing | becomes the shared mini-player in the journal slot under the top bar: “today's brief” over remaining whole minutes (“paused · 1 min left” when paused); its body opens the brief sheet. Heard, it rests as the collapsed “today's brief · played” bar; replay starts at zero (founder, 3 Nov) | thumb and play well carry over with matched geometry; existing shape motion, fast crossfade with Reduce Motion | none |
 | played | headline `text.secondary`; the artwork corner reads "played" (Geist 500 12); the play becomes a raised replay well (`retry`), no glow | 200ms | none |
 | quiet day (empty) | one line in the serif ("nothing much moved. enjoy the quiet."), no play, no bars | — | — |
 | making (loading) | a compact row, not the full card (founder, 20 Oct: "much smaller"): a 40 `surface.skeleton` well (`radius.panel`) with the `brief` glyph in `icon.muted`, then "today's brief" (Geist 500 14) over "being made · ready by 8:30" (Geist 12 `text.label`); no play; it grows into the full card when the brief exists | shimmer on the well | none |

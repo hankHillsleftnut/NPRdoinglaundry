@@ -49,6 +49,7 @@ const PINNED_TEMPLATES = [
   '/v2/episodes/:id/claims/:claimId',
   '/v2/episodes/:id/feedback',
   '/v2/goals',
+  '/v2/goals/read',
   '/v2/guesses',
   '/v2/guesses/:id',
   '/v2/guesses/:id/why',
@@ -61,8 +62,11 @@ const PINNED_TEMPLATES = [
   '/v2/onboarding/complete',
   '/v2/onboarding/goals',
   '/v2/podcasts',
+  '/v2/shares',
   '/v2/sources',
+  '/v2/sources/:id/batches',
   '/v2/sources/:id/connect',
+  '/v2/sources/:id/connected',
   '/v2/waitlist',
   // BE5.know (after the split): the first You door.
   '/v2/you/claims/:kind/:id/verdict',
@@ -99,8 +103,8 @@ test('(a) router.ts imports no mount*Doors: the groups are the only way a door r
 });
 
 test('(b) each group mounts exactly the routes it declares, as /v2 templates with ids.ts param names', () => {
-  assert.equal(groups.length, 13, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation, imports, devices');
-  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you', 'sources', 'conversation', 'imports', 'devices'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
+  assert.equal(groups.length, 15, 'invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation, imports, devices, shares, goals');
+  assert.deepEqual(groups.map((g) => g.name), ['invites', 'briefs', 'entries', 'guesses', 'account', 'podcasts', 'onboarding', 'corrections', 'you', 'sources', 'conversation', 'imports', 'devices', 'shares', 'goals'], 'mount order is the order of the day before the split (corrections last, where BE1.7 mounted it), then the groups added since');
   for (const group of groups) {
     const router = Router();
     group.mount(router, fakeDoor, noDeps);
@@ -125,13 +129,22 @@ test('(b) the whole router is the groups plus its own two doors, in order, and t
   assert.equal((last.handle as { stack?: unknown }).stack, undefined, 'the tail is not a router');
 });
 
-test('(c) the union of every group, the router and planned equals the pinned 47 templates, sorted, no duplicates', () => {
+test('(c) the union of every group, the router and planned equals the pinned 51 templates, sorted, no duplicates', () => {
   const union = allRouteTemplates();
-  assert.equal(union.length, 47);
+  assert.equal(union.length, 51);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
   assert.deepEqual(allTemplatesIncludingImports(), [...PINNED_TEMPLATES, ...IMPORT_TEMPLATES].sort());
   assert.deepEqual([...V2_ROUTE_TEMPLATES], allTemplatesIncludingImports(), 'ids.ts is the union, nothing hand-kept');
   const everyList = [...ROUTER_ROUTES, ...PLANNED_ROUTES, ...groups.flatMap((g) => [...g.routes])];
   assert.equal(new Set(everyList).size, everyList.length, 'a route belongs to exactly one list');
   for (const group of groups) for (const route of group.routes) assert.ok(!PLANNED_ROUTES.includes(route), `${route} has a door: take it off planned`);
+});
+
+test('route templates equal diagnostics, the contract fixture and the generated app enum', () => {
+  const fixture = JSON.parse(readFileSync(join(__dirname, '../../docs/team/contracts/fixtures/00/diagnostics.ids.json'), 'utf8')) as { routes: string[] };
+  const swift = readFileSync(join(__dirname, '../../Retrospect/Retrospect/Platform/Diagnostics/DiagnosticsIds.generated.swift'), 'utf8');
+  const appRoutes = [...swift.matchAll(/case \w+ = "(\/v2\/[^"\n]+)"/g)].map(match => match[1]!).sort();
+  assert.deepEqual(fixture.routes, allTemplatesIncludingImports());
+  assert.deepEqual(appRoutes, allTemplatesIncludingImports());
+  assert.deepEqual([...V2_ROUTE_TEMPLATES], allTemplatesIncludingImports());
 });

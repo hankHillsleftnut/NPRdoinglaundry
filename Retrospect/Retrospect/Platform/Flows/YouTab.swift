@@ -11,6 +11,17 @@ extension Flows {
     struct YouAtRest: Hashable, Sendable {
         /// "about sam"; nil hides the row.
         let questionAbout: String?
+        var sources: [SourceSummary] = []
+    }
+
+    struct SourceSummary: Hashable, Sendable {
+        let name: String
+        let status: Backend.You.SourceStatus
+    }
+
+    enum SourceOpen: Hashable, Sendable {
+        case entry(id: String)
+        case source(kind: String, id: String)
     }
 
     /// A run of an answer's words, with the source number it cites ("after days you run¹").
@@ -36,7 +47,20 @@ extension Flows {
         /// It only backs the guess line, so "only what's certain" hides it.
         let backsGuessOnly: Bool
         /// The source's page (YO-3), when one is drawn; nil: the row opens nothing yet (YO-D7).
-        let sourceID: String?
+        let open: SourceOpen?
+    }
+
+    enum AbstainReason: String, Hashable, Sendable {
+        case nothingFound, notAnswered, couldNotWrite, ownWordsOnly, unknown
+
+        /// Provisional K24-0 copy for the founder's next batch.
+        var words: String {
+            switch self {
+            case .nothingFound: "nothing in your bank speaks to this yet."
+            case .notAnswered: "the closest:"
+            case .couldNotWrite, .ownWordsOnly, .unknown: "retro couldn't put that into words. try asking another way."
+            }
+        }
     }
 
     /// What asking about yourself gives back (YO-2).
@@ -56,5 +80,6 @@ extension Flows {
         /// The second line is a guess, which "only what's certain" hides.
         let secondLineIsGuess: Bool
         let sources: [SourceResult]
+        var abstainReason: AbstainReason?
     }
 }

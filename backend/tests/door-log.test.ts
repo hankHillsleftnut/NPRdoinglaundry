@@ -15,11 +15,11 @@ function capture() {
 test('the door log type has no field that can carry text', () => {
   assert.deepEqual([...DOOR_LOG_FIELDS], [
     'door', 'userId', 'status', 'code', 'ms', 'agentMs', 'costUsd', 'appVersion', 'sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields', 'dropped',
-    'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse',
+    'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse', 'dbCode',
   ]);
   const full: Required<DoorLogLine> = {
     door: 'entries.create', userId: USER, status: 200, code: 'rate_limited', ms: 12, agentMs: 8, costUsd: 0.0123, appVersion: '1.0 (42)',
-    sizeBytes: 2048, events: 5, requests: 2, failures: 1, crashes: 0, nulledFields: 1, dropped: 2, clockSkew: 1, sources: 19, connected: 1, needsYou: 1, syncing: 1, unknownStatus: 0, reuse: true,
+    sizeBytes: 2048, events: 5, requests: 2, failures: 1, crashes: 0, nulledFields: 1, dropped: 2, clockSkew: 1, sources: 19, connected: 1, needsYou: 1, syncing: 1, unknownStatus: 0, reuse: true, dbCode: '42883',
   };
   assert.deepEqual(Object.keys(doorLogLine(full)), [...DOOR_LOG_FIELDS]);
 });
@@ -125,4 +125,12 @@ test('public doors log a null user; a malformed user id is invalid', () => {
 test('a failing log write never throws into the request', () => {
   const broken = createLog(() => { throw new Error('EPIPE'); });
   assert.doesNotThrow(() => broken.door({ door: 'ping', userId: USER, status: 200, ms: 1 }));
+});
+
+test('dbCode passes only a database error code, never a message', () => {
+  const line = (dbCode: string) => doorLogLine({ door: 'auth.apple', userId: null, status: 500, code: 'internal', ms: 1, dbCode }).dbCode;
+  assert.equal(line('42883'), '42883');
+  assert.equal(line('PGRST202'), 'PGRST202');
+  assert.equal(line('function uuid_generate_v4() does not exist'), 'invalid');
+  assert.equal(line(ENTRY_TEXT), 'invalid');
 });

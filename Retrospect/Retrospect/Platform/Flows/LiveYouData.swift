@@ -1,0 +1,197 @@
+// Person-scoped You reads and submitted searches; closing discards every late response.
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class LiveYouData: YouData {
+    private(set) var restState: Flows.YouState<Flows.YouAtRest> = .loading
+    private(set) var understandingState: Flows.YouState<Flows.WhatIKnow> = .loading
+    @ObservationIgnored private let repository: any Platform.Repositories.YouReading
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private var stopped = false
+    @ObservationIgnored private var generation: [String: Int] = [:]
+    @ObservationIgnored private var nodes: [Flows.NodeRef: Flows.YouState<Flows.Node>] = [:]
+    @ObservationIgnored private var sources: [Flows.NodeRef: Flows.YouState<Flows.SourceEntry>] = [:]
+
+    init(repository: any Platform.Repositories.YouReading, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.repository = repository
+        self.now = now
+    }
+
+    var isStopped: Bool {
+        stopped
+    }
+
+    @ObservationIgnored private var searches: [UUID: Task<Backend.You.Search, any Error>] = [:]
+
+    func stop() async {
+        stopped = true
+        for task in searches.values {
+            task.cancel()
+        }
+        searches = [:]
+        generation = [:]
+        restState = .loading
+        understandingState = .loading
+        nodes = [:]
+        sources = [:]
+        await repository.close()
+    }
+
+    private func begin(_ key: String) -> Int {
+        let next = (generation[key] ?? 0) + 1
+        generation[key] = next
+        return next
+    }
+
+    private func newest(_ request: Int, _ key: String) -> Bool {
+        !stopped && !Task.isCancelled && generation[key] == request
+    }
+
+    private static func failed<T>(_ error: any Error, keeping state: Flows.YouState<T>, resource: Bool = false) -> Flows.YouState<T> {
+        let failure = (error as? Backend.Failure)?.flowFailure ?? (error as? Flows.Failure) ?? .unknown
+        if resource, failure.kind == .notFound {
+            return .failed(.gone)
+        }
+        if failure.kind == .network {
+            return .offline(state.value)
+        }
+        if let shown = state.value {
+            return .content(shown)
+        }
+        return .failed(failure)
+    }
+
+    func atRest() async -> Flows.YouState<Flows.YouAtRest> {
+        guard !stopped else { return .loading }
+        let mine = begin("rest")
+        if case .loading = restState, let kept = await repository.lastAtRest(), newest(mine, "rest") {
+            restState = .content(kept)
+        }
+        guard newest(mine, "rest") else { return restState }
+        do {
+            let value = try await repository.atRest()
+            if newest(mine, "rest") {
+                restState = .content(value)
+            }
+        } catch is CancellationError {
+            // Cancellation changes nothing.
+        } catch {
+            if newest(mine, "rest") {
+                restState = Self.failed(error, keeping: restState)
+            }
+        }
+        return restState
+    }
+
+    func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> {
+        guard !stopped else { return .loading }
+        let mine = begin("understanding")
+        if case .loading = understandingState, let kept = await repository.lastUnderstanding(), newest(mine, "understanding") {
+            understandingState = .content(Flows.YouWords.understanding(kept))
+        }
+        guard newest(mine, "understanding") else { return understandingState }
+        do {
+            let value = try await repository.understanding()
+            if newest(mine, "understanding") {
+                understandingState = .content(Flows.YouWords.understanding(value))
+            }
+        } catch is CancellationError {
+            // Cancellation changes nothing.
+        } catch {
+            if newest(mine, "understanding") {
+                understandingState = Self.failed(error, keeping: understandingState)
+            }
+        }
+        return understandingState
+    }
+
+    func refresh() async {
+        guard !stopped else { return }
+        _ = await atRest()
+        _ = await whatIKnow()
+    }
+
+    func node(_ ref: Flows.NodeRef) async -> Flows.YouState<Flows.Node> {
+        guard !stopped else { return .loading }
+        let key = "node:" + ref.kind + ":" + ref.id
+        let mine = begin(key)
+        if nodes[ref] == nil, let kept = await repository.lastNode(ref), newest(mine, key) {
+            nodes[ref] = .content(Flows.YouWords.node(kept, now: now()))
+        }
+        guard newest(mine, key) else { return nodes[ref] ?? .loading }
+        do {
+            let value = try await repository.node(ref)
+            if newest(mine, key) {
+                nodes[ref] = .content(Flows.YouWords.node(value, now: now()))
+            }
+        } catch is CancellationError {
+            // Cancellation changes nothing.
+        } catch {
+            if newest(mine, key) {
+                nodes[ref] = Self.failed(error, keeping: nodes[ref] ?? .loading, resource: true)
+            }
+        }
+        return nodes[ref] ?? .loading
+    }
+
+    func source(kind: String, id: String) async -> Flows.YouState<Flows.SourceEntry> {
+        guard !stopped else { return .loading }
+        let ref = Flows.NodeRef(kind: kind, id: id)
+        let key = "source:" + kind + ":" + id
+        let mine = begin(key)
+        if sources[ref] == nil, let kept = await repository.lastSource(kind: kind, id: id), newest(mine, key) {
+            sources[ref] = .content(Flows.YouWords.source(kept))
+        }
+        guard newest(mine, key) else { return sources[ref] ?? .loading }
+        do {
+            let value = try await repository.source(kind: kind, id: id)
+            if newest(mine, key) {
+                sources[ref] = .content(Flows.YouWords.source(value))
+            }
+        } catch is CancellationError {
+            // Cancellation changes nothing.
+        } catch {
+            if newest(mine, key) {
+                sources[ref] = Self.failed(error, keeping: sources[ref] ?? .loading, resource: true)
+            }
+        }
+        return sources[ref] ?? .loading
+    }
+
+    func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure> {
+        let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stopped, !Task.isCancelled else { return .failure(.signedOut) }
+        guard !query.isEmpty else { return .failure(.invalid) }
+        guard query.count <= 200 else { return .failure(.tooLong) }
+        let id = UUID()
+        let repository = repository
+        let task = Task { try await repository.search(.init(query: query, clientSearchId: id)) }
+        searches[id] = task
+        defer { searches[id] = nil }
+        do {
+            let value = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            guard !stopped, !Task.isCancelled else { return .failure(.signedOut) }
+            return .success(Flows.YouWords.search(value))
+        } catch is CancellationError {
+            // The model drops this sentinel, including after the person's stack closes.
+            return .failure(.signedOut)
+        } catch {
+            guard !stopped, !Task.isCancelled else { return .failure(.signedOut) }
+            if let failure = error as? Backend.Failure {
+                if failure.kind == .timedOut {
+                    return .failure(.server)
+                }
+                return .failure(failure.flowFailure)
+            }
+            return .failure((error as? Flows.Failure) ?? .server)
+        }
+    }
+
+    func answer(_: Flows.NodeAnswer, node _: String) async {}
+}

@@ -5,8 +5,8 @@
 //  either the map (1G6Z-0) and the two rows (1G6L-0), 24 apart, or, once you ask, what was found, its
 //  sources and "only what's certain" (1G9Y-0, 1G97-0, 1G91-0), 32 apart. The change is in place: the map
 //  gives way with the blur replace (Reduce Motion: a cross-fade). "list" (1G81-0) and your picture are
-//  drawn as Paper but inert: the list view isn't drawn and settings is another group's screen (YO-D2, YO-D14;
-//  DECISIONS 27 Oct consistency rule). The page ends at the tab bar with the tab edge's progressive blur.
+//  drawn as Paper in the launcher. The live tab hides the list, and its picture is information
+//  (YO.mount); settings lives at the drawer foot. The page ends at the tab bar's progressive blur.
 //  A named orb opens its sheet (YO-4) through the RSheetHost the tab sits in.
 //
 import SwiftUI
@@ -28,6 +28,8 @@ struct YouPage: View {
 
     @Bindable var model: YouModel
     let navigator: YouNavigator
+    /// The live root owns the visibility-gated load; standalone pages load themselves.
+    var loadsOnAppear = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -35,19 +37,26 @@ struct YouPage: View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(
                 title: "you",
-                trailing: .content(Self.trailing.map(\.view))
+                trailing: .content(!model.nodeRefs.isEmpty ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))])
             ))
             ScrollView {
                 VStack(alignment: .leading, spacing: model.answer == nil ? RDimension.space6 : RDimension.space8) {
-                    RSearchField(
-                        placeholder: "ask anything about yourself",
-                        text: $model.query,
-                        onSubmit: { Task { await model.ask() } },
-                        // no listening for search is drawn: the mic opens the field and its dictation (YO-D6)
-                        micFocusesField: true
-                    )
+                    if model.showsAsk {
+                        RSearchField(
+                            placeholder: "ask anything about yourself",
+                            text: $model.query,
+                            onSubmit: { Task { await model.ask() } },
+                            // no listening for search is drawn: the mic opens the field and its dictation (YO-D6)
+                            micFocusesField: true
+                        )
+                    }
                     Group {
-                        if let answer = model.answer {
+                        if case let .failed(failure, _) = model.phase {
+                            REmptyLine(
+                                line: failure.searchLine,
+                                action: failure.canRetrySearch ? .init(title: "try again") { Task { await model.retry() } } : nil
+                            )
+                        } else if let answer = model.answer {
                             found(answer)
                         } else {
                             rest
@@ -68,8 +77,24 @@ struct YouPage: View {
         // YO-4: a node's sheet over the page, at the full detent (a sibling, so it never nests another request)
         .background {
             Color.clear.rSheet(isPresented: $model.sheetOpen, detent: .full) {
-                if let node = model.node {
-                    NodeSheet(node: node, answer: { answer in Task { await model.answer(answer) } }, close: { model.sheetOpen = false })
+                VStack(alignment: .leading, spacing: RDimension.space4) {
+                    if let node = model.node {
+                        NodeSheet(node: node, answer: { answer in Task { await model.answer(answer) } }, close: { model.sheetOpen = false })
+                    } else {
+                        RIconButton(symbol: "chevron.down", label: "close", role: .sheetHeader) { model.sheetOpen = false }
+                    }
+                    switch model.nodeState {
+                    case .loading: REmptyLine(line: "loading…")
+                    case .offline: REmptyLine(
+                            line: "you're offline. try again when you're connected.",
+                            action: .init(title: "try again") { Task { await model.retryNode() } }
+                        )
+                    case let .failed(failure): REmptyLine(
+                            line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
+                            action: failure.isRetryable ? .init(title: "try again") { Task { await model.retryNode() } } : nil
+                        )
+                    case .content: EmptyView()
+                    }
                 }
             }
         }
@@ -79,24 +104,78 @@ struct YouPage: View {
                 model.clear()
             }
         }
-        .task { await model.load() }
+        .task {
+            if loadsOnAppear {
+                await model.load()
+            }
+        }
         .accessibilityIdentifier("screen.you")
     }
 
     // MARK: YO-1 at rest
 
+    enum RestRow: Equatable {
+        case whatIKnow
+        case sources(String)
+        case question(String)
+    }
+
+    static func restRows(for rest: Flows.YouAtRest) -> [RestRow] {
+        var rows: [RestRow] = [
+            .whatIKnow,
+            .sources(rest.sources.isEmpty ? "retro reads only what you write here" : "\(rest.sources.count) connected"),
+        ]
+        if let about = rest.questionAbout {
+            rows.append(.question(about))
+        }
+        return rows
+    }
+
+    private var openOrb: ((String) -> Void)? {
+        guard !model.nodeRefs.isEmpty else { return nil }
+        return { name in
+            guard let ref = model.nodeRefs[name] else { return }
+            Task { await model.openNode(ref: ref) }
+        }
+    }
+
     private var rest: some View {
         VStack(alignment: .leading, spacing: RDimension.space6) {
-            YouMap { name in Task { await model.openNode(named: name) } }
-            REvidenceGroup {
-                YouNavRow(
-                    title: "what i know about you",
-                    subline: "every fact and guess, each one you can fix",
-                    action: { navigator.push(.whatIKnow) }
+            if !model.nodeRefs.isEmpty {
+                YouMap(open: openOrb)
+            } else {
+                YouMap(open: openOrb, labels: false)
+            }
+            switch model.restState {
+            case .loading: REmptyLine(line: "loading…")
+            case .offline: REmptyLine(
+                    line: "you're offline. try again when you're connected.",
+                    action: .init(title: "try again") { Task { await model.load() } }
                 )
-                if let about = model.atRest.questionAbout {
-                    // where it lands (YO-4's guess) is not drawn: not a button (founder 27 Oct, YO-D12)
-                    YouNavRow(title: "one question waiting", subline: "about \(about)")
+            case let .failed(failure):
+                REmptyLine(
+                    line: "couldn't load this. try again.",
+                    action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
+                )
+            case .content: EmptyView()
+            }
+            if let atRest = model.restState.value {
+                REvidenceGroup {
+                    ForEach(Array(Self.restRows(for: atRest).enumerated()), id: \.offset) { _, row in
+                        switch row {
+                        case .whatIKnow:
+                            YouNavRow(
+                                title: "what i know about you",
+                                subline: "every fact and guess, each one you can fix",
+                                action: { navigator.push(.whatIKnow) }
+                            )
+                        case let .sources(subline):
+                            YouNavRow(title: "your sources", subline: subline, information: true)
+                        case let .question(about):
+                            // The sample keeps Paper's waiting row; live data invents no question.
+                            YouNavRow(title: "one question waiting", subline: "about \(about)")
+                        }
+                    }
                 }
             }
         }
@@ -106,10 +185,17 @@ struct YouPage: View {
 
     private func found(_ answer: Flows.Answer) -> some View {
         VStack(alignment: .leading, spacing: RDimension.space8) {
-            AnswerCard(answer: answer, secondLine: model.secondLine)
+            if answer.kind == .abstained, let reason = answer.abstainReason {
+                REmptyLine(line: reason.words)
+            } else {
+                AnswerCard(answer: answer, secondLine: model.secondLine)
+            }
             if !model.sources.isEmpty {
-                SourceList(sources: model.sources) { id in
-                    navigator.push(.source(id))
+                SourceList(sources: model.sources) { destination in
+                    switch destination {
+                    case let .entry(id): navigator.push(.app(.entry(id: id)))
+                    case let .source(kind, id): navigator.push(.source(kind + ":" + id))
+                    }
                 }
             }
             if model.offersOnlyCertain {
@@ -139,10 +225,14 @@ private struct ListPill: View {
 /// says it opens settings (ST-1, another group): it does when a stack above can push ST-1 (the app route
 /// table, G0); otherwise it is drawn as Paper but inert (YO-D14).
 private struct YouPicture: View {
+    var opensSettings = true
     @Environment(\.appRouter) private var router
 
     var body: some View {
-        if let open = router.opener(.settings(.hub)) {
+        if !opensSettings {
+            disc
+                .accessibilityLabel("your picture")
+        } else if let open = router.opener(.settings(.hub)) {
             Button(action: open) {
                 // the 36 disc, in a 44 target
                 disc

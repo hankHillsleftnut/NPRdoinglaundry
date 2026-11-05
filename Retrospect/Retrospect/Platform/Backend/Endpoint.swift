@@ -33,10 +33,20 @@ extension Backend {
         case podcasts = "/v2/podcasts"
         /// Contract 03 §3 (and 01 §6, the first episode): one episode with its signed audio link.
         case episodeByID = "/v2/episodes/:id"
+        /// Contract 03 §5: "more like this" / "less like this" on an episode (PC.feedback), through the outbox.
+        case episodeFeedback = "/v2/episodes/:id/feedback"
         /// Contract 01 §4: one first-run answer, keyed by its `clientEntryId`.
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).
         case onboardingComplete = "/v2/onboarding/complete"
+        case youPortrait = "/v2/you/portrait"
+        case youUnderstanding = "/v2/you/understanding"
+        case youNodeByKindByID = "/v2/you/nodes/:kind/:id"
+        case youClaimVerdict = "/v2/you/claims/:kind/:id/verdict"
+        case youSearch = "/v2/you/search"
+        case youSourceByKindByID = "/v2/you/sources/:kind/:id"
+        case sources = "/v2/sources"
+        case goalsRead = "/v2/goals/read"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

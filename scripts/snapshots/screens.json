@@ -282,14 +282,18 @@
     "id": "YO-2",
     "states": [
       "found",
-      "nothing"
+      "nothing",
+      "offline",
+      "spent"
     ]
   },
   {
     "group": "you",
     "id": "YO-5",
     "states": [
-      "rest"
+      "rest",
+      "offline",
+      "failed"
     ]
   },
   {

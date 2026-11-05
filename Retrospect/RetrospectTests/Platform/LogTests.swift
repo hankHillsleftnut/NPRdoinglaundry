@@ -4,6 +4,19 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct LogTests {
+    @Test func goalsReadReachesEveryFixedLogLineWithoutContent() {
+        let sink = Platform.Log.SystemSink()
+        let events: [Platform.Log.Event] = [
+            .requestSent(path: .goalsRead, status: 200, ms: 40),
+            .unknownErrorCode(path: .goalsRead),
+            .requestReplayed(path: .goalsRead),
+        ]
+        for event in events {
+            #expect(Self.contentValues(in: event).isEmpty)
+            sink.record(event)
+        }
+    }
+
     @Test("a log event has no text or data payload")
     func aLogEventHasNoTextOrDataPayload() {
         for event in Platform.Log.Event.everyCase {
@@ -81,7 +94,7 @@ struct LogTests {
     /// never a filled-in id, an episode title or an answer's words.
     @Test("each first-run and podcasts door reaches its fixed lines, and its events carry no content")
     func theFirstRunDoorsReachTheirLines() {
-        let doors: [Backend.PathTemplate] = [.podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete]
+        let doors: [Backend.PathTemplate] = [.podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete]
         let sink = Platform.Log.SystemSink()
         for door in doors {
             let events: [Platform.Log.Event] = [.requestSent(path: door, status: 200, ms: 40), .unknownErrorCode(path: door), .requestReplayed(path: door)]

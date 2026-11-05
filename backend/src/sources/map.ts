@@ -12,9 +12,9 @@ export const Source = z.object({
 export const SourcesResponse = z.object({ sources: z.array(Source) }).strict();
 export type Source = z.infer<typeof Source>;
 
-export function sourceStatus(entry: IntegrationCatalogEntry, connection: SourceConnection | null, sync = connection?.integration_sync_states, jobs = connection?.integration_jobs ?? []): Source['status'] {
+export function sourceStatus(entry: IntegrationCatalogEntry, connection: SourceConnection | null, sync = connection?.integration_sync_states, jobs = connection?.integration_jobs ?? [], offered = false): Source['status'] {
   if (!connection || connection.status === 'disconnected' || connection.disconnected_at) {
-    return ['in_development', 'approval_required', 'verification_required', 'access_review'].includes(entry.availability) ? 'comingSoon' : 'notConnected';
+    return !offered && ['in_development', 'approval_required', 'verification_required', 'access_review'].includes(entry.availability) ? 'comingSoon' : 'notConnected';
   }
   if (!['connected', 'action_required', 'expired', 'error'].includes(connection.status)) return 'unknown';
   return problemLine(entry, connection, sync ?? null, 'UTC') !== undefined ? 'needsYou'
@@ -45,8 +45,8 @@ export function problemLine(entry: IntegrationCatalogEntry, connection: SourceCo
   return undefined;
 }
 
-export function toSource(entry: IntegrationCatalogEntry, connection: SourceConnection | null, timeZone = 'UTC'): Source {
-  const status = sourceStatus(entry, connection);
+export function toSource(entry: IntegrationCatalogEntry, connection: SourceConnection | null, timeZone = 'UTC', offered = false): Source {
+  const status = sourceStatus(entry, connection, undefined, undefined, offered);
   const sync = connection?.integration_sync_states ?? null;
   const { draft: _draft, ...copy } = SOURCE_COPY[entry.id]!;
   return {

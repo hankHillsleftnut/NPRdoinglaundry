@@ -253,6 +253,8 @@ extension Platform.Log {
         /// One fixed line per door: the template is never interpolated.
         private func record(sent path: Backend.PathTemplate, status: Int, ms: Int) {
             switch path {
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+                record(sentYou: path, status: status, ms: ms)
             case .meta: logger.info("request /v2/meta: status \(status), \(ms) ms")
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
             case .entries: logger.info("request /v2/entries: status \(status), \(ms) ms")
@@ -262,7 +264,7 @@ extension Platform.Log {
             case .authSignout: logger.info("request /v2/auth/signout: status \(status), \(ms) ms")
             case .guessByID: logger.info("request /v2/guesses/:id: status \(status), \(ms) ms")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .onboardingAnswers, .onboardingComplete:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead:
                 record(sentInvite: path, status: status, ms: ms)
             }
         }
@@ -306,7 +308,11 @@ extension Platform.Log {
             case .invitesMine: logger.info("request /v2/invites/mine: status \(status), \(ms) ms")
             case .invitePreview: logger.info("request /public/invites/:code: status \(status), \(ms) ms")
             case .account: logger.info("request /v2/account: status \(status), \(ms) ms")
-            case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: record(sentFirstRun: path, status: status, ms: ms)
+            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(
+                    sentFirstRun: path,
+                    status: status,
+                    ms: ms
+                )
             default: break
             }
         }
@@ -316,14 +322,18 @@ extension Platform.Log {
             switch path {
             case .podcasts: logger.info("request /v2/podcasts: status \(status), \(ms) ms")
             case .episodeByID: logger.info("request /v2/episodes/:id: status \(status), \(ms) ms")
+            case .episodeFeedback: logger.info("request /v2/episodes/:id/feedback: status \(status), \(ms) ms")
             case .onboardingAnswers: logger.info("request /v2/onboarding/answers: status \(status), \(ms) ms")
             case .onboardingComplete: logger.info("request /v2/onboarding/complete: status \(status), \(ms) ms")
+            case .goalsRead: logger.info("request /v2/goals/read: status \(status), \(ms) ms")
             default: break
             }
         }
 
         private func record(unknownCodeFrom path: Backend.PathTemplate) {
             switch path {
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+                record(unknownCodeFromYou: path)
             case .meta: logger.error("unknown error code from /v2/meta")
             case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
             case .entries: logger.error("unknown error code from /v2/entries")
@@ -333,7 +343,7 @@ extension Platform.Log {
             case .authSignout: logger.error("unknown error code from /v2/auth/signout")
             case .guessByID: logger.error("unknown error code from /v2/guesses/:id")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .onboardingAnswers, .onboardingComplete:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead:
                 record(unknownCodeFromInvite: path)
             }
         }
@@ -347,7 +357,7 @@ extension Platform.Log {
             case .invitesMine: logger.error("unknown error code from /v2/invites/mine")
             case .invitePreview: logger.error("unknown error code from /public/invites/:code")
             case .account: logger.error("unknown error code from /v2/account")
-            case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: record(unknownCodeFromFirstRun: path)
+            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(unknownCodeFromFirstRun: path)
             default: break
             }
         }
@@ -356,8 +366,10 @@ extension Platform.Log {
             switch path {
             case .podcasts: logger.error("unknown error code from /v2/podcasts")
             case .episodeByID: logger.error("unknown error code from /v2/episodes/:id")
+            case .episodeFeedback: logger.error("unknown error code from /v2/episodes/:id/feedback")
             case .onboardingAnswers: logger.error("unknown error code from /v2/onboarding/answers")
             case .onboardingComplete: logger.error("unknown error code from /v2/onboarding/complete")
+            case .goalsRead: logger.error("unknown error code from /v2/goals/read")
             default: break
             }
         }
@@ -418,6 +430,8 @@ extension Platform.Log {
 
         private func record(replayed path: Backend.PathTemplate) {
             switch path {
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+                record(replayedYou: path)
             case .meta: logger.info("401 on /v2/meta: refreshed and replayed once")
             case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
             case .entries: logger.info("401 on /v2/entries: refreshed and replayed once")
@@ -427,7 +441,7 @@ extension Platform.Log {
             case .authSignout: logger.info("401 on /v2/auth/signout: refreshed and replayed once")
             case .guessByID: logger.info("401 on /v2/guesses/:id: refreshed and replayed once")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .onboardingAnswers, .onboardingComplete:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead:
                 record(replayedInvite: path)
             }
         }
@@ -441,7 +455,8 @@ extension Platform.Log {
             case .invitesMine: logger.info("401 on /v2/invites/mine: refreshed and replayed once")
             case .invitePreview: logger.info("401 on /public/invites/:code: refreshed and replayed once")
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
-            case .podcasts, .episodeByID, .onboardingAnswers, .onboardingComplete: record(replayedFirstRun: path)
+            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(replayedFirstRun: path)
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .guesses, .entryByID, .authApple, .authRefresh, .authSignout, .guessByID: break
             }
         }
@@ -450,8 +465,10 @@ extension Platform.Log {
             switch path {
             case .podcasts: logger.info("401 on /v2/podcasts: refreshed and replayed once")
             case .episodeByID: logger.info("401 on /v2/episodes/:id: refreshed and replayed once")
+            case .episodeFeedback: logger.info("401 on /v2/episodes/:id/feedback: refreshed and replayed once")
             case .onboardingAnswers: logger.info("401 on /v2/onboarding/answers: refreshed and replayed once")
             case .onboardingComplete: logger.info("401 on /v2/onboarding/complete: refreshed and replayed once")
+            case .goalsRead: logger.info("401 on /v2/goals/read: refreshed and replayed once")
             default: break
             }
         }
@@ -499,6 +516,7 @@ extension Platform.Log {
             case .diagnosticsSend: "diagnostics.send"
             case .onboardingAnswer: "onboarding.answer"
             case .onboardingComplete: "onboarding.complete"
+            case .episodeFeedback: "episode.feedback"
             case .unknown: "unknown operation"
             }
         }
@@ -576,3 +594,48 @@ extension Platform.Log.SystemSink {
         }
     }
 }
+
+/// HOT add-only lease: all seven You doors land together.
+/// You doors: fixed templates only; query text and filled parameters never reach the logger.
+extension Platform.Log.SystemSink {
+    private func record(sentYou path: Backend.PathTemplate, status: Int, ms: Int) {
+        switch path {
+        case .youPortrait: logger.info("request /v2/you/portrait: status \(status), \(ms) ms")
+        case .youUnderstanding: logger.info("request /v2/you/understanding: status \(status), \(ms) ms")
+        case .youNodeByKindByID: logger.info("request /v2/you/nodes/:kind/:id: status \(status), \(ms) ms")
+        case .youClaimVerdict: logger.info("request /v2/you/claims/:kind/:id/verdict: status \(status), \(ms) ms")
+        case .youSearch: logger.info("request /v2/you/search: status \(status), \(ms) ms")
+        case .youSourceByKindByID: logger.info("request /v2/you/sources/:kind/:id: status \(status), \(ms) ms")
+        case .sources: logger.info("request /v2/sources: status \(status), \(ms) ms")
+        default: break
+        }
+    }
+
+    private func record(unknownCodeFromYou path: Backend.PathTemplate) {
+        switch path {
+        case .youPortrait: logger.error("unknown error code from /v2/you/portrait")
+        case .youUnderstanding: logger.error("unknown error code from /v2/you/understanding")
+        case .youNodeByKindByID: logger.error("unknown error code from /v2/you/nodes/:kind/:id")
+        case .youClaimVerdict: logger.error("unknown error code from /v2/you/claims/:kind/:id/verdict")
+        case .youSearch: logger.error("unknown error code from /v2/you/search")
+        case .youSourceByKindByID: logger.error("unknown error code from /v2/you/sources/:kind/:id")
+        case .sources: logger.error("unknown error code from /v2/sources")
+        default: break
+        }
+    }
+
+    private func record(replayedYou path: Backend.PathTemplate) {
+        switch path {
+        case .youPortrait: logger.info("401 on /v2/you/portrait: refreshed and replayed once")
+        case .youUnderstanding: logger.info("401 on /v2/you/understanding: refreshed and replayed once")
+        case .youNodeByKindByID: logger.info("401 on /v2/you/nodes/:kind/:id: refreshed and replayed once")
+        case .youClaimVerdict: logger.info("401 on /v2/you/claims/:kind/:id/verdict: refreshed and replayed once")
+        case .youSearch: logger.info("401 on /v2/you/search: refreshed and replayed once")
+        case .youSourceByKindByID: logger.info("401 on /v2/you/sources/:kind/:id: refreshed and replayed once")
+        case .sources: logger.info("401 on /v2/sources: refreshed and replayed once")
+        default: break
+        }
+    }
+}
+
+// swiftlint:disable:this file_length

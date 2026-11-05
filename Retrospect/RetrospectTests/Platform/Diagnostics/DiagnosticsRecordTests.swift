@@ -77,7 +77,8 @@ struct DiagnosticsRecordTests {
     @Test("the first-run and podcasts doors are recorded under their own routes, and first run's screens and controls are listed")
     func theFirstRunDoorsAreRecorded() {
         let doors: [Backend.PathTemplate: Diagnostics.Route] = [
-            .podcasts: .podcasts, .episodeByID: .episodesById, .onboardingAnswers: .onboardingAnswers, .onboardingComplete: .onboardingComplete,
+            .podcasts: .podcasts, .episodeByID: .episodesById, .episodeFeedback: .episodesByIdFeedback,
+            .onboardingAnswers: .onboardingAnswers, .onboardingComplete: .onboardingComplete,
         ]
         for (door, route) in doors {
             #expect(!Backend.unrecordedPaths.contains(door), "\(door.rawValue) must be recorded")

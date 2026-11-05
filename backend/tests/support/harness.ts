@@ -70,6 +70,7 @@ export async function startHarness(opts: {
   agentRoutes?: AgentRoutes; users?: AuthUser[]; now?: number; v2Router?: AppDeps['v2Router'];
   speechSynth?: AppDeps['speechSynth']; sessions?: AppDeps['sessions'];
   verifyApple?: AppDeps['verifyApple']; accounts?: AppDeps['accounts'];
+  verifyGoogle?: AppDeps['verifyGoogle'];
   diagnostics?: AppDeps['diagnostics'];
   briefs?: AppDeps['briefs']; signAudio?: AppDeps['signAudio']; guesses?: AppDeps['guesses'];
   access?: AppDeps['access']; invites?: AppDeps['invites']; entries?: AppDeps['entries'];
@@ -87,6 +88,9 @@ export async function startHarness(opts: {
   you?: AppDeps['you'];
   conversation?: AppDeps['conversation'];
   sources?: AppDeps['sources'];
+  oauthStates?: AppDeps['oauthStates'];
+  goals?: AppDeps['goals'];
+  shares?: AppDeps['shares'];
   devices?: AppDeps['devices'];
   imports?: AppDeps['imports'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
@@ -128,6 +132,7 @@ export async function startHarness(opts: {
     diagnostics: opts.diagnostics ?? createDiagnosticsStore(memoryDiagnostics().backend),
     ...(opts.sessions ? { sessions: opts.sessions } : {}),
     ...(opts.verifyApple ? { verifyApple: opts.verifyApple } : {}),
+    ...(opts.verifyGoogle ? { verifyGoogle: opts.verifyGoogle } : {}),
     ...(opts.accounts ? { accounts: opts.accounts } : {}),
     // Tests that use access or invites pass real stores (PGlite); anything else touching them fails loudly.
     access: opts.access ?? notConfigured('access'),
@@ -135,7 +140,9 @@ export async function startHarness(opts: {
     briefs: opts.briefs ?? notConfigured<NonNullable<AppDeps['briefs']>>('briefs'),
     ...(opts.signAudio ? { signAudio: opts.signAudio } : {}),
     guesses: opts.guesses ?? notConfigured<NonNullable<AppDeps['guesses']>>('guesses'),
+    goals: opts.goals ?? notConfigured<NonNullable<AppDeps['goals']>>('goals'),
     entries: opts.entries ?? notConfigured('entries'),
+    shares: opts.shares ?? notConfigured<NonNullable<AppDeps['shares']>>('shares'),
     ...(opts.startIngest ? { startIngest: opts.startIngest } : {}),
     ...(opts.versions ? { versions: opts.versions } : {}),
     ...(opts.build ? { build: opts.build } : {}),
@@ -148,6 +155,7 @@ export async function startHarness(opts: {
     onboarding: opts.onboarding ?? notConfigured<NonNullable<AppDeps['onboarding']>>('onboarding'),
     imports: opts.imports ?? notConfigured<NonNullable<AppDeps['imports']>>('imports'),
     sources: opts.sources ?? notConfigured<NonNullable<AppDeps['sources']>>('sources'),
+    oauthStates: opts.oauthStates ?? notConfigured<NonNullable<AppDeps['oauthStates']>>('oauthStates'),
     devices: opts.devices ?? notConfigured<NonNullable<AppDeps['devices']>>('devices'),
     corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
     you: opts.you ?? notConfigured<NonNullable<AppDeps['you']>>('you'),

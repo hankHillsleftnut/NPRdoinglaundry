@@ -293,6 +293,39 @@ test('BE.struggle: a struggle answer is 201 and sits in the profile between on.y
   }
 });
 
+test('BE.questions: retired answers are stored and composed after this.week in retired order', async () => {
+  const h = await harness();
+  try {
+    const u = await person();
+    for (const questionKey of ['reading.watching', 'how.straight', 'high.low', 'this.week'] as const) {
+      const res = await answer(h, u, { questionKey, text: `answer for ${questionKey}` });
+      assert.equal(res.status, 201);
+      assert.equal(data(res.body).answer.text, `answer for ${questionKey}`);
+    }
+    const stored = (await rows(u)).answers;
+    assert.equal(stored.length, 4);
+    assert.ok(stored.some((a) => a.metadata.questionKey === 'high.low' && a.content === 'answer for high.low'));
+    const keys = ['this.week', 'high.low', 'how.straight', 'reading.watching'] as const;
+    assert.equal(await newestProfile(u), keys.map((key) => block(key, `answer for ${key}`)).join('\n\n'));
+  } finally {
+    await h.close();
+  }
+});
+
+test('BE.questions: all ten approved answers compose in the founder\'s order', async () => {
+  const keys = ['name.place', 'year.from.now', 'care.most', 'on.your.mind', 'struggle', 'working.on', 'keep.meaning', 'yesterday', 'people', 'this.week'] as const;
+  const h = await harness();
+  try {
+    const u = await person();
+    for (const questionKey of [...keys].reverse()) {
+      assert.equal((await answer(h, u, { questionKey, text: `answer for ${questionKey}` })).status, 201);
+    }
+    assert.equal(await newestProfile(u), keys.map((key) => block(key, `answer for ${key}`)).join('\n\n'));
+  } finally {
+    await h.close();
+  }
+});
+
 test('two people\'s profiles never mix: each is composed from their own rows only', async () => {
   const h = await harness();
   try {
