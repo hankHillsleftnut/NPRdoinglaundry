@@ -156,22 +156,17 @@ struct ShellMiniPlayerLayoutTests {
 
     /// The accessibility frame (screen points) of the element with `identifier`, found through the live hierarchy.
     private func frame(ofIdentifier identifier: String, in object: NSObject) -> CGRect? {
-        if object.accessibilityIdentifier == identifier {
+        if (object as? UIAccessibilityIdentification)?.accessibilityIdentifier == identifier {
             return object.accessibilityFrame
         }
         var children: [NSObject] = []
         if let view = object as? UIView {
             children += view.subviews
             children += (view.accessibilityElements ?? []).compactMap { $0 as? NSObject }
-            let count = view.accessibilityElementCount()
-            if count != NSNotFound {
-                children += (0 ..< count).compactMap { view.accessibilityElement(at: $0) as? NSObject }
-            }
-        } else if let container = object as? UIAccessibilityContainer {
-            let count = container.accessibilityElementCount()
-            if count != NSNotFound {
-                children += (0 ..< count).compactMap { container.accessibilityElement?(at: $0) as? NSObject }
-            }
+        }
+        let count = object.accessibilityElementCount()
+        if count != NSNotFound, count > 0 {
+            children += (0 ..< count).compactMap { object.accessibilityElement(at: $0) as? NSObject }
         }
         return children.lazy.compactMap { frame(ofIdentifier: identifier, in: $0) }.first
     }
