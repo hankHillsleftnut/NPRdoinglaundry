@@ -38,6 +38,7 @@ struct LiveEntryWritesTests {
     }
 
     /// One person's phone: a store, a client over a stubbed server, and their journal.
+    @MainActor
     private final class Phone {
         let session = URLSession.stubbed()
         let log = Platform.Log.Recorder()
@@ -78,7 +79,7 @@ struct LiveEntryWritesTests {
         }
 
         /// The fixture's list without what the server has forgotten.
-        private static func list(without gone: Set<String>, asDay: Bool) throws -> Data {
+        private nonisolated static func list(without gone: Set<String>, asDay: Bool) throws -> Data {
             let fixture = try Fixtures.data("02", "entries.today")
             guard var envelope = try JSONSerialization.jsonObject(with: fixture) as? [String: Any],
                   var body = envelope["data"] as? [String: Any],
