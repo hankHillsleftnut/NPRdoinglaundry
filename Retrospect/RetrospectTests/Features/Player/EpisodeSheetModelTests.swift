@@ -92,7 +92,9 @@ struct EpisodeSheetModelTests {
                 #expect(lit == words.lineIndex(at: 4))
             }
             if name == "episode.legacy" {
-                #expect(try #require(sheet.sheet).currentLine == nil)
+                // F56: no measured times, so the lines follow an estimate and the first is lit at the start
+                #expect(words.isTimed)
+                #expect(try #require(sheet.sheet).currentLine == 0)
             }
         }
     }

@@ -16,7 +16,7 @@ extension BriefSheetContent {
             self.init(kind: .quiet(line: brief.parts.first?.text ?? "", note: Self.quietNote))
         case .brief, .unknown:
             self.init(kind: .brief(parts: brief.parts.map { part in
-                Part(title: Self.title(of: part.text), why: part.why, source: Self.source(of: part.sources))
+                Part(title: Self.title(of: part.text), why: part.why, source: Self.source(of: part.sources), text: part.text)
             }))
         }
     }

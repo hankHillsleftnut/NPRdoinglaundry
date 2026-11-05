@@ -70,10 +70,10 @@ struct TranscriptColumn: View {
         .contentMargins(.bottom, edges.followRoom(column: columnHeight), for: .scrollContent)
         .scrollPosition(id: $position, anchor: edges.followAnchor)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { columnHeight = $0 }
-        // the line being read is brought into view, whole and sharp: centred between the bands on a short
-        // phone (QA batch 8), its first row at the top of the column at accessibility sizes, where the
-        // bands are off (QA batch 9). Otherwise (the 17 Pro at Paper's sizes) the words stay where Paper
-        // draws them. The follow glides (no motion under Reduce Motion).
+        // the line being read is brought into view, whole and sharp, on every phone (F56): centred between
+        // the bands (QA batch 8), its first row at the top of the column at accessibility sizes, where the
+        // bands are off (QA batch 9). At rest on the first lines the words sit where Paper draws them (the
+        // scroll can't pass its top). The follow glides (no motion under Reduce Motion).
         .onChange(of: current, initial: true) { _, line in
             guard let id = edges.followedLine(current: line, in: transcript) else { return }
             withAnimation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationTranscriptFollow)) {
@@ -295,10 +295,11 @@ struct TranscriptEdges: Equatable {
         accessibilitySize ? .top : .center
     }
 
-    /// The line the column centres on: the line being read, on a short phone only (its column is too
-    /// short for the bands to leave that line alone; on the 17 Pro the words stay where Paper draws them).
+    /// The line the column brings into view: the line being read, wherever it is (F56). The first lines
+    /// stay where Paper draws them: the scroll cannot go above its top, so centring line 0 leaves the
+    /// column at rest, and the follow only starts to move the words once the reading is past the middle.
     func followedLine(current: Int?, in transcript: Flows.Transcript) -> Int? {
-        guard compact || accessibilitySize, let current, transcript.lines.indices.contains(current) else { return nil }
+        guard let current, transcript.lines.indices.contains(current) else { return nil }
         return transcript.lines[current].id
     }
 

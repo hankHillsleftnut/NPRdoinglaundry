@@ -46,15 +46,22 @@ struct LitLinesTests {
         #expect(sheet.currentLine == lines.count - 1)
     }
 
-    @Test("an episode made before the timings shows its lines and lights none, at every time")
-    func legacyStaysUnlit() async throws {
+    @Test("F56: an episode made before the timings follows an estimate: the first line first, the last at the end, in order")
+    func legacyFollowsAnEstimate() async throws {
         let episode = try Self.found("episode.legacy").episode
+        #expect(episode.lines.allSatisfy { $0.startSeconds == nil })
         let sheet = await Self.sheet(for: episode)
-        #expect(!sheet.transcript.isTimed)
-        for seconds in [0, 1, 30, 600] as [Double] {
-            sheet.playback.seek(to: seconds)
-            #expect(sheet.currentLine == nil)
+        #expect(sheet.transcript.isTimed)
+        sheet.playback.seek(to: 0)
+        #expect(sheet.currentLine == 0)
+        var last = 0
+        for step in 0 ... 20 {
+            sheet.playback.seek(to: episode.durationSeconds * Double(step) / 20)
+            let line = try #require(sheet.currentLine)
+            #expect(line >= last, "the lit line never goes back while the audio plays forward")
+            last = line
         }
+        #expect(last == sheet.transcript.lines.count - 1)
     }
 
     @Test("the v2 fixture lights by what it carries: timed lights, untimed stays dark")
@@ -65,7 +72,7 @@ struct LitLinesTests {
         #expect((sheet.currentLine != nil) == sheet.transcript.isTimed)
     }
 
-    @Test("one line without its time: the episode stays unlit, never a wrong line")
+    @Test("one line without its time: the measured times are kept, the episode stays unlit, never a wrong line")
     func partlyTimedStaysUnlit() async throws {
         let episode = try Self.found("episode.timed") { raw in
             var lines = raw["lines"] as? [[String: Any]] ?? []

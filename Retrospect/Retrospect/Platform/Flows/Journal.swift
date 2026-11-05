@@ -191,6 +191,29 @@ extension Flows.Journal {
             let sources: [SourceRef]
             /// Where this part starts in the audio, once briefs have audio.
             let startSeconds: Double?
+
+            init(text: String, why: String?, sources: [SourceRef], startSeconds: Double?) {
+                self.text = text.withoutPerformanceTags
+                self.why = why?.withoutPerformanceTags
+                self.sources = sources
+                self.startSeconds = startSeconds
+            }
+
+            /// Read from the wire (and the cache) the same way: the words that reach the screen never carry
+            /// performance tags (F62).
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.init(
+                    text: try container.decode(String.self, forKey: .text),
+                    why: try container.decodeIfPresent(String.self, forKey: .why),
+                    sources: try container.decode([SourceRef].self, forKey: .sources),
+                    startSeconds: try container.decodeIfPresent(Double.self, forKey: .startSeconds)
+                )
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case text, why, sources, startSeconds
+            }
         }
 
         struct Audio: Codable, Hashable, Sendable {

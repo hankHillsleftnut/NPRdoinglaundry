@@ -263,8 +263,8 @@ extension Backend.Podcasts.Episode: Decodable {
         id = try container.decode(String.self, forKey: .id)
         kind = try container.decode(Backend.Podcasts.EpisodeKind.self, forKey: .kind)
         number = try container.decodeIfPresent(Int.self, forKey: .number)
-        title = try container.decode(String.self, forKey: .title)
-        about = try container.decodeIfPresent(String.self, forKey: .about)
+        title = try container.decode(String.self, forKey: .title).withoutPerformanceTags
+        about = try container.decodeIfPresent(String.self, forKey: .about)?.withoutPerformanceTags
         durationSeconds = try container.decode(Double.self, forKey: .durationSeconds)
         timing = try container.decodeIfPresent(Backend.Podcasts.Timing.self, forKey: .timing) ?? .unknown
         createdAt = try container.decode(Date.self, forKey: .createdAt)
@@ -275,7 +275,7 @@ extension Backend.Podcasts.Episode: Decodable {
         madeFrom = try container.decodeIfPresent([Backend.Podcasts.MadeFrom].self, forKey: .madeFrom) ?? []
         chapters = try Self.chapters(in: container)
         lines = try Self.lines(in: container, chapters: chapters)
-        description = try container.decodeIfPresent(String.self, forKey: .description)
+        description = try container.decodeIfPresent(String.self, forKey: .description)?.withoutPerformanceTags
         claims = try container.decodeIfPresent([Backend.Podcasts.ClaimSummary].self, forKey: .claims) ?? []
         feedback = try container.decodeIfPresent(Backend.Podcasts.Feedback.self, forKey: .feedback)
     }
