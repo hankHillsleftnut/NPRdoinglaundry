@@ -194,6 +194,8 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
         verified = await deps.verifyGoogle(body.idToken);
       } catch (err) {
         if (isRejectedAppleToken(err)) throw new DoorError('invalid_credentials');
+        // Google's keys did not arrive in time; no nonce has been spent, so retry is safe.
+        if ((err as { code?: unknown } | null)?.code === 'ERR_JWKS_TIMEOUT') throw new DoorError('upstream_timeout');
         throw err;
       }
       if (!verified.nonce || verified.nonce !== hashNonce(body.rawNonce)) throw new DoorError('invalid_credentials');
@@ -201,7 +203,8 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
       const nonceUsed = await deps.store.useNonce(verified.nonce, new Date(started).toISOString());
       if (!nonceUsed) throw new DoorError('invalid_credentials');
-      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('upstream_timeout');
+      // The nonce is spent: a retryable timeout would replay a dead body. Require a fresh sign-in.
+      if (deps.now() - started > GOOGLE_SIGN_IN_MAX_DURATION_MS) throw new DoorError('invalid_credentials');
       // Identity is the Google subject only; matching emails never link accounts.
       const account = await deps.accounts.findOrCreateGoogle(verified.googleUserId, {
         ...(verified.email ? { email: verified.email } : {}),

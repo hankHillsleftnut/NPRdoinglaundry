@@ -2,7 +2,8 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { DoorError } from '../doors/errors.js';
 import { config } from '../utils/config.js';
 
-const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+// Allow a slow cold fetch while leaving 5 s of the sign-in budget for the nonce RPC.
+const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'), { timeoutDuration: 10_000 });
 
 const GOOGLE_CLOCK_TOLERANCE_SECONDS = 10;
 const GOOGLE_MAX_TOKEN_AGE_SECONDS = 540;
