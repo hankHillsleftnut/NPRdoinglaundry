@@ -1,14 +1,3 @@
-//
-//  AccountSettingsPage.swift
-//  V2.settings · ST-9 account (Paper 1GU5-0), the whole page as drawn, built BESIDE the shipping
-//  AccountPage (Features/Account, on the release path with live sign-out): the integrator held that
-//  lease (ST-D27), so nothing there changes. The W4 wiring PR folds this into AccountPage under review,
-//  with delete wired to the live deletion. Dark: reachable only from the launcher and ST-1's stack.
-//  "your plan": the plan and when it renews (information, not a control); "manage subscription ↗" and
-//  "restore purchases" are inert and say "not available yet" (ST-D26, decision 7). Sign out opens the
-//  built AC-2 sheet on a sample flow. "delete account…" sits alone at the bottom and opens the dialog
-//  with provisional words (ST-D26); nothing after it is drawn, so confirming closes it.
-//
 import SwiftUI
 
 extension RTextStyle {
@@ -33,58 +22,105 @@ extension RTextStyle {
 }
 
 struct AccountSettingsPage: View {
-    let data: any Flows.SettingsTrustData
+    let account: Flows.Account?
+    let plan: Flows.Settings.Plan?
+    let delete: (() async throws -> Void)?
     let flow: any SignOutFlowing
-    var provider = "apple"
+    let provider: String
     let back: () -> Void
     @State private var signingOut = false
     @State private var deleting = false
     @State private var status = RDialog.Status.rest
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.reportSender) private var reportSender
 
     init(
-        data: any Flows.SettingsTrustData,
+        account: Flows.Account?,
         flow: any SignOutFlowing,
+        delete: (() async throws -> Void)? = nil,
         back: @escaping () -> Void
     ) {
-        self.data = data
+        self.account = account
+        plan = account?.plan
+        provider = Self.provider(for: account?.signedInWith ?? .unknown)
+        self.delete = delete
         self.flow = flow
         self.back = back
+    }
+
+    /// The tabled settings stack and launcher supply their existing plan and delete action explicitly.
+    init(
+        plan: Flows.Settings.Plan?,
+        flow: any SignOutFlowing,
+        delete: (() async throws -> Void)?,
+        back: @escaping () -> Void
+    ) {
+        account = nil
+        self.plan = plan
+        provider = "apple"
+        self.flow = flow
+        self.delete = delete
+        self.back = back
+    }
+
+    static func showsPlan(account: Flows.Account?) -> Bool {
+        account?.plan != nil
+    }
+
+    static func showsDelete(delete: (() async throws -> Void)?) -> Bool {
+        delete != nil
+    }
+
+    static func provider(for provider: Backend.Account.SignedInWith) -> String {
+        switch provider {
+        case .apple: "apple"
+        case .google: "google"
+        case .unknown: "your account"
+        }
+    }
+
+    static func memberSince(_ date: Date) -> String {
+        let style = Date.FormatStyle(locale: Locale(identifier: "en_US_POSIX"), calendar: Calendar(identifier: .gregorian))
+        return "member since \(date.formatted(style.month(.wide).year()).lowercased())"
     }
 
     var body: some View {
         RSheetHost {
             SettingsPageFrame(title: "account", back: back) {
-                SettingsLabelledGroup(label: "your plan") {
-                    RSettingsGroup {
-                        if let plan = data.plan {
-                            // information only: Paper draws no trailing part, so it isn't a button
+                if let plan {
+                    SettingsLabelledGroup(label: "your plan") {
+                        RSettingsGroup {
                             SettingsControlFrame(title: plan.name, subline: Self.renewal(plan)) { EmptyView() }
                             SettingsInertRow(title: "manage subscription", subline: "in apple settings", leavesApp: true)
                                 .accessibilityIdentifier("account.manage")
+                            SettingsInertRow(title: "restore purchases")
+                                .accessibilityIdentifier("account.restore")
                         }
-                        // always there: whoever sees no plan here is who needs it (the no-plan look is undrawn, ST-D26)
-                        SettingsInertRow(title: "restore purchases")
-                            .accessibilityIdentifier("account.restore")
                     }
                 }
                 signOutBlock
                     // Paper 1GUH-0: 24 more above the sign-out block, inside the margin
                     .padding(.top, RDimension.space6)
                     .padding(.horizontal, RDimension.spaceScreenMargin)
-            } danger: {
-                RSettingsRow(
-                    title: "delete account…",
-                    subline: "your entries, episodes and everything retro knows",
-                    symbol: "exclamationmark.circle",
-                    trailing: .none,
-                    danger: true
-                ) {
-                    status = .rest
-                    deleting = true
+                if reportSender != nil {
+                    DiagnosticsSettingsGroup()
                 }
-                .accessibilityIdentifier("account.delete")
+            } danger: {
+                if Self.showsDelete(delete: delete) {
+                    RSettingsRow(
+                        title: "delete account…",
+                        subline: "your entries, episodes and everything retro knows",
+                        symbol: "exclamationmark.circle",
+                        trailing: .none,
+                        danger: true
+                    ) {
+                        status = .rest
+                        deleting = true
+                    }
+                    .accessibilityIdentifier("account.delete")
+                }
             }
+            .sendReport(bottomInset: RDimension.spaceScreenMargin)
             .background {
                 Color.clear.rSheet(isPresented: $signingOut, detent: SignOutSheet.detent(for: typeSize)) {
                     SignOutSheet(flow: flow, provider: provider) { signingOut = false }
@@ -109,8 +145,7 @@ struct AccountSettingsPage: View {
         .accessibilityIdentifier("screen.settings.account")
     }
 
-    /// Paper 1GUK-0 / 1GUJ-0: the full-width raised sign-out button and its caption. Fonts as Paper draws them
-    /// (Geist label, SF caption); the shipping AccountPage has them the other way round (logged, ST-D43).
+    /// Paper 1GUK-0 / 1GUJ-0: the full-width raised sign-out button and its caption.
     private var signOutBlock: some View {
         VStack(spacing: RDimension.space2) {
             Button { signingOut = true } label: {
@@ -131,6 +166,12 @@ struct AccountSettingsPage: View {
                 .foregroundStyle(RColor.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if let date = account?.memberSince {
+                Text(Self.memberSince(date))
+                    .rText(.signOutCaption)
+                    .foregroundStyle(RColor.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
         }
     }
 
@@ -144,10 +185,10 @@ struct AccountSettingsPage: View {
 
     private func confirmDelete() async {
         // a second tap before the dialog re-renders does nothing
-        guard status != .pending else { return }
+        guard let delete, status != .pending else { return }
         status = .pending
         do {
-            try await data.deleteAccount()
+            try await delete()
             status = .rest
             deleting = false
         } catch {
@@ -159,6 +200,7 @@ struct AccountSettingsPage: View {
 
 #if DEBUG
 #Preview("ST-9 account") {
-    AccountSettingsPage(data: SampleSettings(), flow: SampleSignOutFlow(unsent: 0), back: {})
+    let data = SampleSettings()
+    AccountSettingsPage(plan: data.plan, flow: SampleSignOutFlow(unsent: 0), delete: { try await data.deleteAccount() }, back: {})
 }
 #endif

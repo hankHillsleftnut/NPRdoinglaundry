@@ -92,6 +92,13 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
         self == .tabEdge ? (shellTabEdge ?? self) : self
     }
 
+    /// Finish the fade above floating chrome, then keep canvas opaque through its inset.
+    func coveringBottomInset(_ inset: CGFloat) -> Self {
+        var covered = self
+        covered.tint?.solidFrom = .fromOuterEdge(max(0, inset))
+        return covered
+    }
+
     /// The shell's tab bar (TABBAR.blend, founder 27 Oct: content must never be cut by the bar; it
     /// dissolves into it like the system's bars; tab-bar.md: "starts 90pt above the tabs"). Over
     /// `blur.tabBlend.rise` above the bar's top the blur ramps t² to `blur.tab.max` (colour kept:
@@ -153,38 +160,24 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
         )
     )
 
-    /// The player transcript's top: the sheet colour rises over the band's outer part.
+    /// Transcript fade geometry. TranscriptColumn applies a per-line alpha mask, without blur or tint.
     static let transcriptTop = Self(
         edge: .top,
-        band: RDimension.blurTranscriptTopBand,
-        bandCompact: RDimension.blurTranscriptTopBandCompact,
-        maxRadius: RDimension.blurTranscriptTopMax,
+        band: RDimension.space8,
+        bandCompact: nil,
+        maxRadius: RDimension.space0,
         saturation: 1,
-        tint: RBlurTint(
-            start: RColor.backgroundRaised,
-            startOpacity: 0,
-            end: RColor.backgroundRaised,
-            endOpacity: 1,
-            from: .fraction(1 - RNumber.blurTranscriptTopTint),
-            solidFrom: .fraction(1)
-        )
+        tint: nil
     )
 
-    /// The player transcript's bottom, into the transport: the sheet colour is solid at the edge.
+    /// The transcript's bottom fade, using the same per-line mask as its top.
     static let transcriptBottom = Self(
         edge: .bottom,
-        band: RDimension.blurTranscriptBottomBand,
-        bandCompact: RDimension.blurTranscriptBottomBandCompact,
-        maxRadius: RDimension.blurTranscriptBottomMax,
+        band: RDimension.space12,
+        bandCompact: nil,
+        maxRadius: RDimension.space0,
         saturation: 1,
-        tint: RBlurTint(
-            start: RColor.backgroundRaised,
-            startOpacity: 0,
-            end: RColor.backgroundRaised,
-            endOpacity: 1,
-            from: .fraction(0),
-            solidFrom: .fraction(1 - RNumber.blurTranscriptBottomTint)
-        )
+        tint: nil
     )
 
     /// The drawer's foot: canvas easing into the underlay.
@@ -205,12 +198,31 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     )
 }
 
+/// An explicit page inset keeps the fade anchored at the tabs, below floating chrome.
+struct RBottomBlurLayout {
+    let band: CGFloat
+    let inset: CGFloat
+
+    var height: CGFloat {
+        band + offset
+    }
+
+    var offset: CGFloat {
+        max(0, inset)
+    }
+
+    var restMargin: CGFloat {
+        band
+    }
+}
+
 extension View {
     /// A progressive blur at one edge of this view, usually a scroll view's container.
-    /// `active: false` takes the blur away (both paths) when nothing is under the band; drive it
-    /// from `onScrollGeometryChange`, so the edge costs nothing at rest.
-    func rProgressiveBlur(_ style: RProgressiveBlurStyle, active: Bool = true) -> some View {
-        modifier(RProgressiveBlurModifier(style: style, active: active))
+    /// `active: false` disables the material blur and system soft edge. The tint and content
+    /// margins remain in place; scroll geometry can drive blur activity without changing layout.
+    /// `bottomInset` reserves measured floating chrome: the fade ends above it and covers down to the tabs.
+    func rProgressiveBlur(_ style: RProgressiveBlurStyle, active: Bool = true, bottomInset: CGFloat? = nil) -> some View {
+        modifier(RProgressiveBlurModifier(style: style, active: active, bottomInset: bottomInset))
     }
 
     /// Spelled out, for a surface without a preset.
@@ -253,10 +265,12 @@ extension EnvironmentValues {
 private struct RProgressiveBlurModifier: ViewModifier {
     let requested: RProgressiveBlurStyle
     let active: Bool
+    let explicitBottomInset: CGFloat?
 
-    init(style: RProgressiveBlurStyle, active: Bool) {
+    init(style: RProgressiveBlurStyle, active: Bool, bottomInset: CGFloat?) {
         requested = style
         self.active = active
+        explicitBottomInset = bottomInset
     }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -269,7 +283,7 @@ private struct RProgressiveBlurModifier: ViewModifier {
     @State private var bottomInset: CGFloat = 0
 
     private var style: RProgressiveBlurStyle {
-        requested.inShell(shellTabEdge)
+        requested.inShell(shellTabEdge ?? (explicitBottomInset == nil ? nil : .tabBarBlend))
     }
 
     private var band: CGFloat {
@@ -287,23 +301,27 @@ private struct RProgressiveBlurModifier: ViewModifier {
         let blurs = active && !reduceTransparency
         let usesSystemEdge = systemEdgeAvailable && !forceFallback && !style.maskedBlur
         let underInsets = style.underPageInsets && style.edge == .bottom
+        let explicitLayout = underInsets ? explicitBottomInset.map { RBottomBlurLayout(band: band, inset: $0) } : nil
         content
             .modifier(SystemSoftEdge(edge: style.edge, shown: blurs && usesSystemEdge))
             // at rest, and at the end of the scroll, the last row sits clear of the band
-            .modifier(RestMargin(length: underInsets ? max(0, band - bottomInset) : nil))
+            .modifier(RestMargin(length: explicitLayout?.restMargin ?? (underInsets ? max(0, band - bottomInset) : nil)))
             .overlay(alignment: style.edge == .top ? .top : .bottom) {
                 RBlurBand(
-                    style: style,
-                    band: band,
+                    style: explicitLayout.map { style.coveringBottomInset($0.offset) } ?? style,
+                    band: explicitLayout?.height ?? band,
                     blur: blurs && !usesSystemEdge,
                     reduceTransparency: reduceTransparency
                 )
-                .modifier(UnderBottomInset(on: underInsets))
+                // The measured composer inset is explicit: move the band down to the tabs
+                // and grow it through that inset, rather than relying on safe-area expansion.
+                .modifier(UnderBottomInset(on: underInsets && explicitLayout == nil))
+                .offset(y: explicitLayout?.offset ?? RDimension.space0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
             .background {
-                if underInsets {
+                if underInsets, explicitLayout == nil {
                     // inside the safe area, so the proxy reports the inset (extended into it, it reports 0)
                     Color.clear
                         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }

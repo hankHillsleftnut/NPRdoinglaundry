@@ -17,6 +17,7 @@ extension Backend {
         case guesses = "/v2/guesses"
         case entryByID = "/v2/entries/:id"
         case authApple = "/v2/auth/apple"
+        case authGoogle = "/v2/auth/google"
         case authRefresh = "/v2/auth/refresh"
         case authSignout = "/v2/auth/signout"
         case access = "/v2/access"
@@ -33,6 +34,8 @@ extension Backend {
         case podcasts = "/v2/podcasts"
         /// Contract 03 §3 (and 01 §6, the first episode): one episode with its signed audio link.
         case episodeByID = "/v2/episodes/:id"
+        /// Contract 03 §5: "more like this" / "less like this" on an episode (PC.feedback), through the outbox.
+        case episodeFeedback = "/v2/episodes/:id/feedback"
         /// Contract 01 §4: one first-run answer, keyed by its `clientEntryId`.
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).
@@ -43,7 +46,17 @@ extension Backend {
         case youClaimVerdict = "/v2/you/claims/:kind/:id/verdict"
         case youSearch = "/v2/you/search"
         case youSourceByKindByID = "/v2/you/sources/:kind/:id"
+        /// Contract 06 §4: the places Retro can learn from, and their state (CN.google).
         case sources = "/v2/sources"
+        /// Contract 06 §4: start connecting an account source (the browser sign-in).
+        case sourceConnect = "/v2/sources/:id/connect"
+        /// Contract 01 §5: how well Retro knows the person.
+        case knowsYou = "/v2/knows-you"
+        /// Contract 06 §4 (BE.sources.device): an on-phone source was allowed on this phone.
+        case sourceConnected = "/v2/sources/:id/connected"
+        /// Contract 06 §4 (BE.sources.device): days of what the phone read, in batches.
+        case sourceBatches = "/v2/sources/:id/batches"
+        case goalsRead = "/v2/goals/read"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

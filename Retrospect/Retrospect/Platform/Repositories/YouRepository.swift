@@ -2,6 +2,7 @@ import Foundation
 
 extension Platform.Repositories {
     protocol YouReading: Sendable {
+        func search(_ body: Backend.You.Search.Body) async throws -> Backend.You.Search
         func close() async
         func lastAtRest() async -> Flows.YouAtRest?
         func lastUnderstanding() async -> Backend.You.Understanding?
@@ -54,6 +55,13 @@ extension Platform.Repositories {
             guard request > (keptFrom[key] ?? 0) else { return false }
             keptFrom[key] = request
             return true
+        }
+
+        func search(_ body: Backend.You.Search.Body) async throws -> Backend.You.Search {
+            _ = try begin()
+            let value = try await client.send(Backend.Endpoints.SearchYou(body: body, key: body.clientSearchId)).search
+            guard !closed, !Task.isCancelled else { throw CancellationError() }
+            return value
         }
 
         func portrait() async throws -> Backend.You.Portrait {

@@ -16,19 +16,23 @@ struct LiveAccountPage: View {
     var body: some View {
         Group {
             if let flow {
-                AccountPage(flow: flow, back: back)
+                AccountSettingsPage(account: platform.person?.accountData.state.account, flow: flow, back: back)
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }
         }
+        .toolbar(.hidden, for: .navigationBar)
         .environment(\.reportSender, reportSender)
         .onChange(of: reportKey, initial: true) {
             reportSender = LiveReportMount.sender(for: platform)
         }
-        .task {
-            if flow == nil {
-                flow = await LiveSignOutFlow.make(platform: platform)
-            }
+        .task(id: platform.person.map(ObjectIdentifier.init)) {
+            flow = nil
+            let person = platform.person
+            let made = await LiveSignOutFlow.make(platform: platform)
+            guard !Task.isCancelled, platform.person === person else { return }
+            flow = made
+            await person?.accountData.load()
         }
     }
 

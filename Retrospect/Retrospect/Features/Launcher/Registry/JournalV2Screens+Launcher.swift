@@ -134,7 +134,13 @@ struct EntriesLaunch: View {
         .onAppear { model.onOpen = { path.append($0.id) } }
         .sensoryFeedback(RHaptic.warning, trigger: deletes)
         .fullScreenCover(isPresented: $showsSettings) {
-            AccountPage(flow: SampleSignOutFlow(unsent: 0)) { showsSettings = false }
+            let data = SampleSettings()
+            AccountSettingsPage(
+                plan: data.plan,
+                flow: SampleSignOutFlow(unsent: 0),
+                delete: { try await data.deleteAccount() },
+                back: { showsSettings = false }
+            )
         }
     }
 }

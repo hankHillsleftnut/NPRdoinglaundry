@@ -114,3 +114,80 @@ struct YouWordsTests {
         #expect(String(reflecting: state) == "content")
     }
 }
+
+extension YouWordsTests {
+    @Test func abstainCopyAndSentenceRuns() throws {
+        let lines: [(Flows.AbstainReason, String)] = [
+            (.nothingFound, "answers about you appear here, drawn from what you share. try writing or talking about what's on your mind."),
+            (.notAnswered, "the closest:"),
+            (.couldNotWrite, "retro couldn't put that into words. try asking another way."),
+            (.ownWordsOnly, "retro couldn't put that into words. try asking another way."),
+            (.unknown, "retro couldn't put that into words. try asking another way."),
+        ]
+        for (reason, words) in lines {
+            #expect(reason.words == words)
+        }
+        let wire = try YouWordsTests.payload(Backend.Endpoints.SearchYou.Found.self, "search.found.v1").search
+        let answer = Flows.YouWords.search(wire)
+        #expect(answer.kind == .found)
+        #expect(answer.headline == [
+            .init("you signed up for the half in march on 2 september.", source: 4),
+            .init("since mid october, runs have stopped on days with late meetings.", source: 1),
+            .init("evening runs may be the ones you skip most.", source: 3),
+        ])
+        #expect(answer.secondLine == nil)
+        #expect(!answer.secondLineIsGuess)
+        let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
+        for (source, row) in zip(wire.sources, answer.sources) {
+            #expect(row.id == source.n)
+            #expect(row.words == source.snippet)
+            let expectedOpen: Flows.SourceOpen = ownWords.contains(source.via)
+                ? .entry(id: source.source.id) : .source(kind: source.source.kind.rawValue, id: source.source.id)
+            #expect(row.open == expectedOpen)
+        }
+        for (name, reason) in [
+            ("search.abstained.nothing", Flows.AbstainReason.nothingFound),
+            ("search.abstained.closest", .ownWordsOnly),
+            ("search.abstained.not-answered", .notAnswered),
+        ] {
+            let wire = try YouWordsTests.payload(Backend.Endpoints.SearchYou.Found.self, name).search
+            let answer = Flows.YouWords.search(wire)
+            #expect(answer.kind == .abstained)
+            #expect(answer.abstainReason == reason)
+            #expect(answer.sources.count == wire.sources.count)
+        }
+    }
+}
+
+extension YouWordsTests {
+    @Test func searchUnknownsUncitedSentencesAndEverySourceVia() {
+        let wire = Backend.You.Search(
+            id: "fixture", query: "fixture question", outcome: .unknown,
+            sentences: (0 ..< 6).map { _ in Backend.You.Search.Sentence(text: "sentence", cites: [], sure: .unknown) },
+            guessCount: 0, abstain: nil,
+            sources: Backend.You.Via.allCases.enumerated().map { index, via in
+                .init(
+                    n: index + 1,
+                    source: .init(kind: .entry, id: "fixture", label: nil),
+                    via: via,
+                    date: "2026-10-20",
+                    snippet: "fixture words",
+                    matches: []
+                )
+            }
+        )
+        let answer = Flows.YouWords.search(wire)
+        #expect(answer.kind == .abstained)
+        #expect(answer.abstainReason == .unknown)
+        #expect(answer.headline.count == 5)
+        #expect(answer.headline.allSatisfy { $0.text == "sentence" && $0.source == nil })
+        let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
+        for (via, row) in zip(Backend.You.Via.allCases, answer.sources) {
+            #expect(row.meta == via.rawValue + " · 20 oct")
+            #expect(!row.backsGuessOnly)
+            let expectedOpen: Flows.SourceOpen = ownWords.contains(via)
+                ? .entry(id: "fixture") : .source(kind: "entry", id: "fixture")
+            #expect(row.open == expectedOpen)
+        }
+    }
+}

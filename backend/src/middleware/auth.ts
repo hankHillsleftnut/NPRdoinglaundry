@@ -74,11 +74,11 @@ export function userLookupWith(db: UserRowsClient): UserLookup {
     if (error) throw new Error(`user lookup failed (${error.code ?? 'unknown'})`);
     if (!data) return null;
     const row = data as unknown as {
-      id: string; apple_user_id: string; email: string | null; token_version?: number; first_name?: string | null; access?: string;
+      id: string; apple_user_id: string | null; email: string | null; token_version?: number; first_name?: string | null; access?: string;
     };
     return {
       id: row.id,
-      appleUserId: row.apple_user_id,
+      appleUserId: row.apple_user_id ?? undefined,
       email: row.email ?? undefined,
       ...(typeof row.token_version === 'number' ? { tokenVersion: row.token_version } : {}),
       ...(typeof row.first_name === 'string' ? { firstName: row.first_name } : {}),

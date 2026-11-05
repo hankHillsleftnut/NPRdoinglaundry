@@ -7,6 +7,8 @@ import type { SourceStore } from './store.js';
 import { DoorError } from '../doors/errors.js';
 import { BatchResponse, brainKey, ConnectedIn, ConnectedResponse, DeviceBatchIn, toBrainBatch } from './batch.js';
 import { order, SourcesResponse, toSource } from './map.js';
+import { connectable, connectSource } from './connect.js';
+import type { OAuthStateStore } from './oauth-state-store.js';
 import { mountKnowsYouDoor } from './knows-you.js';
 
 /** The only sources an on-phone door accepts: offered, read on the phone. An unknown id and a not-yet-offered one are the same answer. */
@@ -14,15 +16,22 @@ const onPhone = (id: string) => INTEGRATION_CATALOG.find((e) => e.id === id && e
 const IdParam = { id: z.string().max(100) };
 const KEY_LENGTH = { min: 8, max: 200 };
 
-export interface SourceDoorDeps { sources: SourceStore; onboarding: Pick<OnboardingStore, 'latestAnswers'> }
+export interface SourceDoorDeps { sources: SourceStore; oauthStates?: OAuthStateStore; onboarding: Pick<OnboardingStore, 'latestAnswers'> }
 
 export function mountSourceDoors(router: Router, door: DoorFactory, deps: SourceDoorDeps): void {
   mountKnowsYouDoor(router, door, deps);
+  router.post('/sources/:id/connect', (req, res, next) => door({
+    name: 'sources.connect', bucket: 'write',
+    // Path params are merged over the body by the kit; also reject a body-supplied id.
+    request: z.object({ id: z.string() }).strict().refine(() => z.object({}).strict().safeParse(req.body ?? {}).success),
+    call: (ctx, req) => connectSource(req.id, ctx.userId, ctx.now, deps.oauthStates),
+    map: (r) => r,
+  })(req, res, next));
   router.get('/sources', door({
     name: 'sources.list', bucket: 'read', request: z.object({}).strict(),
     call: async (ctx) => {
       const connections = await deps.sources.connections(ctx.userId);
-      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC'))) });
+      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC', connectable(entry.id)))) });
     },
     map: (r) => r,
     logCounts: (r) => ({

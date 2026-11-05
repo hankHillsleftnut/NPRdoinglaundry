@@ -1,0 +1,381 @@
+{
+  "tests": {
+    "_values": [
+      {
+        "testIdentifier": {
+          "_value": "PerfNightlyUITests/testLaunch()"
+        },
+        "performanceMetrics": {
+          "_values": [
+            {
+              "identifier": {
+                "_value": "com.apple.XCTPerformanceMetric_ApplicationLaunch"
+              },
+              "displayName": {
+                "_value": "Application Launch"
+              },
+              "unitOfMeasurement": {
+                "_value": "s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0.1"
+                  },
+                  {
+                    "_value": "0.2"
+                  },
+                  {
+                    "_value": "0.3"
+                  },
+                  {
+                    "_value": "0.4"
+                  },
+                  {
+                    "_value": "0.9"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "testIdentifier": {
+          "_value": "PerfNightlyUITests/testJournalScroll()"
+        },
+        "performanceMetrics": {
+          "_values": [
+            {
+              "identifier": {
+                "_value": "com.apple.XCTPerformanceMetric_WallClockTime"
+              },
+              "displayName": {
+                "_value": "Clock Time"
+              },
+              "unitOfMeasurement": {
+                "_value": "s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0.4"
+                  },
+                  {
+                    "_value": "0.5"
+                  },
+                  {
+                    "_value": "0.6"
+                  },
+                  {
+                    "_value": "0.7"
+                  },
+                  {
+                    "_value": "0.8"
+                  }
+                ]
+              }
+            },
+            {
+              "identifier": {
+                "_value": "scroll.hitchTimeRatio"
+              },
+              "displayName": {
+                "_value": "Hitch Time Ratio"
+              },
+              "unitOfMeasurement": {
+                "_value": "ms/s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0"
+                  },
+                  {
+                    "_value": "1"
+                  },
+                  {
+                    "_value": "2"
+                  },
+                  {
+                    "_value": "3"
+                  },
+                  {
+                    "_value": "7"
+                  }
+                ]
+              }
+            },
+            {
+              "identifier": {
+                "_value": "scroll.hitchCount"
+              },
+              "displayName": {
+                "_value": "Hitch Count"
+              },
+              "unitOfMeasurement": {
+                "_value": "count"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "1"
+                  },
+                  {
+                    "_value": "2"
+                  },
+                  {
+                    "_value": "3"
+                  },
+                  {
+                    "_value": "4"
+                  },
+                  {
+                    "_value": "5"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "testIdentifier": {
+          "_value": "PerfNightlyUITests/testDrawerScroll()"
+        },
+        "performanceMetrics": {
+          "_values": [
+            {
+              "identifier": {
+                "_value": "com.apple.XCTPerformanceMetric_WallClockTime"
+              },
+              "displayName": {
+                "_value": "Clock Time"
+              },
+              "unitOfMeasurement": {
+                "_value": "s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0.4"
+                  },
+                  {
+                    "_value": "0.5"
+                  },
+                  {
+                    "_value": "0.6"
+                  },
+                  {
+                    "_value": "0.7"
+                  },
+                  {
+                    "_value": "0.8"
+                  }
+                ]
+              }
+            },
+            {
+              "identifier": {
+                "_value": "scroll.hitchTimeRatio"
+              },
+              "displayName": {
+                "_value": "Hitch Time Ratio"
+              },
+              "unitOfMeasurement": {
+                "_value": "ms/s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0"
+                  },
+                  {
+                    "_value": "1"
+                  },
+                  {
+                    "_value": "2"
+                  },
+                  {
+                    "_value": "3"
+                  },
+                  {
+                    "_value": "7"
+                  }
+                ]
+              }
+            },
+            {
+              "identifier": {
+                "_value": "scroll.hitchCount"
+              },
+              "displayName": {
+                "_value": "Hitch Count"
+              },
+              "unitOfMeasurement": {
+                "_value": "count"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "1"
+                  },
+                  {
+                    "_value": "2"
+                  },
+                  {
+                    "_value": "3"
+                  },
+                  {
+                    "_value": "4"
+                  },
+                  {
+                    "_value": "5"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "testIdentifier": {
+          "_value": "PerfNightlyUITests/testLibraryScroll()"
+        },
+        "performanceMetrics": {
+          "_values": [
+            {
+              "identifier": {
+                "_value": "com.apple.XCTPerformanceMetric_WallClockTime"
+              },
+              "displayName": {
+                "_value": "Clock Time"
+              },
+              "unitOfMeasurement": {
+                "_value": "s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0.4"
+                  },
+                  {
+                    "_value": "0.5"
+                  },
+                  {
+                    "_value": "0.6"
+                  },
+                  {
+                    "_value": "0.7"
+                  },
+                  {
+                    "_value": "0.8"
+                  }
+                ]
+              }
+            },
+            {
+              "identifier": {
+                "_value": "scroll.hitchTimeRatio"
+              },
+              "displayName": {
+                "_value": "Hitch Time Ratio"
+              },
+              "unitOfMeasurement": {
+                "_value": "ms/s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0"
+                  },
+                  {
+                    "_value": "1"
+                  },
+                  {
+                    "_value": "2"
+                  },
+                  {
+                    "_value": "3"
+                  },
+                  {
+                    "_value": "7"
+                  }
+                ]
+              }
+            },
+            {
+              "identifier": {
+                "_value": "scroll.hitchCount"
+              },
+              "displayName": {
+                "_value": "Hitch Count"
+              },
+              "unitOfMeasurement": {
+                "_value": "count"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "1"
+                  },
+                  {
+                    "_value": "2"
+                  },
+                  {
+                    "_value": "3"
+                  },
+                  {
+                    "_value": "4"
+                  },
+                  {
+                    "_value": "5"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "testIdentifier": {
+          "_value": "PerfNightlyUITests/testTapToPlaying()"
+        },
+        "performanceMetrics": {
+          "_values": [
+            {
+              "identifier": {
+                "_value": "com.apple.XCTPerformanceMetric_WallClockTime"
+              },
+              "displayName": {
+                "_value": "Clock Time"
+              },
+              "unitOfMeasurement": {
+                "_value": "s"
+              },
+              "measurements": {
+                "_values": [
+                  {
+                    "_value": "0.04"
+                  },
+                  {
+                    "_value": "0.06"
+                  },
+                  {
+                    "_value": "0.08"
+                  },
+                  {
+                    "_value": "0.1"
+                  },
+                  {
+                    "_value": "0.2"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

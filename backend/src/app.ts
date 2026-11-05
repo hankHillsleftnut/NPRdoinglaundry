@@ -41,7 +41,8 @@ import { log, type DoorLogLine } from './utils/log.js';
 import { supabaseAdmin } from './utils/supabase.js';
 import { createSessionRouter, type SessionRouteDeps } from './sessions/routes.js';
 import { verifyAppleSignIn, type AppleSignIn } from './services/apple-auth.js';
-import { findOrCreateAppleAccount, type UsersClient } from './services/users.js';
+import { verifyGoogleSignIn, type GoogleSignIn } from './services/google-auth.js';
+import { findOrCreateAppleAccount, findOrCreateGoogleAccount, type UsersClient } from './services/users.js';
 import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessions/store.js';
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
@@ -52,6 +53,7 @@ import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from '.
 import { supabaseOnboardingStore, type OnboardingDbClient, type OnboardingStore } from './onboarding/store.js';
 import { supabaseImportStore, supabaseSignUpload, type ImportStore, type SignUpload, type ImportDbClient } from './imports/store.js';
 import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './sources/store.js';
+import { supabaseOAuthStateStore, type OAuthStateDbClient, type OAuthStateStore } from './sources/oauth-state-store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
@@ -64,6 +66,7 @@ import { supabaseConversationStore, type ConversationDbClient, type Conversation
  */
 export interface AppDeps {
   sources?: SourceStore;
+  oauthStates?: OAuthStateStore;
   imports?: ImportStore;
   signUpload?: SignUpload;
   agent: AgentDoorClient;
@@ -78,8 +81,9 @@ export interface AppDeps {
   sessions?: SessionStore;
   /** Verifies Apple identity tokens; Apple's keys by default (tests pass a fake). */
   verifyApple?: (identityToken: string) => Promise<AppleSignIn>;
+  verifyGoogle?: (idToken: string) => Promise<GoogleSignIn>;
   /** Finds or creates accounts; the users table by default. */
-  accounts?: SessionRouteDeps['accounts'];
+  accounts?: Pick<SessionRouteDeps['accounts'], 'findOrCreateApple'> & Partial<Pick<SessionRouteDeps['accounts'], 'findOrCreateGoogle'>>;
   /** Builds the /v2 router from the door kit; the real one by default. */
   v2Router?: (door: DoorFactory, routerDeps: V2RouterDeps) => Router;
   /** Diagnostics reports (DG.1): server.ts passes the database and the private bucket; tests pass memory. */
@@ -248,9 +252,12 @@ export function createApp(deps: AppDeps): express.Express {
     auth: v2Auth,
     reportBug: (err, name) => captureException(err, { door: name }),
     verifyApple: deps.verifyApple ?? verifyAppleSignIn,
-    accounts: deps.accounts ?? {
-      findOrCreateApple: (appleUserId, profile) =>
-        findOrCreateAppleAccount(supabaseAdmin as unknown as UsersClient, 'users', appleUserId, profile),
+    verifyGoogle: deps.verifyGoogle ?? verifyGoogleSignIn,
+    accounts: {
+      findOrCreateApple: deps.accounts?.findOrCreateApple ?? ((appleUserId, profile) =>
+        findOrCreateAppleAccount(supabaseAdmin as unknown as UsersClient, 'users', appleUserId, profile)),
+      findOrCreateGoogle: deps.accounts?.findOrCreateGoogle ?? ((googleUserId, profile) =>
+        findOrCreateGoogleAccount(supabaseAdmin as unknown as UsersClient, 'users', googleUserId, profile)),
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
   }));
@@ -312,7 +319,7 @@ export function createApp(deps: AppDeps): express.Express {
       }),
     },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
-    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), onboarding },
+    sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },

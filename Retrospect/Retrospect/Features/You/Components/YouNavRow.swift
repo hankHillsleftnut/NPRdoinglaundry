@@ -14,12 +14,18 @@ struct YouNavRow: View {
     let subline: String
     /// nil: what the row opens isn't there yet, so it is drawn as Paper but inert.
     var action: (() -> Void)?
+    /// Information has neither a chevron nor button semantics.
+    var information = false
 
     var body: some View {
-        Button { action?() } label: { label }
-            .buttonStyle(RListRowStyle())
-            .accessibilityElement(children: .combine)
-            .youInert(action == nil)
+        if information {
+            label.accessibilityElement(children: .combine)
+        } else {
+            Button { action?() } label: { label }
+                .buttonStyle(RListRowStyle())
+                .accessibilityElement(children: .combine)
+                .youInert(action == nil)
+        }
     }
 
     private var label: some View {
@@ -35,12 +41,14 @@ struct YouNavRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .multilineTextAlignment(.leading)
             // Paper draws › at size.icon.chevron 14 in RSymbol's 16 frame (as REvidenceRow)
-            RSymbol(
-                name: "chevron.right",
-                size: .small,
-                tint: RColor.iconMuted,
-                glyphScale: RSymbol.defaultGlyphScale * RDimension.sizeIconChevron / RDimension.sizeIconSmall
-            )
+            if !information {
+                RSymbol(
+                    name: "chevron.right",
+                    size: .small,
+                    tint: RColor.iconMuted,
+                    glyphScale: RSymbol.defaultGlyphScale * RDimension.sizeIconChevron / RDimension.sizeIconSmall
+                )
+            }
         }
         .padding(.vertical, RDimension.space3)
         .padding(.horizontal, RDimension.space4)

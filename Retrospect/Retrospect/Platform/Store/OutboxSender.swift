@@ -46,8 +46,11 @@ extension Store {
             self.client = client
         }
 
+        // swiftlint:disable:next cyclomatic_complexity
         func send(_ item: OutboxRow) async throws -> OutboxSendResult {
             switch item.operation {
+            case .sourceConnected, .sourceBatch:
+                return try await sendSource(item)
             case .entryCreate:
                 guard let key = UUID(uuidString: item.id) else { throw Backend.Failure(.invalidRequest) }
                 let body: Backend.Endpoints.CreateEntry.Body
@@ -77,10 +80,26 @@ extension Store {
                 return try await sendAnswer(item)
             case .onboardingComplete:
                 return try await sendComplete()
+            case .episodeFeedback:
+                return try await sendFeedback(item)
             case .unknown:
                 // Written by a newer build; left in the queue for it.
                 throw Backend.Failure(.invalidRequest)
             }
+        }
+
+        /// `episode.feedback`: the stored verdict goes to its episode's door, keyed by the feedback's own id (the row's id).
+        private func sendFeedback(_ item: OutboxRow) async throws -> OutboxSendResult {
+            guard let key = UUID(uuidString: item.id) else { throw Backend.Failure(.invalidRequest) }
+            let body: Backend.Endpoints.EpisodeFeedback.Body
+            do {
+                body = try Backend.Coding.decoder.decode(Backend.Endpoints.EpisodeFeedback.Body.self, from: item.payload)
+            } catch {
+                throw Backend.Failure(.invalidRequest)
+            }
+            guard body.clientFeedbackId == key.uuidString.lowercased() else { throw Backend.Failure(.invalidRequest) }
+            _ = try await client.send(Backend.Endpoints.EpisodeFeedback(episodeID: item.entityID, content: body))
+            return OutboxSendResult()
         }
 
         /// `diagnostics.send`: the stored report goes to its door; the door's key is the report's own id, which is also the row's id.

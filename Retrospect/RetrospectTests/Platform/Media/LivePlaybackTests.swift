@@ -354,6 +354,33 @@ struct LivePlaybackTests {
         #expect(p.position == 42)
     }
 
+    @Test("lock-screen chapter changes on natural playback ticks, without publishing every tick")
+    func naturalChapterChangesPublish() async {
+        let sink = FakeNowPlaying()
+        let p = Platform.Media.LivePlayback(
+            engine: engine, session: session, resolve: { [file] _, _ in file }, log: log, clock: clock, nowPlaying: sink
+        )
+        let episode = Flows.PlaybackItem(
+            id: "ep", kind: .episode, title: "episode",
+            parts: [
+                .init(id: 0, title: "first", text: "one", startSeconds: 0),
+                .init(id: 1, title: "second", text: "two", startSeconds: 30),
+            ], durationSeconds: 90
+        )
+        await p.load(episode)
+        engine.feed.yield(.playing)
+        await settle { p.state == .playing }
+        let count = sink.updates.count
+        engine.feed.yield(.time(12))
+        await settle { p.position == 12 }
+        #expect(sink.updates.count == count)
+        engine.feed.yield(.time(31))
+        await settle { p.position == 31 }
+        #expect(sink.updates.last??.subtitle == "chapter 2 of 2 · second")
+        #expect(sink.updates.last??.position == 31)
+        #expect(sink.updates.count == count + 1)
+    }
+
     // MARK: Calls, self-pauses and retries (QA, PR 161 threads)
 
     @Test("after a call the next tap takes the session again: iOS gave it away when the call began", arguments: [false, true])
@@ -518,6 +545,120 @@ struct LivePlaybackTests {
         await #expect(throws: Platform.Media.Source.Failure.offline) {
             _ = try await Platform.PersonStack.audioFile(for: item(), rate: 1, repository: repository, source: source)
         }
+    }
+
+    // MARK: PC.nowplaying
+
+    private func episode(duration: Double? = 600) -> Flows.PlaybackItem {
+        Flows.PlaybackItem(
+            id: "e1", kind: .episode, title: "the week you started",
+            parts: [
+                .init(id: 0, title: "the setup", text: "", startSeconds: 0),
+                .init(id: 1, title: "the standup", text: "", startSeconds: 120),
+            ],
+            durationSeconds: duration
+        )
+    }
+
+    private func player(telling sink: FakeNowPlaying) -> Platform.Media.LivePlayback {
+        let url = file
+        return Platform.Media.LivePlayback(
+            engine: engine, session: session, resolve: { _, _ in url }, log: log, clock: clock, notifications: center, nowPlaying: sink
+        )
+    }
+
+    @Test("what plays is told to the system: load, paused at 0; play, rate 1; pause, rate 0; unload, cleared")
+    func systemIsTold() async {
+        let sink = FakeNowPlaying()
+        let p = player(telling: sink)
+        await p.load(episode())
+        #expect(sink.updates.map { $0?.rate } == [0])
+        #expect(sink.updates.last??.title == "the week you started")
+        #expect(sink.updates.last??.duration == 600)
+        #expect(sink.updates.last??.position == 0)
+        #expect(sink.updates.last??.subtitle == "chapter 1 of 2 · the setup")
+
+        p.play()
+        engine.feed.yield(.playing)
+        await settle { p.state == .playing }
+        p.pause()
+        p.unload()
+        #expect(sink.updates.map { $0?.rate } == [0, 1, 0, nil])
+    }
+
+    @Test("a brief with untitled parts has no subtitle, and the time ticks are not written")
+    func briefAndTicks() async {
+        let sink = FakeNowPlaying()
+        let p = player(telling: sink)
+        await p.load(item())
+        #expect(sink.updates.last??.subtitle == nil)
+        #expect(sink.updates.last??.title == "today's brief")
+        let before = sink.updates.count
+        for second in 1 ... 8 {
+            engine.feed.yield(.time(Double(second) / 4))
+        }
+        await settle { p.position == 2 }
+        #expect(sink.updates.count == before)
+    }
+
+    @Test("the controls on the lock screen drive the player: toggle, skip forward 30 (to the audio's end at most), back 15, seek")
+    func remoteCommands() async {
+        let sink = FakeNowPlaying()
+        let p = player(telling: sink)
+        await p.load(episode(duration: 150))
+        p.play()
+        engine.feed.yield(.playing)
+        await settle { p.state == .playing }
+
+        sink.press(.toggle)
+        await settle { p.state == .paused }
+        #expect(p.state == .paused)
+        engine.feed.yield(.paused)
+
+        engine.feed.yield(.time(100))
+        await settle { p.position == 100 }
+        sink.press(.skipForward)
+        await settle { p.position == 130 }
+        #expect(p.position == 130)
+        sink.press(.skipForward)
+        await settle { p.state == .ended }
+        #expect(p.position == 150, "clamped to the audio")
+
+        sink.press(.seek(10))
+        await settle { p.position == 10 }
+        sink.press(.skipBack)
+        await settle { p.position == 0 }
+        #expect(p.position == 0)
+
+        sink.press(.seek(42))
+        await settle { engine.seeks.last == 42 }
+        #expect(engine.seeks.last == 42)
+        sink.press(.play)
+        await settle { engine.playedAt.count == 2 }
+        #expect(engine.playedAt.count == 2)
+    }
+
+    @Test("after unload a control does nothing and writes nothing; a call's end still never resumes")
+    func commandsAfterUnload() async {
+        let sink = FakeNowPlaying()
+        let p = player(telling: sink)
+        await p.load(episode())
+        p.play()
+        engine.feed.yield(.playing)
+        await settle { p.state == .playing }
+        session.interrupt.yield(.began)
+        await settle { p.state == .paused }
+        session.interrupt.yield(.ended(shouldResume: true))
+        await settle()
+        #expect(p.state == .paused)
+
+        p.unload()
+        let written = sink.updates.count
+        sink.press(.play)
+        sink.press(.toggle)
+        await settle()
+        #expect(p.state == .idle)
+        #expect(sink.updates.count == written)
     }
 
     @Test("events from before anything was loaded change nothing")

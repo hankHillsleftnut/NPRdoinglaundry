@@ -88,6 +88,7 @@ extension Platform.Media {
             set {
                 withMutation(keyPath: \.rate) { storedRate = min(max(newValue, 0.5), 2) }
                 engine.setRate(storedRate)
+                publish()
             }
         }
 
@@ -112,6 +113,8 @@ extension Platform.Media {
         @ObservationIgnored private var retry: Task<Void, Never>?
         @ObservationIgnored private var recordingObserver: NSObjectProtocol?
         @ObservationIgnored private let notifications: NotificationCenter
+        @ObservationIgnored private let nowPlaying: (any NowPlayingSink)?
+        @ObservationIgnored private var lastPublished: NowPlayingInfo?
 
         init(
             engine: any Engine,
@@ -119,7 +122,8 @@ extension Platform.Media {
             resolve: @escaping Resolve,
             log: any Platform.LogSink,
             clock: any Clock<Duration> = ContinuousClock(),
-            notifications: NotificationCenter = .default
+            notifications: NotificationCenter = .default,
+            nowPlaying: (any NowPlayingSink)? = nil
         ) {
             self.engine = engine
             self.session = session
@@ -127,6 +131,7 @@ extension Platform.Media {
             self.log = log
             self.clock = clock
             self.notifications = notifications
+            self.nowPlaying = nowPlaying
             watch()
             recordingObserver = notifications.addObserver(forName: Platform.Media.recordingStarted, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.pauseForRecording() }
@@ -169,6 +174,7 @@ extension Platform.Media {
                     state = .failed(Flows.Failure(.unknown))
                 }
             }
+            publish()
         }
 
         /// Gives up the item and the session: nothing is loaded, nothing is audible. Sign-out, a stop.
@@ -183,6 +189,8 @@ extension Platform.Media {
             position = 0
             duration = nil
             deactivateSession()
+            lastPublished = nil
+            nowPlaying?.update(nil)
         }
 
         // MARK: Commands
@@ -215,6 +223,7 @@ extension Platform.Media {
                 state = .paused
             }
             holdSession()
+            publish()
         }
 
         func seek(to seconds: Double) {
@@ -225,12 +234,14 @@ extension Platform.Media {
                 engine.pause()
                 state = .ended
                 holdSession()
+                publish()
                 return
             }
             position = target
             if state == .ended {
                 state = .paused
             }
+            publish()
             Task { await engine.seek(to: target) }
         }
 
@@ -252,6 +263,7 @@ extension Platform.Media {
             } catch {
                 log.record(.playbackTrouble(.sessionPrepare))
                 state = .failed(Flows.Failure(.unknown))
+                publish()
                 return
             }
             if !sessionActive {
@@ -261,6 +273,7 @@ extension Platform.Media {
                 } catch {
                     log.record(.playbackTrouble(.sessionActivate))
                     state = .failed(Flows.Failure(.unknown))
+                    publish()
                     return
                 }
             }
@@ -299,7 +312,14 @@ extension Platform.Media {
             let interruptions = session.interruptions
             let routes = session.routeLosses
             let resets = session.mediaServicesResets
+            let commands = nowPlaying?.commands
             watching = [
+                Task { [weak self] in
+                    guard let commands else { return }
+                    for await command in commands {
+                        self?.perform(command)
+                    }
+                },
                 Task { [weak self] in
                     for await event in events {
                         self?.handle(event)
@@ -324,25 +344,63 @@ extension Platform.Media {
             ]
         }
 
+        /// A lock-screen or Control Center control. After an unload nothing is loaded and nothing happens.
+        private func perform(_ command: RemoteCommand) {
+            guard item != nil else { return }
+            switch command {
+            case .play: play()
+            case .pause: pause()
+            case .toggle:
+                if state == .playing || state == .buffering {
+                    pause()
+                } else {
+                    play()
+                }
+            case .skipBack: skip(by: -SystemNowPlaying.skipBackSeconds)
+            case .skipForward: skip(by: SystemNowPlaying.skipForwardSeconds)
+            case let .seek(seconds): seek(to: seconds)
+            }
+        }
+
+        /// Tells the system what plays, once per change (not on every time tick: the system moves the elapsed time on from
+        /// the rate). The same words again are not sent twice.
+        private func publish() {
+            guard let nowPlaying else { return }
+            let info = NowPlayingInfo.make(
+                item: item, state: state, position: position, duration: duration, currentPart: currentPart, rate: rate
+            )
+            guard info != lastPublished else { return }
+            lastPublished = info
+            nowPlaying.update(info)
+        }
+
         private func handle(_ event: EngineEvent) {
             guard loadedURL != nil else { return }
             switch event {
             case let .time(seconds):
+                let previousPart = currentPart
                 position = seconds
+                if currentPart != previousPart {
+                    publish()
+                }
             case let .duration(seconds):
                 duration = seconds
+                publish()
             case .buffering, .playing, .paused:
                 handleTimeControl(event)
+                publish()
             case .ended:
                 if let duration {
                     position = duration
                 }
                 state = .ended
                 holdSession()
+                publish()
             case .failed:
                 log.record(.playbackTrouble(.itemFailed))
                 state = .failed(Flows.Failure(.network))
                 holdSession()
+                publish()
             }
         }
 
@@ -385,6 +443,7 @@ extension Platform.Media {
             // Another item (or an unload) landed during the load: it is not this item's position to restore.
             guard loadedURL != nil, generation == before + 1 else { return }
             position = at
+            publish()
             await engine.seek(to: at)
         }
 

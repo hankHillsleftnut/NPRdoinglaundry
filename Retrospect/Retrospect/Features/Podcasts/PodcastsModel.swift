@@ -79,6 +79,13 @@ final class PodcastsModel {
         await data.refresh()
     }
 
+    #if DEBUG
+    /// Only the nightly sample has cursor pages; the live seam is unchanged.
+    func loadMoreSample() {
+        (data as? SamplePodcastsData)?.loadMore()
+    }
+    #endif
+
     /// The seam's state, worded for the page.
     static func viewState(_ state: Flows.Podcasts.LibraryState, words: EpisodeWords) -> ViewState {
         switch state {
