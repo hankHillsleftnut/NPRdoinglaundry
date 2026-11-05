@@ -4,7 +4,7 @@ enum GoalReadWords {
     static let title = "goals"
     static let guess = "Retro thinks"
     static let footer = "This is what Retro is noticing so far. It can be wrong."
-    static let empty = "Retro is still getting to know you."
+    static let empty = "What you want and what you're working towards will appear here. Retro looks for these in what you write or say."
     static let offline = "you're offline"
     static let failed = "retro couldn't load this. try again."
     static let retry = "try again"

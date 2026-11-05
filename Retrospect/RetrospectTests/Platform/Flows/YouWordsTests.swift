@@ -118,7 +118,7 @@ struct YouWordsTests {
 extension YouWordsTests {
     @Test func abstainCopyAndSentenceRuns() throws {
         let lines: [(Flows.AbstainReason, String)] = [
-            (.nothingFound, "nothing in your bank speaks to this yet."),
+            (.nothingFound, "answers about you appear here, drawn from what you share. try writing or talking about what's on your mind."),
             (.notAnswered, "the closest:"),
             (.couldNotWrite, "retro couldn't put that into words. try asking another way."),
             (.ownWordsOnly, "retro couldn't put that into words. try asking another way."),

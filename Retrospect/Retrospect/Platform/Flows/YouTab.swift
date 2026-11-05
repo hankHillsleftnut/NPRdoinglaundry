@@ -56,7 +56,7 @@ extension Flows {
         /// Provisional K24-0 copy for the founder's next batch.
         var words: String {
             switch self {
-            case .nothingFound: "nothing in your bank speaks to this yet."
+            case .nothingFound: "answers about you appear here, drawn from what you share. try writing or talking about what's on your mind."
             case .notAnswered: "the closest:"
             case .couldNotWrite, .ownWordsOnly, .unknown: "retro couldn't put that into words. try asking another way."
             }
