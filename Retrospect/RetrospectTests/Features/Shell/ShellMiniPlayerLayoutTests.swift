@@ -154,18 +154,15 @@ struct ShellMiniPlayerLayoutTests {
         return try Laid(window: window, probes: probes, field: #require(composerField(in: window)))
     }
 
-    /// Where `color` shows on screen, in window points: the box around every pixel near it in a snapshot of the
-    /// window. Nil when none shows (covered, or off screen). SwiftUI builds no accessibility tree in a unit test,
-    /// so the delete row is found by what a person would see: its danger-coloured words.
-    private func visibleBounds(of color: UIColor, in window: UIWindow) -> CGRect? {
+    /// Where red words show on screen, in window points: the box around every red pixel in a snapshot of the
+    /// window, leaving out `ignoring` (the mini-player, whose artwork is warm). Nil when none shows (covered, or
+    /// off screen). SwiftUI builds no accessibility tree in a unit test, so the delete row is found by what a
+    /// person would see: its danger-coloured words, the only red on the page.
+    private func visibleRed(in window: UIWindow, ignoring: CGRect) -> CGRect? {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        try? image.pngData()?.write(to: URL(fileURLWithPath: "/private/tmp/claude-501/pipeline-work/jr-snap-\(Int(window.bounds.height)).png"))
         guard let cgImage = image.cgImage, let data = cgImage.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
-        var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-        color.resolvedColor(with: window.traitCollection).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-        let target = [red, green, blue]
         let (width, height, rowBytes) = (cgImage.width, cgImage.height, cgImage.bytesPerRow)
         let perPixel = cgImage.bitsPerPixel / 8
         let scale = CGFloat(width) / window.bounds.width
@@ -175,12 +172,10 @@ struct ShellMiniPlayerLayoutTests {
             for x in 0 ..< width {
                 let at = y * rowBytes + x * perPixel
                 let (r, g, b) = bgra ? (bytes[at + 2], bytes[at + 1], bytes[at]) : (bytes[at], bytes[at + 1], bytes[at + 2])
-                let near = abs(CGFloat(r) / 255 - target[0]) < 0.08 && abs(CGFloat(g) / 255 - target[1]) < 0.08
-                    && abs(CGFloat(b) / 255 - target[2]) < 0.08
-                if near {
-                    let point = CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: 1 / scale, height: 1 / scale)
-                    box = box.map { $0.union(point) } ?? point
-                }
+                guard Int(r) - Int(max(g, b)) > 70, r > 90 else { continue }
+                let point = CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: 1 / scale, height: 1 / scale)
+                guard !ignoring.intersects(point) else { continue }
+                box = box.map { $0.union(point) } ?? point
             }
         }
         return box
@@ -204,9 +199,7 @@ struct ShellMiniPlayerLayoutTests {
         // the entry loads, the page pushes, and the mini-player's height comes back through the shell's state
         try await Task.sleep(for: .milliseconds(1500))
         let mini = try #require(probes.mini)
-        let words = try #require(
-            visibleBounds(of: UIColor(RColor.statusDangerText), in: window), "the delete row's words show nowhere on screen"
-        )
+        let words = try #require(visibleRed(in: window, ignoring: mini), "the delete row's words show nowhere on screen")
         #expect(words.maxY <= mini.minY, "the mini-player covers the delete row")
         #expect(!words.intersects(mini))
         #expect(!mini.contains(CGPoint(x: words.midX, y: words.midY)), "the mini-player would take the tap")
