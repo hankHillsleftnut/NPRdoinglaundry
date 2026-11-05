@@ -31,12 +31,15 @@ enum RSheetDetent: Equatable {
     case medium
     /// The host's height less the strip of the page that stays visible above (layout.sheetTop).
     case full
+    /// A page over the shell, from the top safe area to the home indicator, without a grabber.
+    case page
 
     /// The sheet's height at this detent inside a host of `hostHeight`.
     func height(in hostHeight: CGFloat) -> CGFloat {
         switch self {
         case .medium: hostHeight * RNumber.layoutSheetDetentMedium
         case .full: Swift.max(hostHeight - RDimension.layoutSheetTop, .zero)
+        case .page: hostHeight
         }
     }
 }
@@ -296,16 +299,14 @@ private struct RSheetHostBody<Content: View>: View {
     }
 
     private func sheet(_ request: RSheetRequest) -> some View {
-        RSheetPanel {
-            request.content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= 0 } action: { _, atTop in
-                    contentAtTop = atTop
-                }
-                .scrollDisabled(dragging)
-                // the panel runs to the screen edge; its controls stop above the home indicator
-                // (inside the panel, so its surface still reaches the edge: no strip under it)
-                .padding(.bottom, frame.bottomInset)
+        Group {
+            if request.detent == .page {
+                sheetContent(request)
+                    .padding(.horizontal, RDimension.layoutSheetInset)
+                    .background { RColor.backgroundRaised.ignoresSafeArea() }
+            } else {
+                RSheetPanel { sheetContent(request) }
+            }
         }
         .frame(height: sheetHeight)
         .offset(y: reduceMotion ? RDimension.space0 : RSheetProgress.offset(progress, height: sheetHeight))
@@ -316,6 +317,18 @@ private struct RSheetHostBody<Content: View>: View {
             close()
         }
         .accessibilityIdentifier("sheet")
+    }
+
+    private func sheetContent(_ request: RSheetRequest) -> some View {
+        request.content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= 0 } action: { _, atTop in
+                contentAtTop = atTop
+            }
+            .scrollDisabled(dragging)
+            // the panel runs to the screen edge; its controls stop above the home indicator
+            // (inside the panel, so its surface still reaches the edge: no strip under it)
+            .padding(.bottom, frame.bottomInset)
     }
 
     // MARK: The drag

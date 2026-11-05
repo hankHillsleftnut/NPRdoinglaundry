@@ -1,10 +1,9 @@
 //
 //  TranscriptColumn.swift
 //  PS.sheet.a: the episode's words in the player sheet (Paper ON-11 26OZ-0): Exposure at text-xl,
-//  20 between lines, 24 above the first. The line being read is dark (`text.primary`); every other
-//  line, already read or still to come, is dim (`text.tertiary`; founder c-lsyb3w). The edges are the
-//  real progressive blur of progressive-blur.md (96 top, 140 bottom; 64 / 80 on SE), never Paper's
-//  stacked layers. Static here: following the time with motion is PS.sheet.b.
+//  20 between lines. The line being read is dark (`text.primary`); every other line, already read
+//  or still to come, is dim (`text.tertiary`; founder c-lsyb3w). Short linear masks fade only the
+//  other lines into the page at the edges, without a blurred copy or a tint over the current line.
 //
 import SwiftUI
 
@@ -63,7 +62,7 @@ struct TranscriptColumn: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.top, RDimension.space6)
+            .padding(.top, RDimension.space2)
         }
         .scrollIndicators(.hidden)
         // room under the last line so the last line read can be brought into view (at rest the words sit
@@ -85,9 +84,8 @@ struct TranscriptColumn: View {
             guard let id = edges.followedLine(current: current, in: transcript) else { return }
             position = id
         }
-        // at accessibility sizes the column's bands (blur and sheet tint) are off: lines several rows
-        // tall can't keep the line being read out of them, and readability comes first (PCD-16)
-        .modifier(TranscriptBands(shown: !edges.accessibilitySize))
+        // Only our per-line masks draw the edges; the system's soft edge must not dim the current line.
+        .modifier(TranscriptScrollEdges())
         .accessibilityIdentifier("player.transcript")
     }
 
@@ -96,25 +94,17 @@ struct TranscriptColumn: View {
     }
 }
 
-/// The column's top and bottom progressive blur with the sheet tint, or neither.
-private struct TranscriptBands: ViewModifier {
-    let shown: Bool
-
+private struct TranscriptScrollEdges: ViewModifier {
     func body(content: Content) -> some View {
-        if shown {
-            content
-                .rProgressiveBlur(.transcriptTop)
-                .rProgressiveBlur(.transcriptBottom)
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .all)
         } else {
             content
         }
     }
 }
 
-/// One transcript line. Where it sits under the column's top or bottom band, it softens point by point
-/// as Paper 1FV9-0 / ON-11 draw it: a blurred copy of the words shows through a mask that follows the
-/// band's ramp (TranscriptEdges), so only the part of the line nearest the edge is soft and the rest
-/// stays readable. The line being read never blurs (QA batch 6).
+/// Each line is drawn once. Only non-current lines fade into the page at the column's edges.
 private struct TranscriptLineText: View {
     let text: String
     let isCurrent: Bool
@@ -129,18 +119,14 @@ private struct TranscriptLineText: View {
             if stops.isEmpty {
                 words
             } else {
-                // the sharp words fade out where the band is strong, and a blurred copy fades in there
                 words
                     .mask {
                         LinearGradient(
-                            stops: edges.stops(line: place.line, viewport: place.viewport, isCurrent: isCurrent, sharp: true),
+                            stops: stops,
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     }
-                words
-                    .blur(radius: edges.radius(line: place.line, viewport: place.viewport))
-                    .mask { LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom) }
             }
         }.onGeometryChange(for: TranscriptEdges.Place.self) { proxy in
             // the scroll view's bounds leave out its bottom content margin: add it back, so the bands
@@ -164,13 +150,8 @@ private struct TranscriptLineText: View {
     }
 }
 
-/// How soft each point of a transcript line is, from where it sits in the column (Paper PC-2 1FWN-0 /
-/// 1FWM-0, the same bands on ON-11 26P0-0): the top band is soft in full over its outer 30% and eases
-/// to sharp at its inner edge; the bottom band eases from sharp at its inner edge to full 55% of the
-/// way down. The bands, the 8pt blur and the solid fractions are tokens. The column's own progressive
-/// blur (`rProgressiveBlur`) keeps the sheet tint over the bands and blurs what scrolls under the edges.
-/// Nothing moves: the softness only follows position, so Reduce Motion needs no other path. Reduce
-/// Transparency: no blur (the tint carries the edges, as everywhere else).
+/// Linear alpha ramps for words at the edges. Current lines, Reduce Transparency and accessibility
+/// sizes receive no mask. Nothing moves: the fade only follows the line's measured position.
 struct TranscriptEdges: Equatable {
     /// A line's frame in the scroll view's visible coordinates, and the column's height.
     struct Place: Equatable {
@@ -178,7 +159,7 @@ struct TranscriptEdges: Equatable {
         var viewport: CGFloat = 0
     }
 
-    /// Mask samples down a line: enough that a three-line paragraph shows no steps.
+    /// Mask samples down a line; exact band boundaries are included as well.
     static let samples = 8 // literal-ok: mask resolution, not a size
     var compact = false
     var reduceTransparency = false
@@ -186,24 +167,16 @@ struct TranscriptEdges: Equatable {
     var accessibilitySize = false
 
     private var topBand: CGFloat {
-        compact ? RDimension.blurTranscriptTopBandCompact : RDimension.blurTranscriptTopBand
+        RProgressiveBlurStyle.transcriptTop.band
     }
 
     var bottomBand: CGFloat {
-        compact ? RDimension.blurTranscriptBottomBandCompact : RDimension.blurTranscriptBottomBand
+        RProgressiveBlurStyle.transcriptBottom.band
     }
 
-    /// 0 (sharp) … 1 (soft in full) at `y` points down a column `viewport` tall.
+    /// 0 (fully visible) … 1 (faded into the surface) at `y` points down the column.
     func strength(y: CGFloat, viewport: CGFloat) -> CGFloat {
-        guard !reduceTransparency, viewport > 0 else { return 0 }
-        // top: full within the outer `lineSolid` of the band, easing to 0 at its inner edge
-        let topSolid = topBand * RNumber.blurTranscriptTopLineSolid
-        let top = y <= topSolid ? 1 : max(0, 1 - (y - topSolid) / (topBand - topSolid))
-        // bottom: 0 at the band's inner edge, full `lineSolid` of the way into it, full to the edge
-        let bottomStart = viewport - bottomBand
-        let bottomSolid = bottomStart + bottomBand * RNumber.blurTranscriptBottomLineSolid
-        let bottom = y <= bottomStart ? 0 : min(1, (y - bottomStart) / (bottomSolid - bottomStart))
-        return max(top, bottom)
+        fade(y: y, viewport: viewport)
     }
 
     /// The band's strength at evenly spaced points down a line, top to bottom (`samples + 1` values).
@@ -217,25 +190,24 @@ struct TranscriptEdges: Equatable {
         return values.contains { $0 > 0 } ? values : []
     }
 
-    /// How far the sheet colour has risen over the words at `y` (Paper's bands lay background-raised
-    /// over the blur: from the top edge to clear at the top band's inner edge, and from the bottom edge
-    /// to clear at the bottom band's): 1 at the column's edge, 0 at a band's inner edge and beyond.
+    /// How far words have faded into the surface: 1 at the column's edge, 0 inside the band.
     func fade(y: CGFloat, viewport: CGFloat) -> CGFloat {
-        guard viewport > 0 else { return 0 }
+        guard !reduceTransparency, !accessibilitySize, viewport > 0 else { return 0 }
         let top = max(0, 1 - y / topBand)
         let bottom = max(0, 1 - (viewport - y) / bottomBand)
         return min(1, max(top, bottom))
     }
 
-    /// The blurred copy's mask down a line (the softness, thinned as the sheet colour rises over it, so
-    /// the soft part reads as Paper's faded edge and never as a grey smear), or, `sharp`, the sharp
-    /// words' (one minus the softness).
-    func stops(line: CGRect, viewport: CGFloat, isCurrent: Bool = false, sharp: Bool = false) -> [Gradient.Stop] {
-        let values = softness(line: line, viewport: viewport, isCurrent: isCurrent)
-        return values.enumerated().map { step, value in
-            let location = CGFloat(step) / CGFloat(Self.samples)
-            let y = line.minY + location * line.height
-            let opacity = sharp ? 1 - value : value * (1 - Double(fade(y: y, viewport: viewport)))
+    /// One alpha mask: fully transparent at the surface edge, fully opaque inside the band.
+    func stops(line: CGRect, viewport: CGFloat, isCurrent: Bool = false) -> [Gradient.Stop] {
+        guard !softness(line: line, viewport: viewport, isCurrent: isCurrent).isEmpty else { return [] }
+        let samples = (0 ... Self.samples).map { CGFloat($0) / CGFloat(Self.samples) }
+        // Including the ramp boundaries keeps the fade linear even across a long paragraph.
+        let boundaries = [RDimension.space0, topBand, viewport - bottomBand, viewport]
+            .map { ($0 - line.minY) / line.height }
+            .filter { $0 > 0 && $0 < 1 }
+        return Set(samples + boundaries).sorted().map { location in
+            let opacity = 1 - Double(fade(y: line.minY + location * line.height, viewport: viewport))
             // a mask reads only alpha: any opaque token colour carries it
             return Gradient.Stop(color: RColor.textPrimary.opacity(opacity), location: location)
         }
@@ -264,9 +236,9 @@ struct TranscriptEdges: Equatable {
         return transcript.lines[current].id
     }
 
-    /// The blurred copy's radius: the band's full 8 (the mask does the easing).
-    func radius(line: CGRect, viewport: CGFloat) -> CGFloat {
-        line.midY < viewport / 2 ? RDimension.blurTranscriptTopMax : RDimension.blurTranscriptBottomMax
+    /// Transcript edges use alpha only; there is no blurred layer.
+    func radius(line _: CGRect, viewport _: CGFloat) -> CGFloat {
+        RDimension.space0
     }
 }
 
