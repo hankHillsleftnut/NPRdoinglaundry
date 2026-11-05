@@ -380,6 +380,11 @@ extension Store {
             var due: [OutboxRow] = []
             // `onboarding.complete` is decided after every other row: it goes only once no answer is on its way (OutboxOnboarding)
             for row in rows where row.operation != .unknown && row.operation != .onboardingComplete {
+                // A refused verdict is final for that tap, not for every later choice on the episode.
+                // Keep pending feedback ordered, and preserve refused-row barriers for other operations.
+                if row.operation == .episodeFeedback, row.status == .dead {
+                    continue
+                }
                 let isDue = row.status == .pending && Backend.Coding.timestamp(row.nextAttemptAt) <= cutoff
                 guard !taken.contains(row.entityID) else {
                     // Due, behind an item this pass is sending: one more pass picks it up.

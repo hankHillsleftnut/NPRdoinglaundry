@@ -123,10 +123,10 @@ final class PlayerSheetModel {
         (feedback == nil ? [] : FeedbackItem.allCases.map(MenuItem.feedback)) + MoreItem.allCases.map(MenuItem.more)
     }
 
-    /// A tap on "more like this" / "less like this": handed on once per tap (a second tap with the other verdict is the
-    /// person changing their mind). Nothing happens without a `feedback` closure.
+    /// A changed verdict is handed on once; repeating the current choice queues nothing.
+    /// Nothing happens without a `feedback` closure.
     func give(_ verdict: Backend.Podcasts.FeedbackVerdict) {
-        guard let feedback else { return }
+        guard let feedback, verdict != givenVerdict else { return }
         givenVerdict = verdict
         feedback(verdict)
     }
