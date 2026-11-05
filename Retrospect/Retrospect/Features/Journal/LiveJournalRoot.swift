@@ -42,7 +42,7 @@ struct LiveJournalRoot: View {
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {
             // a cover is its own presentation: the shell's sheet host can't reach it, so sign-out's sheet needs its own host
-            LiveAccountPage { account.isShown = false }
+            LiveSettingsRoot { account.isShown = false }
                 .environment(\.rSheetHostAbove, false)
         }
         .task(id: platform.personFlags.map { ObjectIdentifier($0) }) {

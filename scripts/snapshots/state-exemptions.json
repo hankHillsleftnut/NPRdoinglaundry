@@ -56,6 +56,60 @@
     "error": "design: the floor page is static and makes no request that can fail",
     "loading": "design: the floor page is static and makes no request to wait on"
   },
+  "ST-1": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
+  "ST-2": {
+    "empty": "ST.live.mount: this debug-only prototype has no empty launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "error": "ST.live.mount: this debug-only prototype has no error launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "loading": "ST.live.mount: this debug-only prototype has no loading launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "offline": "ST.live.mount: this debug-only prototype has no offline launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub"
+  },
+  "ST-3": {
+    "empty": "ST.live.mount: this debug-only prototype has no empty launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "error": "ST.live.mount: this debug-only prototype has no error launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "loading": "ST.live.mount: this debug-only prototype has no loading launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "offline": "ST.live.mount: this debug-only prototype has no offline launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub"
+  },
+  "ST-4": {
+    "empty": "ST.live.mount: this debug-only prototype has no empty launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "error": "ST.live.mount: this debug-only prototype has no error launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "loading": "ST.live.mount: this debug-only prototype has no loading launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "offline": "ST.live.mount: this debug-only prototype has no offline launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub"
+  },
+  "ST-5": {
+    "empty": "ST.live.mount: this debug-only prototype has no empty launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "error": "ST.live.mount: this debug-only prototype has no error launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "loading": "ST.live.mount: this debug-only prototype has no loading launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "offline": "ST.live.mount: this debug-only prototype has no offline launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub"
+  },
+  "ST-6": {
+    "empty": "ST.live.mount: this debug-only prototype has no empty launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "error": "ST.live.mount: this debug-only prototype has no error launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "loading": "ST.live.mount: this debug-only prototype has no loading launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "offline": "ST.live.mount: this debug-only prototype has no offline launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub"
+  },
+  "ST-7": {
+    "empty": "ST.live.mount: this debug-only prototype has no empty launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "error": "ST.live.mount: this debug-only prototype has no error launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "loading": "ST.live.mount: this debug-only prototype has no loading launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "offline": "ST.live.mount: this debug-only prototype has no offline launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub"
+  },
+  "ST-8": {
+    "empty": "ST.live.mount: this debug-only prototype has no empty launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "error": "ST.live.mount: this debug-only prototype has no error launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "loading": "ST.live.mount: this debug-only prototype has no loading launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub",
+    "offline": "ST.live.mount: this debug-only prototype has no offline launcher state yet; ST-2 through ST-8 remain tabled and unreachable from the live V0 hub"
+  },
+  "ST-9": {
+    "empty": "ST.live.mount: the settings launcher screen has no empty state yet; the live account page falls back to a nil account",
+    "error": "ST.live.mount: the settings launcher screen has no error state yet; the live account page falls back to a nil account",
+    "loading": "ST.live.mount: the settings launcher screen has no loading state yet; the live account page falls back to a nil account",
+    "offline": "ST.live.mount: the settings launcher screen has no offline state yet; the live account page falls back to a nil account"
+  },
   "YO-1": {
     "empty": "YO.mount: the picture and sources information remain content even with no connected sources",
     "error": "YO.mount: the live page has a failed-load line but the launcher has no failed-load state yet",
