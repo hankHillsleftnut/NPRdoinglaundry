@@ -27,8 +27,8 @@ struct LiveSettingsRootTests {
         #expect(!unknown.signOutCaption.contains("apple"))
     }
 
-    @Test func onlyAccountIsLive() {
-        #expect(SettingsHubV0Page.rows == [.account])
+    @Test func sourcesAndAccountAreLive() {
+        #expect(SettingsHubV0Page.rows == [.sources, .account])
         #expect(!AccountSettingsPage.showsPlan(account: nil))
         #expect(!AccountSettingsPage.showsDelete(delete: nil))
         #expect(AccountSettingsPage.showsDelete(delete: {}))
