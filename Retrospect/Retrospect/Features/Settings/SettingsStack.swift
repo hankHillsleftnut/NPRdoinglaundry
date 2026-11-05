@@ -31,6 +31,7 @@ enum SettingsDestinations {
         var close: (SettingsRoute) -> Void = { _ in }
         /// ST-9's sign-out flow, when the host owns one (the demo hears it end); nil: the page's own sample.
         var signOut: (any SignOutFlowing)?
+        var signedInWith: Backend.Account.SignedInWith = .unknown
         /// Raises a sheet over the shell (ST-2 "play today's" → JR-2), when the host can; nil: inert.
         var present: ((AppSheet) -> Void)?
         let sources: any Flows.SourcesData

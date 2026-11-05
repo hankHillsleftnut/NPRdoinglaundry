@@ -7,6 +7,25 @@ import Testing
 struct PlayerSheetModelTests {
     private let clock = TestClock()
 
+    @Test("the reading label follows chapter boundaries and seeks backwards")
+    func readingChapter() {
+        let playback = SamplePlayback(scenario: .weeklyEpisodeStill, clock: clock)
+        let sheet = PlayerSheetModel(playback: playback, transcript: SampleEpisodeTranscript.weekly, onCollapse: {})
+        for part in SamplePlayback.weeklyEpisode.parts.reversed() {
+            playback.seek(to: part.startSeconds)
+            #expect(sheet.readingTitle == part.title)
+        }
+    }
+
+    @Test("no chapters, untitled chapters and a newly loaded item fall back to the episode title")
+    func readingTitleFallback() async {
+        let sheet = model(.teasePaused)
+        #expect(sheet.readingTitle == sheet.title)
+        let item = Flows.PlaybackItem(id: "no-chapters", kind: .episode, title: "Episode title", parts: [], durationSeconds: 60)
+        await sheet.playback.load(item)
+        #expect(sheet.readingTitle == item.title)
+    }
+
     private func model(_ scenario: Flows.PlaybackScenario, onCollapse: @escaping () -> Void = {}) -> PlayerSheetModel {
         PlayerSheetModel(
             playback: SamplePlayback(scenario: scenario, clock: clock),

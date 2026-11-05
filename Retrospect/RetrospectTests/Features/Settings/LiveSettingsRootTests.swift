@@ -5,15 +5,82 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct LiveSettingsRootTests {
+    @Test func accountAndSheetNameTheActualProvider() {
+        for provider in [Backend.Account.SignedInWith.google, .apple] {
+            let flow = SampleSignOutFlow(unsent: 0)
+            let page = AccountSettingsPage(plan: nil, signedInWith: provider, flow: flow, delete: nil, back: {})
+            let sheet = SignOutSheet(flow: flow, provider: page.provider, dismiss: {})
+            #expect(page.signOutCaption.contains(provider.rawValue))
+            #expect(sheet.body(for: .asking(unsent: 0)).contains(provider.rawValue))
+            #expect(page.signOutCaption.contains("apple") == (provider == .apple))
+            #expect(sheet.body(for: .asking(unsent: 0)).contains("apple") == (provider == .apple))
+            let account = Flows.Account(Backend.Account(
+                signedInWith: provider, plan: nil, deletion: .init(needsAppleConfirmation: false),
+                memberSince: nil, briefEnabled: nil
+            ))
+            let live = AccountSettingsPage(account: account, flow: flow, back: {})
+            #expect(live.provider == page.provider)
+            let fallback = AccountSettingsPage(account: nil, signedInWith: provider, flow: flow, back: {})
+            #expect(fallback.signOutCaption == live.signOutCaption)
+        }
+        let unknown = AccountSettingsPage(plan: nil, flow: SampleSignOutFlow(unsent: 0), delete: nil, back: {})
+        #expect(!unknown.signOutCaption.contains("apple"))
+    }
+
     @Test func sourcesAndAccountAreLive() {
         #expect(SettingsHubV0Page.rows == [.sources, .account])
         #expect(!AccountSettingsPage.showsPlan(account: nil))
         #expect(!AccountSettingsPage.showsDelete(delete: nil))
         #expect(AccountSettingsPage.showsDelete(delete: {}))
         #expect(AccountSettingsPage.provider(for: .apple) == "apple")
-        #expect(AccountSettingsPage.provider(for: .unknown) == "your account")
+        #expect(AccountSettingsPage.provider(for: .unknown) == nil)
         #expect(SettingsRoutes.darkFolders.isEmpty)
         #expect(!ApprovedRouteGroups.darkFolders.contains("Features/Settings"))
+    }
+
+    @Test func unknownAccountProviderUsesStoredProvider() {
+        let flow = SampleSignOutFlow(unsent: 0)
+        let account = Flows.Account(Backend.Account(
+            signedInWith: .unknown, plan: nil, deletion: .init(needsAppleConfirmation: false),
+            memberSince: nil, briefEnabled: nil
+        ))
+        for stored in [Backend.Account.SignedInWith.google, .apple] {
+            let page = AccountSettingsPage(account: account, signedInWith: stored, flow: flow, back: {})
+            #expect(page.provider == stored.rawValue)
+            #expect(page.signOutCaption == "signed in with \(stored.rawValue). your entries stay; sign back in any time.")
+            let sheet = SignOutSheet(flow: flow, provider: page.provider, dismiss: {})
+            #expect(sheet.body(for: .asking(unsent: 0)).contains("sign back in with \(stored.rawValue) any time."))
+        }
+        for loaded in [Backend.Account.SignedInWith.google, .apple] {
+            let known = Flows.Account(Backend.Account(
+                signedInWith: loaded, plan: nil, deletion: .init(needsAppleConfirmation: false),
+                memberSince: nil, briefEnabled: nil
+            ))
+            let page = AccountSettingsPage(account: known, signedInWith: .google, flow: flow, back: {})
+            #expect(page.provider == loaded.rawValue)
+        }
+    }
+
+    @Test func unknownProviderOmitsTheProviderClause() {
+        let flow = SampleSignOutFlow(unsent: 0)
+        let account = Flows.Account(Backend.Account(
+            signedInWith: .unknown, plan: nil, deletion: .init(needsAppleConfirmation: false),
+            memberSince: nil, briefEnabled: nil
+        ))
+        let pages = [
+            AccountSettingsPage(account: nil, flow: flow, back: {}),
+            AccountSettingsPage(account: account, flow: flow, back: {}),
+            AccountSettingsPage(plan: nil, flow: flow, delete: nil, back: {}),
+        ]
+        for page in pages {
+            #expect(page.provider == nil)
+            #expect(page.signOutCaption == "your entries stay; sign back in any time.")
+            let sheet = SignOutSheet(flow: flow, provider: page.provider, dismiss: {})
+            #expect(sheet.body(for: .asking(unsent: 0)) == "your entries, episodes and everything retro knows stay safe. sign back in any time.")
+            #expect(sheet.body(for: .stuck(remaining: 1, reason: .offline)) == "some of what you wrote hasn't reached retrospect yet.")
+        }
+        let sheet = SignOutSheet(flow: flow, dismiss: {})
+        #expect(sheet.body(for: .asking(unsent: 0)) == "your entries, episodes and everything retro knows stay safe. sign back in any time.")
     }
 
     @Test func oneSettingsMountAndNoOldPage() throws {

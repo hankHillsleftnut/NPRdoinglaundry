@@ -38,7 +38,7 @@ struct JournalLaunch: View {
     }
 }
 
-private actor BriefMiniLaunchStore: Flows.BriefShapeStore {
+actor BriefMiniLaunchStore: Flows.BriefShapeStore {
     private var saved = Flows.BriefShapeRecord.fresh(briefID: SampleJournalContent.brief.id, at: Date())
         .applying(.started, at: Date())
         .applying(.progressed(seconds: 40, duration: 126), at: Date())
