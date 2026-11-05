@@ -57,6 +57,8 @@ extension Backend {
         /// Contract 06 §4 (BE.sources.device): days of what the phone read, in batches.
         case sourceBatches = "/v2/sources/:id/batches"
         case goalsRead = "/v2/goals/read"
+        /// Contract 02 §3: the morning brief switch (ST.live.brief).
+        case briefsEnabled = "/v2/briefs/enabled"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

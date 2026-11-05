@@ -31,7 +31,7 @@ struct SourcesPageLiveTests {
     @Test func hubOpensSourcesAboveAccount() {
         var path: [SettingsRoute] = []
         let hub = SettingsHubV0Page(open: { path.append($0) }, back: {})
-        #expect(SettingsHubV0Page.rows == [.sources, .account])
+        #expect(SettingsHubV0Page.rows == [.dailyBrief, .sources, .account])
         hub.open(.sources)
         #expect(path == [.sources])
     }

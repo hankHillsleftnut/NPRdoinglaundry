@@ -27,8 +27,14 @@ struct LiveSettingsRootTests {
         #expect(!unknown.signOutCaption.contains("apple"))
     }
 
-    @Test func sourcesAndAccountAreLive() {
-        #expect(SettingsHubV0Page.rows == [.sources, .account])
+    @Test func briefSourcesAndAccountAreLive() {
+        #expect(SettingsHubV0Page.rows == [.dailyBrief, .sources, .account])
+        for page in SettingsHubV0Page.rows {
+            #expect(SettingsHubV0Page.row(for: page) != nil)
+        }
+        #expect(SettingsHubV0Page.row(for: .dailyBrief)?.identifier == "settings.row.dailyBrief")
+        #expect(SettingsHubV0Page.row(for: .sources)?.identifier == "settings.row.sources")
+        #expect(SettingsHubV0Page.row(for: .account)?.identifier == "settings.row.account")
         #expect(!AccountSettingsPage.showsPlan(account: nil))
         #expect(!AccountSettingsPage.showsDelete(delete: nil))
         #expect(AccountSettingsPage.showsDelete(delete: {}))

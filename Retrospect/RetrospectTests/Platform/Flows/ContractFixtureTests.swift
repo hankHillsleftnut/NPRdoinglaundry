@@ -97,7 +97,7 @@ struct ContractFixtureTests {
         "brief.latest.making": decodes(LatestBrief.self),
         "briefs.list": decodes(BriefPage.self),
         "briefs.list.last": decodes(BriefPage.self),
-        "briefs.enabled.response": decodes(Enabled.self),
+        "briefs.enabled.response": decodes(Backend.Endpoints.SetBriefEnabled.Response.self),
         "guesses": decodes(Guesses.self),
         "guesses.minimal": decodes(Guesses.self),
         "guesses.silent": decodes(Guesses.self),

@@ -8,7 +8,10 @@ struct SettingsHubV0Page: View {
         let identifier: String
     }
 
-    static let rows: [SettingsRoute] = [.sources, .account]
+    /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
+    static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
+    /// The kept account, for the value the brief row shows.
+    var account: Flows.Account?
     let open: (SettingsRoute) -> Void
     /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route.
     var openInvite: () -> Void = {}
@@ -20,7 +23,7 @@ struct SettingsHubV0Page: View {
                 RSettingsGroup(inset: .afterIcon) {
                     ForEach(Self.rows, id: \.self) { page in
                         if let row = Self.row(for: page) {
-                            RSettingsRow(title: row.title, symbol: row.symbol, trailing: .nav) { open(page) }
+                            RSettingsRow(title: row.title, symbol: row.symbol, trailing: Self.trailing(for: page, account: account)) { open(page) }
                                 .accessibilityIdentifier(row.identifier)
                         }
                     }
@@ -37,6 +40,19 @@ struct SettingsHubV0Page: View {
         case .sources: Row(title: "sources", symbol: "circle.grid.2x2", identifier: "settings.row.sources")
         case .account: Row(title: "account", symbol: RTab.you.symbol, identifier: "settings.row.account")
         case .source, .privacy, .howStraight, .voice, .learned: nil
+        }
+    }
+
+    /// The brief row shows whether the brief is on; every other row is plain navigation.
+    static func trailing(for page: SettingsRoute, account: Flows.Account?) -> RSettingsRow.Trailing {
+        page == .dailyBrief ? .value(briefValue(account?.briefEnabled)) : .nav
+    }
+
+    static func briefValue(_ enabled: Bool?) -> String {
+        switch enabled {
+        case true?: "on"
+        case false?: "off"
+        case nil: ""
         }
     }
 }
