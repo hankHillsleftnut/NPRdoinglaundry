@@ -56,7 +56,7 @@ extension Flows {
         /// own line (`QUESTION_LINES.yesterday`); `this.week` stays on getting ready. The first is Paper
         /// ON-3–9's frame.
         static let core: [Self] = [
-            Self(key: .namePlace, text: "first, what should i call you, and where are you based?"),
+            Self(key: .namePlace, text: "first, where are you based?"),
             Self(
                 key: .yearFromNow,
                 text: "picture a year from now, and everything has gone as well as it realistically could. what does your life look like?"

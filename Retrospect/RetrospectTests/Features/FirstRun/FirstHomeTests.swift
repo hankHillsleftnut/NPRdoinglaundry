@@ -19,7 +19,7 @@ struct FirstHomeTests {
     @Test("the recap is the person's own first sentences, with Paper's prefixes, in Paper's order")
     func recapFromAnswers() {
         let recap = SetupRecap.make(answers: answers)
-        #expect(recap.name == "sam")
+        #expect(recap.name == nil, "the name is not asked; it never comes from the where-are-you-based answer")
         #expect(recap.lines == [
             "sam, in london.",
             "wants: raise the seed, sleep before midnight.",
@@ -32,7 +32,7 @@ struct FirstHomeTests {
     @Test("an unanswered line is left out, never 'wants: .'; blank answers don't count")
     func missingAnswers() {
         let recap = SetupRecap.make(answers: [.namePlace: "Sam.", .yearFromNow: "   ", .people: "priya"])
-        #expect(recap.name == "Sam")
+        #expect(recap.name == nil)
         #expect(recap.lines == ["Sam."])
         #expect(recap.count == 2)
         let none = SetupRecap.make(answers: [:])

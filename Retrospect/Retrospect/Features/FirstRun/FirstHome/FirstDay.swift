@@ -39,7 +39,8 @@ struct SetupRecap: Equatable {
             given[.yearFromNow].map { "wants: " + sentence($0) },
             given[.thisWeek].map { "this week: " + sentence($0) },
         ].compactMap(\.self)
-        return SetupRecap(name: given[.namePlace].flatMap(firstWord), lines: lines, count: given.count)
+        // the name is not asked (F63): the first question is where they are based, so no word of it is a name
+        return SetupRecap(name: nil, lines: lines, count: given.count)
     }
 
     /// The first sentence, trimmed, ending in a full stop.
