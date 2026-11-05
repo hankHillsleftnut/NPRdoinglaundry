@@ -157,5 +157,6 @@ private struct LiveJournalMount: View {
             }
         }
         .environment(\.entriesData, model.entries)
+        .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
     }
 }

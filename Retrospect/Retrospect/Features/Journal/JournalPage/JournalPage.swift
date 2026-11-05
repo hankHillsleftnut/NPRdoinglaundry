@@ -165,6 +165,11 @@ struct JournalPage: View {
                 model.notePosition(force: true)
             }
         }
+        .onChange(of: shellTab.isShown) { _, shown in
+            if shown {
+                activationToken += 1
+            }
+        }
         .onChange(of: model.playback?.position) { model.notePosition() }
         .accessibilityIdentifier("screen.JR-1")
     }

@@ -55,15 +55,20 @@ final class BriefSheetModel {
     let itemID: String?
     /// The brief's headline, kept with its words: the header never shows another item's title.
     let headline: String
+    let hasAudio: Bool
     @ObservationIgnored private let onCollapse: () -> Void
     /// The collapse is handed over once; a second tap while the sheet leaves does nothing.
     private(set) var hasCollapsed = false
 
-    init(playback: any Flows.Playback, content: BriefSheetContent, itemID: String? = nil, onCollapse: @escaping () -> Void) {
+    init(
+        playback: any Flows.Playback, content: BriefSheetContent, itemID: String? = nil,
+        headline: String? = nil, hasAudio: Bool = true, onCollapse: @escaping () -> Void
+    ) {
         self.playback = playback
         self.content = content
         self.itemID = itemID ?? playback.item?.id
-        headline = playback.item?.title ?? ""
+        self.headline = headline ?? playback.item?.title ?? ""
+        self.hasAudio = hasAudio
         self.onCollapse = onCollapse
     }
 
@@ -96,15 +101,24 @@ final class BriefSheetModel {
         itemID != nil && playback.item?.id == itemID
     }
 
+    var showsWords: Bool {
+        !hasAudio || isThisBrief
+    }
+
+    var canControlPlayback: Bool {
+        hasAudio && isThisBrief
+    }
+
     var hasPlayed: Bool {
-        isThisBrief && playback.state == .ended
+        canControlPlayback && playback.state == .ended
     }
 
     /// The part the card shows, as a position in `parts`: the player's part (its id, found among the
     /// item's parts), clamped to the parts the brief has; the last part once the brief has played;
     /// nil when the player is on something else.
     var currentIndex: Int? {
-        guard isThisBrief, !parts.isEmpty else { return nil }
+        guard showsWords, !parts.isEmpty else { return nil }
+        guard hasAudio else { return 0 }
         if hasPlayed {
             return parts.count - 1
         }
