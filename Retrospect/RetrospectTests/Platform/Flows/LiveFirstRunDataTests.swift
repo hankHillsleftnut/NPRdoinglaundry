@@ -216,7 +216,9 @@ struct LiveFirstRunDataTests {
         #expect(try rows().map(\.operation) == [.onboardingAnswer, .onboardingComplete])
         await outbox.drain(reason: .manual)
         #expect(sender.sends.map(\.id).last == Store.Outbox.completeID)
-        try await settle { data.isComplete }
+        // `isComplete` is set just before the access write is awaited, so wait for the write itself, the thing asserted
+        try await settle { !access.values.isEmpty }
+        #expect(data.isComplete)
         #expect(access.values == [.member])
         await data.finishQuestions()
         #expect(try rows().count == 2, "finishing again queues nothing new")
@@ -243,7 +245,9 @@ struct LiveFirstRunDataTests {
         gate.open()
         await drain.value
 
-        try await settle { data.isComplete }
+        // `isComplete` is set just before the access write is awaited, so wait for the write itself, the thing asserted
+        try await settle { !access.values.isEmpty }
+        #expect(data.isComplete)
         #expect(access.values == [.member])
     }
 
