@@ -27,8 +27,15 @@ struct PlayerSheet: View {
     var body: some View {
         PlayerSheetLayout {
             PlayerSheetHeader(title: model.title, shareText: model.shareText, onCollapse: model.collapse)
-            TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
-                .frame(maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: RDimension.space2) {
+                Text(model.readingTitle)
+                    .rText(.playerHeaderTitle)
+                    .foregroundStyle(RColor.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("player.readingTitle")
+                TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
+                    .frame(maxHeight: .infinity)
+            }
             CorrectThisPart()
                 .frame(maxWidth: .infinity, alignment: .leading)
             RScrubber(playback: model.playback, partLabel: partLabel)

@@ -26,18 +26,20 @@ struct BriefSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, RDimension.space4)
             }
-            RScrubber(playback: model.playback, partLabel: .counted)
-                .padding(.top, model.isQuiet ? RDimension.space8 : RDimension.space5)
-            RTransport(playback: model.playback, more: moreRows)
-                .padding(.top, RDimension.space6)
+            if model.canControlPlayback {
+                RScrubber(playback: model.playback, partLabel: .counted)
+                    .padding(.top, model.isQuiet ? RDimension.space8 : RDimension.space5)
+                RTransport(playback: model.playback, more: moreRows)
+                    .padding(.top, RDimension.space6)
+            }
         }
         .accessibilityAction(.escape) { model.collapse() }
     }
 
-    /// The brief's words, only while the one player is on this brief (never another item's).
+    /// Text-only briefs keep their words independently of the one player.
     @ViewBuilder
     private var middle: some View {
-        if model.isThisBrief {
+        if model.showsWords {
             brief
         } else {
             Color.clear
