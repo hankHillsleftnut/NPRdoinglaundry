@@ -57,11 +57,6 @@ final class JournalViewModel {
     var composerMode: RVoiceComposer.Mode = .muted
     /// The thread has been scrolled up past the threshold: the brief card compacts.
     var collapsed = false
-    /// The journal keeps its large title independently of the brief card.
-    var titleCollapsed: Bool {
-        false
-    }
-
     /// How far the thread sits above its bottom, in 8pt steps, for the top edge's blur band.
     var scrollSteps = 0
     /// The brief's sheet is up (JR-2): the card's body, and the play when there is no sound to play.
@@ -578,5 +573,12 @@ final class JournalViewModel {
     /// The top edge's blur band grows with the scroll, up to blur.journalTop.band.
     static func topBand(steps: Int) -> CGFloat {
         Swift.min(RDimension.blurJournalTopBand, CGFloat(Swift.max(steps, 0)) * RDimension.space2)
+    }
+}
+
+extension JournalViewModel {
+    /// The journal keeps its large title independently of the brief card.
+    var titleCollapsed: Bool {
+        false
     }
 }
