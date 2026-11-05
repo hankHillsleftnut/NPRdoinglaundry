@@ -79,7 +79,7 @@ struct SignOutLaunch: View {
                 Spacer()
             }
             .background(RColor.backgroundCanvas)
-            .rSheet(isPresented: $open, detent: SignOutSheet.detent(for: typeSize)) { SignOutSheet(flow: flow) { open = false } }
+            .rSheet(isPresented: $open, detent: SignOutSheet.detent(for: typeSize)) { SignOutSheet(flow: flow, provider: "apple") { open = false } }
         }
     }
 }

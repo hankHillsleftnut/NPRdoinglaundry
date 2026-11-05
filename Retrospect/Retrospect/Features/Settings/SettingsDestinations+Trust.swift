@@ -16,6 +16,7 @@ extension SettingsDestinations {
             trustData(context).flatMap { data in
                 signOutFlow(context).map { AnyView(AccountSettingsPage(
                     plan: data.plan,
+                    signedInWith: context.signedInWith,
                     flow: $0,
                     delete: { try await data.deleteAccount() },
                     back: context.back
