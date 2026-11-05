@@ -110,6 +110,8 @@ struct SignOutPathTests {
             "Features/Account/LiveAccountPage.swift",
             "Platform/Session/AccountDeletion.swift",
         ])
+        let page = Self.code().first { $0.path == "Features/Account/LiveAccountPage.swift" }?.text ?? ""
+        #expect(page.contains("deletion: deletion"), "the live page hands its model to the account page, or the row never shows")
         let raw = Scan.swiftFiles(in: Scan.appRoot).filter { $0.text.contains("\"account.delete\"") }.map(\.path).sorted()
         #expect(raw == ["Features/Settings/Trust/AccountSettingsPage.swift"])
     }

@@ -69,10 +69,11 @@ struct AccountSettingsPage: View {
         deletion != nil
     }
 
-    /// The dialog's second line: apple's confirmation comes first when the account needs it.
-    static func deleteLine(needsAppleConfirmation: Bool) -> String {
+    /// The dialog's second line: apple's confirmation comes first for a person who signed in with apple (a Google-only
+    /// person is never sent to apple's sheet, so the line never says so).
+    static func deleteLine(signedInWith: Backend.Account.SignedInWith?) -> String {
         let line = "this removes your entries, episodes and everything retro knows. it can't be undone."
-        return needsAppleConfirmation ? "\(line) you'll confirm with apple first." : line
+        return signedInWith == .apple ? "\(line) you'll confirm with apple first." : line
     }
 
     static func deleteStatus(_ state: AccountDeletionModel.State) -> RDialog.Status {
@@ -153,7 +154,7 @@ struct AccountSettingsPage: View {
             .rDialog(isPresented: dialogShown) {
                 RDialog(
                     title: "delete your account?",
-                    line: Self.deleteLine(needsAppleConfirmation: account?.needsAppleConfirmation == true),
+                    line: Self.deleteLine(signedInWith: account?.signedInWith),
                     confirmTitle: "delete account",
                     status: Self.deleteStatus(deletion?.state ?? .idle)
                 ) {

@@ -11,12 +11,18 @@ extension EnvironmentValues {
 }
 
 struct GoodbyeView: View {
+    static let line = "your account is gone."
+    static let subline = "thank you for the time you gave this."
+
     var body: some View {
         ZStack {
             RColor.backgroundCanvas.ignoresSafeArea()
-            REmptyLine(line: "your account is gone.", subline: "thank you for the time you gave this.", symbol: "hand.wave")
+            REmptyLine(line: Self.line, subline: Self.subline, symbol: "hand.wave")
         }
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("screen.goodbye")
+        // the screen has no controls and lasts 1.5 s: say it, so VoiceOver hears the account is gone
+        .onAppear { AccessibilityNotification.Announcement("\(Self.line) \(Self.subline)").post() }
     }
 }
 

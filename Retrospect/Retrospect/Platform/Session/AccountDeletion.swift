@@ -66,8 +66,8 @@ extension Session {
     /// Delete my account (PL3.7g.min), the sequence alone: every effect is a port, so tests drive it without Apple,
     /// a server or a phone. The platform builds the ports (`Platform.AppEnvironment.deleteAccount`).
     ///
-    /// online? -> Apple's fresh code (cancel = nothing) -> the same Apple account? -> keep the pending flag ->
-    /// hold the session -> `DELETE /v2/account` -> 202 / `session_revoked` = under way (a plain 401 is checked
+    /// online? -> Apple's fresh code, when the account has an Apple identity (cancel = nothing) -> the same Apple account?
+    /// -> keep the pending flag -> hold the session -> `DELETE /v2/account` -> 202 = under way (a plain 401 is checked
     /// with one refresh first): hold everything and erase the phone; a refusal clears the flag and erases nothing;
     /// no answer or a 5xx keeps the flag for the next launch and erases nothing.
     struct AccountDeletion: Sendable {
@@ -83,6 +83,8 @@ extension Session {
             var prepare: @Sendable () async throws -> Void
             /// Apple's sheet. Throws `SignInError.cancelled` when the person closes it.
             var freshAppleCode: @Sendable () async throws -> AppleCode
+            /// Whether a flag from an earlier try already waits; nil when it can't be read (read as set: never cleared).
+            var isPending: @Sendable () async -> Bool?
             /// Keeps the flag; false when it couldn't be kept (then nothing is sent).
             var markPending: @Sendable () async -> Bool
             var clearPending: @Sendable () async -> Void
@@ -102,22 +104,13 @@ extension Session {
             guard await ports.isOnline() else { return .offline }
             var appleCode: String?
             if await ports.needsAppleCode() {
-                let apple: AppleCode
-                do {
-                    apple = try await ports.freshAppleCode()
-                } catch SignInError.cancelled {
-                    ports.log(.cancelledAtApple)
-                    return .cancelledAtApple
-                } catch {
-                    ports.log(.appleUnavailable)
-                    return .failed(.appleRefused)
+                switch await confirmedWithApple() {
+                case let .code(code): appleCode = code
+                case let .stop(outcome): return outcome
                 }
-                if let expected = await ports.signedInAppleUser(), expected != apple.user {
-                    ports.log(.differentAppleAccount)
-                    return .failed(.differentAppleAccount)
-                }
-                appleCode = apple.code
             }
+            // a flag already set (or unreadable) means an earlier try may have reached the server: this try never clears it
+            let priorFlag = await ports.isPending() != false
             guard await ports.markPending() else {
                 ports.log(.flagNotKept)
                 return .failed(.notNow)
@@ -126,18 +119,13 @@ extension Session {
             do {
                 try await ports.prepare()
             } catch {
-                // a refresh refused (or no token) before the request exists: the server was never asked, so this is
-                // not "the first request's own lock". Nothing is erased and no flag waits for a launch.
-                ports.log(.refused(.other))
-                await ports.clearPending()
-                await ports.hold(.none)
-                return .failed(.notNow)
+                return await prepareFailed(error, priorFlag: priorFlag)
             }
             do {
                 _ = try await ports.send(appleCode)
                 return await underWay()
             } catch let failure as Backend.Failure {
-                return await answered(failure)
+                return await answered(failure, priorFlag: priorFlag)
             } catch {
                 // cancelled while out: whether the server heard is unknown, so the flag stays
                 ports.log(.unsure)
@@ -146,16 +134,62 @@ extension Session {
             }
         }
 
-        /// What a failure after sending means. `session_revoked` is the first request's own lock (QA #187); a plain
-        /// 401 is checked with one refresh. A `session_revoked` here comes from the DELETE's own response, because the
-        /// token was made good before sending (`prepare`); a revocation from some other cause in that instant can't be
-        /// told apart from the deletion's lock, and the session is dead either way, so it reads as under way. No answer,
-        /// or a 5xx (which can come after the server locked the account,
+        private enum AppleStep {
+            case code(String)
+            case stop(DeletionOutcome)
+        }
+
+        /// Apple's sheet, and the check that it answered for the signed-in Apple account.
+        private func confirmedWithApple() async -> AppleStep {
+            let apple: AppleCode
+            do {
+                apple = try await ports.freshAppleCode()
+            } catch SignInError.cancelled {
+                ports.log(.cancelledAtApple)
+                return .stop(.cancelledAtApple)
+            } catch {
+                ports.log(.appleUnavailable)
+                return .stop(.failed(.appleRefused))
+            }
+            if let expected = await ports.signedInAppleUser(), expected != apple.user {
+                ports.log(.differentAppleAccount)
+                return .stop(.failed(.differentAppleAccount))
+            }
+            return .code(apple.code)
+        }
+
+        /// No token could be made before the request. With an earlier try's flag that try may have locked the account, and
+        /// a lock ends every refresh family: a refused refresh is that lock, anything else is no answer, and the flag stays.
+        /// With no earlier try the server was never asked: nothing is erased and no flag waits for a launch.
+        private func prepareFailed(_ error: any Error, priorFlag: Bool) async -> DeletionOutcome {
+            if priorFlag {
+                if (error as? Backend.Failure)?.kind == .sessionRevoked {
+                    return await underWay()
+                }
+                return await unsure()
+            }
+            ports.log(.refused(.other))
+            await ports.clearPending()
+            await ports.hold(.none)
+            return .failed(.notNow)
+        }
+
+        /// What a failure after sending means. The server never answers a DELETE with `session_revoked` (its auth
+        /// middleware says `unauthenticated`; `session_revoked` comes only from the refresh door), so one seen here came
+        /// from the client's own token fetch, before the request left. With no earlier try that is a request never
+        /// sent: nothing erased. With an earlier try's flag it can be that try's lock, so it reads as under way. A plain
+        /// 401 is checked with one refresh. No answer, or a 5xx (which can come after the server locked the account,
         /// checker m2 on #188), keeps the flag for the next launch's question.
-        private func answered(_ failure: Backend.Failure) async -> DeletionOutcome {
+        private func answered(_ failure: Backend.Failure, priorFlag: Bool) async -> DeletionOutcome {
             switch failure.kind {
             case .sessionRevoked:
-                return await underWay()
+                if priorFlag {
+                    return await underWay()
+                }
+                ports.log(.refused(.other))
+                await ports.clearPending()
+                await ports.hold(.none)
+                return .failed(.notNow)
             case .unauthenticated:
                 return await afterProbe()
             case .offline, .timedOut, .transport, .decoding, .internal, .upstreamTimeout, .upstreamUnavailable:
@@ -297,13 +331,7 @@ extension Platform.AppEnvironment {
         // The account's own word on how this person signed in; before it has loaded, the session's provider answers.
         let accountProvider = person?.accountData.state.account?.signedInWith
         let usesApple: @Sendable () async -> Bool = {
-            switch accountProvider {
-            case .google: return false
-            case .apple, .unknown: return true
-            case nil:
-                let credentials = await session.signedInCredentials
-                return !(credentials?.provider == .google && credentials?.appleUserID == nil)
-            }
+            Self.usesApple(accountProvider: accountProvider, credentials: await session.signedInCredentials)
         }
         let deletion = Session.AccountDeletion(ports: .init(
             isOnline: { await reachability.isOnline },
@@ -311,6 +339,7 @@ extension Platform.AppEnvironment {
             needsAppleCode: { await usesApple() },
             prepare: { _ = try await session.accessToken() },
             freshAppleCode: { try await apple.freshCode() },
+            isPending: { await session.isDeletionPending },
             markPending: { await session.markDeletionPending() },
             clearPending: { await session.clearDeletionPending() },
             hold: { await session.setDeletionHold($0) },
@@ -320,6 +349,16 @@ extension Platform.AppEnvironment {
             log: { log.record(.accountDeletion($0)) }
         ))
         return await deletion.run()
+    }
+
+    /// Whether the deletion asks Apple: not for a Google-only account. The account's own word wins; before it has
+    /// loaded, the session's provider answers (Google with no Apple user id is Google-only).
+    nonisolated static func usesApple(accountProvider: Backend.Account.SignedInWith?, credentials: Session.Credentials?) -> Bool {
+        switch accountProvider {
+        case .google: false
+        case .apple, .unknown: true
+        case nil: !(credentials?.provider == .google && credentials?.appleUserID == nil)
+        }
     }
 
     /// After the goodbye (or at a launch that found the deletion under way): everything on the phone goes, the

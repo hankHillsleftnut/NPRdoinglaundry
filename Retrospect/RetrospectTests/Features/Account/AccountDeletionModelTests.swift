@@ -162,4 +162,13 @@ struct AccountDeletionModelTests {
             #expect(!problem.line.isEmpty)
         }
     }
+
+    @Test("the dialog says apple comes first only for a person who signed in with apple")
+    func appleLineMatchesBehaviour() {
+        let apple = AccountSettingsPage.deleteLine(signedInWith: .apple)
+        #expect(apple.contains("you'll confirm with apple first."))
+        for other: Backend.Account.SignedInWith? in [.google, .unknown, nil] {
+            #expect(!AccountSettingsPage.deleteLine(signedInWith: other).contains("apple"))
+        }
+    }
 }
