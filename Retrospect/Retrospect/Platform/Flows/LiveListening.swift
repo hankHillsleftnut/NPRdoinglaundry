@@ -5,6 +5,7 @@ import Foundation
 final class LiveListening: Flows.Listening {
     static let quietAfter: Duration = .seconds(4)
     static let timeoutAfter: Duration = .seconds(20)
+    static let finalResultWait: Duration = .milliseconds(500)
 
     private let recognizer: any Platform.Speech.Recognizing
     private let clock: any Clock<Duration>
@@ -14,6 +15,8 @@ final class LiveListening: Flows.Listening {
     private var continuation: AsyncStream<Flows.Heard>.Continuation?
     private var reading: Task<Void, Never>?
     private var quiet: Task<Void, Never>?
+    private var draining: Task<Void, Never>?
+    private var isFinishing = false
     private var generation = 0
     private var started = false
     private var words: [String] = []
@@ -53,7 +56,7 @@ final class LiveListening: Flows.Listening {
         }
         reading = Task { [weak self, access] in
             let granted = await access?.value
-            guard let self, generation == current, !Task.isCancelled else { return }
+            guard let self, generation == current, !Task.isCancelled, !isFinishing else { return }
             guard granted == .allowed, recognizer.availability == .available else {
                 refused = true
                 log.record(.listening(.unavailable))
@@ -76,9 +79,15 @@ final class LiveListening: Flows.Listening {
     /// Returns true when the answer ended.
     private func handle(_ transcript: Platform.Speech.Transcript, _ current: Int) -> Bool {
         switch transcript {
-        case let .partial(words, _):
+        case let .partial(words, final):
             self.words = words
             continuation?.yield(.partial(words))
+            if isFinishing {
+                if final {
+                    endAnswer()
+                }
+                return final
+            }
             quiet?.cancel()
             quiet = nil
             if !words.isEmpty {
@@ -86,6 +95,10 @@ final class LiveListening: Flows.Listening {
             }
             return false
         case .ended:
+            if isFinishing {
+                endAnswer()
+                return true
+            }
             guard !words.isEmpty else { return false }
             timeOut()
             return true
@@ -115,6 +128,31 @@ final class LiveListening: Flows.Listening {
     }
 
     func finish() {
+        guard continuation != nil, !isFinishing else { return }
+        isFinishing = true
+        quiet?.cancel()
+        quiet = nil
+        recognizer.finish()
+        let clock = clock
+        let current = generation
+        draining = Self.drain(on: clock) { [weak self] in
+            guard let self, generation == current else { return }
+            endAnswer()
+        }
+    }
+
+    private static func drain<C: Clock>(on clock: C, finished: @escaping @MainActor () -> Void) -> Task<Void, Never> where C.Duration == Duration {
+        let deadline = clock.now.advanced(by: Self.finalResultWait)
+        return Task {
+            do {
+                try await clock.sleep(until: deadline, tolerance: nil)
+            } catch { return }
+            guard !Task.isCancelled else { return }
+            finished()
+        }
+    }
+
+    private func endAnswer() {
         let output = continuation
         continuation = nil
         stop()
@@ -133,6 +171,9 @@ final class LiveListening: Flows.Listening {
 
     func stop() {
         generation += 1
+        draining?.cancel()
+        draining = nil
+        isFinishing = false
         quiet?.cancel()
         quiet = nil
         reading?.cancel()

@@ -1,6 +1,10 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "stopped listening. your words are in the field." : {
+      "comment" : "VoiceOver announcement when listening stops and the unsent answer moves into the editable field.",
+      "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "stopped listening. your words are in the field." } } }
+    },
     "done" : {
       "comment" : "Explicitly finishes and sends a spoken answer.",
       "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "done" } } }

@@ -165,12 +165,12 @@ struct RVoiceComposer: View {
                 onInterrupt()
             }
         }
-        .onChange(of: mode) { _, new in
+        .onChange(of: mode) { old, new in
             // leaving muted drops the keyboard; coming back never raises it unasked
             if new != .muted {
                 focused = false
             }
-            if let word = stateWord(new) {
+            if let word = Self.transitionAnnouncement(from: old, to: new, keepsAnswer: answerControls != nil, text: text) ?? stateWord(new) {
                 AccessibilityNotification.Announcement(word).post()
             }
         }
@@ -191,6 +191,11 @@ struct RVoiceComposer: View {
     }
 
     // MARK: Content
+
+    static func transitionAnnouncement(from old: Mode, to new: Mode, keepsAnswer: Bool, text: String) -> String? {
+        guard keepsAnswer, old == .listening, new == .muted, !text.isEmpty else { return nil }
+        return String(localized: "stopped listening. your words are in the field.")
+    }
 
     private func finishAnswer() {
         onDone?()

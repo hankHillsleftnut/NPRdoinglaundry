@@ -33,6 +33,24 @@ struct QuestionsListeningTests {
         model.finishListening()
         await until { !data.sent.isEmpty }
         #expect(data.sent.first?.text == "hello again")
+        #expect(data.sent.first?.given == .voice)
+    }
+
+    @Test("editing a timed-out draft makes the resumed answer typed")
+    func editedTimeoutIsTyped() async {
+        let ear = ScriptedEar()
+        let data = EaredFirstRun(ear: ear)
+        let model = QuestionsModel(data: data)
+        await model.appear()
+        ear.word("hello")
+        ear.say(.timedOut(["hello"]))
+        await until { model.composer == .typing }
+        model.draft += " edited"
+        model.talkInstead()
+        model.finishListening()
+        await until { !data.sent.isEmpty }
+        #expect(data.sent.first?.text == "hello edited")
+        #expect(data.sent.first?.given == .typed)
     }
 
     @Test("Done during the quiet hint sends the spoken words")

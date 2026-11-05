@@ -73,6 +73,68 @@ struct LiveListeningTests {
         #expect(recognizer.stops == 1)
     }
 
+    @Test("Done drains audio and accepts the last words before sending the final result")
+    func doneWaitsForFinalWords() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["last"], final: false))
+        await settle { heard.events.count == 1 }
+        ear.finish()
+        #expect(recognizer.finishes == 1)
+        #expect(recognizer.stops == 0)
+        recognizer.say(.partial(words: ["last", "word"], final: false))
+        await settle { heard.events.count == 2 }
+        #expect(!heard.events.contains(.ended))
+        recognizer.say(.partial(words: ["last", "word."], final: true))
+        await task.value
+        #expect(heard.events == [.partial(["last"]), .partial(["last", "word"]), .partial(["last", "word."]), .ended])
+        #expect(recognizer.stops == 1)
+    }
+
+    @Test("Done has a bounded drain when no final result arrives")
+    func doneDrainDeadline() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["hello"], final: false))
+        await settle { heard.events.count == 1 && clock.pendingSleeps == 1 }
+        ear.finish()
+        await settle { clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(1))
+        await task.value
+        #expect(heard.events == [.partial(["hello"]), .ended])
+    }
+
+    @Test("leaving during the final drain cancels it without sending; repeated Done drains once")
+    func stopWhileDraining() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["hello"], final: false))
+        await settle { heard.events.count == 1 }
+        ear.finish()
+        ear.finish()
+        #expect(recognizer.finishes == 1)
+        ear.stop()
+        clock.advance(by: .seconds(1))
+        await task.value
+        #expect(heard.events == [.partial(["hello"])])
+        await settle { clock.heldSleeps == 0 }
+    }
+
     @Test("more words clear the quiet deadline; Done still sends after the hint")
     func speakingAgainResetsQuiet() async {
         let recognizer = ScriptedRecognizer()
@@ -96,6 +158,7 @@ struct LiveListeningTests {
         clock.advance(by: .seconds(2))
         await settle { heard.events.count == 4 }
         ear.finish()
+        recognizer.say(.partial(words: ["hello", "again"], final: true))
         await task.value
         #expect(heard.events.last == .ended)
         #expect(!heard.events.contains(.timedOut(["hello", "again"])))

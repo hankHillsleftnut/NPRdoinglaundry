@@ -26,7 +26,14 @@ final class QuestionsModel {
     let questions: [Flows.FirstRunQuestion]
 
     /// The composer's words for the question on screen.
-    var draft = ""
+    var draft = "" {
+        didSet {
+            if draft != oldValue {
+                spokenDraft = nil
+            }
+        }
+    }
+
     /// Which question is on screen.
     private(set) var index: Int
     /// The words sent for each question this session, shown under the question when you go back.
@@ -64,9 +71,10 @@ final class QuestionsModel {
     @ObservationIgnored private var isOnScreen = false
     /// The person turned the mic off: later questions stay typed until the mic is tapped (QC-3 lead).
     @ObservationIgnored private var prefersTyping = false
-    /// Words carried in from the field when the mic was tapped (typed): they lead what is heard,
-    /// and the answer is then sent as typed, not voice.
+    /// Words carried in from the field when the mic was tapped: they lead what is heard.
     @ObservationIgnored private var carried: [String] = []
+    @ObservationIgnored private var carriedSpoken = false
+    @ObservationIgnored private var spokenDraft: String?
     /// The ear in use for the question on screen.
     @ObservationIgnored private var ear: (any Flows.Listening)?
     /// New questions open the ear by themselves. The page turns it off under VoiceOver: the question
@@ -307,6 +315,7 @@ final class QuestionsModel {
     func talkInstead() {
         guard canListen, composer == .typing, !isSending, !isFinished else { return }
         prefersTyping = false
+        carriedSpoken = spokenDraft == draft
         carried = draft.split(whereSeparator: \.isWhitespace).map(String.init)
         draft = ""
         showHeard([], pendingLast: false)
@@ -318,6 +327,7 @@ final class QuestionsModel {
     /// Not kept: the words go back in the composer, the offline line shows, and it stays put.
     func send(_ text: String, given: Flows.FirstRunQuestion.Given = .typed) async {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let given: Flows.FirstRunQuestion.Given = spokenDraft == text ? .voice : given
         guard let key = question?.key, !words.isEmpty, !isSending, !isFinished else {
             // nothing typed is ever dropped: the composer clears itself as it hands the words
             // over, and this runs in a later Task, so the refused words go back in front of it
@@ -483,8 +493,12 @@ final class QuestionsModel {
         case .paused:
             isPaused = true
         case let .timedOut(texts):
+            let spoken = (carried.isEmpty || carriedSpoken) && draft.isEmpty
             showHeard(texts, pendingLast: false)
             stopHearing()
+            if spoken {
+                spokenDraft = draft
+            }
         case .ended:
             isPaused = false
             hearing = nil
@@ -502,8 +516,7 @@ final class QuestionsModel {
                 return
             }
             composer = .thinking
-            // anything carried in from the field was typed: the answer is labelled as typed
-            await send(words, given: carried.isEmpty ? .voice : .typed)
+            await send(words, given: carried.isEmpty || carriedSpoken ? .voice : .typed)
             if composer == .thinking {
                 // refused (sent while one was on its way, or after the end): the words are in the field
                 composer = .typing
