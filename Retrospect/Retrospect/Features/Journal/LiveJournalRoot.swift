@@ -135,28 +135,47 @@ private struct LiveJournalMount: View {
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack(path: $model.path) {
-            DrawerHost(isOpen: $model.isDrawerOpen) { onHomeIndicator in
-                DrawerPage(model: model.drawer, onHomeIndicator: onHomeIndicator, openAccount: openAccount)
-            } journal: {
-                JournalPageContainer(
-                    today: today,
-                    openDrawer: { [model] in model.openDrawer() },
-                    openEntry: { [model] in model.open(id: $0.id) }
-                )
-                .environment(\.journalData, journal)
-                // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
-                .environment(\.playback, platform.playback)
-            }
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: String.self) { id in
-                // read-only on live data: a save that never reached the server would lose the person's words
-                // (edit arrives with JR.edit-delete)
-                EntryScreen(id: id, data: model.entries, capabilities: EntryCapabilities(), back: model.back)
-                    .toolbar(.hidden, for: .navigationBar)
-            }
+        JournalDrawerStack(path: $model.path, isOpen: $model.isDrawerOpen) { onHomeIndicator in
+            DrawerPage(model: model.drawer, onHomeIndicator: onHomeIndicator, openAccount: openAccount)
+        } journal: {
+            JournalPageContainer(
+                today: today,
+                openDrawer: { [model] in model.openDrawer() },
+                openEntry: { [model] in model.open(id: $0.id) }
+            )
+            .environment(\.journalData, journal)
+            // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
+            .environment(\.playback, platform.playback)
+        } entry: { id in
+            // read-only on live data: a save that never reached the server would lose the person's words
+            // (edit arrives with JR.edit-delete)
+            EntryScreen(id: id, data: model.entries, capabilities: EntryCapabilities(), back: model.back)
         }
         .environment(\.entriesData, model.entries)
         .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
+    }
+}
+
+/// The journal tab's navigation stack: the journal with its drawer behind it, and JR-4 pushed over both.
+/// Everything in it keeps clear of the shell's mini-player, which the stack would otherwise let cover the
+/// composer (JR.mini-overlap).
+struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
+    @Binding var path: [String]
+    @Binding var isOpen: Bool
+    @ViewBuilder let drawer: (_ onHomeIndicator: Bool) -> Drawer
+    @ViewBuilder let journal: () -> Journal
+    @ViewBuilder let entry: (_ id: String) -> Entry
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            DrawerHost(isOpen: $isOpen, drawer: drawer, journal: journal)
+                .shellMiniPlayerRoom()
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: String.self) { id in
+                    entry(id)
+                        .shellMiniPlayerRoom()
+                        .toolbar(.hidden, for: .navigationBar)
+                }
+        }
     }
 }
