@@ -2,7 +2,8 @@
 //  DrawerHost.swift
 //  V2.journal (dark) · JR-3: the journal and its drawer (Paper 1FOQ-0; build notes, journal pages
 //  M4; screen rule 29). Closed, the journal fills the screen. Open, the journal slides right until
-//  74 of its edge is left (the way back), rounded to radius.sheet with the overlay shadow (Paper
+//  74 of its edge is left (the way back), rounded to radius.display (the phone's own corner, 62 on
+//  iPhone 17 Pro; tied to drag progress, 0 closed and full when open) with the overlay shadow (Paper
 //  1FP7-0), and the drawer lies behind it on background.underlay, as wide as the screen less 74.
 //  The status bar stays over both layers. Opens from the journal's drawer button or a swipe from
 //  the screen's leading edge; closes from a tap or a swipe on the journal's edge, or VoiceOver's
@@ -81,7 +82,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     /// behind it, and the page masked to the card's corners (the card runs under the status bar
     /// and the home indicator, as Paper draws it).
     private func journalLayer(insets: EdgeInsets, progress: CGFloat) -> some View {
-        let radius = RDimension.radiusSheet * progress
+        let radius = RDimension.radiusDisplay * progress
         let card = RShape.rect(radius)
         return journal()
             .allowsHitTesting(!isOpen)

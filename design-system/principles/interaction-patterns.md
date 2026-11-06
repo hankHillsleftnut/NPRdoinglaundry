@@ -53,7 +53,7 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 ### 3. Drawer Slide: FINISH
 - **For:** the journal's index.
 - **Metaphor:** the journal is a card on the desk. Slide it right and the index underneath shows. It is the top card that moves.
-- **Tokens:** `sheet` spring; travel = width − `layout.drawerPeek` (74); commit at `motion.gesture.drawerCommit` (a third of travel) on the projected end; `rOverlay` while pushed; edge width `space5`.
+- **Tokens:** `sheet` spring; travel = width − `layout.drawerPeek` (74); commit at `motion.gesture.drawerCommit` (a third of travel) on the projected end; `rOverlay` while pushed; edge width `space5`; the card's corners are `radius.display` (the phone's own corner, 62 on iPhone 17 Pro) times drag progress, so they grow with the finger from square (closed) to the display corner (fully open).
 - **Gesture:** 1:1, open from the leading edge, close from the peek. **Proposed:** rubber band past fully open and past closed, release carries speed.
 - **Reduce Motion:** fade the drawer, jump the journal.
 - **Applies:** `DrawerHost`.
