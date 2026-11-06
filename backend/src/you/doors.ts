@@ -171,9 +171,10 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
 
   // The search is idempotent on its key (contract 05 §6): the key must equal the body's clientSearchId, as on /v2/diagnostics.
   router.post('/you/search', (req, res, next) => {
-    const key = req.header('Idempotency-Key');
+    // Compared without case: the phone sends the header lowercased and the body as Swift encodes a UUID, uppercase.
+    const key = req.header('Idempotency-Key')?.toLowerCase();
     const searchId = (req.body as { clientSearchId?: unknown } | undefined)?.clientSearchId;
-    if (key === undefined || key !== searchId) {
+    if (key === undefined || typeof searchId !== 'string' || key !== searchId.toLowerCase()) {
       sendError(res, new DoorError('invalid_request'));
       return;
     }

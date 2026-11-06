@@ -136,6 +136,13 @@ test('(d) a missing or non-matching Idempotency-Key is invalid_request, before t
   assert.equal(h.agentCalls.length, 0);
 }));
 
+test('(d2) the phone\'s real form passes: uppercase id in the body, lowercase key in the header', () => withDoor(async (h, auth) => {
+  const upper = { ...request, clientSearchId: KEY.toUpperCase() };
+  const res = await post(h, auth, upper, KEY.toLowerCase());
+  assert.equal(res.status, 200);
+  assert.equal(h.agentCalls.length, 1);
+}));
+
 test('(e) brain 429 with spentUsd is spend_limited; a hang is upstream_timeout', async () => {
   await withDoor(async (h, auth) => {
     const res = await post(h, auth);
