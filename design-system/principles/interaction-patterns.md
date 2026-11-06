@@ -84,14 +84,15 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Busy button:** the label stays in layout and in VoiceOver but is fully invisible under the dots. The width stays and nothing overlaps (changes [button](../components/button.md) rule 3).
 - **Reduce Motion:** 140 fade.
 
-### 7b. Quick Swap: EXISTS (F50, 5 Nov)
-- **For:** one line of text replacing another in the same place, where the person is waiting on it: the next onboarding question. **Metaphor:** a card flipped off a stack: the old one is gone before the new one lands. Nothing overlaps.
-- **Tokens:** out `motion.duration.instant` 80 on `exit`; in `motion.duration.fast` 140 on `standard`, delayed by the out, blur both ways (`blurReplace`). Under 250 ms start to finish, against Settle In Place's 480.
-- **Reduce Motion:** 140 fade, no blur.
-- **In code:** `.rQuickSwap()` on the new line (keyed with `.id`), both kept in one `ZStack(alignment: .topLeading)` so the layout never moves, and `.animation(_:value:)` on the key. Settle In Place stays for a line changing where it stands without being replaced.
+### 7b. Question Rise: EXISTS (F50, reworked 5 Nov)
+- **For:** the next onboarding question replacing the last. **First use of Step Turn (pattern 8):** Step Turn is onboarding steps and questions, and this is the first piece of it to be built, for questions. Pages and steps turn as before until they get their own piece. **Metaphor:** one scroll going up: the old question lifts away while the new one rises into its place. No gap, nothing slides sideways.
+- **Motion:** both move together, not one after the other. Old: shrinks to 0.96, blurs to 8, fades to 0 and moves up 32. New: starts 32 below, 0.96, blur 8, opacity 0, and does the opposite into the same position. The answer that was given dissolves (opacity 0, blur 6) on `motion.duration.fast` 140 `exit` as the old question leaves.
+- **Tokens:** `RMotion.sheetDismiss` spring (0.32, 0.9, no overshoot), about 300 ms; space.8 for the move; never linear.
+- **Reduce Motion:** a short fade (`motion.duration.fast` 140 on `standard`), no movement, scale or blur.
+- **In code:** `.rQuestionRise()` on the question column (keyed with `.id`), both kept in one `ZStack(alignment: .topLeading)`, and `.animation(RMotion.sheetDismiss, value:)` on the key; `.rDissolveWhenLeaving()` on the answer text inside. The pose numbers are `RRisePose`. Settle In Place stays for a line changing where it stands without being replaced.
 
 ### 8. Step Turn: FINISH, waits on the founder (W15)
-- **For:** onboarding steps and questions. **Metaphor:** turning a page in a notebook; back turns it the other way. Values as today.
+- **For:** onboarding steps and questions. **Metaphor:** turning a page in a notebook; back turns it the other way. Values as today. **First use built:** Question Rise (7b) for the next question; the other steps wait for their own piece.
 
 ### 9. Keyboard Ride: NEW, waits (W2 and the mini player)
 - **For:** anything near the keyboard. Use the system's keyboard animation only, never our own.

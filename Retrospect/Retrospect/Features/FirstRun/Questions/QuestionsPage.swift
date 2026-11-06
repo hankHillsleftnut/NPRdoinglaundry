@@ -164,8 +164,9 @@ struct QuestionsPage: View {
 
     // MARK: - The question
 
-    /// One question at a time, in one place: the old blurs out and only then the new blurs in (Quick Swap,
-    /// F50), so the two never overlap. The ZStack keeps the swap from moving the layout.
+    /// One continuous scroll up (Question Rise, the first use of Step Turn): the old question shrinks, blurs,
+    /// fades and moves up while the new one comes up into its place, both together. The ZStack keeps both
+    /// in the same place.
     private var question: some View {
         ZStack(alignment: .topLeading) {
             if let current = model.question {
@@ -173,7 +174,7 @@ struct QuestionsPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.exit(RNumber.motionDurationFast), value: model.question?.key)
+        .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetDismiss, value: model.question?.key)
     }
 
     private func questionColumn(_ current: Flows.FirstRunQuestion) -> some View {
@@ -186,11 +187,13 @@ struct QuestionsPage: View {
                 .accessibilityIdentifier("questions.question")
             if !model.heard.isEmpty {
                 HeardWords(words: model.heard, identifier: "questions.heard")
+                    .rDissolveWhenLeaving()
             } else if let answer = model.answer {
                 Text(answer)
                     .rText(.answerWords)
                     .foregroundStyle(RColor.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .rDissolveWhenLeaving()
                     .accessibilityIdentifier("questions.answer")
             }
             if !model.quickAnswers.isEmpty {
@@ -208,7 +211,7 @@ struct QuestionsPage: View {
         .frame(maxWidth: RDimension.layoutReadingWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(current.key)
-        .rQuickSwap()
+        .rQuestionRise()
         // the offline line comes and goes with its own blur; what's around it moves on the spring
         .animation(motion, value: model.offline)
     }

@@ -206,38 +206,106 @@ extension View {
     }
 }
 
-// MARK: - Quick swap (one line replacing another)
+// MARK: - Question rise (one line scrolling up into the place of the last)
+
+/// One moment of a Question Rise: how far a line has travelled between "below" and "above" its place.
+/// Pure values, so the numbers are tested without rendering.
+struct RRisePose: Equatable {
+    var offsetY: CGFloat
+    var scale: CGFloat
+    var blur: CGFloat
+    var opacity: Double
+
+    /// Where the line rests.
+    static let rest = RRisePose(offsetY: 0, scale: 1, blur: 0, opacity: 1)
+    /// Where the new line starts: one step below its place, small, soft and faint.
+    static let below = RRisePose(offsetY: RDimension.space8, scale: 0.96, blur: 8, opacity: 0)
+    /// Where the old line ends: one step above its place, small, soft and faint.
+    static let above = RRisePose(offsetY: -RDimension.space8, scale: 0.96, blur: 8, opacity: 0)
+    /// Reduce Motion keeps the opacity and drops the movement, the scale and the blur.
+    var withoutMotion: RRisePose {
+        RRisePose(offsetY: 0, scale: 1, blur: 0, opacity: opacity)
+    }
+}
+
+private struct RRiseLeavingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True while a line is on its way out in a Question Rise, so the answer inside it can dissolve first.
+    var rRiseLeaving: Bool {
+        get { self[RRiseLeavingKey.self] }
+        set { self[RRiseLeavingKey.self] = newValue }
+    }
+}
+
+private struct RRiseEffect: ViewModifier {
+    let pose: RRisePose
+    let leaving: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(pose.scale, anchor: .topLeading)
+            .blur(radius: pose.blur)
+            .opacity(pose.opacity)
+            .offset(y: pose.offsetY)
+            .environment(\.rRiseLeaving, leaving)
+    }
+}
 
 extension AnyTransition {
-    /// Quick Swap (interaction-patterns 14): the old text blurs out in `instant` 80 on `exit`, and only
-    /// then the new text blurs in on `fast` 140 on `standard`, so the two never overlap. About 220 in all
-    /// against Settle In Place's 480. Reduce Motion: a 140ms cross-fade, no blur.
-    static func rQuickSwap(reduceMotion: Bool) -> AnyTransition {
+    /// Question Rise (interaction-patterns 7b, the first use of Step Turn): the old line shrinks a little,
+    /// blurs, fades and moves up; the new one starts below and does the opposite into the same place, at the
+    /// same time, like one scroll. The move rides the ambient animation, which the page sets to
+    /// `RMotion.sheetDismiss`. Reduce Motion: a short fade, no movement or blur.
+    static func rQuestionRise(reduceMotion: Bool) -> AnyTransition {
         if reduceMotion {
             return AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast))
         }
         return .asymmetric(
-            insertion: AnyTransition(.blurReplace)
-                .animation(RMotion.standard(RNumber.motionDurationFast).delay(RNumber.motionDurationInstant)),
-            removal: AnyTransition(.blurReplace).animation(RMotion.exit(RNumber.motionDurationInstant))
+            insertion: .modifier(
+                active: RRiseEffect(pose: .below, leaving: false),
+                identity: RRiseEffect(pose: .rest, leaving: false)
+            ),
+            removal: .modifier(
+                active: RRiseEffect(pose: .above, leaving: true),
+                identity: RRiseEffect(pose: .rest, leaving: false)
+            )
         )
     }
 }
 
-private struct RQuickSwap: ViewModifier {
+private struct RQuestionRise: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content.transition(.rQuickSwap(reduceMotion: reduceMotion))
+        content.transition(.rQuestionRise(reduceMotion: reduceMotion))
+    }
+}
+
+private struct RDissolveWhenLeaving: ViewModifier {
+    @Environment(\.rRiseLeaving) private var leaving
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(leaving ? 0 : 1)
+            .blur(radius: leaving ? 6 : 0)
+            .animation(RMotion.exit(RNumber.motionDurationFast), value: leaving)
     }
 }
 
 extension View {
-    /// A line that is replaced by another in the same place (the next question): out fast, then in, no
-    /// overlap. The parent keeps both in one `ZStack` so the swap never moves the layout, and gives the
-    /// change `.animation(_:value:)` so it is animated. Pattern: Quick Swap.
-    func rQuickSwap() -> some View {
-        modifier(RQuickSwap())
+    /// A line that is replaced by another by scrolling up (the next question). The parent keeps both in one
+    /// `ZStack` (the old one is still there as the new one arrives), keys the line with `.id`, and animates
+    /// the change with `.animation(_:value:)`. Pattern: Question Rise.
+    func rQuestionRise() -> some View {
+        modifier(RQuestionRise())
+    }
+
+    /// The answer that was given, inside a line that is rising away: it dissolves as the line leaves.
+    func rDissolveWhenLeaving() -> some View {
+        modifier(RDissolveWhenLeaving())
     }
 }
 
