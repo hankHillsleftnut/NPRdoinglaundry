@@ -99,7 +99,7 @@ extension JournalViewModel {
     }
 
     var briefCollapsed: Bool {
-        shape == .compact || shape == .done || collapsed
+        shape == .compact || shape == .done || collapsed || threadFits
     }
 
     var briefMini: BriefMiniContent {

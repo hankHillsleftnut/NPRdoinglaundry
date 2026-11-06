@@ -4,10 +4,11 @@
 //  ios-handoff.md §3). The top bar (C17) with the drawer button and the inky title; the offline
 //  line under it when there's no connection; today's brief (C26) anchored under the bar, 12
 //  below it, becoming the slim bar as the thread scrolls; the thread in one scroll view, oldest
-//  at the top and newest at the bottom (anchored there), 24 between turns, your bubbles (C30.1)
-//  with their long-press menu (C20), Retro's lines (C30.2), the one guess (C28), the day label
-//  8 above a day's first entry; the voice composer (C14) pinned above the tab bar, with no mic
-//  until voice capture exists (`voice`), so its corner is only the lit send; the top edge
+//  at the top and newest at the bottom (anchored there), your journals as plain page text with
+//  their date, time and saving state (RJournalEntry) and their long-press menu (C20), the one
+//  guess (C28); the voice composer (C14) pinned above the tab bar as "new journal", with no mic
+//  until voice capture exists (`voice`), growing into the writing page over the brief and the
+//  thread at the first word, its corner the checkmark that completes the journal; the top edge
 //  blurred under the bar and the bottom under the composer (UI0.1). Loading shows the thread's
 //  skeleton after 400ms (C39.1); a failed load shows the error with try again (C39.3) and the
 //  composer still works. Margins 24 (20 on SE). The sheet host sits at the page
@@ -79,6 +80,9 @@ private struct PageIdentity: Hashable {
 struct JournalPage: View {
     @State private var model: JournalViewModel
     @State private var composerHeight: CGFloat = 0
+    @State private var threadPosition = ScrollPosition(edge: .bottom)
+    @State private var threadRoom: CGFloat = 0
+    @State private var threadHeight: CGFloat = 0
 
     static let composerBottomPadding = RDimension.space4
     @Environment(\.rCompactHeight) private var compactHeight
@@ -104,8 +108,21 @@ struct JournalPage: View {
                     ROfflineLine(copy: .page)
                         .padding(.horizontal, margin - RDimension.space3)
                 }
-                briefCard
-                thread
+                VStack(spacing: RDimension.space0) {
+                    briefCard
+                    thread
+                }
+                .accessibilityHidden(model.isWriting)
+                // over the brief as well as the thread: the writing page takes them both
+                .overlay(alignment: .bottom) {
+                    composer
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            // the thread keeps the room of the bar at rest, whatever the page does
+                            if !model.isWriting {
+                                composerHeight = height
+                            }
+                        }
+                }
             }
             .background(RColor.backgroundCanvas)
             .rMenuHost()
@@ -127,7 +144,7 @@ struct JournalPage: View {
         .rFeedback(.offline, trigger: !model.isOnline, when: RFeedback.offlineFires)
         // M08's land: the confirm haptic once, for the entry this session watched arrive
         .rFeedback(.landed, trigger: model.landed, when: RFeedback.landedFires)
-        .rRetroAnnouncement(landed: model.landed, line: model.landedLine)
+        .rEntrySavedAnnouncement(landed: model.landed)
         .rErrorHaptic(isFailing: model.failure != nil)
         .rErrorAnnouncement(model.failureLine, attempt: model.loadAttempts)
         // a guess answer that failed: the same haptic and announcement, once per failure
@@ -249,10 +266,6 @@ struct JournalPage: View {
                 threadScroll
                 Color.clear.frame(height: composerHeight)
             }
-            .overlay(alignment: .bottom) {
-                composer
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-            }
         }
     }
 
@@ -266,8 +279,33 @@ struct JournalPage: View {
             .padding(.horizontal, margin)
             .padding(.vertical, RDimension.space6)
             .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
+            // a short thread fills the room inside the insets and sits at its foot, so its last
+            // line rests clear of the soft edge, as a long thread's does
+            .frame(minHeight: threadRoom, alignment: .bottom)
         }
-        .defaultScrollAnchor(.bottom)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+        } action: { _, room in
+            threadRoom = Swift.max(0, room)
+        }
+        .onChange(of: threadHeight < threadRoom, initial: true) { _, fits in
+            model.threadFits = fits
+        }
+        // not for alignment: that would pin a short thread to the bottom, past the rest margin
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .scrollPosition($threadPosition)
+        // a journal you completed comes to rest at the end of the thread, clear of the soft edge,
+        // once the keyboard has gone (its leaving resizes the thread and would undo this)
+        .task(id: model.arrival) {
+            guard model.arrival != nil else { return }
+            try? await Task.sleep(for: .seconds(RNumber.motionSpringSheetResponse))
+            guard !Task.isCancelled else { return }
+            withAnimation(RMotion.gated(RMotion.settle, reduceMotion: reduceMotion)) {
+                threadPosition.scrollTo(edge: .bottom)
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
         // the distance to the bottom anchor, in 8pt steps, so scrolling never re-renders per frame
         .onScrollGeometryChange(for: Int.self) { geometry in
@@ -308,7 +346,7 @@ struct JournalPage: View {
                 threadItems
             }
         } else if model.thread.isEmpty {
-            REmptyLine(line: "nothing yet. say anything.", subline: "what you say shows up here, by day", symbol: "bubble.left")
+            REmptyLine(line: "nothing yet. write anything.", subline: "your journals show up here, by day", symbol: "doc.text")
                 .accessibilityIdentifier("journal.empty")
         } else {
             threadItems
@@ -316,20 +354,12 @@ struct JournalPage: View {
     }
 
     private var threadItems: some View {
-        VStack(spacing: RDimension.space6) {
+        VStack(spacing: RDimension.space8) {
             ForEach(model.thread) { item in
                 switch item {
-                case let .day(label):
-                    Text(label)
-                        .rText(.labelMedium)
-                        .foregroundStyle(RColor.textLabel)
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, RDimension.space2 - RDimension.space6)
-                        .accessibilityAddTraits(.isHeader)
                 case let .mine(entry):
-                    JournalMessageRow(entry: entry, model: model)
-                case let .retro(entryId, line):
-                    RRetroLine(lines: [.init(id: entryId, text: line)])
+                    JournalEntryRow(entry: entry, model: model)
+                        .transition(.rSetDown(reduceMotion: reduceMotion))
                 case let .guess(guess):
                     RGuessCard(
                         question: guess.question,
@@ -344,16 +374,16 @@ struct JournalPage: View {
         }
     }
 
-    /// The thread's shape while it loads: a day label, two of your lines, Retro's line.
+    /// The thread's shape while it loads: a stamp, and your words under it.
     private var threadSkeleton: some View {
-        VStack(alignment: .trailing, spacing: RDimension.space6) {
+        VStack(alignment: .leading, spacing: RDimension.space6) {
             RSkeleton(bars: [RDimension.layoutControlsWidth - RDimension.space8])
                 .frame(maxWidth: RDimension.layoutControlsWidth - RDimension.space8)
             RSkeleton(bars: [nil, RDimension.layoutControlsWidth - RDimension.space12])
             RSkeleton(bars: [RDimension.layoutControlsWidth - RDimension.space16])
                 .frame(maxWidth: RDimension.layoutControlsWidth - RDimension.space16)
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("journal.skeleton")
     }
 
@@ -373,34 +403,35 @@ struct JournalPage: View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
-        // the overlay proposes the page height; the bar keeps its own
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, margin)
-        .padding(.bottom, Self.composerBottomPadding)
+        .journalPage(margin: margin, heading: model.writingHeading)
+        // the overlay proposes the page height; the bar keeps its own until it is the page
+        .fixedSize(horizontal: false, vertical: !model.isWriting)
+        .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)
+        .padding(.bottom, model.isWriting ? RDimension.space0 : Self.composerBottomPadding)
+        .rAnimation(RMotion.sheet, value: model.isWriting)
         .accessibilityIdentifier("journal.composer")
     }
 }
 
-/// One of your entries in the thread: the bubble with its delivery, its retry, and its
-/// long-press menu (copy, and "open this entry ›" once the entry page is wired).
-private struct JournalMessageRow: View {
+/// One of your journals in the thread: the page text with its stamp, its saving state, its retry,
+/// and its long-press menu (copy, and "open this entry ›" once the entry page is wired).
+private struct JournalEntryRow: View {
     let entry: Flows.Journal.Entry
     let model: JournalViewModel
     @State private var menuOpen = false
 
     var body: some View {
-        Group {
-            if RLongText.isLong(entry.text) {
-                RLongTextCard(variant: .message, text: entry.text, delivery: JournalViewModel.delivery(entry), retry: {
-                    Task { await model.retry(entry) }
-                })
-            } else {
-                RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
-                    Task { await model.retry(entry) }
-                }
-            }
+        RJournalEntry(
+            text: entry.text,
+            stamp: JournalViewModel.stamp(entry, today: model.today),
+            delivery: JournalViewModel.delivery(entry)
+        ) {
+            Task { await model.retry(entry) }
         }
+        // the lifted card needs room around the words; the page text keeps its margin
+        .padding(RDimension.space3)
         .rMessageMenu(isPresented: $menuOpen, rows: model.menu(for: entry))
+        .padding(-RDimension.space3)
         .accessibilityIdentifier("journal.entry.\(entry.id)")
     }
 }

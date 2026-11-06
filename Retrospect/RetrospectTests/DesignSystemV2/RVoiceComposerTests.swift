@@ -46,4 +46,25 @@ struct RVoiceComposerTests {
         #expect(RVoiceComposer.cornerLabel(isSend: false, mode: .muted, speaking: "move on") == "talk instead")
         #expect(RVoiceComposer.cornerLabel(isSend: true, mode: .muted, speaking: "move on") == "send")
     }
+
+    @Test("the journal's bar: new journal at rest, done in the corner; every other host keeps its words")
+    func journalPage() {
+        let plain = RVoiceComposer(mode: .constant(.muted), text: .constant(""))
+        #expect(plain.placeholder == "message retro…")
+        #expect(plain.page == nil)
+        let journal = plain.journalPage(margin: 24, heading: "today · 9:41")
+        #expect(journal.placeholder == "new journal")
+        #expect(journal.fieldLabel == "new journal")
+        #expect(journal.page == .init(margin: 24, heading: "today · 9:41"))
+        #expect(journal.voice, "the mic stays when the host has one")
+        #expect(RVoiceComposer.cornerLabel(isSend: true, mode: .muted, speaking: "", completes: true) == "done, complete journal")
+        #expect(RVoiceComposer.cornerLabel(isSend: false, mode: .muted, speaking: "", completes: true) == "talk instead")
+    }
+
+    @Test("the page is for typed words: voice turns and an empty field stay the bar")
+    func writingPage() {
+        #expect(RVoiceComposer.isWriting(mode: .muted, text: "a"))
+        #expect(!RVoiceComposer.isWriting(mode: .muted, text: ""))
+        #expect(!RVoiceComposer.isWriting(mode: .listening, text: "a"))
+    }
 }

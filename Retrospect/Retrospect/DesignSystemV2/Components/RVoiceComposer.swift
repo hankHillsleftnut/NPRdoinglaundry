@@ -11,6 +11,10 @@
 //  four offset glows outside the bar (founder c-tmcs3y). Typing grows like the composer
 //  (RFieldGrowth, RGrowingField).
 //
+//  The journal asks for a page instead (`journalPage`, founder 5 Nov: "i don't want messaging a
+//  bot"): it rests as "new journal", the first word grows it into the writing page, plain words on
+//  the canvas with the date above them, and the corner is a checkmark that completes the journal.
+//
 import SwiftUI
 
 extension RTextStyle {
@@ -69,6 +73,28 @@ struct RVoiceComposer: View {
     var speakingCornerLabel = RVoiceComposer.typeInstead
     /// The surface: today's (the default) or Paper's box-shadows exactly (RVoiceComposerPaper.swift).
     var look = Look.current
+    /// The journal's page (`journalPage`); nil is the conversation bar every other host keeps.
+    var page: WritingPage?
+
+    /// What the bar becomes once there are words: the page's margin, and the date above the words.
+    struct WritingPage: Equatable {
+        let margin: CGFloat
+        let heading: String
+    }
+
+    /// The journal's bar: "new journal" at rest, a writing page once there are words, a done corner.
+    func journalPage(margin: CGFloat, heading: String) -> Self {
+        var composer = self
+        composer.placeholder = "new journal"
+        composer.fieldLabel = "new journal"
+        composer.page = WritingPage(margin: margin, heading: heading)
+        return composer
+    }
+
+    /// Words in the field: the journal's bar is the writing page (the host gives it the room).
+    static func isWriting(mode: Mode, text: String) -> Bool {
+        mode == .muted && !text.isEmpty
+    }
 
     /// First-run spoken answers require an explicit Done; quiet only changes the state line.
     func voiceAnswer(paused: Bool, onDone: @escaping () -> Void) -> Self {
@@ -90,6 +116,18 @@ struct RVoiceComposer: View {
 
     private var isSend: Bool {
         mode == .muted && !text.isEmpty
+    }
+
+    private var isWriting: Bool {
+        page != nil && Self.isWriting(mode: mode, text: text)
+    }
+
+    /// The bar's row beside its corner; the page stacks them, so the words get the whole width.
+    /// One layout that changes, so the field (and the keyboard) stays through the growth.
+    private var layout: AnyLayout {
+        isWriting
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: RDimension.space0))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: RDimension.space3))
     }
 
     /// Whether the corner button is there: always with voice; without it, only as the send.
@@ -119,7 +157,7 @@ struct RVoiceComposer: View {
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: RDimension.space3) {
+        layout {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
             if onDone != nil, mode == .listening {
@@ -148,15 +186,28 @@ struct RVoiceComposer: View {
                     RDimension.space3,
                     Self.growth.bottomInset(centring: RDimension.sizeControlSmall, at: dynamicTypeSize)
                 ))
+                // the page runs down to its host's edge, which in the shell sits a little under the keyboard's top
+                .padding(.bottom, isWriting ? RDimension.space5 : RDimension.space0)
         }
-        .padding(.leading, RDimension.space5)
-        .padding(.trailing, RDimension.space3)
-        .frame(minHeight: Self.growth.restHeight)
+        .padding(.leading, isWriting ? page?.margin ?? RDimension.space5 : RDimension.space5)
+        .padding(.trailing, isWriting ? page?.margin ?? RDimension.space3 : RDimension.space3)
+        .frame(minHeight: Self.growth.restHeight, maxHeight: isWriting ? .infinity : nil)
         .background {
-            if look == .paper {
-                RComposerPaperSurface(isLit: isLit)
-            } else {
-                surface
+            ZStack {
+                Group {
+                    if look == .paper {
+                        RComposerPaperSurface(isLit: isLit)
+                    } else {
+                        surface
+                    }
+                }
+                .opacity(isWriting ? 0 : 1)
+                if page != nil {
+                    // your words are the page: the bar's corners open out into the canvas
+                    RShape.rect(isWriting ? RDimension.space0 : RDimension.radiusComposer)
+                        .fill(RColor.backgroundCanvas)
+                        .opacity(isWriting ? 1 : 0)
+                }
             }
         }
         .contentShape(RShape.rect(RDimension.radiusComposer))
@@ -207,19 +258,40 @@ struct RVoiceComposer: View {
 
     @ViewBuilder private var content: some View {
         if mode == .muted {
-            if RLongText.isLong(text) {
+            if page == nil, RLongText.isLong(text) {
                 RLongTextCard(variant: .composer, text: text, clear: { text = "" })
                     .frame(minHeight: Self.growth.restHeight)
                     .onAppear { focused = false }
             } else {
-                RGrowingField(
-                    label: fieldLabel,
-                    placeholder: placeholder,
-                    text: $text,
-                    style: .composerText,
-                    growth: Self.growth,
-                    focused: $focused
-                )
+                VStack(alignment: .leading, spacing: RDimension.space0) {
+                    if isWriting, let page {
+                        Text(page.heading)
+                            .rText(.label)
+                            .foregroundStyle(RColor.textLabel)
+                            .padding(.top, RDimension.space4)
+                            .rBlurReplace()
+                    }
+                    if page == nil {
+                        RGrowingField(
+                            label: fieldLabel,
+                            placeholder: placeholder,
+                            text: $text,
+                            style: .composerText,
+                            growth: Self.growth,
+                            focused: $focused
+                        )
+                    } else {
+                        RWritingField(
+                            label: fieldLabel,
+                            placeholder: placeholder,
+                            text: $text,
+                            style: .composerText,
+                            growth: Self.growth,
+                            focused: $focused,
+                            isPage: isWriting
+                        )
+                    }
+                }
                 .transition(.opacity)
             }
         } else {
@@ -316,22 +388,23 @@ struct RVoiceComposer: View {
 
     private var cornerSymbol: String {
         if isSend {
-            return "arrow.up"
+            return page == nil ? "arrow.up" : "checkmark"
         }
         return mode == .muted ? "mic" : "mic.slash"
     }
 
     private var cornerLabel: String {
-        Self.cornerLabel(isSend: isSend, mode: mode, speaking: speakingCornerLabel)
+        Self.cornerLabel(isSend: isSend, mode: mode, speaking: speakingCornerLabel, completes: page != nil)
     }
 
     /// The corner while Retro speaks switches to typing, by default.
     static let typeInstead = "type instead"
 
     /// The corner's VoiceOver name: what a tap on it does in this state.
-    static func cornerLabel(isSend: Bool, mode: Mode, speaking: String) -> String {
+    /// On the journal's page the words aren't sent to anyone: the corner completes the journal.
+    static func cornerLabel(isSend: Bool, mode: Mode, speaking: String, completes: Bool = false) -> String {
         if isSend {
-            return "send"
+            return completes ? "done, complete journal" : "send"
         }
         switch mode {
         case .muted:
@@ -348,6 +421,10 @@ struct RVoiceComposer: View {
         case .send:
             onSend(text)
             text = ""
+            if page != nil {
+                // the journal is finished: the keyboard goes with it
+                focused = false
+            }
         case let .toggle(to):
             mode = to
         case .none:

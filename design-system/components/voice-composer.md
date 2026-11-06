@@ -16,6 +16,9 @@ The bar at the bottom of a conversation turn: you answer by talking, and can typ
 - A journal entry or a search where typing is the main way in: use the [composer](./composer.md).
 - The answer is one of a few choices: offer [chips](./chip.md) or a [segmented](./segmented.md) control above it.
 
+## The journal's page
+The journal uses this bar through `journalPage(margin:heading:)` (founder, 5 Nov: "i don't want messaging a bot"). It rests as "new journal". The first typed word grows it into the writing page: plain words on `background.canvas` over the brief and the thread, the date and time above them in `label`, no pill and no long-note card. The corner is a lit checkmark ("done, complete journal"), which sets the journal down ([interaction patterns](../principles/interaction-patterns.md) 14) and drops the keyboard. Voice states stay the bar. Every other host keeps the conversation bar and its send.
+
 ## Anatomy (bottom to top)
 Matches the current app's onboarding text-question bar (`VoiceGoalsPage.inputBar`, the "what should I call you?" step), restyled with tokens and made voice-first.
 1. **bar**: a pill at rest, 56 tall (a 32 control plus a 12 inset above and below), `radius.composer` (28, concentric with the 32 button at a 12 inset). It grows upward as words wrap; the button stays in the bottom-trailing corner. `background.raised`, a 1pt hairline (`border.subtle`, `voice.listening` while listening), a soft drop shadow (`0 4 8`, `depth.shadow.cast`).

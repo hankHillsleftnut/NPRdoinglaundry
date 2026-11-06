@@ -1,6 +1,6 @@
 # interaction patterns · which motion goes with which situation
 
-**Bottom line:** the tokens say how fast; the patterns say which. Eight principles sit above [motion-system.md](./motion-system.md) section 1 and do not replace it. Thirteen named patterns sit on top of the tokens, each one a modifier or a component, so later work picks a name instead of making a choice. Everything here feels like a physical object: it follows the finger, keeps its momentum, can be caught mid-flight, and honours Reduce Motion.
+**Bottom line:** the tokens say how fast; the patterns say which. Eight principles sit above [motion-system.md](./motion-system.md) section 1 and do not replace it. Fourteen named patterns sit on top of the tokens, each one a modifier or a component, so later work picks a name instead of making a choice. Everything here feels like a physical object: it follows the finger, keeps its momentum, can be caught mid-flight, and honours Reduce Motion.
 
 Plan: `pipeline/state/interaction-patterns-plan-5nov.md`. The founder signs patterns off by feeling them on the lab page (`-DesignLab -DesignLabPage patterns`, a segmented switch for page slide, sheet rise, drawer slide and press); a PR that uses a pattern names it and attaches a simulator film strip.
 
@@ -104,6 +104,13 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 ### 13. Grow From Source: EXISTS
 - **For:** menus, dialogs, toasts. **Metaphor:** it swells out of what you touched and shrinks back into it.
 - **Tokens:** source dims 66; from 0.86, blur 8 to 0, `popover` 0.30/0.74; closes 110 `exit`.
+
+### 14. Set Down: NEW
+- **For:** completing something you wrote: the journal's checkmark. **Metaphor:** a finished page laid on the pile. It is not sent anywhere; it comes to rest.
+- **Tokens:** the writing page closes on `sheet`, the page's own rise; the entry arrives `motion.duration.fast` later on `settle`, from `space3` low, `motion.scale.enter` and transparent. Haptic `press` on the checkmark, `confirm` once the entry is safely in (M08). The keyboard leaves with it, on the system's own animation.
+- **Rules:** one settle per entry, only on the entry you finished; everything already on the page stays put. The saving state changes in place (Settle In Place), never as a reply.
+- **Reduce Motion:** 140 fade; the haptics stay.
+- **In code:** `.transition(.rSetDown(reduceMotion:))`, component [journal entry](../components/journal-entry.md).
 
 Kept, unused: `rFloat`, `rScrollLag`. Leave them in the lab and do not build on them.
 
