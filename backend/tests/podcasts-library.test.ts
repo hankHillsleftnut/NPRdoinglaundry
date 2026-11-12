@@ -14,8 +14,9 @@ import { pgliteQuery } from './support/pglite-query.js';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { createV2Router } from '../src/doors/router.js';
-import { supabaseBriefStore, type BriefDbClient, type BriefStore } from '../src/briefs/store.js';
-import { EPISODE_COLUMNS, supabasePodcastStore, type PodcastStore } from '../src/podcasts/store.js';
+import { supabaseBriefStore, type BriefDbClient, type BriefRow, type BriefStore, type CreatedBefore } from '../src/briefs/store.js';
+import { EPISODE_COLUMNS, supabasePodcastStore, type EpisodeRow, type PodcastStore } from '../src/podcasts/store.js';
+import { findLeadBrief, LEAD_SCAN_PAGES, LEAD_WINDOW } from '../src/podcasts/doors.js';
 import {
   beforeFor, briefTitle, compare, decodeCursor, encodeCursor, LibraryOut, stampMicros, type Library, type Position,
 } from '../src/podcasts/map.js';
@@ -80,16 +81,20 @@ before(async () => {
 });
 test.after(() => h.close());
 
-/** What the suite's person's library is. */
-const userLibrary = (): Library => ({
-  hero: {
-    id: USER_EPISODE, kind: 'weekly', number: 6, title: 'the week the plan met the calendar', durationSeconds: 612, timing: 'estimated',
+/** What the suite's person's library is: the brief (15 Jan, voiced) is newer than the episode, so it leads; `hero` stays the newest episode. */
+const userLibrary = (): Library => {
+  const episode = {
+    id: USER_EPISODE, kind: 'weekly' as const, number: 6, title: 'the week the plan met the calendar', durationSeconds: 612, timing: 'estimated' as const,
     createdAt: '2027-01-14T16:00:02.114Z', coversFrom: '2027-01-01', coversTo: '2027-01-14', hasAudio: true,
-  },
-  upcoming: { state: 'none' },
-  items: [{ kind: 'brief', brief: { id: USER_BRIEF, date: '2027-01-15', title: 'a quieter monday than usual', durationSeconds: 248, hasAudio: true } }],
-  nextCursor: null,
-});
+  };
+  return {
+    hero: episode,
+    lead: { kind: 'brief', brief: { id: USER_BRIEF, date: '2027-01-15', title: 'a quieter monday than usual', durationSeconds: 248, hasAudio: true } },
+    upcoming: { state: 'none' },
+    items: [{ kind: 'episode', episode }],
+    nextCursor: null,
+  };
+};
 
 doorSuite({
   method: 'GET', path: '/v2/podcasts', bucket: 'read',
@@ -307,6 +312,100 @@ test('the newest ready episode is the hero and is never in items; the rest merge
   }
 });
 
+// Founder, 5 Nov (F65): the newest ready item leads, brief or episode.
+test('the newest item leads when it is a voiced brief: lead is the brief, hero stays the newest episode, and the brief is not under earlier', async () => {
+  const p = await person();
+  const episode = await insertEpisode(p.id, { created: '2027-01-10T16:00:00.000Z', title: 'newest episode' });
+  const older = await insertEpisode(p.id, { created: '2027-01-03T16:00:00.000Z' });
+  const brief = await insertBrief(p.id, { date: '2027-01-12', created: '2027-01-12T08:00:00.000Z', audio: { seconds: 200, first: 'today in a line.' } });
+  const olderBrief = await insertBrief(p.id, { date: '2027-01-05', created: '2027-01-05T08:00:00.000Z' });
+  const lib = await library(p.auth);
+  assert.equal(lib.lead?.kind, 'brief');
+  assert.equal(lib.lead?.kind === 'brief' && lib.lead.brief.id, brief);
+  assert.equal(lib.hero?.id, episode, 'hero is still the newest episode: onboarding and upcoming key off it, and older builds draw it');
+  assert.deepEqual(lib.items.map(idOf), [episode, olderBrief, older], 'the lead is not repeated; the newest episode is still listed');
+  for (const limit of [1, 2, 3]) {
+    const all = await walk(p.auth, limit);
+    assert.deepEqual(all.ids, [episode, olderBrief, older], `limit ${limit}`);
+    assert.ok(!all.ids.includes(brief), 'the lead is never under earlier');
+    for (const later of all.pages.slice(1)) assert.equal('lead' in later, false, 'the lead comes on the first page only');
+  }
+});
+
+test('the newest item leads when it is an episode: lead is that episode, the same as hero, and it is not under earlier', async () => {
+  const p = await person();
+  const episode = await insertEpisode(p.id, { created: '2027-01-12T16:00:00.000Z' });
+  const brief = await insertBrief(p.id, { date: '2027-01-10', created: '2027-01-10T08:00:00.000Z', audio: { seconds: 200, first: 'a line.' } });
+  const lib = await library(p.auth);
+  assert.equal(lib.lead?.kind === 'episode' && lib.lead.episode.id, episode);
+  assert.equal(lib.hero?.id, episode);
+  assert.deepEqual(lib.items.map(idOf), [brief]);
+  const all = await walk(p.auth, 1);
+  assert.ok(!all.ids.includes(episode));
+});
+
+test('a newer brief with no audio yet does not lead; it waits under earlier. A brief alone leads, and hero stays null', async () => {
+  const p = await person();
+  const episode = await insertEpisode(p.id, { created: '2027-01-10T16:00:00.000Z' });
+  const silent = await insertBrief(p.id, { date: '2027-01-12', created: '2027-01-12T08:00:00.000Z' });
+  let lib = await library(p.auth);
+  assert.equal(lib.lead?.kind === 'episode' && lib.lead.episode.id, episode);
+  assert.deepEqual(lib.items.map(idOf), [silent]);
+
+  const q = await person();
+  const only = await insertBrief(q.id, { date: '2027-01-12', created: '2027-01-12T08:00:00.000Z', audio: { seconds: 90, first: 'one line.' } });
+  lib = await library(q.auth);
+  assert.equal(lib.hero, null, 'no episode: hero is null, so `upcoming` is still computed for it');
+  assert.equal(lib.lead?.kind === 'brief' && lib.lead.brief.id, only);
+  assert.deepEqual(lib.items, []);
+  assert.ok(lib.upcoming, 'upcoming still comes, keyed to episodes only');
+});
+
+// Review on #388: more silent briefs than one look (LEAD_WINDOW) above the voiced one must not hide it.
+test('a voiced brief under more than LEAD_WINDOW silent ones still leads, over an older episode, and is not under earlier', async () => {
+  const p = await person();
+  const episode = await insertEpisode(p.id, { created: '2026-01-01T16:00:00.000Z' });
+  const voiced = await insertBrief(p.id, { date: '2026-02-01', created: '2026-02-01T08:00:00.000Z', audio: { seconds: 120, first: 'still here.' } });
+  for (let i = 0; i < LEAD_WINDOW + 5; i++) {
+    const day = new Date(Date.UTC(2026, 1, 2 + i)).toISOString().slice(0, 10);
+    await insertBrief(p.id, { date: day, created: `${day}T08:00:00.000Z` });
+  }
+  const lib = await library(p.auth);
+  assert.equal(lib.lead?.kind === 'brief' && lib.lead.brief.id, voiced);
+  assert.equal(lib.hero?.id, episode);
+  const all = await walk(p.auth, 10);
+  assert.ok(!all.ids.includes(voiced), 'the lead is never under earlier, on any page');
+  assert.ok(all.ids.includes(episode));
+});
+
+test('the lead search stops past the hero, at the end of the briefs, or after LEAD_SCAN_PAGES looks (exhausted)', async () => {
+  const silent = (n: number, start: number) => Array.from({ length: n }, (_, i) => {
+    const at = new Date(Date.UTC(2026, 0, 1) + (start - i) * 3_600_000).toISOString();
+    return { id: `b${start - i}`, createdKey: at, audioStatus: 'none' } as unknown as BriefRow & { createdKey: string };
+  });
+  const looks: Array<CreatedBefore | null> = [];
+  const store = (total: number) => ({
+    listBeforeCreated: async (_u: string, before: CreatedBefore | null, limit: number) => {
+      looks.push(before);
+      const all = silent(total, 100_000);
+      const from = before ? all.findIndex((r) => r.createdKey < before.at || (r.createdKey === before.at && before.tie !== 'none' && (before.tie === 'all' || r.id < before.tie.below))) : 0;
+      return from < 0 ? [] : all.slice(from, from + limit);
+    },
+  });
+  // no voiced brief, no hero, endless briefs: gives up after LEAD_SCAN_PAGES looks
+  let r = await findLeadBrief(store(10_000), 'u', null);
+  assert.deepEqual([r.brief, r.exhausted, looks.length], [null, true, LEAD_SCAN_PAGES]);
+  // a short list ends the search, not exhausted
+  looks.length = 0;
+  r = await findLeadBrief(store(LEAD_WINDOW + 3), 'u', null);
+  assert.deepEqual([r.brief, r.exhausted, looks.length], [null, false, 2]);
+  // the hero is newer than the first look's last brief: older briefs can't lead, so one look is enough
+  looks.length = 0;
+  const hero = { id: 'e', createdKey: new Date(Date.UTC(2026, 0, 1) + 100_000 * 3_600_000).toISOString() } as unknown as EpisodeRow;
+  r = await findLeadBrief(store(10_000), 'u', hero);
+  assert.deepEqual([r.brief, r.exhausted, looks.length], [null, false, 1]);
+});
+
 test('items sharing one timestamp page without repeats or gaps, episodes before briefs, then by id', async () => {
   const p = await person();
   const at = '2027-01-08T12:00:00.000Z';
@@ -487,7 +586,8 @@ test('a brief is titled by its first sentence, cut at 80, and has a duration onl
   const q = await person();
   await insertBrief(q.id, { date: '2027-01-04', created: '2027-01-04T08:00:00.000Z', audio: { seconds: 60, first: `${'y'.repeat(79)}🎧 then the rest.` } });
   const emoji = await library(q.auth);
-  assert.equal(emoji.items[0]?.kind === 'brief' && emoji.items[0].brief.title, `${'y'.repeat(79)}🎧`);
+  // the one voiced brief leads (Founder, 5 Nov)
+  assert.equal(emoji.lead?.kind === 'brief' && emoji.lead.brief.title, `${'y'.repeat(79)}🎧`);
   await insertBrief(p.id, { date: '2027-01-03', created: '2027-01-03T08:00:00.000Z', through: 'two things from the weekend. one more.' });
   const lib = await library(p.auth);
   assert.deepEqual(lib.items, [{ kind: 'brief', brief: { id: (lib.items[0] as { brief: { id: string } }).brief.id, date: '2027-01-03', title: 'two things from the weekend', hasAudio: false } }]);

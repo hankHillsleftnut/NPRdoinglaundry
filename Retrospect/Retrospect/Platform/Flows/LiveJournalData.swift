@@ -208,6 +208,14 @@ final class LiveJournalData: Flows.JournalData {
 
     // MARK: The brief (PL3.1b)
 
+    /// One brief by id, any day's (JR-2 opened from the podcasts lead). Nothing is fetched after `stop()`.
+    func brief(id: String) async throws -> Journal.Brief {
+        guard !stopped else { throw CancellationError() }
+        let brief = try await repository.brief(id: id)
+        guard !stopped else { throw CancellationError() }
+        return brief
+    }
+
     /// When to look again while a brief is being made: at the time it is due, then 2, 5, 10 and 15 minutes
     /// after. Then it stops until the next load (the app coming to the front), which starts the same looks
     /// again from then if the brief is still being made.

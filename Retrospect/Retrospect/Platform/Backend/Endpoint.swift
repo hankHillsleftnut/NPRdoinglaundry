@@ -59,6 +59,8 @@ extension Backend {
         case goalsRead = "/v2/goals/read"
         /// Contract 02 §3: the morning brief switch (ST.live.brief).
         case briefsEnabled = "/v2/briefs/enabled"
+        /// Contract 02 §3 / 03 §6: one brief by id, with its signed audio when voiced (any day's, from the podcasts lead).
+        case briefByID = "/v2/briefs/:id"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

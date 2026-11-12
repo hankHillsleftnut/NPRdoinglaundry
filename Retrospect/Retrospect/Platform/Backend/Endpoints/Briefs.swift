@@ -67,3 +67,29 @@ extension Backend.Endpoints {
         }
     }
 }
+
+extension Backend.Endpoints {
+    /// `GET /v2/briefs/:id` (contract 02 §3, 03 §6): one of the person's briefs, any day's, with its signed audio
+    /// link when voiced. The podcasts lead opens a brief by id through this; another person's id is `not_found`.
+    struct BriefByID: Backend.Endpoint {
+        struct Found: Decodable, Sendable, Equatable {
+            let brief: Flows.Journal.Brief
+        }
+
+        typealias Response = Found
+
+        let id: String
+
+        var method: Backend.Method {
+            .get
+        }
+
+        var path: Backend.PathTemplate {
+            .briefByID
+        }
+
+        var pathParameters: [String: String] {
+            ["id": id]
+        }
+    }
+}

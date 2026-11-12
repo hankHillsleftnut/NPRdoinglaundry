@@ -35,7 +35,7 @@ struct LivePodcastsTabTests {
 
     // (c) the model for the person
 
-    @Test("a person's library gives a model on the content, with the fixture's hero")
+    @Test("a person's library gives a model on the content, with the fixture's lead (a brief, the newest item) on the big card")
     func modelShowsTheLibrary() throws {
         let data = try ScriptedPodcasts(.content(Self.library()))
         let model = try #require(LivePodcastsTab.Models().model(for: data))
@@ -43,7 +43,10 @@ struct LivePodcastsTabTests {
             Issue.record("expected content")
             return
         }
-        #expect(content.hero?.id == heroID)
+        // Founder, 5 Nov: the newest item leads; the fixture's newest is a voiced brief, and the hero episode is a square under "earlier"
+        #expect(content.hero?.id == "9e4d7a20-1b3c-4e5f-8a6d-2c0b1f3e5d74" && content.hero?.art == .brief)
+        #expect(content.earlier.contains { $0.id == heroID })
+        #expect(!content.earlier.contains { $0.id == content.hero?.id })
     }
 
     @Test("the same stack twice is the same model; another stack is a new one; no data is no model")

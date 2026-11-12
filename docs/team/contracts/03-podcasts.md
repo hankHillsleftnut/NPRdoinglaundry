@@ -67,15 +67,17 @@ type Upcoming =
 ```json
 {
   "hero": { "id": "…", "kind": "weekly", "number": 6, "title": "the week the plan met the calendar", "about": "the standup, sunday walks", "durationSeconds": 612.4, "timing": "measured", "createdAt": "2026-10-18T16:00:02.114Z", "coversFrom": "2026-09-20", "coversTo": "2026-10-18", "hasAudio": true },
+  "lead": { "kind": "brief", "brief": { "id": "…", "date": "2026-10-20", "title": "a quieter monday than usual", "durationSeconds": 248.0, "hasAudio": true } },
   "upcoming": { "state": "none" },
-  "items": [ { "kind": "brief", "brief": { "id": "…", "date": "2026-10-20", "title": "a quieter monday than usual", "durationSeconds": 248.0, "hasAudio": true } }, { "kind": "episode", "episode": { … } } ],
+  "items": [ { "kind": "brief", "brief": { "id": "…", "date": "2026-10-19", "title": "two things from the weekend", "hasAudio": false } }, { "kind": "episode", "episode": { … } } ],
   "nextCursor": "…"
 }
 ```
-- `hero` is the newest **ready** episode (any age), or `null` when there is none yet. It is never repeated in `items`.
-- `items` holds every other ready episode and every brief, newest first by `createdAt`, merged by the door. Briefs with `kind: "quiet"` are not listed (nothing to play). `limit` ≤ 50. The cursor is opaque (base64 of `createdAt`, `kind`, `id`), and paging never repeats or skips an item when two share a timestamp.
+- **`lead` is the newest ready item, a brief or an episode** (Founder, 5 Nov, F65). It is what the big card shows and plays, and it is never repeated in `items`. `lead` is `{ "kind": "episode", "episode": EpisodeSummary }` or `{ "kind": "brief", "brief": BriefSummary }`, comes on the first page only, and is absent when nothing is ready. "Ready" means an episode in the list, or a brief with audio (a newer brief still being voiced has nothing to play: it waits under "earlier"). When an episode and a brief share an instant, the episode leads.
+- `hero` stays the newest **ready episode** (any age), or `null` when there is none yet, and is unchanged by the lead rule: the first-episode "ready" state, `upcoming` (computed only when `hero` is `null`) and builds from before `lead` all key off it. When the lead is an episode it is the hero, and is not repeated in `items`. When the lead is a brief, the hero is a normal item under "earlier" (so a build that ignores `lead` still draws it at the top, and also lists it once under "earlier": the only cost for old builds). A client that reads `lead` draws it and ignores `hero` for the card; a server that sends no `lead` is read as before.
+- `items` holds every other ready episode (the hero too, when a brief leads) and every brief, newest first by `createdAt`, merged by the door. Briefs with `kind: "quiet"` are not listed (nothing to play). `limit` ≤ 50. The cursor is opaque (base64 of `createdAt`, `kind`, `id`), and paging never repeats or skips an item when two share a timestamp.
 - `upcoming` comes only on the first page (no cursor). `quietWeek.line` is the brain's quiet line (founder copy; today's agent string for briefs is "nothing new since your last brief. i'll keep listening."; the episode line is founder Q-3).
-- PC-1 labels everything below the hero "earlier" (Paper `1FUJ-0`); there is no "since" header, so the library carries no start date.
+- PC-1 labels everything below the big card (the lead) "earlier" (Paper `1FUJ-0`); there is no "since" header, so the library carries no start date.
 - Empty (day one, nothing made): `{ "hero": null, "upcoming": { "state": "none" }, "items": [], "nextCursor": null }`; while the first episode is being made, `upcoming.state` is `making`.
 - **Only `ready` episodes** are listed (`generating` and `failed` rows never appear). Columns are named, never `select('*')`.
 - Bucket `read`. Cached by the app (`CachedRead` key `podcasts.library`, 5 min).

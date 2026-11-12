@@ -199,6 +199,23 @@ struct EndpointTests {
         #expect(episode.requiresAuth && episode.idempotencyKey == nil)
     }
 
+    @Test("one brief is an authenticated GET to /v2/briefs/:id with the id as its parameter, decoding the brief")
+    func briefByIDIsAGetWithItsID() throws {
+        let brief = Backend.Endpoints.BriefByID(id: "7c1e0d4e-9a01-4d0a-9b1e-2f7c0b6f3a52")
+
+        #expect(brief.method == .get)
+        #expect(brief.path == .briefByID && brief.path.rawValue == "/v2/briefs/:id")
+        #expect(brief.pathParameters == ["id": "7c1e0d4e-9a01-4d0a-9b1e-2f7c0b6f3a52"])
+        #expect(brief.requiresAuth && brief.idempotencyKey == nil)
+
+        let body = Data("""
+        {"brief":{"id":"b1","date":"2025-10-20","kind":"brief","parts":[{"text":"one.","why":null,"sources":[],"startSeconds":0}],\
+        "audio":null,"createdAt":"2025-10-20T07:00:00Z"}}
+        """.utf8)
+        let found = try Backend.Coding.decoder.decode(Backend.Endpoints.BriefByID.Found.self, from: body)
+        #expect(found.brief.id == "b1" && found.brief.date == "2025-10-20" && found.brief.audio == nil)
+    }
+
     @Test("episode feedback is a POST to /v2/episodes/:id/feedback keyed by its clientFeedbackId, a tap sends the verdict only")
     func episodeFeedbackIsKeyedByItsID() throws {
         let id = try #require(UUID(uuidString: "AA11BB22-CC33-4D44-8E55-FF6677889900"))
