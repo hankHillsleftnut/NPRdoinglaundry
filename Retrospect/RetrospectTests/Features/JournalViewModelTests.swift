@@ -15,11 +15,10 @@ struct JournalViewModelTests {
         return model
     }
 
-    @Test("full: a day label, every entry, Retro's line after each acknowledged one, and the guess after the last one")
+    @Test("full: every entry as a journal, nothing answering them, and the guess after the last acknowledged one")
     func full() async {
         let model = await model(.full)
         let items = model.thread
-        #expect(items.first == .day(label: "today"))
         let mine = items.filter {
             if case .mine = $0 {
                 return true
@@ -27,18 +26,10 @@ struct JournalViewModelTests {
                 return false
             }
         }.count
-        let retro = items.filter {
-            if case .retro = $0 {
-                return true
-            } else {
-                return false
-            }
-        }.count
         #expect(mine == SampleJournalContent.todayEntries.count)
-        // an imported entry has no client id, so Retro has nothing to say after it yet
-        #expect(retro == SampleJournalContent.todayEntries.filter { $0.clientEntryId != nil }.count)
+        #expect(items.count == mine + 1, "only your entries and the one guess: no reply, no day label")
         if case .guess = items.last {} else {
-            Issue.record("the guess sits after the last acknowledgement")
+            Issue.record("the guess sits after the last acknowledged entry")
         }
         #expect(model.briefCard?.state == .rest)
         #expect(model.briefCard?.headline == "today's brief")
@@ -78,12 +69,136 @@ struct JournalViewModelTests {
         #expect(await last(.offline) == .waiting)
     }
 
-    @Test("an entry that hasn't sent has no acknowledgement after it")
-    func honesty() async {
-        let items = await model(.sending).thread
-        if case .retro = items.last {
-            Issue.record("Retro answered an entry that hasn't sent")
+    @Test("an entry shows its date, time and saving state; nothing in the thread replies to it")
+    func journalEntries() throws {
+        let entry = SampleJournalContent.todayEntries[0]
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let time = EntryWords.time(entry.createdAt, in: utc)
+        #expect(JournalViewModel.stamp(entry, today: entry.day, in: utc) == "today · \(time)")
+        #expect(JournalViewModel.stamp(entry, today: "2099-01-01", in: utc).hasSuffix(" · \(time)"))
+        #expect(!JournalViewModel.stamp(entry, today: "2099-01-01", in: utc).hasPrefix("today"))
+        #expect(RJournalEntry.status(.sent) == "saved")
+        #expect(RJournalEntry.status(.sending) == "saving…")
+        #expect(RJournalEntry.status(.waiting) == "waiting to send")
+        #expect(RJournalEntry.status(.notSent) == "not sent · tap to retry")
+    }
+
+    @Test("an entry folds only when its rendered height passes five lines; the control's words")
+    func journalEntryCollapse() {
+        #expect(RJournalEntry.collapsedLines == 5)
+        // 5 lines of 22pt: exactly fitting is not truncated, one more line is
+        #expect(!RJournalEntry.isTruncated(fullHeight: 110, clampedHeight: 110))
+        #expect(!RJournalEntry.isTruncated(fullHeight: 40, clampedHeight: 40))
+        #expect(RJournalEntry.isTruncated(fullHeight: 132, clampedHeight: 110))
+        // before anything is measured, nothing folds
+        #expect(!RJournalEntry.isTruncated(fullHeight: 0, clampedHeight: 0))
+        #expect(RJournalEntry.toggleWord(expanded: false) == "more")
+        #expect(RJournalEntry.toggleWord(expanded: true) == "less")
+    }
+
+    @Test("a completed entry reaching the thread is named, so the page can bring it into view")
+    func arrival() async {
+        let model = await model(.full)
+        #expect(model.arrival == nil)
+        await model.send("the end of today")
+        guard case let .mine(entry) = model.thread.last else {
+            Issue.record("the journal you completed ends the thread, below the guess")
+            return
         }
+        #expect(entry.text == "the end of today")
+        #expect(model.arrival == entry.id)
+        #expect(model.thread.contains {
+            if case .guess = $0 {
+                true
+            } else {
+                false
+            }
+        }, "the guess stays, above it")
+    }
+
+    @Test("the writing page opens on its own, not on a keystroke, and stays open when emptied (J2)")
+    func writing() async {
+        let model = await model(.full)
+        #expect(!model.isWriting)
+        model.draft = "today was"
+        #expect(!model.isWriting, "typing doesn't take over the screen")
+        model.pageOpen = true
+        #expect(model.isWriting)
+        model.draft = ""
+        #expect(model.isWriting, "deleting back to empty keeps the page")
+        model.composerMode = .listening
+        #expect(!model.isWriting)
+        #expect(model.writingHeading.hasPrefix("today · "))
+    }
+
+    @Test("done closes the page; discard closes it at once when empty, and asks first when there are words (J3)")
+    func doneAndDiscard() async {
+        let model = await model(.full)
+        model.pageOpen = true
+        model.draft = "the canal"
+        await model.send("the canal")
+        #expect(!model.pageOpen)
+
+        model.pageOpen = true
+        model.askDiscard()
+        #expect(!model.pageOpen, "an empty page just closes")
+        #expect(!model.confirmingDiscard)
+
+        model.pageOpen = true
+        model.draft = "half a thought"
+        model.askDiscard()
+        #expect(model.confirmingDiscard, "words are never thrown away unasked")
+        #expect(model.pageOpen)
+        #expect(model.draft == "half a thought")
+        model.discard()
+        #expect(!model.confirmingDiscard)
+        #expect(!model.pageOpen)
+        #expect(model.draft.isEmpty)
+    }
+
+    @Test("the unfinished words survive an app kill, and go on done or discard (J3)")
+    func draftKept() async {
+        let store = MemoryDraftStore()
+        let first = await model(.full)
+        first.drafts = store
+        await first.restoreDraft()
+        first.draft = "walked home by the"
+        first.noteDraft()
+        await first.draftWritten()
+        #expect(await store.journalDraft() == "walked home by the")
+
+        // the app is killed: a new page reads them back into the bar, closed
+        let second = await model(.full)
+        second.drafts = store
+        await second.restoreDraft()
+        #expect(second.draft == "walked home by the")
+        #expect(!second.isWriting)
+
+        await second.send(second.draft)
+        await second.draftWritten()
+        #expect(await store.journalDraft() == nil, "done forgets the draft")
+
+        second.draft = "another"
+        second.keepDraftNow()
+        await second.draftWritten()
+        #expect(await store.journalDraft() == "another")
+        second.discard()
+        await second.draftWritten()
+        #expect(await store.journalDraft() == nil, "discard forgets the draft")
+    }
+
+    @Test("a kept draft never overwrites words already in the box, and an empty box never wipes it before it's read")
+    func draftRestoreOrder() async {
+        let store = MemoryDraftStore()
+        await store.keepJournalDraft("kept words")
+        let model = await model(.full)
+        model.drafts = store
+        model.noteDraft()
+        await model.draftWritten()
+        #expect(await store.journalDraft() == "kept words")
+        model.draft = "typed first"
+        await model.restoreDraft()
+        #expect(model.draft == "typed first")
     }
 
     @Test("loading stays loading; a failed load carries the failure")
@@ -101,14 +216,12 @@ struct JournalViewModelTests {
         let model = await model(.full)
         await model.send("walked the long way home by the canal. felt lighter after.")
         #expect(model.landed != nil)
-        #expect(model.landedLine != nil)
         #expect(model.draft.isEmpty)
     }
 
     @Test("the day label is today for the person's day, else the date")
     func dayLabels() {
-        #expect(JournalViewModel.dayLabel("2026-10-21", today: "2026-10-21") == "today")
-        #expect(JournalViewModel.dayLabel("2026-10-20", today: "2026-10-21") == "tue 20 oct")
+        #expect(JournalViewModel.dateLabel("2026-10-20") == "tue 20 oct")
     }
 
     @Test("scrolling keeps the journal title large while the brief still collapses")
@@ -182,7 +295,6 @@ struct JournalViewModelTests {
         data.set(.sent, for: id)
         model.noteDeliveries()
         #expect(model.landed == id)
-        #expect(model.landedLine == "got it.")
     }
 
     @Test("a watched entry lands once")
@@ -278,7 +390,6 @@ struct JournalViewModelTests {
         data.set(.sent, for: id)
         model.noteDeliveries()
         #expect(model.landed == id, "the entry this session sent lands when it turns sent")
-        #expect(model.landedLine == "got it.", "the announcement has its line")
 
         // it stops being watched: a second look, or the row going round again, never lands it twice
         data.set(.waiting, for: id)
@@ -403,7 +514,7 @@ struct JournalViewModelTests {
         let entry = SampleJournalContent.todayEntries[0]
         func hasGuess(_ status: Flows.Journal.Guess.Status) -> Bool {
             JournalViewModel.items(
-                entries: [entry], acknowledgement: { _ in "got it." }, guess: SampleJournalContent.guess(status), today: SampleJournalContent.today
+                entries: [entry], acknowledgement: { _ in "got it." }, guess: SampleJournalContent.guess(status)
             ).contains {
                 if case .guess = $0 {
                     true
@@ -422,11 +533,11 @@ struct JournalViewModelTests {
         #expect(JournalViewModel.phase(SampleJournalContent.guess(.offered)) == .offered)
     }
 
-    @Test("no acknowledgement yet, no guess (it comes after Retro's line)")
+    @Test("no acknowledgement yet, no guess (it comes after an acknowledged entry)")
     func noGuessWithoutAcknowledgement() {
         let items = JournalViewModel.items(
             entries: [SampleJournalContent.todayEntries[0]], acknowledgement: { _ in nil },
-            guess: SampleJournalContent.guess(.offered), today: SampleJournalContent.today
+            guess: SampleJournalContent.guess(.offered)
         )
         #expect(!items.contains {
             if case .guess = $0 {
@@ -437,16 +548,16 @@ struct JournalViewModelTests {
         })
     }
 
-    @Test("days: a label above each day's first entry, today as 'today', in order")
+    @Test("days: entries stay in order with no label between them; each carries its own date")
     func multipleDays() {
         func entry(_ id: String, _ day: String) -> Flows.Journal.Entry {
             Flows.Journal.Entry(local: id, kind: .typed, text: id, createdAt: Date(timeIntervalSince1970: 0), day: day, delivery: .sent)
         }
         let items = JournalViewModel.items(
             entries: [entry("a", "2026-10-20"), entry("b", "2026-10-20"), entry("c", "2026-10-21")],
-            acknowledgement: { _ in nil }, guess: nil, today: "2026-10-21"
+            acknowledgement: { _ in nil }, guess: nil
         )
-        #expect(items.map(\.id) == ["day-tue 20 oct", "a", "b", "day-today", "c"])
+        #expect(items.map(\.id) == ["a", "b", "c"])
     }
 
     @Test("the guess card says 'thing' for one and 'things' for the rest")
@@ -1136,4 +1247,21 @@ private actor ShapeEventStore: Flows.BriefShapeStore {
 
     func eventNames() -> [String] { events }
     func readIDs() -> [String] { reads }
+}
+
+/// The draft store, in memory (the app's is the person's own flags table).
+private actor MemoryDraftStore: Flows.JournalDraftStore {
+    private var text: String?
+
+    func journalDraft() -> String? {
+        text
+    }
+
+    func keepJournalDraft(_ text: String) {
+        self.text = text
+    }
+
+    func clearJournalDraft() {
+        text = nil
+    }
 }

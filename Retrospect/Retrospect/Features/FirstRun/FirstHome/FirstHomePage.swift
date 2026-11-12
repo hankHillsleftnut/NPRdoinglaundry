@@ -17,6 +17,10 @@ struct FirstHomePage: View {
     let today: String
     var canPlay = true
     var openDrawer: (() -> Void)?
+    /// What Retro learned, filled in by the live root once it is read.
+    var learned = FirstDayLearned()
+    /// The learned card opens the You tab.
+    var openYou: (() -> Void)?
     /// Builds the player for the first episode each time the card is played.
     let makePlayer: (_ onCollapse: @escaping () -> Void) async -> PlayerSheetModel?
 
@@ -32,7 +36,7 @@ struct FirstHomePage: View {
         JournalPageContainer(
             today: today,
             openDrawer: openDrawer,
-            firstDay: FirstDay(recap: recap, celebrate: celebrate, play: openPlayer)
+            firstDay: FirstDay(recap: recap, celebrate: celebrate, play: openPlayer, learned: learned, openYou: openYou)
         )
     }
 

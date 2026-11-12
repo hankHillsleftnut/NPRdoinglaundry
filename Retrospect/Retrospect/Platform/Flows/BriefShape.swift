@@ -71,4 +71,15 @@ extension Flows {
         func record(for briefID: String) async -> BriefShapeRecord?
         func note(_ event: BriefShapeRecord.Event, briefID: String) async
     }
+
+    /// The journal's unfinished words on this phone (J3), in the signed-in person's own store: kept across an
+    /// app kill, cleared on done or discard, erased with the store on Log Out. Never sent, never logged.
+    protocol JournalDraftStore: AnyObject, Sendable {
+        /// The kept words, or nil when there are none (or the store can't be read).
+        func journalDraft() async -> String?
+        /// Keeps `text` as the draft, replacing the last one.
+        func keepJournalDraft(_ text: String) async
+        /// Forgets the draft.
+        func clearJournalDraft() async
+    }
 }

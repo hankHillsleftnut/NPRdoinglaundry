@@ -198,6 +198,24 @@ extension AnyTransition {
     }
 }
 
+extension AnyTransition {
+    /// Set Down (interaction-patterns.md 14): something you finished comes to rest on the page, a
+    /// little low and a little small, on `settle`, just after the surface it came from closes.
+    /// Reduce Motion: the 140ms cross-fade.
+    static func rSetDown(reduceMotion: Bool) -> AnyTransition {
+        if reduceMotion {
+            return AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast))
+        }
+        return .asymmetric(
+            insertion: AnyTransition.offset(y: RDimension.space3)
+                .combined(with: .scale(scale: RNumber.motionScaleEnter, anchor: .topLeading))
+                .combined(with: .opacity)
+                .animation(RMotion.settle.delay(RNumber.motionDurationFast)),
+            removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationBase))
+        )
+    }
+}
+
 extension View {
     /// Text or a line that comes and goes blurs out and in rather than double-printing. The
     /// timing travels with the transition, so callers only insert or remove the view.

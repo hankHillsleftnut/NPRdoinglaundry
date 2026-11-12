@@ -17,4 +17,6 @@ extension EnvironmentValues {
     /// The first run's questions: `SampleFirstRunData` or `LiveFirstRunData` (FR.b1.data).
     @Entry var firstRun: (any Flows.FirstRun)?
     @Entry var briefShapes: (any Flows.BriefShapeStore)?
+    /// The person's unfinished journal (J3); nil on the sample page and while signed out (nothing is kept).
+    @Entry var journalDrafts: (any Flows.JournalDraftStore)?
 }

@@ -88,6 +88,57 @@ struct RGrowingField: View {
     }
 }
 
+/// The words of the journal's page: one line in the bar at rest, then every bit of height it's
+/// given. A text editor, not a field: Return starts a new paragraph instead of ending the writing,
+/// and the caret stays in view however long it gets. The same view in both, so the keyboard stays.
+struct RWritingField: View {
+    let label: String
+    let placeholder: String
+    @Binding var text: String
+    let style: RTextStyle
+    let growth: RFieldGrowth
+    var focused: FocusState<Bool>.Binding
+    let isPage: Bool
+
+    /// UITextView's own insets around the words, taken back so they sit where the bar's field does.
+    private static let editorInsetX: CGFloat = 5 // literal-ok: UITextView lineFragmentPadding
+    private static let editorInsetY: CGFloat = 8 // literal-ok: UITextView textContainerInset
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder)
+                    .rText(style)
+                    .foregroundStyle(contrast == .increased ? RColor.textSecondary : RColor.textPlaceholder)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationInstant)))
+            }
+            TextEditor(text: $text)
+                .rText(style)
+                .foregroundStyle(RColor.textPrimary)
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(!isPage)
+                // ink caret: accent.default reads 2.14 : 1 on surface.control (needs 3)
+                .tint(RColor.textPrimary)
+                .focused(focused)
+                .accessibilityLabel(label)
+                .padding(.horizontal, -Self.editorInsetX)
+                .padding(.vertical, -Self.editorInsetY)
+        }
+        .animation(RMotion.standard(RNumber.motionDurationInstant), value: text.isEmpty)
+        .frame(height: isPage ? nil : growth.lineHeight(at: dynamicTypeSize))
+        .frame(maxHeight: isPage ? .infinity : nil)
+        .padding(.vertical, growth.textInset)
+        .contentShape(Rectangle())
+        .onTapGesture { focused.wrappedValue = true }
+    }
+}
+
 struct RComposer: View {
     /// What VoiceOver calls the field ("add why"). The placeholder is a hint, read only by sight.
     let label: String

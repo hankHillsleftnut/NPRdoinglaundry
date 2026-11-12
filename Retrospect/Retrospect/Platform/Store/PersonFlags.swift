@@ -29,10 +29,12 @@ extension Store {
             case firstRunDone = "first_run_done"
             /// FR.b5: the first episode's tease played (or was skipped); the paywall resumes on it.
             case teaseHeard = "tease_heard"
+            /// J3: the journal's unfinished words (the value is the text), kept across an app kill.
+            case journalDraft = "journal_draft"
         }
 
-        private let database: LocalDatabase
-        private let now: @Sendable () -> Date
+        fileprivate let database: LocalDatabase
+        fileprivate let now: @Sendable () -> Date
         private let timeZone: TimeZone
         /// Set by the close path before the store is erased or handed on: from
         /// then on nothing is read or written, so a late "begin" can't land in
@@ -68,6 +70,10 @@ extension Store {
         /// The person's stack is closing: nothing more is read or written.
         func close() {
             closed = true
+        }
+
+        fileprivate var isClosed: Bool {
+            closed
         }
 
         func youreInSeen() -> Bool? {
@@ -124,6 +130,35 @@ extension Store {
         }
 
         struct Closed: Error {}
+    }
+}
+
+/// J3: the unfinished journal lives in the flags table under its one key, its words as the value; the
+/// same erase and hand-over rules as every flag. A closed store reads nothing and writes nothing.
+extension Store.PersonFlags: Flows.JournalDraftStore {
+    func journalDraft() -> String? {
+        guard !isClosed else { return nil }
+        return try? database.writer.read { db in
+            try String.fetchOne(db, sql: "SELECT value FROM flags WHERE key = ?", arguments: [Key.journalDraft.rawValue])
+        }
+    }
+
+    func keepJournalDraft(_ text: String) {
+        guard !isClosed else { return }
+        let stamp = Backend.Coding.timestamp(now())
+        try? database.writer.write { db in
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO flags (key, value, set_at) VALUES (?, ?, ?)",
+                arguments: [Key.journalDraft.rawValue, text, stamp]
+            )
+        }
+    }
+
+    func clearJournalDraft() {
+        guard !isClosed else { return }
+        try? database.writer.write { db in
+            try db.execute(sql: "DELETE FROM flags WHERE key = ?", arguments: [Key.journalDraft.rawValue])
+        }
     }
 }
 

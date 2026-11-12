@@ -18,6 +18,12 @@ struct LiveJournalRoot: View {
     @State private var account = AccountPresenter()
     @State private var doneDay: String?
     @State private var tease: TeaseModel?
+    /// The account's first name (Apple or Google sign-in), read before first home shows; nil when the account has none.
+    @State private var accountName: String?
+    /// What Retro learned, for first home's card (read from the You understanding).
+    @State private var learned = FirstDayLearned()
+    @Environment(\.shellSelectTab) private var selectTab
+    @Environment(\.shellFirstHome) private var setFirstHome
     /// Set by the tab shell: false while another tab is up, so the first-home player collapses (FR.b7b.shell).
     @Environment(\.shellTab) private var shellTab
     var celebrate = false
@@ -25,10 +31,11 @@ struct LiveJournalRoot: View {
     var body: some View {
         @Bindable var account = account
         Group {
-            if let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, answers: platform.firstRun?.kept ?? [:]) {
+            if let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, accountName: accountName) {
                 FirstHomePage(
                     recap: recap, celebrate: celebrate, today: today,
                     canPlay: canPlay, openDrawer: { [account] in account.show() },
+                    learned: learned, openYou: { [selectTab] in selectTab(.you) },
                     makePlayer: makePlayer, isShown: !account.isShown && shellTab.isShown
                 )
             } else {
@@ -38,6 +45,8 @@ struct LiveJournalRoot: View {
         .environment(\.openAccount) { [account] in account.show() }
         .environment(\.journalData, platform.journalData)
         .environment(\.briefShapes, platform.person?.briefShapes)
+        // the unfinished journal, in this person's own store (J3): never another person's
+        .environment(\.journalDrafts, platform.person?.personFlags)
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {
@@ -50,10 +59,23 @@ struct LiveJournalRoot: View {
             let day = await platform.personFlags?.firstRunDoneDay()
             guard !Task.isCancelled else { return }
             if day == today {
+                accountName = await platform.session.signedInCredentials?.firstName
                 await platform.person?.firstEpisode.refresh()
             }
             guard !Task.isCancelled else { return }
             doneDay = day
+        }
+        // first home is up: the shell's mini-player steps aside (the journal's episode row is the one player)
+        .onChange(of: firstHomeUp, initial: true) { _, showing in setFirstHome(showing) }
+        .onDisappear { setFirstHome(false) }
+        // what Retro learned, for the card: read when first home is up, and again when this tab
+        // returns (You may have filled understanding meanwhile); unreadable leaves the card without it
+        .task(id: learnedTaskID) {
+            await readLearned()
+        }
+        .onChange(of: shellTab.isShown) { _, shown in
+            guard shown, firstHomeUp else { return }
+            Task { await readLearned() }
         }
         .onDisappear {
             tease?.pageLeft()
@@ -87,8 +109,30 @@ struct LiveJournalRoot: View {
         }
     }
 
-    static func firstHomeRecap(doneDay: String?, today: String, answers: [Flows.QuestionKey: String]) -> SetupRecap? {
-        doneDay == today ? SetupRecap.make(answers: answers) : nil
+    static func firstHomeRecap(doneDay: String?, today: String, accountName: String?) -> SetupRecap? {
+        doneDay == today ? SetupRecap.make(accountName: accountName) : nil
+    }
+
+    /// First home is up: the account finished first run today.
+    private var firstHomeUp: Bool {
+        doneDay != nil && doneDay == today
+    }
+
+    /// Reads again for a new person's data, and once first home comes up.
+    private var learnedTaskID: ObjectIdentifier? {
+        guard firstHomeUp, let you = platform.person?.youData else { return nil }
+        return ObjectIdentifier(you)
+    }
+
+    /// Reads what Retro learned into the card. A read that comes back empty or unreadable never clears
+    /// lines already shown (a later read fills the card; nothing is invented).
+    private func readLearned() async {
+        guard firstHomeUp, let you = platform.person?.youData else { return }
+        let known = await you.whatIKnow().value
+        guard !Task.isCancelled else { return }
+        if known != nil || learned.areas.isEmpty {
+            learned.set(known)
+        }
     }
 
     private var canPlay: Bool {
