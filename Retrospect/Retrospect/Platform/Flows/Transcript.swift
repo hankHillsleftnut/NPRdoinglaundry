@@ -17,6 +17,13 @@ extension Flows {
         let text: String
         /// Where the line starts in the audio, in seconds; nil when the episode's lines aren't timed.
         let startSeconds: Double?
+
+        /// The words are kept as a person sees them: performance tags out (F62).
+        init(id: Int, text: String, startSeconds: Double?) {
+            self.id = id
+            self.text = text.withoutPerformanceTags
+            self.startSeconds = startSeconds
+        }
     }
 
     /// An episode's lines, in the order they're read, and the episode they belong to.
@@ -39,6 +46,22 @@ extension Flows {
             } else {
                 self.lines = lines.sorted { $0.id < $1.id }
             }
+        }
+
+        /// F56: lines the backend could not time, given starts by their share of the spoken characters over
+        /// the episode's length. It is an estimate: speech is not even, so a line can light a little early
+        /// or late, and it never places a line outside the audio. Lines with any measured time (all or
+        /// part), or fewer than two lines, or no length, come back as they are.
+        func estimatingStarts(duration: Double?) -> Transcript {
+            guard lines.count > 1, lines.allSatisfy({ $0.startSeconds == nil }), let duration, duration > 0 else { return self }
+            let weights = lines.map { Double(max($0.text.count, 1)) }
+            let total = weights.reduce(0, +)
+            var elapsed = 0.0
+            let timed = zip(lines, weights).map { line, weight -> TranscriptLine in
+                defer { elapsed += weight }
+                return TranscriptLine(id: line.id, text: line.text, startSeconds: (elapsed / total * duration * 100).rounded() / 100)
+            }
+            return Transcript(itemID: itemID, lines: timed)
         }
 
         /// The index of the line being read at `seconds`: the last line that has started. Before the

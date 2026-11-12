@@ -18,10 +18,13 @@ extension Backend.Podcasts.Episode {
     }
 
     /// The episode's lines, timed when the episode is measured. No lines: the description (else the title) as one untimed line.
+    /// A line that is only a performance tag has no words left and is dropped. Lines the backend did not time
+    /// are placed by their share of the episode's length (F56, `estimatingStarts`).
     var transcript: Flows.Transcript {
-        guard !lines.isEmpty else {
+        let shown = lines.map { Flows.TranscriptLine(id: $0.index, text: $0.text, startSeconds: $0.startSeconds) }.filter { !$0.text.isEmpty }
+        guard !shown.isEmpty else {
             return Flows.Transcript(itemID: id, lines: [.init(id: 0, text: description ?? title, startSeconds: nil)])
         }
-        return Flows.Transcript(itemID: id, lines: lines.map { .init(id: $0.index, text: $0.text, startSeconds: $0.startSeconds) })
+        return Flows.Transcript(itemID: id, lines: shown).estimatingStarts(duration: durationSeconds)
     }
 }

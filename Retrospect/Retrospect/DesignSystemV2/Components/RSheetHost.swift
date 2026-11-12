@@ -31,7 +31,8 @@ enum RSheetDetent: Equatable {
     case medium
     /// The host's height less the strip of the page that stays visible above (layout.sheetTop).
     case full
-    /// A page over the shell, from the top safe area to the home indicator, without a grabber.
+    /// A page over the shell, from the top safe area to the screen's bottom edge, without a grabber. Its
+    /// surface stops at the top safe area too (F57): nothing of it reaches under the Dynamic Island.
     case page
 
     /// The sheet's height at this detent inside a host of `hostHeight`.
@@ -325,7 +326,11 @@ private struct RSheetHostBody<Content: View>: View {
                     .padding(.horizontal, RDimension.layoutSheetInset)
                     .frame(maxWidth: RDimension.layoutSheetMaxWidth)
                     .frame(maxWidth: .infinity)
-                    .background { RColor.backgroundRaised.ignoresSafeArea() }
+                    // F57 / U7: the page's surface starts at the top safe area (below the status bar and the
+                    // Dynamic Island, whatever the phone), rounded like a sheet, and runs under the home
+                    // indicator only; the dimmed page behind shows above it
+                    .background { RColor.backgroundRaised.ignoresSafeArea(edges: .bottom) }
+                    .clipShape(RShape.top(RDimension.radiusSheet))
             } else {
                 RSheetPanel { sheetContent(request) }
             }

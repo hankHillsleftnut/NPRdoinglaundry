@@ -179,14 +179,17 @@ struct EpisodePlayerTests {
         #expect(se.softness(line: inBand, viewport: 300, isCurrent: true).isEmpty)
     }
 
-    @Test("17 Pro: the words stay where Paper draws them (nothing is centred)")
-    func proKeepsPapersPlacement() {
-        #expect(TranscriptEdges().followedLine(current: 2, in: SampleEpisodeTranscript.weekly) == nil)
+    @Test("17 Pro (F56): the line being read is followed too, so a long transcript never leaves it out of view")
+    func proFollowsTheLineBeingRead() {
+        let weekly = SampleEpisodeTranscript.weekly
+        #expect(TranscriptEdges().followedLine(current: 2, in: weekly) == weekly.lines[2].id)
+        #expect(TranscriptEdges().followedLine(current: nil, in: weekly) == nil)
+        #expect(TranscriptEdges().followAnchor == .center)
     }
 
-    @Test("SE leaves the bottom band as room under the last line, so it can rise out of it; the 17 Pro none")
+    @Test("SE and 17 Pro (F56) leave the bottom band as room under the last line, so it can rise out of it")
     func bottomRoom() {
-        #expect(TranscriptEdges().followRoom(column: 513) == 0)
+        #expect(TranscriptEdges().followRoom(column: 513) == RDimension.space12)
         #expect(TranscriptEdges(compact: true).followRoom(column: 300) == RDimension.space12)
         #expect(TranscriptEdges(compact: true).followAnchor == .center)
     }
