@@ -19,6 +19,26 @@ enum GoalReadWords {
         }
     }
 
+    /// The evidence line's label for the server's evidence kind. A kind this doesn't know shows no label.
+    static func evidenceLabel(for kind: String) -> String? {
+        switch kind {
+        case "excerpt": "your words"
+        case "goal_title": "your goal"
+        case "hypothesis": "your reply"
+        case "entry": "journal"
+        case "calendar": "calendar"
+        case _ where kind.hasPrefix("answer_") && kind.count > "answer_".count: "your answer"
+        default: nil
+        }
+    }
+
+    /// "your words · tue 4 nov", or just the date when the kind has no label.
+    static func evidenceMeta(kind: String, at date: Date, timeZone: TimeZone = .current) -> String {
+        let day = Self.date(date, timeZone: timeZone)
+        guard let label = evidenceLabel(for: kind) else { return day }
+        return "\(label) · \(day)"
+    }
+
     static func date(_ date: Date, timeZone: TimeZone = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

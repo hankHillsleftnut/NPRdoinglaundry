@@ -23,4 +23,18 @@ struct GoalReadWordsTests {
         let midnight = try #require(ISO8601DateFormatter().date(from: "2025-10-15T00:00:00Z"))
         #expect(try GoalReadWords.date(midnight, timeZone: #require(TimeZone(secondsFromGMT: -3600))) == "tue 14 oct")
     }
+
+    @Test func evidenceKindLabels() throws {
+        #expect(GoalReadWords.evidenceLabel(for: "excerpt") == "your words")
+        #expect(GoalReadWords.evidenceLabel(for: "goal_title") == "your goal")
+        #expect(GoalReadWords.evidenceLabel(for: "hypothesis") == "your reply")
+        #expect(GoalReadWords.evidenceLabel(for: "answer_want") == "your answer")
+        #expect(GoalReadWords.evidenceLabel(for: "answer_") == nil)
+        #expect(GoalReadWords.evidenceLabel(for: "stated_goal") == nil)
+        #expect(GoalReadWords.evidenceLabel(for: "") == nil)
+        let date = try #require(ISO8601DateFormatter().date(from: "2025-10-14T12:00:00Z"))
+        let zone = try #require(TimeZone(secondsFromGMT: 0))
+        #expect(GoalReadWords.evidenceMeta(kind: "excerpt", at: date, timeZone: zone) == "your words · tue 14 oct")
+        #expect(GoalReadWords.evidenceMeta(kind: "stated_goal", at: date, timeZone: zone) == "tue 14 oct")
+    }
 }
