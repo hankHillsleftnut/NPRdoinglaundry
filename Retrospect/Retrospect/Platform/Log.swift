@@ -258,7 +258,8 @@ extension Platform.Log {
             case .meta: logger.info("request /v2/meta: status \(status), \(ms) ms")
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
             case .entries: logger.info("request /v2/entries: status \(status), \(ms) ms")
-            case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID: record(sentJournal: path, status: status, ms: ms)
+            case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID:
+                record(sentJournal: path, status: status, ms: ms)
             case .authApple, .authGoogle: record(sentAuth: path, status: status, ms: ms)
             case .authRefresh: logger.info("request /v2/auth/refresh: status \(status), \(ms) ms")
             case .authSignout: logger.info("request /v2/auth/signout: status \(status), \(ms) ms")
@@ -448,8 +449,8 @@ extension Platform.Log {
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect,
                  .goalsRead: record(replayedFirstRun: path)
             case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
-            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID, .authApple, .authGoogle,
-                 .authRefresh, .authSignout, .guessByID,
+            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
+                 .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
                  .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
             }
         }
