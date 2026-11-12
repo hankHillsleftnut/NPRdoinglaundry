@@ -52,7 +52,7 @@ struct RVoiceComposerTests {
         let plain = RVoiceComposer(mode: .constant(.muted), text: .constant(""))
         #expect(plain.placeholder == "message retro…")
         #expect(plain.page == nil)
-        let journal = plain.journalPage(margin: 24, heading: "today · 9:41")
+        let journal = plain.journalPage(margin: 24, heading: "today · 9:41", open: .constant(false)) {}
         #expect(journal.placeholder == "new journal")
         #expect(journal.fieldLabel == "new journal")
         #expect(journal.page == .init(margin: 24, heading: "today · 9:41"))
@@ -61,10 +61,12 @@ struct RVoiceComposerTests {
         #expect(RVoiceComposer.cornerLabel(isSend: false, mode: .muted, speaking: "", completes: true) == "talk instead")
     }
 
-    @Test("the page is for typed words: voice turns and an empty field stay the bar")
+    @Test("the page follows its open state, never the words; voice turns stay the bar (J2)")
     func writingPage() {
-        #expect(RVoiceComposer.isWriting(mode: .muted, text: "a"))
-        #expect(!RVoiceComposer.isWriting(mode: .muted, text: ""))
-        #expect(!RVoiceComposer.isWriting(mode: .listening, text: "a"))
+        #expect(RVoiceComposer.isWriting(mode: .muted, open: true))
+        #expect(!RVoiceComposer.isWriting(mode: .muted, open: false))
+        #expect(!RVoiceComposer.isWriting(mode: .listening, open: true))
+        #expect(RVoiceComposer.discardWord(text: "") == "close")
+        #expect(RVoiceComposer.discardWord(text: "a") == "discard")
     }
 }

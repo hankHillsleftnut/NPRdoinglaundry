@@ -24,6 +24,28 @@ struct PersonFlagsTests {
         #expect(await flags.firstRunDoneDay() == nil)
     }
 
+    @Test("J3: the journal draft is kept in the person's own store, replaced, cleared, and unreachable once closed")
+    func journalDraft() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let flags = Store.PersonFlags(database: database)
+        #expect(await flags.journalDraft() == nil)
+        await flags.keepJournalDraft("walked home")
+        await flags.keepJournalDraft("walked home by the canal")
+        #expect(await flags.journalDraft() == "walked home by the canal")
+        #expect(Store.PersonFlags.Key.journalDraft.rawValue == "journal_draft")
+        let other = try Store.PersonFlags(database: Store.LocalDatabase.inMemory(ownerUserID: "user-b"))
+        #expect(await other.journalDraft() == nil, "another person's store never has these words")
+        await flags.clearJournalDraft()
+        #expect(await flags.journalDraft() == nil)
+        await flags.keepJournalDraft("late words")
+        await flags.close()
+        #expect(await flags.journalDraft() == nil)
+        await flags.keepJournalDraft("after close")
+        await flags.clearJournalDraft()
+        let reopened = Store.PersonFlags(database: database)
+        #expect(await reopened.journalDraft() == "late words", "a closed store neither writes nor clears")
+    }
+
     @Test("a closed flags object has no first-home day even when completion was marked")
     func closedFirstRunDoneDay() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")

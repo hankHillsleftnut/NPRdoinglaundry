@@ -49,6 +49,16 @@ final class JournalViewModel {
 
     var draft = ""
     var composerMode: RVoiceComposer.Mode = .muted
+    /// The writing page is open (J2): a tap on "new journal" opens it; only done or discard closes it.
+    var pageOpen = false
+    /// The discard's confirm is up (J3): asked only when there are words to lose.
+    var confirmingDiscard = false
+    /// Where the unfinished words are kept across an app kill (J3); nil keeps nothing (the sample page).
+    @ObservationIgnored var drafts: (any Flows.JournalDraftStore)?
+    /// The draft's bookkeeping (JournalViewModel+Draft.swift): read back yet, the last write, and whether it still waits.
+    @ObservationIgnored var draftRestored = false
+    @ObservationIgnored var draftWrite: Task<Void, Never>?
+    @ObservationIgnored var draftWriteWaits = false
     /// The thread has been scrolled up past the threshold: the brief card compacts.
     var collapsed = false
     /// The whole thread fits on the page with room to spare: the brief card stays compact.
@@ -166,9 +176,9 @@ final class JournalViewModel {
         return nil
     }
 
-    /// Words in the composer: it is the writing page, over the brief and the thread.
+    /// The writing page is open: the composer is the page, over the brief and the thread.
     var isWriting: Bool {
-        RVoiceComposer.isWriting(mode: composerMode, text: draft)
+        RVoiceComposer.isWriting(mode: composerMode, open: pageOpen)
     }
 
     /// The date and time above the words on the writing page, as the finished entry will carry them.
@@ -200,11 +210,15 @@ final class JournalViewModel {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         draft = ""
+        // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
+        pageOpen = false
+        writeDraft("", after: nil)
         let before = Set((data.today.value ?? []).map(\.id))
         if case let .failed(failure) = await data.send(text: words) {
             // nothing was saved: the words go back in the composer, ahead of anything typed
             // since, and the person is told
             draft = Self.restored(failed: text, typed: draft)
+            writeDraft(draft, after: nil)
             sendFailure = failure
             sendFailures += 1
             return
@@ -212,16 +226,6 @@ final class JournalViewModel {
         sendFailure = nil
         awaiting.append(Awaited(words: words, before: before))
         noteDeliveries()
-    }
-
-    /// The draft after a send that saved nothing: the failed words, then whatever was typed
-    /// while it was on its way. Neither is dropped.
-    static func restored(failed: String, typed: String) -> String {
-        if typed.isEmpty {
-            return failed
-        }
-        let words = failed.trimmingCharacters(in: .whitespacesAndNewlines)
-        return words.isEmpty ? typed : words + " " + typed
     }
 
     func retry(_ entry: Journal.Entry) async {

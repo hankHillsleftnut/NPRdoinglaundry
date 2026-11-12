@@ -17,10 +17,20 @@ struct SetupRecap: Equatable {
     /// Paper's sample name, for the 1:1 still.
     static let paper = SetupRecap(name: "sam")
 
-    /// The recap from the account's first name (Apple or Google sign-in). Blank or missing: no name.
+    /// The recap from the account's first name (Apple or Google sign-in), lowercased as the app writes.
+    /// Blank, missing, or not a name (an Apple private relay address or id: an "@", a digit, no letters): no
+    /// name, so the welcome says "welcome." and never borrows a word from anywhere else.
     static func make(accountName: String?) -> SetupRecap {
+        SetupRecap(name: name(fromAccount: accountName))
+    }
+
+    /// The account's first name as the welcome shows it, or nil when there isn't a usable one.
+    static func name(fromAccount accountName: String?) -> String? {
         let trimmed = accountName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return SetupRecap(name: trimmed.isEmpty ? nil : trimmed)
+        guard !trimmed.isEmpty,
+              trimmed.contains(where: \.isLetter),
+              !trimmed.contains(where: { $0 == "@" || $0.isNumber }) else { return nil }
+        return trimmed.lowercased(with: .current)
     }
 }
 

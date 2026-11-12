@@ -12,8 +12,10 @@
 //  (RFieldGrowth, RGrowingField).
 //
 //  The journal asks for a page instead (`journalPage`, founder 5 Nov: "i don't want messaging a
-//  bot"): it rests as "new journal", the first word grows it into the writing page, plain words on
-//  the canvas with the date above them, and the corner is a checkmark that completes the journal.
+//  bot"): it rests as "new journal", a tap on it opens the writing page (the keyboard comes up with it),
+//  plain words on the canvas with the date above them, and the corner is a checkmark that completes the
+//  journal. The page stays open, empty or not, until it is done or discarded; the host owns whether it
+//  is open (`open`) and the discard (with its confirm when there are words).
 //
 import SwiftUI
 
@@ -75,6 +77,10 @@ struct RVoiceComposer: View {
     var look = Look.current
     /// The journal's page (`journalPage`); nil is the conversation bar every other host keeps.
     var page: WritingPage?
+    /// Whether the journal's page is open (the host's): set by a tap into the bar, cleared by done or discard.
+    var pageOpen: Binding<Bool>?
+    /// The page's discard ("close" while it is empty); the host confirms when there are words.
+    var onDiscard: () -> Void = {}
 
     /// What the bar becomes once there are words: the page's margin, and the date above the words.
     struct WritingPage: Equatable {
@@ -82,18 +88,27 @@ struct RVoiceComposer: View {
         let heading: String
     }
 
-    /// The journal's bar: "new journal" at rest, a writing page once there are words, a done corner.
-    func journalPage(margin: CGFloat, heading: String) -> Self {
+    /// The journal's bar: "new journal" at rest, a writing page once tapped open, a done corner and a discard.
+    func journalPage(margin: CGFloat, heading: String, open: Binding<Bool>, discard: @escaping () -> Void) -> Self {
         var composer = self
         composer.placeholder = "new journal"
         composer.fieldLabel = "new journal"
         composer.page = WritingPage(margin: margin, heading: heading)
+        composer.pageOpen = open
+        composer.onDiscard = discard
         return composer
     }
 
-    /// Words in the field: the journal's bar is the writing page (the host gives it the room).
-    static func isWriting(mode: Mode, text: String) -> Bool {
-        mode == .muted && !text.isEmpty
+    /// The page is open and typing: the journal's bar is the writing page (the host gives it the room).
+    /// It follows the open state, never the words: one keystroke doesn't take over the screen, and
+    /// deleting back to empty doesn't close it (J2).
+    static func isWriting(mode: Mode, open: Bool) -> Bool {
+        mode == .muted && open
+    }
+
+    /// The page's discard control: "close" while there is nothing to lose, "discard" once there are words.
+    static func discardWord(text: String) -> String {
+        text.isEmpty ? "close" : "discard"
     }
 
     /// First-run spoken answers require an explicit Done; quiet only changes the state line.
@@ -119,7 +134,7 @@ struct RVoiceComposer: View {
     }
 
     private var isWriting: Bool {
-        page != nil && Self.isWriting(mode: mode, text: text)
+        page != nil && Self.isWriting(mode: mode, open: pageOpen?.wrappedValue ?? false)
     }
 
     /// The bar's row beside its corner; the page stacks them, so the words get the whole width.
@@ -225,6 +240,18 @@ struct RVoiceComposer: View {
                 AccessibilityNotification.Announcement(word).post()
             }
         }
+        // the journal's page opens when the bar takes focus (a tap on "new journal")
+        .onChange(of: focused) { _, now in
+            if now, page != nil, let pageOpen, !pageOpen.wrappedValue {
+                pageOpen.wrappedValue = true
+            }
+        }
+        // and closing it (done, discard) takes the keyboard with it
+        .onChange(of: pageOpen?.wrappedValue ?? false) { _, open in
+            if !open {
+                focused = false
+            }
+        }
         .onChange(of: isPaused) { _, paused in
             if paused {
                 AccessibilityNotification.Announcement(Self.pauseHint).post()
@@ -265,11 +292,15 @@ struct RVoiceComposer: View {
             } else {
                 VStack(alignment: .leading, spacing: RDimension.space0) {
                     if isWriting, let page {
-                        Text(page.heading)
-                            .rText(.label)
-                            .foregroundStyle(RColor.textLabel)
-                            .padding(.top, RDimension.space4)
-                            .rBlurReplace()
+                        HStack(alignment: .firstTextBaseline, spacing: RDimension.space3) {
+                            Text(page.heading)
+                                .rText(.label)
+                                .foregroundStyle(RColor.textLabel)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            discardButton
+                        }
+                        .padding(.top, RDimension.space4)
+                        .rBlurReplace()
                     }
                     if page == nil {
                         RGrowingField(
@@ -312,6 +343,21 @@ struct RVoiceComposer: View {
             .accessibilityHint(mode == .speaking ? "double-tap to cut in" : "")
             .transition(.opacity)
         }
+    }
+
+    /// The writing page's way out: "close" while empty, "discard" (the host confirms) once there are words.
+    private var discardButton: some View {
+        Button(action: onDiscard) {
+            Text(LocalizedStringKey(Self.discardWord(text: text)))
+                .rText(.label)
+                .foregroundStyle(RColor.textLabel)
+                .padding(.vertical, RDimension.space2)
+                .contentShape(Rectangle())
+        }
+        .rPress(kind: .dim)
+        .padding(.vertical, -RDimension.space2)
+        .accessibilityLabel(text.isEmpty ? "close journal" : "discard journal")
+        .accessibilityIdentifier("journal.discard")
     }
 
     /// The bars while someone speaks; three dots while Retro thinks (the bars settle into them).
@@ -422,8 +468,9 @@ struct RVoiceComposer: View {
             onSend(text)
             text = ""
             if page != nil {
-                // the journal is finished: the keyboard goes with it
+                // the journal is finished: the page closes and the keyboard goes with it
                 focused = false
+                pageOpen?.wrappedValue = false
             }
         case let .toggle(to):
             mode = to

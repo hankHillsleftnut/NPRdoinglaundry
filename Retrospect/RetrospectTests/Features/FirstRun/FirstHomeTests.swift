@@ -6,8 +6,15 @@ import Testing
 struct FirstHomeTests {
     @Test("the name is the account's first name; blank or missing means no name")
     func nameFromTheAccount() {
-        #expect(SetupRecap.make(accountName: "Sam").name == "Sam")
-        #expect(SetupRecap.make(accountName: "  Sam ").name == "Sam")
+        #expect(SetupRecap.make(accountName: "Sam").name == "sam")
+        #expect(SetupRecap.make(accountName: "  Sam ").name == "sam")
+        #expect(SetupRecap.make(accountName: "Mary Ann").name == "mary ann")
+        // Apple private relay or an id in place of a name: no name, so "welcome."
+        #expect(SetupRecap.make(accountName: "x7k2qz@privaterelay.appleid.com").name == nil)
+        #expect(SetupRecap.make(accountName: "001234.abcd").name == nil)
+        #expect(SetupRecap.make(accountName: "  -  ").name == nil)
+        #expect(FirstDay.welcome(name: SetupRecap.make(accountName: nil).name) == "welcome.")
+        #expect(FirstDay.welcome(name: SetupRecap.make(accountName: "SAM").name) == "welcome, sam.")
         #expect(SetupRecap.make(accountName: "").name == nil)
         #expect(SetupRecap.make(accountName: nil).name == nil)
     }

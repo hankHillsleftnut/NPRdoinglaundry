@@ -7,8 +7,10 @@
 //  at the top and newest at the bottom (anchored there), your journals as plain page text with
 //  their date, time and saving state (RJournalEntry) and their long-press menu (C20), the one
 //  guess (C28); the voice composer (C14) pinned above the tab bar as "new journal", with no mic
-//  until voice capture exists (`voice`), growing into the writing page over the brief and the
-//  thread at the first word, its corner the checkmark that completes the journal; the top edge
+//  until voice capture exists (`voice`), opening into the writing page over the brief and the
+//  thread on a tap (J2), its corner the checkmark that completes the journal and its "discard" the
+//  way out (confirmed when there are words); the unfinished words are kept across an app kill in the
+//  person's own store (J3, `\.journalDrafts`); the top edge
 //  blurred under the bar and the bottom under the composer (UI0.1). Loading shows the thread's
 //  skeleton after 400ms (C39.1); a failed load shows the error with try again (C39.3) and the
 //  composer still works. Margins 24 (20 on SE). The sheet host sits at the page
@@ -38,6 +40,7 @@ struct JournalPageContainer: View {
     /// The person's player (nil on the sample page without one: the play opens no sheet).
     @Environment(\.playback) private var playback
     @Environment(\.briefShapes) private var shapes
+    @Environment(\.journalDrafts) private var drafts
 
     var body: some View {
         if let data {
@@ -47,7 +50,8 @@ struct JournalPageContainer: View {
                     data: ObjectIdentifier(data),
                     player: playback.map { ObjectIdentifier($0) },
                     today: today,
-                    firstDay: firstDay != nil
+                    firstDay: firstDay != nil,
+                    drafts: drafts.map { ObjectIdentifier($0) }
                 ))
         } else {
             // outside the app (a preview without the seam): nothing to show yet
@@ -65,6 +69,7 @@ extension JournalPageContainer {
         model.openEntry = openEntry
         model.voice = voice
         model.playback = playback
+        model.drafts = drafts
         return model
     }
 }
@@ -75,6 +80,8 @@ private struct PageIdentity: Hashable {
     let today: String
     /// First home in or out: the host dropping the first day builds a fresh page (FH.home.b).
     let firstDay: Bool
+    /// The person's draft store: another person's never carries this one's words.
+    let drafts: ObjectIdentifier?
 }
 
 struct JournalPage: View {
@@ -126,6 +133,17 @@ struct JournalPage: View {
             }
             .background(RColor.backgroundCanvas)
             .rMenuHost()
+            // J3: throwing words away is asked once; an empty page just closes
+            .rDialog(isPresented: $model.confirmingDiscard) {
+                RDialog(
+                    title: JournalViewModel.discardTitle,
+                    line: JournalViewModel.discardLine,
+                    confirmTitle: "discard it",
+                    cancelTitle: "keep writing",
+                    confirm: { model.discard() },
+                    cancel: { model.confirmingDiscard = false }
+                )
+            }
             // inside the host: its request travels up by preference, so a sheet asked for outside
             // the host is never seen (the sheet never opened before C26.1)
             .rSheet(isPresented: $model.playerShown, detent: .full) {
@@ -164,8 +182,11 @@ struct JournalPage: View {
             if shellTab.isShown {
                 activationToken += 1
             }
+            await model.restoreDraft()
             await model.loadIfNeeded()
         }
+        // J3: the unfinished words are kept as they change, and at once when the app leaves
+        .onChange(of: model.draft) { model.noteDraft() }
         .task(id: model.brief?.id) {
             await model.readShapeRecord()
             model.notePlayback()
@@ -179,6 +200,7 @@ struct JournalPage: View {
                 activationToken += 1
             } else if phase == .inactive {
                 model.notePosition(force: true)
+                model.keepDraftNow()
             }
         }
         .onChange(of: shellTab.isShown) { _, shown in
@@ -353,8 +375,9 @@ struct JournalPage: View {
         }
     }
 
+    /// Lazy: a long day's entries (each measuring itself to fold) lay out only as they scroll in.
     private var threadItems: some View {
-        VStack(spacing: RDimension.space8) {
+        LazyVStack(spacing: RDimension.space8) {
             ForEach(model.thread) { item in
                 switch item {
                 case let .mine(entry):
@@ -403,7 +426,9 @@ struct JournalPage: View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
-        .journalPage(margin: margin, heading: model.writingHeading)
+        .journalPage(margin: margin, heading: model.writingHeading, open: $model.pageOpen) {
+            model.askDiscard()
+        }
         // the overlay proposes the page height; the bar keeps its own until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)
         .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)

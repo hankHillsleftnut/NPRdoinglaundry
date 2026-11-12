@@ -45,6 +45,8 @@ struct LiveJournalRoot: View {
         .environment(\.openAccount) { [account] in account.show() }
         .environment(\.journalData, platform.journalData)
         .environment(\.briefShapes, platform.person?.briefShapes)
+        // the unfinished journal, in this person's own store (J3): never another person's
+        .environment(\.journalDrafts, platform.person?.personFlags)
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {
@@ -66,13 +68,14 @@ struct LiveJournalRoot: View {
         // first home is up: the shell's mini-player steps aside (the journal's episode row is the one player)
         .onChange(of: firstHomeUp, initial: true) { _, showing in setFirstHome(showing) }
         .onDisappear { setFirstHome(false) }
-        // what Retro learned, for the card: read once first home is up; unreadable leaves the card without it
+        // what Retro learned, for the card: read when first home is up, and again when this tab
+        // returns (You may have filled understanding meanwhile); unreadable leaves the card without it
         .task(id: learnedTaskID) {
-            guard firstHomeUp, let you = platform.person?.youData else { return }
-            let state = await you.whatIKnow()
-            let known = state.value
-            guard !Task.isCancelled else { return }
-            learned.set(known)
+            await readLearned()
+        }
+        .onChange(of: shellTab.isShown) { _, shown in
+            guard shown, firstHomeUp else { return }
+            Task { await readLearned() }
         }
         .onDisappear {
             tease?.pageLeft()
@@ -119,6 +122,17 @@ struct LiveJournalRoot: View {
     private var learnedTaskID: ObjectIdentifier? {
         guard firstHomeUp, let you = platform.person?.youData else { return nil }
         return ObjectIdentifier(you)
+    }
+
+    /// Reads what Retro learned into the card. A read that comes back empty or unreadable never clears
+    /// lines already shown (a later read fills the card; nothing is invented).
+    private func readLearned() async {
+        guard firstHomeUp, let you = platform.person?.youData else { return }
+        let known = await you.whatIKnow().value
+        guard !Task.isCancelled else { return }
+        if known != nil || learned.areas.isEmpty {
+            learned.set(known)
+        }
     }
 
     private var canPlay: Bool {

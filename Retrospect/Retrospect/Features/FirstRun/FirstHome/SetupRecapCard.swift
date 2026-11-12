@@ -5,7 +5,8 @@
 //  0 10 24 −12), padded spacing-5 with spacing-3 between: the header (Geist text-sm medium, text.label), the
 //  welcome ("welcome, sam.", inky title) with its one sentence, then everything Retro has learned, area by
 //  area, once it is read (nothing is invented, and nothing before it loads). Tapping it opens the You tab.
-//  VoiceKit: one element, a button when it can open You.
+//  VoiceOver: the header is its own heading; the welcome and the learned lines are one element under it,
+//  a button to You when the card opens it.
 //
 import SwiftUI
 
@@ -36,11 +37,29 @@ struct SetupRecapCard: View {
     var openYou: (() -> Void)?
 
     var body: some View {
-        let card = VStack(alignment: .leading, spacing: RDimension.space3) {
+        VStack(alignment: .leading, spacing: RDimension.space3) {
+            // its own header element, so VoiceOver's headings rotor finds the card (A3)
             Text(FirstDay.recapTitle)
                 .rText(.recapHeader)
                 .foregroundStyle(RColor.textLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            details
+        }
+        .padding(RDimension.space5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RColor.backgroundRaised, in: RShape.rect(RDimension.radiusCard))
+        .rBoxShadows(RElevation.boxShadowFirstHomeRecap, radius: RDimension.radiusCard)
+        .contentShape(RShape.rect(RDimension.radiusCard))
+        // a tap anywhere on the card opens You; VoiceOver's button is the body under the header
+        .onTapGesture { openYou?() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstHome.recap")
+    }
+
+    /// The welcome and what Retro learned: one element, the button to You when the card opens it.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: RDimension.space3) {
             FirstDayWelcome(name: name)
             ForEach(learned.areas) { area in
                 VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -57,20 +76,12 @@ struct SetupRecapCard: View {
                 }
             }
         }
-        .padding(RDimension.space5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RColor.backgroundRaised, in: RShape.rect(RDimension.radiusCard))
-        .rBoxShadows(RElevation.boxShadowFirstHomeRecap, radius: RDimension.radiusCard)
-        .contentShape(RShape.rect(RDimension.radiusCard))
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("firstHome.recap")
-        if let openYou {
-            Button(action: openYou) { card }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("opens you")
-        } else {
-            card
+        .accessibilityRemoveTraits(.isHeader)
+        .accessibilityAddTraits(openYou == nil ? [] : .isButton)
+        .accessibilityHint(openYou == nil ? "" : "opens you")
+        .accessibilityAction {
+            openYou?()
         }
     }
 }

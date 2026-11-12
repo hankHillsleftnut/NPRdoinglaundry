@@ -70,7 +70,7 @@ struct JournalViewModelTests {
     }
 
     @Test("an entry shows its date, time and saving state; nothing in the thread replies to it")
-    func journalEntries() async throws {
+    func journalEntries() throws {
         let entry = SampleJournalContent.todayEntries[0]
         let utc = try #require(TimeZone(identifier: "UTC"))
         let time = EntryWords.time(entry.createdAt, in: utc)
@@ -81,6 +81,19 @@ struct JournalViewModelTests {
         #expect(RJournalEntry.status(.sending) == "saving…")
         #expect(RJournalEntry.status(.waiting) == "waiting to send")
         #expect(RJournalEntry.status(.notSent) == "not sent · tap to retry")
+    }
+
+    @Test("an entry folds only when its rendered height passes five lines; the control's words")
+    func journalEntryCollapse() {
+        #expect(RJournalEntry.collapsedLines == 5)
+        // 5 lines of 22pt: exactly fitting is not truncated, one more line is
+        #expect(!RJournalEntry.isTruncated(fullHeight: 110, clampedHeight: 110))
+        #expect(!RJournalEntry.isTruncated(fullHeight: 40, clampedHeight: 40))
+        #expect(RJournalEntry.isTruncated(fullHeight: 132, clampedHeight: 110))
+        // before anything is measured, nothing folds
+        #expect(!RJournalEntry.isTruncated(fullHeight: 0, clampedHeight: 0))
+        #expect(RJournalEntry.toggleWord(expanded: false) == "more")
+        #expect(RJournalEntry.toggleWord(expanded: true) == "less")
     }
 
     @Test("a completed entry reaching the thread is named, so the page can bring it into view")
@@ -94,18 +107,98 @@ struct JournalViewModelTests {
         }
         #expect(entry.text == "the end of today")
         #expect(model.arrival == entry.id)
-        #expect(model.thread.contains { if case .guess = $0 { true } else { false } }, "the guess stays, above it")
+        #expect(model.thread.contains {
+            if case .guess = $0 {
+                true
+            } else {
+                false
+            }
+        }, "the guess stays, above it")
     }
 
-    @Test("words in the composer make it the writing page; a voice turn and an empty field don't")
+    @Test("the writing page opens on its own, not on a keystroke, and stays open when emptied (J2)")
     func writing() async {
         let model = await model(.full)
         #expect(!model.isWriting)
         model.draft = "today was"
+        #expect(!model.isWriting, "typing doesn't take over the screen")
+        model.pageOpen = true
         #expect(model.isWriting)
+        model.draft = ""
+        #expect(model.isWriting, "deleting back to empty keeps the page")
         model.composerMode = .listening
         #expect(!model.isWriting)
         #expect(model.writingHeading.hasPrefix("today · "))
+    }
+
+    @Test("done closes the page; discard closes it at once when empty, and asks first when there are words (J3)")
+    func doneAndDiscard() async {
+        let model = await model(.full)
+        model.pageOpen = true
+        model.draft = "the canal"
+        await model.send("the canal")
+        #expect(!model.pageOpen)
+
+        model.pageOpen = true
+        model.askDiscard()
+        #expect(!model.pageOpen, "an empty page just closes")
+        #expect(!model.confirmingDiscard)
+
+        model.pageOpen = true
+        model.draft = "half a thought"
+        model.askDiscard()
+        #expect(model.confirmingDiscard, "words are never thrown away unasked")
+        #expect(model.pageOpen)
+        #expect(model.draft == "half a thought")
+        model.discard()
+        #expect(!model.confirmingDiscard)
+        #expect(!model.pageOpen)
+        #expect(model.draft.isEmpty)
+    }
+
+    @Test("the unfinished words survive an app kill, and go on done or discard (J3)")
+    func draftKept() async {
+        let store = MemoryDraftStore()
+        let first = await model(.full)
+        first.drafts = store
+        await first.restoreDraft()
+        first.draft = "walked home by the"
+        first.noteDraft()
+        await first.draftWritten()
+        #expect(await store.journalDraft() == "walked home by the")
+
+        // the app is killed: a new page reads them back into the bar, closed
+        let second = await model(.full)
+        second.drafts = store
+        await second.restoreDraft()
+        #expect(second.draft == "walked home by the")
+        #expect(!second.isWriting)
+
+        await second.send(second.draft)
+        await second.draftWritten()
+        #expect(await store.journalDraft() == nil, "done forgets the draft")
+
+        second.draft = "another"
+        second.keepDraftNow()
+        await second.draftWritten()
+        #expect(await store.journalDraft() == "another")
+        second.discard()
+        await second.draftWritten()
+        #expect(await store.journalDraft() == nil, "discard forgets the draft")
+    }
+
+    @Test("a kept draft never overwrites words already in the box, and an empty box never wipes it before it's read")
+    func draftRestoreOrder() async {
+        let store = MemoryDraftStore()
+        await store.keepJournalDraft("kept words")
+        let model = await model(.full)
+        model.drafts = store
+        model.noteDraft()
+        await model.draftWritten()
+        #expect(await store.journalDraft() == "kept words")
+        model.draft = "typed first"
+        await model.restoreDraft()
+        #expect(model.draft == "typed first")
     }
 
     @Test("loading stays loading; a failed load carries the failure")
@@ -1154,4 +1247,21 @@ private actor ShapeEventStore: Flows.BriefShapeStore {
 
     func eventNames() -> [String] { events }
     func readIDs() -> [String] { reads }
+}
+
+/// The draft store, in memory (the app's is the person's own flags table).
+private actor MemoryDraftStore: Flows.JournalDraftStore {
+    private var text: String?
+
+    func journalDraft() -> String? {
+        text
+    }
+
+    func keepJournalDraft(_ text: String) {
+        self.text = text
+    }
+
+    func clearJournalDraft() {
+        text = nil
+    }
 }
