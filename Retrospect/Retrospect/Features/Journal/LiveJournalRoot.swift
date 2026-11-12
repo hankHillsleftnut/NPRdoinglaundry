@@ -147,11 +147,16 @@ private struct LiveJournalMount: View {
             // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
             .environment(\.playback, platform.playback)
         } entry: { id in
-            // read-only on live data: a save that never reached the server would lose the person's words
-            // (edit arrives with JR.edit-delete)
-            EntryScreen(id: id, data: model.entries, capabilities: EntryCapabilities(), back: model.back)
+            // delete only on live data: a save that never reached the server would lose the person's words
+            // (edit arrives with JR.edit-delete.b)
+            EntryScreen(
+                id: id, data: model.entries, capabilities: EntryCapabilities(delete: true),
+                onDelete: { model.entryDeleted(id: id) }, back: model.back
+            )
         }
         .environment(\.entriesData, model.entries)
+        // the delete went through (M10): the success haptic, not the warning one (the dialog already warned)
+        .sensoryFeedback(RHaptic.confirm, trigger: model.deletes)
         .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
     }
 }

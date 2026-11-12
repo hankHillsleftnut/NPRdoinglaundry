@@ -113,6 +113,7 @@ struct EntriesLaunch: View {
                     edits: edits,
                     onDelete: {
                         deletes += 1
+                        Task { await model.load() }
                         if !path.isEmpty {
                             path.removeLast()
                         }
@@ -132,7 +133,7 @@ struct EntriesLaunch: View {
             }
         }
         .onAppear { model.onOpen = { path.append($0.id) } }
-        .sensoryFeedback(RHaptic.warning, trigger: deletes)
+        .sensoryFeedback(RHaptic.confirm, trigger: deletes)
         .fullScreenCover(isPresented: $showsSettings) {
             let data = SampleSettings()
             AccountSettingsPage(

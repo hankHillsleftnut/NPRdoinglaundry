@@ -38,8 +38,8 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var briefPoll: Task<Void, Never>?
     /// The guesses as the server last gave them, before the person's own taps and queued answers.
     @ObservationIgnored private var offered: [Journal.Guess]?
-    @ObservationIgnored private var server: [Journal.Entry]?
-    @ObservationIgnored private var rows: [Store.EntryRow] = []
+    @ObservationIgnored var server: [Journal.Entry]?
+    @ObservationIgnored var rows: [Store.EntryRow] = []
     @ObservationIgnored private var acknowledgements: [String: String] = [:]
     @ObservationIgnored private var observing: Task<Void, Never>?
     @ObservationIgnored private var watchingReachability: Task<Void, Never>?
@@ -55,6 +55,11 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored var reads: [UUID: () -> Void] = [:]
     /// Tests only: runs on a drawer read's own task as soon as the read has answered, before its caller resumes.
     @ObservationIgnored var readAnswered: (@MainActor () -> Void)?
+    /// The look at today after a delete (tests wait for it).
+    @ObservationIgnored var afterDelete: Task<Void, Never>?
+    /// Ids (server and client) of entries deleted from this phone: a list that resumes here after the delete, though
+    /// fetched before it, never puts one back on the page.
+    @ObservationIgnored var deletedIDs: Set<String> = []
 
     init(
         repository: Platform.Repositories.Journal,
@@ -75,6 +80,7 @@ final class LiveJournalData: Flows.JournalData {
     /// Stops watching the rows and the connection. Called before the person's store is erased.
     func stop() {
         stopped = true
+        afterDelete?.cancel()
         reads.values.forEach { $0() }
         reads = [:]
         observing?.cancel()
@@ -130,7 +136,7 @@ final class LiveJournalData: Flows.JournalData {
     }
 
     /// An answer asked for on `loadDay` may still be written: not stopped, and still the same day.
-    private func isCurrent(_ loadDay: String) -> Bool {
+    func isCurrent(_ loadDay: String) -> Bool {
         !stopped && day == loadDay
     }
 
@@ -328,7 +334,7 @@ final class LiveJournalData: Flows.JournalData {
     }
 
     /// Today from what is known now. Nothing is shown as loaded until the store or the server has said something.
-    private func publish() {
+    func publish() {
         for row in rows {
             if let line = row.acknowledgement {
                 acknowledgements[row.localID] = line
@@ -337,7 +343,15 @@ final class LiveJournalData: Flows.JournalData {
         if server == nil, rows.isEmpty, case .loading = today {
             return
         }
-        today = .loaded(Self.merged(server: server ?? [], rows: rows))
+        today = .loaded(Self.merged(server: withoutDeleted(server ?? []), rows: rows))
+    }
+
+    /// `entries` less any this phone has deleted (by the server's id, the client's id or the page's id).
+    func withoutDeleted(_ entries: [Journal.Entry]) -> [Journal.Entry] {
+        deletedIDs.isEmpty ? entries : entries.filter { entry in
+            !deletedIDs.contains(entry.id) && !(entry.serverId.map(deletedIDs.contains) ?? false)
+                && !(entry.clientEntryId.map(deletedIDs.contains) ?? false)
+        }
     }
 
     /// The server's list and the rows written here, oldest first, one entry each. A row that is sent
@@ -428,11 +442,9 @@ final class LiveJournalData: Flows.JournalData {
 
     // MARK: Not yet (PL3.1e)
 
-    func edit(id _: String, text _: String) async -> Journal.WriteOutcome {
-        .failed(Flows.Failure(.unknown))
-    }
+    // `delete` is in LiveJournalData+Delete.
 
-    func delete(id _: String) async -> Journal.WriteOutcome {
+    func edit(id _: String, text _: String) async -> Journal.WriteOutcome {
         .failed(Flows.Failure(.unknown))
     }
 
