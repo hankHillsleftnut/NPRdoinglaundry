@@ -512,8 +512,11 @@ final class JournalViewModel {
         return "\(minutes) min"
     }
 
-    /// The brief card from the slot. `.off` and `.none` draw nothing; the headline is the
-    /// brief's first part and the subline its second (contract 02's brief has no title).
+    static let readyHeadline = "today's brief"
+
+    /// The brief card from the slot. `.off` and `.none` draw nothing; a ready brief's
+    /// headline is "today's brief" and the subline its first part, because contract 02's brief has no title
+    /// and the first sentence is not one (F44).
     static func briefCard(_ slot: Flows.Loadable<Journal.BriefSlot>, today: String, online: Bool) -> BriefCard? {
         let date = dateLabel(today)
         switch slot {
@@ -538,8 +541,8 @@ final class JournalViewModel {
                 return BriefCard(
                     date: dateLabel(brief.date),
                     length: length(brief),
-                    headline: parts.first ?? "",
-                    subline: parts.dropFirst().first,
+                    headline: readyHeadline,
+                    subline: parts.first,
                     state: .rest
                 )
             }
