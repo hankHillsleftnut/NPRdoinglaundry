@@ -84,6 +84,8 @@ extension Store {
                 return try await sendComplete()
             case .episodeFeedback:
                 return try await sendFeedback(item)
+            case .youVerdict:
+                return try await sendVerdict(item)
             case .unknown:
                 // Written by a newer build; left in the queue for it.
                 throw Backend.Failure(.invalidRequest)

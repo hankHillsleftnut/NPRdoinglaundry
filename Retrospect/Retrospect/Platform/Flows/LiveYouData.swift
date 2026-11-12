@@ -12,10 +12,15 @@ final class LiveYouData: YouData {
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var generation: [String: Int] = [:]
     @ObservationIgnored private var nodes: [Flows.NodeRef: Flows.YouState<Flows.Node>] = [:]
+    /// The claim a requested node stands for (the node's own `ref`): the verdict door and its queued rows are by claim.
+    @ObservationIgnored private var claims: [Flows.NodeRef: Flows.NodeRef] = [:]
     @ObservationIgnored private var sources: [Flows.NodeRef: Flows.YouState<Flows.SourceEntry>] = [:]
 
-    init(repository: any Platform.Repositories.YouReading, now: @escaping @Sendable () -> Date = { Date() }) {
+    @ObservationIgnored private let outbox: Store.Outbox
+
+    init(repository: any Platform.Repositories.YouReading, outbox: Store.Outbox, now: @escaping @Sendable () -> Date = { Date() }) {
         self.repository = repository
+        self.outbox = outbox
         self.now = now
     }
 
@@ -35,6 +40,7 @@ final class LiveYouData: YouData {
         restState = .loading
         understandingState = .loading
         nodes = [:]
+        claims = [:]
         sources = [:]
         await repository.close()
     }
@@ -120,7 +126,7 @@ final class LiveYouData: YouData {
         if nodes[ref] == nil, let kept = await repository.lastNode(ref), newest(mine, key) {
             nodes[ref] = .content(Flows.YouWords.node(kept, now: now()))
         }
-        guard newest(mine, key) else { return nodes[ref] ?? .loading }
+        guard newest(mine, key) else { return merged(nodes[ref] ?? .loading, ref) }
         do {
             let value = try await repository.node(ref)
             if newest(mine, key) {
@@ -133,7 +139,20 @@ final class LiveYouData: YouData {
                 nodes[ref] = Self.failed(error, keeping: nodes[ref] ?? .loading, resource: true)
             }
         }
-        return nodes[ref] ?? .loading
+        return merged(nodes[ref] ?? .loading, ref)
+    }
+
+    /// A node with the person's queued word on it, until the server's own read agrees. Once a "not right" has been
+    /// delivered, the claim's `not_found` (or an offline kept copy) still reads as the person's own word, not as gone.
+    private func merged(_ state: Flows.YouState<Flows.Node>, _ ref: Flows.NodeRef) -> Flows.YouState<Flows.Node> {
+        if let claim = state.value?.ref {
+            claims[ref] = claim
+        }
+        let claim = Store.Outbox.claim(claims[ref] ?? ref)
+        if let queued = outbox.queuedVerdicts()[claim] {
+            return Platform.Repositories.You.merging(state, verdict: queued)
+        }
+        return Platform.Repositories.You.delivered(state, verdict: outbox.deliveredVerdicts()[claim])
     }
 
     func source(kind: String, id: String) async -> Flows.YouState<Flows.SourceEntry> {
@@ -193,5 +212,17 @@ final class LiveYouData: YouData {
         }
     }
 
-    func answer(_: Flows.NodeAnswer, node _: String) async {}
+    /// Queues the person's word on a belief this seam has read (the outbox sends it, offline or not). The kept node stays the
+    /// server's; the word is merged over it when read. False when nothing was queued.
+    @discardableResult
+    func answer(_ answer: Flows.NodeAnswer, node id: String) async -> Bool {
+        guard !stopped, let ref = nodes.keys.first(where: { nodes[$0]?.value?.id == id }), let claim = nodes[ref]?.value?.ref else { return false }
+        claims[ref] = claim
+        do {
+            try await outbox.enqueueVerdict(ref: claim, verdict: answer)
+            return true
+        } catch {
+            return false
+        }
+    }
 }

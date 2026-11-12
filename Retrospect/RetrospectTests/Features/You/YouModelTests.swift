@@ -241,4 +241,53 @@ extension YouModelTests {
         #expect(!Flows.Failure.spent(retryAfter: 3600).canRetrySearch)
         #expect(!Flows.Failure.tooLong.canRetrySearch)
     }
+
+    @Test("an answer while the sheet closes is one call; a belief that cannot be confirmed shows no pills")
+    func answerOnceAndPills() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        async let first: Void = model.answer(.notRight)
+        async let second: Void = model.answer(.notRight)
+        _ = await (first, second)
+        #expect(data.answerCount == 1)
+        #expect(data.answered[SampleYou.priya.id] == .notRight)
+        #expect(NodeSheet.showsPills(SampleYou.priya))
+        let locked = Flows.Node(
+            id: "x", ref: .init(kind: "fact", id: "x"), confirmed: false, canConfirm: false, kind: "k", name: "n", belief: "b", meta: "m",
+            restsOn: [], linked: []
+        )
+        #expect(!NodeSheet.showsPills(locked))
+    }
+
+    @Test("a kept belief can still be called wrong, but still true is not sent again")
+    func notRightOnAConfirmedBelief() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        await model.answer(.stillTrue)
+        await model.openNode(ref: SampleYou.priya.ref)
+        #expect(model.node?.confirmed == true)
+        await model.answer(.stillTrue)
+        #expect(data.answerCount == 1, "still true is not sent twice")
+        #expect(model.sheetOpen)
+        await model.answer(.notRight)
+        #expect(data.answerCount == 2)
+        #expect(data.answered[SampleYou.priya.id] == .notRight)
+    }
+
+    @Test("the sample follows the live flow: a belief called wrong reopens on its own line")
+    func sampleNotRightReopensSaid() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        await model.answer(.notRight)
+        await model.openNode(ref: SampleYou.priya.ref)
+        #expect(model.node == nil)
+        guard case let .failed(failure) = model.nodeState else {
+            Issue.record("expected the said-not-right line, got \(model.nodeState)")
+            return
+        }
+        #expect(failure.isSaidNotRight)
+    }
 }

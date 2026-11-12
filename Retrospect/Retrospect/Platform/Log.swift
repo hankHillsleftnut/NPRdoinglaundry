@@ -489,6 +489,7 @@ extension Platform.Log {
             case .onboardingAnswer: "onboarding.answer"
             case .onboardingComplete: "onboarding.complete"
             case .episodeFeedback: "episode.feedback"
+            case .youVerdict: "you.verdict"
             case .unknown: "unknown operation"
             }
         }
