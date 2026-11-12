@@ -147,7 +147,7 @@ test('over the limit is rate_limited with retryAfterSeconds and Retry-After', as
     for (let i = 0; i < DOOR_LIMITS.buckets.read[0]!.max; i++) await h.request('GET', '/ping', { user: ALICE });
     const res = await h.request('GET', '/ping', { user: ALICE });
     assert.equal(res.status, 429);
-    assert.deepEqual(res.body.error, { code: 'rate_limited', message: 'Too many tries. Try again in a minute.', retryAfterSeconds: 60 });
+    assert.deepEqual(res.body.error, { code: 'rate_limited', message: 'too many tries. try again in a minute.', retryAfterSeconds: 60 });
     assert.equal(res.headers.get('retry-after'), '60');
     assert.equal((await h.request('GET', '/ping', { user: BOB })).status, 200, 'another user is unaffected');
   } finally {

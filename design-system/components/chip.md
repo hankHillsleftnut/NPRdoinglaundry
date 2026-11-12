@@ -71,3 +71,9 @@ Padding 6 on the icon side, 12 on the other (asymmetric: the icon's soft edge re
 
 ## Raised pill: Paper look vs today's look (SH.composer, 26 Oct)
 `RPill(style: .raised | .action, look: .current | .paper)`. `.current` (default) is `rSecondary`: SwiftUI shadows with the spreads dropped, and the outer hairline centred. `.paper` is `rSecondaryPaper`: tokens `depth.boxShadow.pill.raised.rest` (Paper c:pill/raised/rest D9Z-0: three strokes, 0 1 1.5 contact, 0 4 6 −2 cast) and `.pressed` (DA6-0: 0 0.5 1, 0 1 2 −1), drawn with `rBoxShadows`. At 4x (text masked, tolerance 6/255) it is 1.6% of pixels off Paper (today: 14%). Full screen at tolerance 24/255 it is 5.52% (today 6.95%): soft shadows sit under that tolerance, and the stage pill sits 6pt low because of its 44pt hit area. The `+ connect` pill on ON-6 is the first user. See `principles/surfaces.md`, "Drawing shadows exactly".
+
+## Try again pill (G5)
+`RTryAgainPill` (`RPill` style `.tryAgain`): the one retry a failed page offers. A raised pill (Paper look) whose words, "try again", are in `text.accent` (a little blue), medium size, centred under the empty line. Use it instead of the empty line's text-button action wherever a load failed and can be retried; the empty line keeps only its words.
+
+## Connect / reconnect pill (T4)
+`RSourceRowConnectPill`: in settings rows the pill is words only ("connect", or "reconnect" when a source stopped working) and always as wide as "reconnect" (`RPill.widthFits`), so the buttons line up down the page. Onboarding keeps "+ connect". A source that needs you shows this one pill in its row, not a dot and a second button below.

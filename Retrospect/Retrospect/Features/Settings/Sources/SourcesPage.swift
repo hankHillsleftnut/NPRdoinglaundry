@@ -2,7 +2,7 @@
 //  SourcesPage.swift
 //  V2.settings · ST-3 sources (Paper 1GL7-0): everything retro reads, what each is for, and anything
 //  that needs you. Group "connected": source rows with their wells and status (connected, the
-//  "+ connect" pill, a red dot with "reconnect", the syncing ring). Only a source with its own page
+//  "+ connect" pill, a "reconnect" pill in the row, the syncing ring). Only a source with its own page
 //  drawn (calendar, ST-4) opens one (ST-D12). Paper's second group, "add a source ›" and "import a
 //  file ›", has no drawn destination, so it is hidden until it is drawn (ST-D9; DECISIONS 5's
 //  precedent for "see all").
@@ -31,15 +31,10 @@ struct SourcesPage: View {
                                 symbol: source.symbol,
                                 state: Self.rowState(source.status),
                                 connect: { Task { await data.connect(source.id) } },
+                                canReconnect: Self.showsReconnect(source),
                                 open: source.hasPage ? { open(.source(source.id)) } : nil
                             )
                             .accessibilityIdentifier(Self.rowIdentifier(source.id))
-                            if Self.showsReconnect(source) {
-                                RSourceRowConnectPill(source: source.name) { Task { await data.connect(source.id) } }
-                                    .padding(.horizontal, RDimension.spaceScreenMargin)
-                                    .padding(.bottom, RDimension.space4)
-                                    .accessibilityIdentifier("sources.reconnect.\(source.id)")
-                            }
                         }
                     }
                 }

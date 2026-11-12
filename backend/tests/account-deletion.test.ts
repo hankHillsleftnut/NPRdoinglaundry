@@ -238,7 +238,7 @@ test('Apple on, no token kept, no code: 409 apple_confirmation_required and noth
     const alice = await person();
     const res = await del(w, alice.auth);
     assert.equal(res.status, 409);
-    assert.deepEqual(res.body, { success: false, error: { code: 'apple_confirmation_required', message: 'Confirm with Apple to finish deleting your account.' } });
+    assert.deepEqual(res.body, { success: false, error: { code: 'apple_confirmation_required', message: 'confirm with apple to finish deleting your account.' } });
     assert.equal(await row(alice.id), null);
     assert.equal((await userRow(alice.id))!.access, 'member');
     assert.equal((await w.h.request('GET', '/v2/ping', undefined, alice.auth)).status, 200, 'still signed in');

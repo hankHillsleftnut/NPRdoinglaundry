@@ -24,7 +24,7 @@ struct GoalsReadPage: View {
                         }
                     case .failed:
                         REmptyLine(line: GoalReadWords.failed)
-                        RPill(title: GoalReadWords.retry) {
+                        RTryAgainPill {
                             Task {
                                 guard shellTab.isShown else { return }
                                 await data.refresh()

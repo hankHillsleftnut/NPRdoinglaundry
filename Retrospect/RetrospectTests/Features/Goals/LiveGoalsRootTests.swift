@@ -55,7 +55,7 @@ struct LiveGoalsRootTests {
             "REmptyLine(line: GoalReadWords.empty)",
             "REmptyLine(line: GoalReadWords.failed)",
             "REmptyLine(line: GoalReadWords.offline)",
-            "RPill(title: GoalReadWords.retry)",
+            "RTryAgainPill {",
             "await data.refresh()",
             "GoalReadCard(line:",
             "Text(GoalReadWords.footer)",

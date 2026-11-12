@@ -17,7 +17,7 @@ One place Retrospect learns from (calendar, health, notes), with what it's for a
 
 ## Anatomy
 - [settings row](./settings-row.md) structure; leading 32 source icon well (radius 10, `size.sourceIcon`), title "calendar", subline = **its purpose**, not its permission ("so your brief knows what today holds").
-- trailing: "connect" *wash* pill, or the status in words with a 6pt dot (`source.connected/syncing/problem/unavailable`).
+- trailing: "connect" pill, or the status in words with a 6pt dot (`source.connected/syncing/problem/unavailable`).
 
 ## Rules
 1. **MUST** say what the source is for in the subline. *Because* the north star makes privacy a purpose display, not a permission list.

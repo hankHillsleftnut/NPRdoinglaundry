@@ -24,7 +24,7 @@ All in `Retrospect/Retrospect/Features/Journal/Sample/`.
 | JR-4 | what Retro took | three items (two facts, one pattern) and the waiting state | fixtures `02/took.json`, `02/took.waiting.json` | 02 §6 |
 | JR-4 | corrections | applied, confirm (two candidates), ask in your own words, not a correction, confirmed | fixtures `02/correction.*.json` | 02 §6 |
 | JR-1 | acknowledgements | the seam's four lines ("got it.", "saved.", "it's in.", "kept."), in turn | `Flows.Journal.Acknowledgements` (founder to confirm, 02 §7.6) | 02 §2 |
-| all | server failure message | "Something went wrong on our side." | fixture `02/error.internal.json` | 00 §2 |
+| all | server failure message | "something went wrong on our side." | fixture `02/error.internal.json` | 00 §2 |
 | JR-1 | ids of entries sent from the sample | `00000000-0000-4000-8000-0000000050NN` | invented | 02 §2 `clientEntryId` |
 | all | send delay | one second of the injected clock | invented (the card's one second) | none |
 

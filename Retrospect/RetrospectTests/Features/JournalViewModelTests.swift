@@ -49,7 +49,7 @@ struct JournalViewModelTests {
         #expect(await model(.briefOff).briefCard == nil)
         #expect(await model(.briefQuiet).briefCard?.state == .quiet)
         #expect(await model(.briefQuiet).briefCard?.headline == SampleJournalContent.quietLine)
-        #expect(await model(.briefError).briefCard?.state == .error(message: "Something went wrong on our side."))
+        #expect(await model(.briefError).briefCard?.state == .error(message: "something went wrong on our side."))
         #expect(await model(.offline).isOnline == false)
     }
 
@@ -576,7 +576,7 @@ struct JournalViewModelTests {
         #expect(JournalViewModel.briefCard(.failed(SampleJournalContent.serverFailure), today: today, online: false)?.state == .offline)
         #expect(
             JournalViewModel.briefCard(.failed(SampleJournalContent.serverFailure), today: today, online: true)?.state
-                == .error(message: "Something went wrong on our side.")
+                == .error(message: "something went wrong on our side.")
         )
     }
 

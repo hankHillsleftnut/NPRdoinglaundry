@@ -7,7 +7,6 @@ enum GoalReadWords {
     static let empty = "What you want and what you're working towards will appear here. Retro looks for these in what you write or say."
     static let offline = "you're offline"
     static let failed = "retro couldn't load this. try again."
-    static let retry = "try again"
 
     static func label(for key: String) -> String? {
         switch key {

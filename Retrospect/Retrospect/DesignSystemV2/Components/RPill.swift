@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct RPill: View {
-    enum Style { case neutral, raised, action }
+    enum Style { case neutral, raised, action, tryAgain }
     enum Size { case small, medium }
 
     let title: String
@@ -21,6 +21,9 @@ struct RPill: View {
     /// The pill's action is on its way: a turning ring leads the words and the pill can't be
     /// pressed again, without dimming (it's busy, not unavailable).
     var pending = false
+    /// Words the pill is at least as wide as ("reconnect" for connect/reconnect, so both rows' pills match): the
+    /// words themselves stay centred. Scales with Dynamic Type, being drawn in the same type.
+    var widthFits: String?
     /// The raised surface: today's (the default) or Paper's c:pill/raised box-shadows exactly (SH.composer).
     var look = RDepthLook.current
     let action: () -> Void
@@ -36,10 +39,19 @@ struct RPill: View {
                 } else if let symbol, style != .action {
                     RSymbol(name: symbol, size: .small)
                 }
-                Text(title)
-                    .rText(style == .action ? .pillAction : .pill)
-                    .foregroundStyle(RColor.textPrimary)
-                    .lineLimit(1)
+                ZStack {
+                    if let widthFits {
+                        Text(widthFits)
+                            .rText(style == .action ? .pillAction : .pill)
+                            .lineLimit(1)
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                    Text(title)
+                        .rText(style == .action ? .pillAction : .pill)
+                        .foregroundStyle(style == .tryAgain ? RColor.accentText : RColor.textPrimary)
+                        .lineLimit(1)
+                }
             }
         }
         .buttonStyle(RPillStyle(style: style, size: size, leadingIcon: pending || (symbol != nil && style != .action), look: look))
@@ -97,9 +109,9 @@ private struct RPillBody: ViewModifier {
         switch (style, look) {
         case (.neutral, _):
             content.background(pressed ? RColor.surfaceWashPressed : RColor.surfaceWash, in: RShape.pill)
-        case (.raised, .current), (.action, .current):
+        case (.raised, .current), (.action, .current), (.tryAgain, .current):
             content.rSecondary(pressed: pressed)
-        case (.raised, .paper), (.action, .paper):
+        case (.raised, .paper), (.action, .paper), (.tryAgain, .paper):
             content.rSecondaryPaper(pressed: pressed)
         }
     }
