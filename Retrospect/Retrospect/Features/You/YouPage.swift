@@ -120,10 +120,21 @@ struct YouPage: View {
         case question(String)
     }
 
+    /// The sources row, counted the way the sources page counts it: connected (or syncing) are "connected",
+    /// the ones that stopped working are "need you", and a source that was never connected is not counted.
+    static func sourcesLine(_ sources: [Flows.SourceSummary]) -> String {
+        let connected = sources.filter { $0.status == .connected || $0.status == .syncing }.count
+        let needs = sources.filter { $0.status == .needsYou }.count
+        if connected == 0, needs == 0 {
+            return "retro reads only what you write here"
+        }
+        return needs == 0 ? "\(connected) connected" : "\(connected) connected · \(needs) \(needs == 1 ? "needs" : "need") you"
+    }
+
     static func restRows(for rest: Flows.YouAtRest) -> [RestRow] {
         var rows: [RestRow] = [
             .whatIKnow,
-            .sources(rest.sources.isEmpty ? "retro reads only what you write here" : "\(rest.sources.count) connected"),
+            .sources(sourcesLine(rest.sources)),
         ]
         if let about = rest.questionAbout {
             rows.append(.question(about))
