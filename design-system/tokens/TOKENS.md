@@ -510,6 +510,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `radius.panel` | Panels and grouped lists. | 16pt |  | lime |
 | `radius.card` | Cards and the mini-player. | 20pt |  | paywall |
 | `radius.sheet` | Sheets. | 38pt |  | decided: matches the player spec and drawings (was 24) |
+| `radius.display` | The phone's own display corner (iPhone 17 Pro). The journal card's leading corners reach it as the drawer opens. | 62pt |  | founder 6 Nov: iPhone 17 Pro display corner |
 | `radius.control` | Every button and pill: a capsule (paywall 29-30 on 60). | 999pt |  | paywall |
 | `radius.artworkRatio` | Artwork corner radius as a share of its size. | 0.2 |  | to set |
 | `radius.message` | A message bubble. | 18pt |  | to set: app need |

@@ -2,7 +2,8 @@
 //  DrawerHost.swift
 //  V2.journal (dark) · JR-3: the journal and its drawer (Paper 1FOQ-0; build notes, journal pages
 //  M4; screen rule 29). Closed, the journal fills the screen. Open, the journal slides right until
-//  74 of its edge is left (the way back), rounded to radius.sheet with the overlay shadow (Paper
+//  74 of its edge is left (the way back), rounded to radius.display (the phone's own corner, read per model by RDisplayCorner,
+//  radius.display when unknown; tied to drag progress, 0 closed and full when open) with the overlay shadow (Paper
 //  1FP7-0), and the drawer lies behind it on background.underlay, as wide as the screen less 74.
 //  The status bar stays over both layers. Opens from the journal's drawer button or a swipe from
 //  the screen's leading edge; closes from a tap or a swipe on the journal's edge, or VoiceOver's
@@ -44,6 +45,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
             let travel = max(width - Self.journalEdge, RDimension.space0)
             let offset = Self.position(isOpen: isOpen, drag: drag, travel: travel)
             let progress = travel > 0 ? offset / travel : 0
+            let screen = CGSize(width: width, height: proxy.size.height + insets.top + insets.bottom)
 
             ZStack(alignment: .topLeading) {
                 RColor.backgroundUnderlay
@@ -57,7 +59,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                     .allowsHitTesting(isOpen)
                     .accessibilityHidden(!isOpen)
 
-                journalLayer(insets: insets, progress: progress)
+                journalLayer(insets: insets, progress: progress, screen: screen)
                     .offset(x: reduceMotion ? (isOpen ? travel : 0) : offset)
                     // closed: a swipe that starts on the leading edge opens; taps still reach the journal
                     .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: true), including: isOpen ? .subviews : .all)
@@ -80,8 +82,10 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     /// The journal, drawn as a card while it is pushed: a canvas card with the overlay shadow
     /// behind it, and the page masked to the card's corners (the card runs under the status bar
     /// and the home indicator, as Paper draws it).
-    private func journalLayer(insets: EdgeInsets, progress: CGFloat) -> some View {
-        let radius = RDimension.radiusSheet * progress
+    private func journalLayer(insets: EdgeInsets, progress: CGFloat, screen: CGSize) -> some View {
+        // the phone's own corner (RDisplayCorner) times the drag, held to 0...1 so the rubber band
+        // past either end never over-rounds or goes negative
+        let radius = RDisplayCorner.radius(forScreenSize: screen) * min(max(progress, 0), 1)
         let card = RShape.rect(radius)
         return journal()
             .allowsHitTesting(!isOpen)
