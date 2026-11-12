@@ -151,8 +151,8 @@ struct GettingReadyPage: View {
     /// c:getting-ready (26LV-0): 16 above, 8 below, 12 between; the chip overlaps the card by 4.
     private var gettingReady: some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
-            if let goingIn = model.goingIn {
-                GoingInChip(text: goingIn)
+            if let summary = model.summary {
+                GoingInChip(text: summary)
                     .padding(.leading, RDimension.space6)
                     .padding(.bottom, -RDimension.space1)
                     .transition(.rBlurReplace(reduceMotion: reduceMotion))
@@ -180,7 +180,7 @@ struct GettingReadyPage: View {
         }
         .padding(.top, RDimension.space4)
         .padding(.bottom, RDimension.space2)
-        .animation(motion, value: model.goingIn == nil)
+        .animation(motion, value: model.summary == nil)
         .animation(motion, value: model.canLeave)
     }
 
@@ -197,7 +197,7 @@ struct GettingReadyPage: View {
         ) { text in
             Task { await model.sendTyped(text) }
         }
-        .voiceAnswer(paused: model.isPaused, onDone: model.finishListening)
+        .voiceAnswer(level: { model.level })
         // the inset proposes the full height; the bar keeps its own
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, margin)

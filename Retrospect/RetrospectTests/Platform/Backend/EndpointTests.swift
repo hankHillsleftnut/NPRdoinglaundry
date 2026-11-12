@@ -260,4 +260,21 @@ struct EndpointTests {
         let body = try #require(complete.body)
         #expect(try #require(String(data: Backend.Coding.encoder.encode(body), encoding: .utf8)) == "{}")
     }
+
+    @Test("WK.onboarding-voice: reflect is an authenticated POST of the question and the answer, 3 s, never retried")
+    func onboardingReflect() throws {
+        let reflect = Backend.Endpoints.OnboardingReflect(question: "first, where are you based?", answer: "i'm in london")
+        #expect(reflect.method == .post)
+        #expect(reflect.path == .onboardingReflect && reflect.path.rawValue == "/v2/onboarding/reflect")
+        #expect(reflect.requiresAuth && reflect.idempotencyKey == nil)
+        #expect(reflect.timeout == VoiceTiming.reflectTimeout)
+        #expect(reflect.retry == .never)
+        let body = try #require(reflect.body)
+        #expect(try #require(String(data: Backend.Coding.encoder.encode(body), encoding: .utf8))
+            == #"{"answer":"i'm in london","question":"first, where are you based?"}"#)
+        let reply = try Backend.Coding.decoder.decode(
+            Backend.Endpoints.OnboardingReflect.Reflected.self, from: Data(#"{"reflection":"london. got it.","placeholder":true}"#.utf8)
+        )
+        #expect(reply == .init(reflection: "london. got it.", placeholder: true))
+    }
 }

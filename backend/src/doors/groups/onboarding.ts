@@ -16,6 +16,6 @@ const onboardingNotConfigured: OnboardingDoorDeps = {
 /** First run: the answers and the step into the journal (BE2.2b.min). */
 export const onboarding: DoorGroup = {
   name: 'onboarding',
-  routes: ['/v2/onboarding/answers', '/v2/onboarding/complete'],
+  routes: ['/v2/onboarding/answers', '/v2/onboarding/complete', '/v2/onboarding/reflect'],
   mount: (router, door, deps) => mountOnboardingDoors(router, door, deps.onboarding ?? onboardingNotConfigured),
 };

@@ -8,10 +8,13 @@
 //  without resending); once every question is answered it finishes the
 //  seam exactly once and tells the host. It never reaches the network and never logs.
 //  QU.followups.a: with an ear on the seam (`Flows.FirstRun.listening(for:)`, #201's Listening), each new question is
-//  answered out loud: the composer listens, the words land under the question one by one, and Done
-//  sends the answer as `.voice`. Mic off moves the words
+//  answered out loud: the composer listens, the words land under the question one by one, and five quiet
+//  seconds after speech (the ear's) end the answer and send it as `.voice`; there is no Done (F47). Mic off moves the words
 //  heard so far into the field and keeps typing on (QC-3 lead); the mic listens again.
 //  QU.followups.b: a question may offer quick answers; a chip tap puts its words in the field.
+//  WK.onboarding-voice: with a voice on the seam it is a conversation (QuestionsModel+Voice.swift): Retro asks, the
+//  person answers, the quiet accepts it, Retro reflects it back, then asks the next. Commands in the words ("skip",
+//  "go back", "repeat that") are `VoiceRules`; every timing is `VoiceTiming`; the turns are `VoiceTurn`.
 //
 import Foundation
 import Observation
@@ -39,9 +42,9 @@ final class QuestionsModel {
     /// The words sent for each question this session, shown under the question when you go back.
     private(set) var answers: [Key: String] = [:]
     /// The question whose last send wasn't kept (its words are back in the composer), until one is.
-    private(set) var failedKey: Key?
+    internal(set) var failedKey: Key?
     /// Counts failed sends, so the page announces each one once.
-    private(set) var failures = 0
+    internal(set) var failures = 0
     /// A send is on its way to the seam.
     private(set) var isSending = false
     /// `finishQuestions()` has been called (once, ever, for this model).
@@ -53,30 +56,47 @@ final class QuestionsModel {
     }
 
     /// What the composer shows. Typing without an ear (the page as #190 built it).
-    private(set) var composer: Composer = .typing
-    private(set) var isPaused = false
+    internal(set) var composer: Composer = .typing
     /// The words heard so far for the question on screen, in order; the last stays soft while it is
     /// still being recognised (Paper 1F6S-0). The same words ON-10 shows (#201's HeardWords).
-    private(set) var heard: [GettingReadyModel.Word] = []
+    internal(set) var heard: [GettingReadyModel.Word] = []
+
+    // WK.onboarding-voice (QuestionsModel+Voice.swift): the spoken turn; the mic refused (O6); an answer over the
+    // limit (O7); questions skipped this session (never sent, asked again on a later launch).
+    internal(set) var phase: VoiceTurn.Phase = .typing
+    internal(set) var micRefused = false
+    internal(set) var tooLongKey: Key?
+    internal(set) var skippedKeys: Set<Key> = []
+    // The voice's own waits run on `clock` (tests inject one). Under `voiceOver` Retro's lines are `announce`d.
+    // `said`: Retro's words this turn, so its voice heard back is never an answer. `interrupted`: the app left mid-turn.
+    @ObservationIgnored var clock: any Clock<Duration> = ContinuousClock()
+    @ObservationIgnored var voiceOver = false
+    @ObservationIgnored var announce: (String) -> Void = { _ in }
+    @ObservationIgnored var said: [String] = []
+    @ObservationIgnored var nudged = false
+    @ObservationIgnored var interrupted = false
+    @ObservationIgnored var speaking: Task<Void, Never>?
+    @ObservationIgnored var silence: Task<Void, Never>?
+    @ObservationIgnored var pausing: Task<Void, Never>?
 
     /// Called once, after `finishQuestions()`, when every question is answered.
     @ObservationIgnored var onDone: () -> Void = {}
     /// Unsent words per question, so going back and forth never loses what was typed.
-    @ObservationIgnored private var drafts: [Key: String] = [:]
+    @ObservationIgnored var drafts: [Key: String] = [:]
     /// The listen in progress; cancelled by mic off, back, finishing or the page leaving.
     @ObservationIgnored private var hearing: Task<Void, Never>?
     /// Counts listens, so a late event from a cancelled one never lands.
-    @ObservationIgnored private var turn = 0
+    @ObservationIgnored var turn = 0
     /// The page is on screen (`appear()` until `disappear()`): only then does it listen by itself.
-    @ObservationIgnored private var isOnScreen = false
+    @ObservationIgnored var isOnScreen = false
     /// The person turned the mic off: later questions stay typed until the mic is tapped (QC-3 lead).
-    @ObservationIgnored private var prefersTyping = false
+    @ObservationIgnored var prefersTyping = false
     /// Words carried in from the field when the mic was tapped: they lead what is heard.
-    @ObservationIgnored private var carried: [String] = []
+    @ObservationIgnored var carried: [String] = []
     @ObservationIgnored private var carriedSpoken = false
-    @ObservationIgnored private var spokenDraft: String?
+    @ObservationIgnored var spokenDraft: String?
     /// The ear in use for the question on screen.
-    @ObservationIgnored private var ear: (any Flows.Listening)?
+    @ObservationIgnored var ear: (any Flows.Listening)?
     /// New questions open the ear by themselves. The page turns it off under VoiceOver: the question
     /// is read aloud as it opens (a real ear would hear it), so VoiceOver users start with the mic.
     @ObservationIgnored var autoListens = true
@@ -207,11 +227,15 @@ final class QuestionsModel {
 
     /// What the failed question says: the refusal's line for a refused answer, else the offline line.
     var failureLine: String {
-        question.map { refusedKeys.contains($0.key) } == true ? Self.refusedLine : Self.offlineLine
+        if let key = question?.key, tooLongKey == key {
+            return VoiceRules.tooLongLine
+        }
+        return question.map { refusedKeys.contains($0.key) } == true ? Self.refusedLine : Self.offlineLine
     }
 
-    private var answered: Set<Key> {
-        data.answeredKeys.union(answers.keys)
+    /// Answered (this session or before) or skipped this session: either way, not asked again now.
+    var answered: Set<Key> {
+        data.answeredKeys.union(answers.keys).union(skippedKeys)
     }
 
     /// There is an ear to talk to (the sample's; live, once a recogniser lands).
@@ -292,12 +316,14 @@ final class QuestionsModel {
             return
         }
         isOnScreen = true
+        micRefused = data.voiceRefused
         listenIfDue()
     }
 
     /// The page left the screen: the ear closes, and what was heard waits in the field.
     func disappear() {
         isOnScreen = false
+        stopVoice()
         stopHearing()
     }
 
@@ -307,6 +333,7 @@ final class QuestionsModel {
         // only while listening: thinking, the answer is already on its way and decides what's next
         guard composer == .listening else { return }
         prefersTyping = true
+        stopVoice()
         stopHearing()
     }
 
@@ -315,6 +342,7 @@ final class QuestionsModel {
     func talkInstead() {
         guard canListen, composer == .typing, !isSending, !isFinished else { return }
         prefersTyping = false
+        interrupted = false
         carriedSpoken = spokenDraft == draft
         carried = draft.split(whereSeparator: \.isWhitespace).map(String.init)
         draft = ""
@@ -334,6 +362,10 @@ final class QuestionsModel {
             if !text.isEmpty {
                 draft = Self.restored(failed: text, typed: draft)
             }
+            return
+        }
+        if VoiceRules.isTooLong(words) {
+            refuseTooLong(words, key: key)
             return
         }
         draft = ""
@@ -356,10 +388,15 @@ final class QuestionsModel {
             drafts[key] = nil
             if failedKey == key {
                 failedKey = nil
+                tooLongKey = nil
+            }
+            if given == .voice {
+                await reflectBack(words, on: key)
             }
             await advance(from: key)
         case .failedKept:
             refusedKeys.remove(key)
+            tooLongKey = nil
             failedKey = key
             failures += 1
             if question?.key == key {
@@ -410,7 +447,7 @@ final class QuestionsModel {
 
     // MARK: - Private
 
-    private func advance(from key: Key) async {
+    func advance(from key: Key) async {
         // every question answered finishes, even if the person went back while it was on its way
         guard let next = Self.firstUnanswered(questions, answered: answered) else {
             await finish()
@@ -421,8 +458,9 @@ final class QuestionsModel {
         move(to: next)
     }
 
-    private func move(to next: Int) {
+    func move(to next: Int) {
         carried = []
+        stopVoice()
         // words heard but not sent stay with their question, like typed ones
         stopHearing()
         if let key = question?.key {
@@ -448,26 +486,20 @@ final class QuestionsModel {
 
     // MARK: - Listening
 
-    func finishListening() {
-        guard composer == .listening else { return }
-        ear?.finish()
-    }
-
     /// A question never answered (this session or before) on screen with nothing typed listens by
     /// itself, unless the person chose typing.
     private func listenIfDue() {
         // answered in this session or an earlier one (resume): never heard, and so never sent, again
         guard isOnScreen, autoListens, !prefersTyping, !isSending, let key = question?.key, !answered.contains(key), draft.isEmpty else { return }
-        listen()
+        beginTurn()
     }
 
-    private func listen() {
+    func listen() {
         guard let key = question?.key, let ear = data.listening(for: key), !isFinished else { return }
         closeEar()
         turn += 1
         let current = turn
         composer = .listening
-        isPaused = false
         self.ear = ear
         let stream = ear.listen()
         hearing = Task { [weak self] in
@@ -482,37 +514,44 @@ final class QuestionsModel {
             guard let self, turn == current, !Task.isCancelled, heard.count == carried.count else { return }
             composer = .typing
             self.ear = nil
+            // the ear closed without a word: refused (O6), or gone
+            micRefused = data.voiceRefused
+            step(.typed)
         }
     }
 
     private func receive(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
-            isPaused = false
-            showHeard(texts, pendingLast: true)
-        case .paused:
-            isPaused = true
+            hear(texts)
         case let .timedOut(texts):
             let spoken = (carried.isEmpty || carriedSpoken) && draft.isEmpty
-            showHeard(texts, pendingLast: false)
+            showHeard(withoutOwnVoice(texts), pendingLast: false)
+            step(.typed)
             stopHearing()
             if spoken {
                 spokenDraft = draft
             }
         case .ended:
-            isPaused = false
             hearing = nil
             // one answer per listen: a real recogniser may hold the mic until it is told
             ear?.stop()
             ear = nil
-            showHeard(Array(heard.map(\.text).dropFirst(carried.count)), pendingLast: false)
-            let words = heardText
-            guard !heard.isEmpty else {
-                // Done without words returns to the field without sending an empty answer.
-                draft = Self.restored(failed: words, typed: draft)
+            let own = Array(heard.map(\.text).dropFirst(carried.count))
+            showHeard(own, pendingLast: false)
+            step(.accepted)
+            // what the words ask for: a command ("skip", "go back", "repeat that") is done, not sent
+            guard let answer = await take(VoiceRules.read(own)) else { return }
+            let words = (carried + [answer]).filter { !$0.isEmpty }.joined(separator: " ")
+            guard !words.isEmpty else {
+                // nothing to send: with a voice it listens again; without, back to the field (never an empty answer)
+                if relistenIfTalking() {
+                    return
+                }
                 heard = []
                 carried = []
                 composer = .typing
+                step(.typed)
                 return
             }
             composer = .thinking
@@ -526,12 +565,12 @@ final class QuestionsModel {
     }
 
     /// The carried words, then this utterance's; the last is soft while still being recognised.
-    private func showHeard(_ texts: [String], pendingLast: Bool) {
+    func showHeard(_ texts: [String], pendingLast: Bool) {
         heard = GettingReadyModel.words(carried + texts, utterance: turn, pendingLast: pendingLast && !texts.isEmpty)
     }
 
     /// Stops the ear in use and the task reading it.
-    private func closeEar() {
+    func closeEar() {
         hearing?.cancel()
         hearing = nil
         ear?.stop()
@@ -540,8 +579,7 @@ final class QuestionsModel {
 
     /// Closes the ear. Words heard while listening go into the field (nothing said is dropped);
     /// words already on their way (thinking) stay under the question until the seam answers.
-    private func stopHearing() {
-        isPaused = false
+    func stopHearing() {
         closeEar()
         turn += 1
         if composer == .listening, !heard.isEmpty {

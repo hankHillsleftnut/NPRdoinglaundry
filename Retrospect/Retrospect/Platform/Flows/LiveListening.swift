@@ -3,9 +3,11 @@ import Foundation
 /// One person's on-device ear. Only closed, content-free events reach the log.
 @MainActor
 final class LiveListening: Flows.Listening {
-    static let quietAfter: Duration = .seconds(4)
-    static let timeoutAfter: Duration = .seconds(20)
-    static let finalResultWait: Duration = .milliseconds(500)
+    /// F47: five seconds of quiet after a finished answer end it, as if Done were tapped. Onboarding only
+    /// (this ear belongs to the first run); the journal's voice never sends on a pause. The quiet a turn gets
+    /// depends on its words (`VoiceRules.quiet(after:)`: longer after "um" or "hold on", shorter after "skip").
+    static let quietAfter: Duration = VoiceTiming.acceptAfterQuiet
+    static let finalResultWait: Duration = VoiceTiming.finalResultWait
 
     private let recognizer: any Platform.Speech.Recognizing
     private let clock: any Clock<Duration>
@@ -21,8 +23,18 @@ final class LiveListening: Flows.Listening {
     private var started = false
     private var words: [String] = []
 
+    /// The voice level, 0...1, while the mic is open (the waveform beside "listening…" moves with it).
+    var level: Double? {
+        started ? recognizer.level : nil
+    }
+
     var availability: Platform.Speech.Availability {
         refused ? .unavailable : recognizer.availability
+    }
+
+    /// The person said no to the mic or to speech recognition (O6: the page says so, with a Settings link).
+    var isRefused: Bool {
+        refused || recognizer.isDenied
     }
 
     init(
@@ -80,18 +92,23 @@ final class LiveListening: Flows.Listening {
     private func handle(_ transcript: Platform.Speech.Transcript, _ current: Int) -> Bool {
         switch transcript {
         case let .partial(words, final):
+            let changed = words != self.words
             self.words = words
-            continuation?.yield(.partial(words))
+            if changed {
+                continuation?.yield(.partial(words))
+            }
             if isFinishing {
                 if final {
                     endAnswer()
                 }
                 return final
             }
+            // noise: the same words again (a recogniser re-reading a hum) never hold the answer open
+            guard changed else { return false }
             quiet?.cancel()
             quiet = nil
             if !words.isEmpty {
-                waitForQuiet(current)
+                waitForQuiet(current, for: VoiceRules.quiet(after: words))
             }
             return false
         case .ended:
@@ -105,25 +122,19 @@ final class LiveListening: Flows.Listening {
         }
     }
 
-    private static func waitForQuiet<C: Clock>(_ clock: C, hint: @MainActor () -> Void) async throws where C.Duration == Duration {
-        let start = clock.now
-        try await clock.sleep(until: start.advanced(by: quietAfter), tolerance: nil)
-        try Task.checkCancellation()
-        hint()
-        try await clock.sleep(until: start.advanced(by: timeoutAfter), tolerance: nil)
+    private static func sleepQuiet<C: Clock>(on clock: C, for grace: Duration) async throws where C.Duration == Duration {
+        try await clock.sleep(until: clock.now.advanced(by: grace), tolerance: nil)
     }
 
-    private func waitForQuiet(_ current: Int) {
+    private func waitForQuiet(_ current: Int, for grace: Duration) {
         let clock = clock
         quiet = Task { [weak self] in
             do {
-                try await Self.waitForQuiet(clock) { [weak self] in
-                    guard let self, generation == current else { return }
-                    continuation?.yield(.paused)
-                }
+                try await Self.sleepQuiet(on: clock, for: grace)
             } catch { return }
             guard let self, generation == current, !Task.isCancelled else { return }
-            timeOut()
+            quiet = nil
+            finish()
         }
     }
 

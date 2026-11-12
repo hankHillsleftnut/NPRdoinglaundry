@@ -41,6 +41,7 @@
     "/v2/onboarding/answers",
     "/v2/onboarding/complete",
     "/v2/onboarding/goals",
+    "/v2/onboarding/reflect",
     "/v2/podcasts",
     "/v2/shares",
     "/v2/sources",

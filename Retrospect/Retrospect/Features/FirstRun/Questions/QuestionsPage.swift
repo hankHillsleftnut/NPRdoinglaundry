@@ -11,8 +11,11 @@
 //  (a cross-fade with Reduce Motion; the M13 type-out is out of scope). Margins 24 (20 on SE).
 //  Data comes only through `Flows.FirstRun`, sample or live; the host hears `onDone` once.
 //  QU.followups.a: with an ear on the seam the composer listens (Paper 1F6E-0: bars, "listening…",
-//  mic off) and your words land under the question as they are heard (#201's HeardWords); Done
-//  ends the answer ("thinking…"). Mic off types; the mic listens again. Without an ear: as above.
+//  mic off) and your words land under the question as they are heard (#201's HeardWords); five quiet
+//  seconds end the answer ("thinking…"); no Done button (F47). Mic off types; the mic listens again. Without an ear: as above.
+//  WK.onboarding-voice: with a voice, Retro asks out loud ("retro is speaking…", a tap cuts in) and says a short
+//  reflection before the next question; the mic refused says so with a Settings link (O6); leaving the app mid-answer
+//  keeps the words and listens again on return.
 //
 import SwiftUI
 
@@ -65,6 +68,8 @@ struct QuestionsPage: View {
     @Environment(\.rCompactHeight) private var compactHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     init(model: QuestionsModel) {
         _model = State(initialValue: model)
@@ -96,10 +101,15 @@ struct QuestionsPage: View {
                 composer
             }
         }
-        .background(RColor.backgroundCanvas)
+        // behind the keyboard too: its rounded top corners would show the window's white (F48)
+        .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
         // a send that wasn't kept: the error haptic and the offline line read out, once each
         .rErrorHaptic(isFailing: model.offline)
         .modifier(ListeningHaptics(composer: model.composer))
+        // the next question is the next page: a tick as it arrives (F51)
+        .sensoryFeedback(trigger: model.question?.key) { old, new in
+            old != nil && new != nil ? RHaptic.select : nil
+        }
         .rErrorAnnouncement(model.offline ? model.failureLine : nil, attempt: model.failures)
         // a new question replaced the last: VoiceOver hears it (not on open; the screen reads itself)
         .onChange(of: model.question?.key) {
@@ -110,7 +120,16 @@ struct QuestionsPage: View {
         .task {
             // VoiceOver reads each new question aloud: those users start with the mic, never an open ear
             model.autoListens = !voiceOver
+            model.voiceOver = voiceOver
+            model.announce = { AccessibilityNotification.Announcement($0).post() }
             await model.appear()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                model.sceneReturned()
+            } else {
+                model.sceneLeft()
+            }
         }
         .onDisappear { model.disappear() }
         .accessibilityIdentifier("screen.ON-3")
@@ -159,44 +178,83 @@ struct QuestionsPage: View {
 
     // MARK: - The question
 
-    @ViewBuilder
+    /// One continuous scroll up (Question Rise, the first use of Step Turn): the old question shrinks, blurs,
+    /// fades and moves up while the new one comes up into its place, both together. The ZStack keeps both
+    /// in the same place.
     private var question: some View {
-        if let current = model.question {
-            VStack(alignment: .leading, spacing: RDimension.space6) {
-                Text(current.text)
-                    .rText(.inkTitle)
-                    .foregroundStyle(RColor.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("questions.question")
-                if !model.heard.isEmpty {
-                    HeardWords(words: model.heard, identifier: "questions.heard")
-                } else if let answer = model.answer {
-                    Text(answer)
-                        .rText(.answerWords)
-                        .foregroundStyle(RColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("questions.answer")
-                }
-                if !model.quickAnswers.isEmpty {
-                    quickAnswers
-                }
-                if model.offline {
-                    Text(model.failureLine)
-                        .rText(.textMd)
-                        .foregroundStyle(RColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .rBlurReplace()
-                        .accessibilityIdentifier("questions.offline")
-                }
+        ZStack(alignment: .topLeading) {
+            if let current = model.question {
+                questionColumn(current)
             }
-            .frame(maxWidth: RDimension.layoutReadingWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .id(current.key)
-            .rBlurReplace()
-            // the offline line comes and goes with its own blur; what's around it moves on the spring
-            .animation(motion, value: model.offline)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetDismiss, value: model.question?.key)
+    }
+
+    private func questionColumn(_ current: Flows.FirstRunQuestion) -> some View {
+        VStack(alignment: .leading, spacing: RDimension.space6) {
+            Text(current.text)
+                .rText(.inkTitle)
+                .foregroundStyle(RColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("questions.question")
+            if !model.heard.isEmpty {
+                HeardWords(words: model.heard, identifier: "questions.heard")
+                    .rDissolveWhenLeaving()
+            } else if let answer = model.answer {
+                Text(answer)
+                    .rText(.answerWords)
+                    .foregroundStyle(RColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rDissolveWhenLeaving()
+                    .accessibilityIdentifier("questions.answer")
+            }
+            if !model.quickAnswers.isEmpty {
+                quickAnswers
+            }
+            if model.micRefused {
+                micRefused
+            }
+            if model.offline {
+                Text(model.failureLine)
+                    .rText(.textMd)
+                    .foregroundStyle(RColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rBlurReplace()
+                    .accessibilityIdentifier("questions.offline")
+            }
+        }
+        .frame(maxWidth: RDimension.layoutReadingWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(current.key)
+        .rQuestionRise()
+        // the offline line comes and goes with its own blur; what's around it moves on the spring
+        .animation(motion, value: model.offline)
+    }
+
+    /// O6: the mic or speech was refused. One line and the way to turn it on; typing works meanwhile.
+    private var micRefused: some View {
+        VStack(alignment: .leading, spacing: RDimension.space2) {
+            Text(VoiceRules.micOffLine)
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                if let settings = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(settings)
+                }
+            } label: {
+                Text("open settings")
+                    .rText(.label)
+                    .foregroundStyle(RColor.textPrimary)
+                    .frame(minHeight: RDimension.sizeTouchTarget)
+            }
+            .rPress(small: true)
+            .accessibilityIdentifier("questions.openSettings")
+        }
+        .rBlurReplace()
+        .accessibilityIdentifier("questions.micOff")
     }
 
     /// Paper c:onboarding/quick-answers (MH9-0): chips wrapping 8 apart both ways.
@@ -224,7 +282,10 @@ struct QuestionsPage: View {
     private var composerMode: Binding<RVoiceComposer.Mode> {
         Binding(
             get: {
-                switch model.composer {
+                if model.retroSpeaks {
+                    return .speaking
+                }
+                return switch model.composer {
                 case .listening: .listening
                 case .thinking: .thinking
                 case .typing: .muted
@@ -248,11 +309,13 @@ struct QuestionsPage: View {
             text: $model.draft,
             voice: model.canListen,
             placeholder: "type your answer…",
-            fieldLabel: "your answer"
-        ) { text in
-            Task { await model.send(text) }
-        }
-        .voiceAnswer(paused: model.isPaused, onDone: model.finishListening)
+            fieldLabel: "your answer",
+            onSend: { text in
+                Task { await model.send(text) }
+            },
+            onInterrupt: { model.interruptSpeech() }
+        )
+        .voiceAnswer(level: { model.level })
         // the inset proposes the scroll view's height; the bar keeps its own
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, margin)

@@ -40,6 +40,8 @@ extension Backend {
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).
         case onboardingComplete = "/v2/onboarding/complete"
+        /// WK.onboarding-voice: a short reflection of one spoken answer, said back before the next question.
+        case onboardingReflect = "/v2/onboarding/reflect"
         case youPortrait = "/v2/you/portrait"
         case youUnderstanding = "/v2/you/understanding"
         case youNodeByKindByID = "/v2/you/nodes/:kind/:id"

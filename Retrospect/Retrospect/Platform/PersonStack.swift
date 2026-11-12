@@ -97,8 +97,13 @@ extension Platform {
             let briefShapes = Store.BriefShapes(database: database)
             let repository = Platform.Repositories.Journal(database: database, client: client)
             let journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability, conversation: client)
-            let ear = LiveListening(recognizer: Platform.Speech.Recognizer())
-            let firstRun = LiveFirstRunData(outbox: outbox, session: session, userID: userID, listening: ear)
+            let ear = LiveListening(recognizer: Platform.Speech.Recognizer(conversation: true))
+            let firstRun = LiveFirstRunData(
+                outbox: outbox, session: session, userID: userID, listening: ear, voice: Platform.Speech.SystemVoice(),
+                reflect: { question, answer in
+                    try? await client.send(Backend.Endpoints.OnboardingReflect(question: question, answer: answer)).reflection
+                }
+            )
             Task { await firstRun.open() }
             let source = Platform.Media.Source(
                 isOnline: { await reachability.isOnline },
