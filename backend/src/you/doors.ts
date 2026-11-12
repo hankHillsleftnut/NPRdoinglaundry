@@ -184,7 +184,9 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
     bucket: 'expensive',
     request: SearchRequest,
     call: async (ctx, req): Promise<SearchResult> => {
-      const replay = searchReplay.get(ctx.userId, req.clientSearchId, ctx.now);
+      // One spelling for the replay key and search.id, as entries / conversation / shares do: a mixed-case retry replays, never pays twice.
+      const clientSearchId = req.clientSearchId.toLowerCase();
+      const replay = searchReplay.get(ctx.userId, clientSearchId, ctx.now);
       if (replay) {
         if (replay.query !== req.query) throw new DoorError('idempotency_mismatch');
         return { search: replay, counts: NO_SEARCH_COUNTS(replay), replayed: true };
@@ -195,8 +197,8 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
       if (!brain.success) throw new Error('you.search: the brain answered an unexpected shape');
       const ids = entryIds(brain.data);
       const contentTypes = ids.length ? await store().contentTypes(ctx.userId, ids) : new Map<string, string | null>();
-      const { search, counts } = mapSearch(brain.data, { clientSearchId: req.clientSearchId, query: req.query, contentTypes });
-      searchReplay.set(ctx.userId, req.clientSearchId, search, ctx.now);
+      const { search, counts } = mapSearch(brain.data, { clientSearchId, query: req.query, contentTypes });
+      searchReplay.set(ctx.userId, clientSearchId, search, ctx.now);
       return { search, counts, replayed: false };
     },
     map: (r) => ({ search: r.search }),

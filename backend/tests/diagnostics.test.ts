@@ -493,6 +493,19 @@ test('a missing Idempotency-Key is invalid_request, as on every write door', asy
   }
 });
 
+test('the phone\'s real form passes: uppercase reportId in the body, lowercase key in the header', async () => {
+  const { h, mem, send } = await harness();
+  try {
+    // An id with hex letters, so the two spellings really differ (the fixture's id is all digits).
+    const id = '0000abcd-0000-4000-8000-00000000beef';
+    const res = await send(ALICE, report({ reportId: id.toUpperCase() }), { 'Idempotency-Key': id });
+    assert.equal(res.status, 200);
+    assert.equal(mem.rows.size, 1);
+  } finally {
+    await h.close();
+  }
+});
+
 test('a malformed environment field is stored as null, never refuses the report, and is counted in the log', async () => {
   const { h, mem, send } = await harness();
   try {

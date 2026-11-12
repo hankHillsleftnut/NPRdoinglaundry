@@ -6,7 +6,7 @@
  *   (a) the search.found scene maps to fixtures/05/search.found.v1.json exactly
  *   (b) each abstain string gives its reason; a model "why" is ownWordsOnly
  *   (c) replay: same key, one brain call; another query is idempotency_mismatch; 11 minutes later it calls again
- *   (d) a missing or non-matching Idempotency-Key is invalid_request
+ *   (d) a missing or non-matching Idempotency-Key is invalid_request; (d2) the phone's casing passes; (d3) a mixed-case retry replays
  *   (e) brain 429 with spentUsd is spend_limited; a hang is upstream_timeout
  *   (f) the log line has the kit's fields only and none of the person's words
  *   (g) the door suite
@@ -27,6 +27,8 @@ const fixture = (file: string) => JSON.parse(readFileSync(join(FIXTURES, file), 
 const USER = '11111111-1111-4111-8111-111111111111';
 const request = fixture('search.request.json') as unknown as { query: string; clientSearchId: string };
 const KEY = request.clientSearchId;
+// The fixture's id is all digits; an id with hex letters makes the upper and lower spellings really differ.
+const LETTERED = '0000abcd-0000-4000-8000-00000000beef';
 const ROUTE = 'POST /search/answer';
 const MINUTE = 60 * 1000;
 
@@ -137,9 +139,19 @@ test('(d) a missing or non-matching Idempotency-Key is invalid_request, before t
 }));
 
 test('(d2) the phone\'s real form passes: uppercase id in the body, lowercase key in the header', () => withDoor(async (h, auth) => {
-  const upper = { ...request, clientSearchId: KEY.toUpperCase() };
-  const res = await post(h, auth, upper, KEY.toLowerCase());
+  const upper = { ...request, clientSearchId: LETTERED.toUpperCase() };
+  const res = await post(h, auth, upper, LETTERED);
   assert.equal(res.status, 200);
+  assert.equal(h.agentCalls.length, 1);
+}));
+
+test('(d3) a retry that spells the id in another case replays, one brain call, and search.id is the lowercase id', () => withDoor(async (h, auth) => {
+  const first = await post(h, auth, { ...request, clientSearchId: LETTERED.toUpperCase() }, LETTERED);
+  const again = await post(h, auth, { ...request, clientSearchId: LETTERED }, LETTERED.toUpperCase());
+  assert.equal(first.status, 200);
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.body, first.body);
+  assert.equal(searchOf(first.body).id, LETTERED);
   assert.equal(h.agentCalls.length, 1);
 }));
 
