@@ -61,6 +61,8 @@ extension Backend {
         case briefsEnabled = "/v2/briefs/enabled"
         /// Contract 02 §3 / 03 §6: one brief by id, with its signed audio when voiced (any day's, from the podcasts lead).
         case briefByID = "/v2/briefs/:id"
+        /// Contract 02 §2 (BE.conversation): what the person wrote reaches Retro once; the reply comes back whole.
+        case conversation = "/v2/conversation"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out
