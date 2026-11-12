@@ -21,7 +21,7 @@ struct GoalReadCard: View {
             ForEach(line.evidence.indices, id: \.self) { index in
                 let evidence = line.evidence[index]
                 VStack(alignment: .leading, spacing: RDimension.space1) {
-                    Text("\(evidence.kind) · \(GoalReadWords.date(evidence.at))")
+                    Text(GoalReadWords.evidenceMeta(kind: evidence.kind, at: evidence.at))
                         .rText(.metaLine)
                         .foregroundStyle(RColor.textLabel)
                     Text(evidence.text)
