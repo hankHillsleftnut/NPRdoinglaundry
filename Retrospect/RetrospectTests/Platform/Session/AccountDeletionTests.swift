@@ -36,10 +36,10 @@ final class SeenStates {
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct AccountDeletionTests {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("delete-\(UUID().uuidString)", isDirectory: true)
-    private let userID = SessionHarness.signedIn.userID
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("delete-\(UUID().uuidString)", isDirectory: true)
+    let userID = SessionHarness.signedIn.userID
 
-    private func environment(_ h: SessionHarness) -> Platform.AppEnvironment {
+    func environment(_ h: SessionHarness) -> Platform.AppEnvironment {
         let folder = folder
         let store = h.store
         return Platform.AppEnvironment(
@@ -53,13 +53,13 @@ struct AccountDeletionTests {
         )
     }
 
-    private func rows() throws -> Int {
+    func rows() throws -> Int {
         let database = try Store.LocalDatabase.onDisk(ownerUserID: userID, directory: folder)
         return try database.writer.read { try Store.OutboxRow.fetchCount($0) }
     }
 
     /// Signed in, the store open on disk with one unsent entry, a pending invite and Apple's kept first authorization.
-    private func signedInWithWords(_ h: SessionHarness, _ env: Platform.AppEnvironment) async throws {
+    func signedInWithWords(_ h: SessionHarness, _ env: Platform.AppEnvironment) async throws {
         try h.keychain.write(Data("7KQ2".utf8), account: "pending_invite_code")
         await h.store.keep(Session.KeptFirstAuthorization(appleUser: "001234.invented", givenName: "sam", familyName: nil, email: nil))
         env.startSession()
@@ -183,22 +183,211 @@ struct AccountDeletionTests {
         #expect(!String(describing: h.recorder.events).contains("c0de"), "the Apple code is never in a log line")
     }
 
-    @Test("session_revoked after sending is the first request's own lock: deleted, with no refresh")
-    func aRevokedSessionAfterSendingIsDone() async throws {
+    @Test("a Google-only person: Apple's sheet is never shown, no code is sent, and the deletion goes through")
+    func googleOnlyNeverAsksApple() async throws {
+        let apple = SessionHarness.signedIn
+        let google = Session.Credentials(
+            accessToken: apple.accessToken, accessTokenExpiresAt: apple.accessTokenExpiresAt, refreshToken: apple.refreshToken,
+            userID: apple.userID, access: apple.access, firstName: apple.firstName, provider: .google, appleUserID: nil
+        )
+        let h = try SessionHarness(stored: google)
+        let env = environment(h)
+        env.startSession()
+        await observedUntil { env.outbox != nil }
+        let accepted = try Fixtures.data("06", "account.delete.response")
+        h.serve(["/v2/account": { _, _ in (202, accepted) }])
+        // an Apple sheet that would fail the person if it were ever shown
+        let sheet = FakeApple(.failure(Session.SignInError.cancelled))
+
+        let outcome = await env.deleteAccount(apple: sheet)
+
+        #expect(outcome == .deleted)
+        #expect(sheet.asked == 0, "no Apple sheet for a Google-only person")
+        let sent = try #require(h.requests(to: "/v2/account").first)
+        #expect(sent.httpMethod == "DELETE")
+        #expect(h.bodies(to: "/v2/account").first?["confirm"] as? String == "delete")
+        #expect(h.bodies(to: "/v2/account").first?["appleAuthorizationCode"] == nil, "no Apple code in the body")
+        #expect(try rows() == 0)
+    }
+
+    @Test("an Apple person is still asked, even when the sheet is cancelled (nothing sent)")
+    func applePersonStillAsksApple() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let apple = FakeApple(.failure(Session.SignInError.cancelled))
+
+        #expect(await env.deleteAccount(apple: apple) == .cancelledAtApple)
+
+        #expect(apple.asked == 1)
+        #expect(h.requests(to: "/v2/account").isEmpty)
+    }
+
+    @Test("session_revoked on the DELETE with no earlier try is a request that never landed: notNow, nothing erased")
+    func aRevokedAnswerWithNoPriorFlagErasesNothing() async throws {
         let h = try SessionHarness()
         let env = environment(h)
         try await signedInWithWords(h, env)
         let revoked = try Fixtures.data("00", "error.session_revoked")
-        h.serve([
-            "/v2/account": { _, _ in (401, revoked) },
-            "/v2/auth/refresh": { _, _ in (200, SessionHarness.refreshAnswer()) },
-        ])
+        h.serve(["/v2/account": { _, _ in (401, revoked) }])
+
+        #expect(await env.deleteAccount(apple: FakeApple.same()) == .failed(.notNow))
+
+        #expect(try rows() == 1)
+        #expect(h.keychain.contents["pending_deletion"] == nil)
+        #expect(h.requests(to: "/v2/auth/refresh").isEmpty)
+    }
+
+    @Test("session_revoked on a retry whose flag was already set is the earlier try's lock: deleted")
+    func aRevokedAnswerWithAPriorFlagIsDone() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        try await h.store.markDeletionPending()
+        let revoked = try Fixtures.data("00", "error.session_revoked")
+        h.serve(["/v2/account": { _, _ in (401, revoked) }])
 
         #expect(await env.deleteAccount(apple: FakeApple.same()) == .deleted)
 
-        #expect(h.requests(to: "/v2/account").count == 1)
-        #expect(h.requests(to: "/v2/auth/refresh").isEmpty)
         #expect(try rows() == 0)
+    }
+
+    @Test("no answer, then a retry whose refresh is refused (the lock ended every family): under way, the flag is never cleared")
+    func aRetryAfterNoAnswerWithARefusedRefreshIsTheLock() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let internalError = try Fixtures.data("00", "error.internal")
+        let revoked = try Fixtures.data("00", "error.session_revoked")
+        h.serve(["/v2/account": { _, _ in (500, internalError) }])
+        #expect(await env.deleteAccount(apple: FakeApple.same()) == .failed(.noAnswer))
+        #expect(h.keychain.contents["pending_deletion"] != nil)
+        #expect(try rows() == 1)
+
+        h.advance(14 * 60 + 30) // the token now ends within 60 s: the retry needs a refresh
+        h.serve(["/v2/auth/refresh": { _, _ in (401, revoked) }])
+        let outcome = await env.deleteAccount(apple: FakeApple.same())
+
+        #expect(outcome == .deleted, "a refused refresh after a try that may have locked the account is the lock")
+        #expect(h.keychain.contents["pending_deletion"] != nil, "the flag stays until the erase is finished")
+        #expect(try rows() == 0)
+    }
+
+    @Test("no answer, then a retry whose refresh also gets no answer: still no answer, the flag stays")
+    func aRetryAfterNoAnswerWithAFailingRefreshKeepsTheFlag() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let internalError = try Fixtures.data("00", "error.internal")
+        h.serve(["/v2/account": { _, _ in (500, internalError) }])
+        #expect(await env.deleteAccount(apple: FakeApple.same()) == .failed(.noAnswer))
+
+        h.advance(14 * 60 + 30)
+        h.serve(["/v2/auth/refresh": { _, _ in (500, internalError) }])
+
+        #expect(await env.deleteAccount(apple: FakeApple.same()) == .failed(.noAnswer))
+        #expect(h.keychain.contents["pending_deletion"] != nil)
+        #expect(try rows() == 1)
+    }
+
+    @Test("who is asked for Apple: the server's word once loaded, then the account's provider, then the session's")
+    func usesAppleDecision() {
+        let apple = SessionHarness.signedIn
+        let google = Self.google
+        typealias Env = Platform.AppEnvironment
+        // loaded: the server's own fact, whatever the provider says
+        #expect(!Env.usesApple(needsAppleConfirmation: false, accountProvider: .apple, credentials: apple), "a kept Apple token")
+        #expect(Env.usesApple(needsAppleConfirmation: true, accountProvider: .google, credentials: google))
+        // not loaded: the provider
+        #expect(!Env.usesApple(needsAppleConfirmation: nil, accountProvider: .google, credentials: apple))
+        #expect(Env.usesApple(needsAppleConfirmation: nil, accountProvider: .apple, credentials: google))
+        #expect(Env.usesApple(needsAppleConfirmation: nil, accountProvider: .unknown, credentials: google))
+        #expect(!Env.usesApple(needsAppleConfirmation: nil, accountProvider: nil, credentials: google))
+        #expect(Env.usesApple(needsAppleConfirmation: nil, accountProvider: nil, credentials: apple))
+        #expect(Env.usesApple(needsAppleConfirmation: nil, accountProvider: nil, credentials: nil))
+    }
+
+    static var google: Session.Credentials {
+        let apple = SessionHarness.signedIn
+        return Session.Credentials(
+            accessToken: apple.accessToken, accessTokenExpiresAt: apple.accessTokenExpiresAt, refreshToken: apple.refreshToken,
+            userID: apple.userID, access: apple.access, firstName: apple.firstName, provider: .google, appleUserID: nil
+        )
+    }
+
+    @Test("409 apple_confirmation_required to a DELETE with no code: Apple is asked after all and a second DELETE carries the code")
+    func appleConfirmationRequiredAsksAppleAndSendsAgain() async throws {
+        let h = try SessionHarness(stored: Self.google)
+        let env = environment(h)
+        env.startSession()
+        await observedUntil { env.outbox != nil }
+        let refused = try Fixtures.data("06", "error.apple_confirmation_required")
+        let accepted = try Fixtures.data("06", "account.delete.response")
+        h.serve(["/v2/account": { count, _ in count == 0 ? (409, refused) : (202, accepted) }])
+        let apple = FakeApple.same()
+
+        let outcome = await env.deleteAccount(apple: apple)
+
+        #expect(outcome == .deleted)
+        #expect(apple.asked == 1, "the sheet shows once, after the 409")
+        let bodies = h.bodies(to: "/v2/account")
+        #expect(bodies.count == 2)
+        #expect(bodies.first?["appleAuthorizationCode"] == nil)
+        #expect(bodies.last?["appleAuthorizationCode"] as? String == "c0de.invented.0001")
+        #expect(h.recorder.events.contains(.accountDeletion(.refused(.appleConfirmationRequired))))
+        #expect(!String(describing: h.recorder.events).contains("c0de"))
+    }
+
+    @Test("409 after the person closes Apple's sheet: nothing more is sent, the flag goes, nothing is erased")
+    func appleConfirmationRequiredThenCancelled() async throws {
+        let h = try SessionHarness(stored: Self.google)
+        let env = environment(h)
+        env.startSession()
+        await observedUntil { env.outbox != nil }
+        let refused = try Fixtures.data("06", "error.apple_confirmation_required")
+        h.serve(["/v2/account": { _, _ in (409, refused) }])
+
+        #expect(await env.deleteAccount(apple: FakeApple(.failure(Session.SignInError.cancelled))) == .cancelledAtApple)
+
+        #expect(h.requests(to: "/v2/account").count == 1)
+        #expect(h.keychain.contents["pending_deletion"] == nil)
+        #expect(env.outbox != nil)
+        #expect(try await h.manager.accessToken() == "invented.access.token", "the hold is released")
+    }
+
+    @Test("409 to a DELETE that already carried Apple's code is a plain refusal: sent once, Apple asked once, nothing erased")
+    func appleConfirmationRequiredWithACodeIsNotNow() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let refused = try Fixtures.data("06", "error.apple_confirmation_required")
+        h.serve(["/v2/account": { _, _ in (409, refused) }])
+        let apple = FakeApple.same()
+
+        #expect(await env.deleteAccount(apple: apple) == .failed(.notNow))
+
+        #expect(apple.asked == 1)
+        #expect(h.requests(to: "/v2/account").count == 1)
+        #expect(h.keychain.contents["pending_deletion"] == nil)
+        #expect(try rows() == 1)
+    }
+
+    @Test("the DELETE carries the token prepared under the hold: no second token fetch between the refresh and the request")
+    func theDeleteCarriesThePreparedToken() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let accepted = try Fixtures.data("06", "account.delete.response")
+        h.serve([
+            "/v2/auth/refresh": { _, _ in (200, SessionHarness.refreshAnswer()) },
+            "/v2/account": { _, _ in (202, accepted) },
+        ])
+        h.advance(14 * 60 + 30) // the token ends within 60 s: the prepare refreshes
+
+        #expect(await env.deleteAccount(apple: FakeApple.same()) == .deleted)
+
+        #expect(h.requests(to: "/v2/auth/refresh").count == 1)
+        #expect(h.requests(to: "/v2/account").first?.value(forHTTPHeaderField: "Authorization") == "Bearer a2")
     }
 
     @Test("a 401 after sending is checked with one refresh: refused means the account is locked, so the phone is erased")
@@ -269,7 +458,7 @@ struct AccountDeletionTests {
 
     @Test(
         "a refusal shows the error line, erases nothing, clears the flag and leaves the session working; a retry can work",
-        arguments: [("06", "error.apple_confirmation_required", 409), ("00", "error.rate_limited", 429), ("00", "error.invalid_credentials", 401)]
+        arguments: [("00", "error.rate_limited", 429), ("00", "error.invalid_credentials", 401)]
     )
     func aRefusalErasesNothing(_ folder: String, _ fixture: String, _ status: Int) async throws {
         let h = try SessionHarness()

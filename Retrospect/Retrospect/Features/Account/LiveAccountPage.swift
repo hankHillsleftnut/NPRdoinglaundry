@@ -12,6 +12,8 @@ struct LiveAccountPage: View {
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var flow: LiveSignOutFlow?
     @State private var reportSender: Platform.Diagnostics.LiveReportSender?
+    @State private var deletion: AccountDeletionModel?
+    @Environment(\.accountGoodbye) private var goodbye
     @State private var storedProvider: Session.Provider = .unknown
 
     private var provider: Session.Provider {
@@ -28,7 +30,7 @@ struct LiveAccountPage: View {
                 AccountSettingsPage(
                     account: platform.person?.accountData.state.account,
                     signedInWith: Backend.Account.SignedInWith(rawValue: provider.rawValue) ?? .unknown,
-                    flow: flow, back: back
+                    flow: flow, deletion: deletion, back: back
                 )
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -36,6 +38,8 @@ struct LiveAccountPage: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .environment(\.reportSender, reportSender)
+        .onAppear { deletion = deletion ?? AccountDeletionModel.make(platform: platform) }
+        .onChange(of: deletion?.state == .goodbye) { _, shown in goodbye.wrappedValue = shown }
         .onChange(of: reportKey, initial: true) {
             reportSender = LiveReportMount.sender(for: platform, provider: provider)
         }
@@ -65,5 +69,23 @@ struct LiveAccountPage: View {
         let outbox: ObjectIdentifier?
         let signedIn: Bool
         let provider: Session.Provider
+    }
+}
+
+@MainActor
+extension AccountDeletionModel {
+    /// The live ports: Apple's sheet, the platform's deletion, and the platform's finish. This file is the one place
+    /// that names them (`SignOutPathTests` (v)); the arguments exist so tests fake Apple and the goodbye's clock.
+    static func make(
+        platform: Platform.AppEnvironment,
+        apple: (() -> any Session.AppleReauthorizing)? = nil,
+        sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) -> AccountDeletionModel {
+        AccountDeletionModel(ports: .init(
+            delete: { await platform.deleteAccount(apple: $0) },
+            finish: { await platform.finishAccountDeletion() },
+            apple: apple ?? { Session.SystemAppleReauthorizer() },
+            sleep: sleep
+        ))
     }
 }

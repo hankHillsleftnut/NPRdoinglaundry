@@ -103,7 +103,7 @@ private struct ShellJournalLaunch: View {
             .environment(\.journalData, data)
             .fullScreenCover(isPresented: $accountShown) {
                 let data = SampleSettings()
-                AccountSettingsPage(plan: data.plan, flow: signOut, delete: { try await data.deleteAccount() }, back: { accountShown = false })
+                AccountSettingsPage(plan: data.plan, flow: signOut, deletion: .sample(), back: { accountShown = false })
                     .environment(\.reportSender, reportSender)
                     // a cover is a new presentation: the account page keeps its own sheet host
                     .environment(\.rSheetHostAbove, false)
