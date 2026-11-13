@@ -324,7 +324,7 @@ struct QuestionsListeningTests {
             }
         }
         #expect(events.last == .ended)
-        #expect(events.dropLast().last == .partial(["sam.", "i'm in", "london"]))
+        #expect(events.dropLast().last == .partial(["i'm in", "london."]))
         // the same ear for the question, so a second listen hears nothing new
         #expect(data.listening(for: .namePlace) === ear)
         // ...and ends after a pause, so the mic on an answer already heard never hangs on "listening…"

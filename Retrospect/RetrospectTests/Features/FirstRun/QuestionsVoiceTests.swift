@@ -55,7 +55,7 @@ struct QuestionsVoiceTests {
         data.reflection = { nil }
         let model = await open(data)
         answer(data.ear, "london.")
-        await until { model.question?.key == .yearFromNow }
+        await until { model.question?.key == .yearFromNow && model.phase == .listening }
         #expect(data.speaker.lines == [first, VoiceRules.fallbackReflection, second])
     }
 
@@ -79,7 +79,7 @@ struct QuestionsVoiceTests {
         }
         #expect(model.question?.key == .namePlace, "still waiting before the 3 seconds are up")
         clock.advance(by: .milliseconds(100))
-        await until { model.question?.key == .yearFromNow }
+        await until { model.question?.key == .yearFromNow && model.phase == .listening }
         #expect(data.speaker.lines == [first, VoiceRules.fallbackReflection, second])
         #expect(!data.speaker.lines.contains("too late"))
     }
