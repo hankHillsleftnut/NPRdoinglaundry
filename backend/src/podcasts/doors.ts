@@ -2,15 +2,16 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
-import type { BriefStore } from '../briefs/store.js';
-import type { FirstEpisode, PodcastStore } from './store.js';
-import { beforeFor, decodeCursor, libraryResponse, mergePage } from './map.js';
+import type { BriefRow, BriefStore, CreatedBefore } from '../briefs/store.js';
+import { hasReadyAudio } from '../briefs/map.js';
+import type { EpisodeRow, FirstEpisode, PodcastStore } from './store.js';
+import { beforeFor, compare, decodeCursor, libraryResponse, mergePage, pickLead } from './map.js';
 import { episodeResponse } from './episode-map.js';
 import { FeedbackRequest, feedbackHash, toFeedback, type FeedbackStore } from './feedback.js';
 
 /**
  * The podcasts tab (BE3.x.lib; contract 03 §2, Paper PC-1):
- *   GET /v2/podcasts?cursor=&limit=   { hero, upcoming, items, nextCursor }
+ *   GET /v2/podcasts?cursor=&limit=   { hero, lead, upcoming, items, nextCursor }
  * Reads `podcast_episodes` and `daily_briefs` from the shared database; the
  * brain is never called, so the tab keeps working when the brain is down.
  * The log line carries counts only (items listed, unknown episode kinds),
@@ -43,6 +44,34 @@ const LibraryQuery = z.object({
 const EpisodeById = z.object({ id: z.string().uuid() }).strict();
 
 export const LIBRARY_DEFAULT_LIMIT = 20;
+/** How many briefs one look for the lead reads (a voiced one; those without audio yet are skipped). */
+export const LEAD_WINDOW = 20;
+/** How many looks of LEAD_WINDOW the lead's search takes at most; past that the door logs `dropped: 1`. */
+export const LEAD_SCAN_PAGES = 10;
+
+type CreatedBrief = BriefRow & { createdKey: string };
+
+/**
+ * The newest voiced brief that could lead, read newest first LEAD_WINDOW at a time, so silent or still-making
+ * briefs piled above it never hide it. The search stops at the first voiced brief, at the end of the briefs,
+ * once it is past the hero (an older brief can't lead), or after LEAD_SCAN_PAGES looks (`exhausted`).
+ */
+export async function findLeadBrief(
+  briefs: Pick<BriefStore, 'listBeforeCreated'>, userId: string, hero: EpisodeRow | null,
+): Promise<{ brief: CreatedBrief | null; exhausted: boolean }> {
+  let before: CreatedBefore | null = null;
+  for (let look = 0; look < LEAD_SCAN_PAGES; look++) {
+    const rows = await briefs.listBeforeCreated(userId, before, LEAD_WINDOW);
+    const voiced = rows.find(hasReadyAudio);
+    if (voiced) return { brief: voiced, exhausted: false };
+    const last = rows[rows.length - 1];
+    if (!last || rows.length < LEAD_WINDOW) return { brief: null, exhausted: false };
+    const heroFirst = hero && compare({ at: hero.createdKey, kind: 'episode', id: hero.id }, { at: last.createdKey, kind: 'brief', id: last.id }) <= 0;
+    if (heroFirst) return { brief: null, exhausted: false };
+    before = { at: last.createdKey, tie: { below: last.id } };
+  }
+  return { brief: null, exhausted: true };
+}
 
 export function mountPodcastDoors(router: Router, door: DoorFactory, deps: PodcastDoorDeps): void {
   router.get('/podcasts', door({
@@ -54,14 +83,23 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
       if (q.cursor !== undefined && cursor === null) throw new DoorError('invalid_request');
       const limit = q.limit ?? LIBRARY_DEFAULT_LIMIT;
       // One more than a page from each source tells whether anything is left; one more
-      // episode again because the hero is taken out of the list.
+      // again because the lead is taken out of the list.
       const [episodes, briefs] = await Promise.all([
         deps.podcasts.library(ctx.userId, cursor ? beforeFor('episode', cursor) : null, limit + 2),
-        deps.briefs.listBeforeCreated(ctx.userId, cursor ? beforeFor('brief', cursor) : null, limit + 1),
+        deps.briefs.listBeforeCreated(ctx.userId, cursor ? beforeFor('brief', cursor) : null, limit + 2),
       ]);
-      // The hero is the newest ready episode: the first row of a first page, else asked for.
+      // The hero is the newest ready episode: the first row of a first page, else asked for. It stays what it
+      // was (onboarding and `upcoming` key off it; older builds draw it). The lead (Founder, 5 Nov) is the
+      // newest ready item of either kind, on the first page only, and is the one item taken out of the list.
+      // Every page needs the lead to leave it out of the list, so it is searched for from the newest briefs, never the page.
       const hero = cursor === null ? (episodes[0] ?? null) : ((await deps.podcasts.library(ctx.userId, null, 1))[0] ?? null);
-      const { page, nextCursor } = mergePage(episodes.filter((e) => e.id !== hero?.id), briefs, limit);
+      const search = await findLeadBrief(deps.briefs, ctx.userId, hero);
+      const lead = pickLead(hero, search.brief ? [search.brief] : []);
+      const { page, nextCursor } = mergePage(
+        episodes.filter((e) => !(lead?.kind === 'episode' && e.id === lead.row.id)),
+        briefs.filter((b) => !(lead?.kind === 'brief' && b.id === lead.row.id)),
+        limit,
+      );
       let upcoming: FirstEpisode | undefined;
       let firstEpisodeFailures = 0;
       if (cursor === null && hero === null) {
@@ -72,13 +110,19 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
           firstEpisodeFailures = 1;
         }
       }
-      return { ...libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null, upcoming), firstEpisodeFailures };
+      return {
+        ...libraryResponse(cursor === null ? hero : null, page, nextCursor, cursor === null, upcoming, cursor === null ? lead : null),
+        firstEpisodeFailures,
+        leadSearchExhausted: search.exhausted,
+      };
     },
     map: (r) => r.library,
     logCounts: (r) => ({
-      events: r.library.items.length + (r.library.hero ? 1 : 0),
+      events: r.library.items.length + (r.library.lead || r.library.hero ? 1 : 0),
       ...(r.unknownKinds ? { nulledFields: r.unknownKinds } : {}),
       ...(r.firstEpisodeFailures ? { failures: r.firstEpisodeFailures } : {}),
+      // the lead's search gave up before finding a voiced brief: one may still sit under earlier
+      ...(r.leadSearchExhausted ? { dropped: 1 } : {}),
     }),
   }));
 

@@ -29,7 +29,7 @@ test('direct: missing credentials are sanitized before persistence', async () =>
   for (const id of ['google_calendar', 'google_docs']) {
     await assert.rejects(connectSource(id, 'test-user', Date.now(), {
       save: async () => { assert.fail('must not save state without credentials'); },
-    }), { code: 'upstream_unavailable', message: "Something's down on our side. Try again soon." });
+    }), { code: 'upstream_unavailable', message: "something's down on our side. try again soon." });
   }
 });
 

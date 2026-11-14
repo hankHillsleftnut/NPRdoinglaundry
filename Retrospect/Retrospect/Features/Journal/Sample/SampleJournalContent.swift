@@ -301,7 +301,7 @@ enum SampleJournalContent {
 
     static let networkFailure = Flows.Failure(.network)
     /// fixtures/02/error.internal.json's message.
-    static let serverFailure = Flows.Failure(.server, message: "Something went wrong on our side.")
+    static let serverFailure = Flows.Failure(.server, message: "something went wrong on our side.")
 
     // MARK: - Building entries
 

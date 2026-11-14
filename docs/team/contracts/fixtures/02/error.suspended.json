@@ -2,6 +2,6 @@
   "success": false,
   "error": {
     "code": "suspended",
-    "message": "Your account is paused."
+    "message": "your account is paused."
   }
 }

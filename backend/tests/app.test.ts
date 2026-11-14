@@ -63,7 +63,7 @@ test('the old routes keep their 401 bodies; /v2 answers in the envelope', async 
     assert.deepEqual(expired.body, { success: false, error: 'Invalid or expired token' });
     const v2 = await h.request('GET', '/v2/ping');
     assert.equal(v2.status, 401);
-    assert.deepEqual(v2.body, { success: false, error: { code: 'unauthenticated', message: 'Please sign in again.' } });
+    assert.deepEqual(v2.body, { success: false, error: { code: 'unauthenticated', message: 'please sign in again.' } });
   } finally {
     await h.close();
   }

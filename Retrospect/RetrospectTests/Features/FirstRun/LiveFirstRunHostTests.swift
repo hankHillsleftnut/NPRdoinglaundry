@@ -24,14 +24,15 @@ struct LiveFirstRunHostTests {
 
     @Test("a first-run person goes privacy, getting ready, tease, paywall; the paywall ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .gettingReady, .tease, .paywall])
+        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .connect, .gettingReady, .tease, .paywall])
         #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .gettingReady)
+        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .connect, "F55: connect sits between privacy and getting ready")
+        #expect(LiveFirstRunHost.Step.next(after: .connect) == .gettingReady)
         #expect(LiveFirstRunHost.Step.next(after: .gettingReady) == .tease)
         #expect(LiveFirstRunHost.Step.next(after: .tease) == .paywall)
         #expect(LiveFirstRunHost.Step.next(after: .paywall) == nil)
         #expect(LiveFirstRunHost.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.next(after: .privacy) == .gettingReady)
+        #expect(LiveFirstRunHost.next(after: .privacy) == .connect)
         #expect(LiveFirstRunHost.next(after: .paywall) == nil)
     }
 
@@ -79,9 +80,8 @@ struct LiveFirstRunHostTests {
             }
         }, onBack: {})
         #expect(done == 0)
-        privacy.tapAnywhere()
-        privacy.moveOn()
-        #expect(step == .gettingReady, "privacy hands on to getting ready")
+        privacy.next()
+        #expect(step == .connect, "privacy hands on to connect")
         #expect(done == 0)
     }
 

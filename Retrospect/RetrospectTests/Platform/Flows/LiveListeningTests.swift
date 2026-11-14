@@ -25,8 +25,8 @@ struct LiveListeningTests {
         #expect(condition())
     }
 
-    @Test("quiet hints after four seconds and times out after twenty without sending")
-    func quietKeepsAnswer() async {
+    @Test("five quiet seconds after speech end the answer and send it, with no hint and no done")
+    func quietEndsAnswer() async {
         let recognizer = ScriptedRecognizer()
         let clock = TestClock()
         let log = Platform.Log.Recorder()
@@ -40,21 +40,56 @@ struct LiveListeningTests {
         clock.advance(by: .seconds(1))
         recognizer.say(.partial(words: ["the", "investor"], final: true))
         await settle { heard.events.count == 2 && clock.pendingSleeps == 1 }
-        clock.advance(by: .seconds(3))
+        // four seconds of quiet (five since the first word, four since the last): still listening
+        clock.advance(by: .seconds(4))
         for _ in 0 ..< 100 {
             await Task.yield()
         }
-        #expect(heard.events == [.partial(["the"]), .partial(["the", "investor"])])
+        #expect(recognizer.finishes == 0)
         #expect(!heard.finished)
-        clock.advance(by: .seconds(2))
-        await settle { heard.events.contains(.paused) && clock.pendingSleeps == 1 }
-        #expect(!heard.events.contains(.ended))
-        clock.advance(by: .seconds(16))
+        // the fifth quiet second: the answer ends (audio drained, then ended)
+        clock.advance(by: .seconds(1))
+        await settle { recognizer.finishes == 1 && clock.pendingSleeps == 1 }
+        clock.advance(by: .milliseconds(500))
         await task.value
-        #expect(heard.events == [.partial(["the"]), .partial(["the", "investor"]), .paused, .timedOut(["the", "investor"])])
+        #expect(heard.events == [.partial(["the"]), .partial(["the", "investor"]), .ended])
         #expect(recognizer.stops == 1)
         #expect(log.events == [.listening(.started), .listening(.ended)])
         #expect(ContentCheck.values(in: log.events).isEmpty)
+    }
+
+    @Test("silence before any word never ends the answer")
+    func silenceNeverEnds() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let stream = ear.listen()
+        let heard = Heard()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        clock.advance(by: .seconds(30))
+        for _ in 0 ..< 100 {
+            await Task.yield()
+        }
+        #expect(recognizer.finishes == 0)
+        #expect(heard.events.isEmpty)
+        ear.stop()
+        await task.value
+    }
+
+    @Test("the level follows the recogniser while the mic is open, and is nil before")
+    func level() async {
+        let recognizer = ScriptedRecognizer()
+        let ear = LiveListening(recognizer: recognizer)
+        #expect(ear.level == nil)
+        let stream = ear.listen()
+        let task = Task { for await _ in stream {} }
+        await settle { recognizer.starts == 1 }
+        recognizer.level = 0.6
+        #expect(ear.level == 0.6)
+        ear.stop()
+        await task.value
+        #expect(ear.level == nil)
     }
 
     @Test("Done ends the answer with its words before the quiet hint")
@@ -135,7 +170,7 @@ struct LiveListeningTests {
         await settle { clock.heldSleeps == 0 }
     }
 
-    @Test("more words clear the quiet deadline; Done still sends after the hint")
+    @Test("more words restart the five seconds")
     func speakingAgainResetsQuiet() async {
         let recognizer = ScriptedRecognizer()
         let clock = TestClock()
@@ -146,22 +181,19 @@ struct LiveListeningTests {
         await settle { recognizer.starts == 1 }
         recognizer.say(.partial(words: ["hello"], final: false))
         await settle { heard.events.count == 1 && clock.pendingSleeps == 1 }
-        clock.advance(by: .seconds(5))
-        await settle { heard.events.contains(.paused) && clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(4))
         recognizer.say(.partial(words: ["hello", "again"], final: false))
-        await settle { heard.events.count == 3 && clock.pendingSleeps == 1 }
-        clock.advance(by: .seconds(3))
+        await settle { heard.events.count == 2 && clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(4))
         for _ in 0 ..< 100 {
             await Task.yield()
         }
-        #expect(heard.events == [.partial(["hello"]), .paused, .partial(["hello", "again"])])
-        clock.advance(by: .seconds(2))
-        await settle { heard.events.count == 4 }
-        ear.finish()
-        recognizer.say(.partial(words: ["hello", "again"], final: true))
+        #expect(recognizer.finishes == 0)
+        clock.advance(by: .seconds(1))
+        await settle { recognizer.finishes == 1 && clock.pendingSleeps == 1 }
+        clock.advance(by: .milliseconds(500))
         await task.value
-        #expect(heard.events.last == .ended)
-        #expect(!heard.events.contains(.timedOut(["hello", "again"])))
+        #expect(heard.events == [.partial(["hello"]), .partial(["hello", "again"]), .ended])
     }
 
     @Test("refused access finishes without ended or starting an engine, and never asks again")
@@ -236,5 +268,74 @@ struct LiveListeningTests {
         #expect(heard.events.isEmpty)
         #expect(recognizer.requests == 0)
         #expect(recognizer.starts == 0)
+    }
+
+    // MARK: WK.onboarding-voice: the quiet depends on the words
+
+    /// Speaks `words`, then lets `seconds` of quiet pass on the injected clock; returns whether the answer ended.
+    private func quietEnds(after words: [String], seconds: Int) async -> Bool {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: words, final: false))
+        await settle { heard.events.count == 1 && clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(seconds))
+        for _ in 0 ..< 200 {
+            await Task.yield()
+        }
+        let ended = recognizer.finishes == 1
+        ear.stop()
+        await task.value
+        return ended
+    }
+
+    @Test("after a finished sentence, five quiet seconds accept it")
+    func finishedSentenceFive() async {
+        #expect(await !quietEnds(after: ["i'm", "in", "london."], seconds: 4))
+        #expect(await quietEnds(after: ["i'm", "in", "london."], seconds: 5))
+    }
+
+    @Test("after filler or an unfinished sentence the grace is longer: five seconds isn't enough, eight is")
+    func unfinishedGetsGrace() async {
+        #expect(await !quietEnds(after: ["i'm", "in", "um"], seconds: 5))
+        #expect(await quietEnds(after: ["i'm", "in", "um"], seconds: 8))
+        #expect(await !quietEnds(after: ["london", "and"], seconds: 7))
+        #expect(await quietEnds(after: ["london", "and"], seconds: 8))
+    }
+
+    @Test("\"hold on\" waits twenty seconds; a command alone is quick")
+    func holdOnAndCommands() async {
+        #expect(await !quietEnds(after: ["hold", "on"], seconds: 19))
+        #expect(await quietEnds(after: ["hold", "on"], seconds: 20))
+        #expect(await !quietEnds(after: ["skip"], seconds: 1))
+        #expect(await quietEnds(after: ["skip"], seconds: 2))
+    }
+
+    @Test("noise: the same words again never restart the quiet")
+    func sameWordsAreNoise() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = LiveListening(recognizer: recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["london."], final: false))
+        await settle { heard.events.count == 1 && clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(3))
+        // a hum re-read as the same words: no new event, and the five seconds keep counting
+        recognizer.say(.partial(words: ["london."], final: false))
+        for _ in 0 ..< 100 {
+            await Task.yield()
+        }
+        #expect(heard.events.count == 1)
+        clock.advance(by: .seconds(2))
+        await settle { recognizer.finishes == 1 }
+        ear.stop()
+        await task.value
     }
 }

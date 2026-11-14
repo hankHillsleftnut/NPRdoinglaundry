@@ -44,6 +44,15 @@ export const LibraryItemOut = z.union([
   z.object({ kind: z.literal('unknown') }).strict(),
 ]);
 
+/**
+ * The newest ready item, brief or episode (Founder, 5 Nov; contract 03 §2). Additive: builds from before it
+ * ignore the key and keep drawing `hero`, so a brief never has to fit the episode shape.
+ */
+export const LeadOut = z.union([
+  z.object({ kind: z.literal('episode'), episode: EpisodeSummaryOut }).strict(),
+  z.object({ kind: z.literal('brief'), brief: BriefSummaryOut }).strict(),
+]);
+
 export const UpcomingOut = z.union([
   z.object({ state: z.literal('making'), readyAt: z.string().datetime().optional() }).strict(),
   z.object({ state: z.literal('quietWeek'), line: z.string().min(1), nextAt: z.string().datetime().optional() }).strict(),
@@ -53,7 +62,10 @@ export const UpcomingOut = z.union([
 
 /** `upcoming` comes on the first page only. */
 export const LibraryOut = z.object({
+  /** The newest ready EPISODE, as ever: onboarding's "ready" and `upcoming` key off it, and older builds draw it. */
   hero: EpisodeSummaryOut.nullable(),
+  /** First page only, and absent when nothing is ready: the newest ready item of either kind, never repeated in `items`. */
+  lead: LeadOut.optional(),
   upcoming: UpcomingOut.optional(),
   items: z.array(LibraryItemOut),
   nextCursor: z.string().nullable(),
@@ -63,6 +75,7 @@ export type EpisodeSummary = z.infer<typeof EpisodeSummaryOut>;
 export type BriefSummary = z.infer<typeof BriefSummaryOut>;
 export type LibraryItem = z.infer<typeof LibraryItemOut>;
 export type Library = z.infer<typeof LibraryOut>;
+export type Lead = z.infer<typeof LeadOut>;
 
 /** generation_type → the contract's kind (03 §1). `milestone` has no contract name, so it reads unknown. */
 const KINDS: Record<string, EpisodeSummary['kind']> = { weekly: 'weekly', on_demand: 'onDemand', first: 'first' };
@@ -192,10 +205,22 @@ export function mergePage(
   return { page, nextCursor: all.length > limit && last ? encodeCursor(position(last)) : null };
 }
 
+/**
+ * The newest ready item: the newest ready episode against the newest brief with audio (a brief still being
+ * voiced, or text only, has nothing to play, so it waits under "earlier"). At the same instant an episode wins.
+ */
+export function pickLead(hero: EpisodeRow | null, briefs: Array<BriefRow & { createdKey: string }>): Entry | null {
+  const brief = briefs.find(hasReadyAudio);
+  const episode: Entry | null = hero ? { kind: 'episode', row: hero } : null;
+  const candidate: Entry | null = brief ? { kind: 'brief', row: brief } : null;
+  if (episode && candidate) return compare(position(episode), position(candidate)) <= 0 ? episode : candidate;
+  return episode ?? candidate;
+}
+
 export const FIRST_EPISODE_QUIET_LINE = "i don't have enough to make it true yet. keep talking; it all goes in.";
 
 /** The contract's answer for one page. `first` = no cursor was sent. */
-export function libraryResponse(hero: EpisodeRow | null, page: Entry[], nextCursor: string | null, first: boolean, upcoming: FirstEpisode = { state: 'none' }): { library: Library; unknownKinds: number } {
+export function libraryResponse(hero: EpisodeRow | null, page: Entry[], nextCursor: string | null, first: boolean, upcoming: FirstEpisode = { state: 'none' }, lead: Entry | null = null): { library: Library; unknownKinds: number } {
   let unknownKinds = 0;
   const episode = (row: EpisodeRow): EpisodeSummary => {
     const { summary, unknown } = episodeSummary(row);
@@ -205,9 +230,12 @@ export function libraryResponse(hero: EpisodeRow | null, page: Entry[], nextCurs
   const items: LibraryItem[] = page.map((e) => (e.kind === 'episode'
     ? { kind: 'episode', episode: episode(e.row) }
     : { kind: 'brief', brief: briefSummary(e.row) }));
+  const heroSummary = hero ? episode(hero) : null;
   return {
     library: {
-      hero: hero ? episode(hero) : null,
+      hero: heroSummary,
+      // The lead episode is the hero (counted once): the lead is the newest ready episode or a brief.
+      ...(lead ? { lead: lead.kind === 'episode' ? { kind: 'episode' as const, episode: heroSummary ?? episode(lead.row) } : { kind: 'brief' as const, brief: briefSummary(lead.row) } } : {}),
       ...(first ? { upcoming: upcoming.state === 'quiet' ? { state: 'quietWeek' as const, line: FIRST_EPISODE_QUIET_LINE } : upcoming } : {}),
       items,
       nextCursor,

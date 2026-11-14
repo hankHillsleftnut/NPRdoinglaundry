@@ -70,13 +70,13 @@ struct PodcastsPage: View {
         case canvas, empty, failed, offline
     }
 
-    /// The sheet a tile opens: the episode's player. A brief square stays inert (JR-2 has no live source here yet).
+    /// The sheet a card opens: an episode's player, or a brief's (JR-2, any day's: it is fetched by its id).
     static func sheet(for hero: EpisodeHero) -> AppSheet? {
-        .episode(id: hero.id)
+        hero.art == .brief ? .brief(id: hero.id) : .episode(id: hero.id)
     }
 
     static func sheet(for square: EpisodeSquare) -> AppSheet? {
-        square.art == .brief ? nil : .episode(id: square.id)
+        square.art == .brief ? .brief(id: square.id) : .episode(id: square.id)
     }
 
     static let emptyLine = "your episodes bring together what you've shared."

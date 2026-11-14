@@ -134,11 +134,69 @@ struct PodcastsModelTests {
         #expect(words.hero(SamplePodcastsData.hero).label == "this week · 12 min")
     }
 
-    @Test("a hero and an episode square open the episode; a brief square stays inert")
-    func tilesOpenEpisodes() {
+    @Test("a hero and an episode square open the episode; a brief square opens its brief by id")
+    func tilesOpen() {
         let hero = EpisodeHero(id: "h", label: "l", title: "t", subline: nil, art: .weekly)
         #expect(PodcastsPage.sheet(for: hero) == .episode(id: "h"))
         #expect(PodcastsPage.sheet(for: EpisodeSquare(id: "e", title: "t", meta: "m", art: .calls)) == .episode(id: "e"))
-        #expect(PodcastsPage.sheet(for: EpisodeSquare(id: "b", title: "t", meta: "m", art: .brief)) == nil)
+        #expect(PodcastsPage.sheet(for: EpisodeSquare(id: "b", title: "t", meta: "m", art: .brief)) == .brief(id: "b"))
+    }
+
+    // MARK: The newest item leads, brief or episode (Founder, 5 Nov, F65)
+
+    private func library(lead: Backend.Podcasts.LibraryItem?, items: [Backend.Podcasts.LibraryItem]) -> Flows.Podcasts.Library {
+        Flows.Podcasts.Library(hero: SamplePodcastsData.hero, lead: lead, upcoming: .nothing, items: items, nextCursor: nil)
+    }
+
+    private let todaysBrief = Backend.Podcasts.BriefSummary(id: "brief-today", date: "2025-10-21", title: "x", durationSeconds: 240, hasAudio: true)
+
+    @Test("a brief that leads is the big card: today's brief, today's length, art brief, and opens the brief's sheet")
+    func briefNewest() throws {
+        let content = SamplePodcastsData.words.content(library(lead: .brief(todaysBrief), items: [.episode(SamplePodcastsData.hero)]))
+        let hero = try #require(content.hero)
+        #expect(hero.id == "brief-today" && hero.title == "today's brief" && hero.label == "today · 4 min" && hero.art == .brief)
+        #expect(hero.subline == nil)
+        #expect(PodcastsPage.sheet(for: hero) == .brief(id: "brief-today"))
+        // the newest episode is an ordinary square under "earlier"
+        #expect(content.earlier.map(\.id) == [SamplePodcastsData.hero.id])
+    }
+
+    @Test("an episode that leads is the big card and opens the episode; the brief stays a square")
+    func episodeNewest() throws {
+        let content = SamplePodcastsData.words.content(library(lead: .episode(SamplePodcastsData.hero), items: [.brief(todaysBrief)]))
+        let hero = try #require(content.hero)
+        #expect(hero.id == SamplePodcastsData.hero.id && hero.art == .weekly)
+        #expect(PodcastsPage.sheet(for: hero) == .episode(id: SamplePodcastsData.hero.id))
+        #expect(content.earlier.map(\.id) == ["brief-today"])
+    }
+
+    @Test("the lead is never also under earlier: the page draws the items as sent, and the card is the lead alone")
+    func noDuplicate() {
+        let content = SamplePodcastsData.words.content(library(lead: .brief(todaysBrief), items: [.episode(SamplePodcastsData.hero)]))
+        #expect(content.hero.map(\.id).map { id in content.earlier.contains { $0.id == id } } == false)
+    }
+
+    @Test("an older server (no lead) and a lead this build can't read both draw the hero, as before")
+    func oldServerAndUnknownLead() throws {
+        let older = SamplePodcastsData.words.content(library(lead: nil, items: []))
+        #expect(older.hero?.id == SamplePodcastsData.hero.id && older.hero?.art == .weekly)
+        let unknown = SamplePodcastsData.words.content(library(lead: .unknown, items: []))
+        #expect(unknown.hero?.id == SamplePodcastsData.hero.id)
+        let decoded = try Backend.Coding.decoder.decode(
+            Flows.Podcasts.Library.self,
+            from: Data(#"{"hero":null,"lead":{"kind":"clip","clip":{}},"items":[],"nextCursor":null}"#.utf8)
+        )
+        #expect(decoded.lead == nil && decoded.hero == nil)
+        let none = try Backend.Coding.decoder.decode(Flows.Podcasts.Library.self, from: Data(#"{"hero":null,"items":[],"nextCursor":null}"#.utf8))
+        #expect(none.lead == nil)
+    }
+
+    @Test("a brief from another day says its day on the card; a brief with a bad date falls back to the hero")
+    func briefDays() throws {
+        let words = SamplePodcastsData.words
+        let monday = Backend.Podcasts.BriefSummary(id: "b", date: "2025-10-20", title: "x", durationSeconds: nil, hasAudio: true)
+        #expect(words.hero(monday)?.label == "mon 20 oct" && words.hero(monday)?.title == "monday's brief")
+        let bad = Backend.Podcasts.BriefSummary(id: "b", date: "2025-02-31", title: "x", durationSeconds: 60, hasAudio: true)
+        #expect(words.content(library(lead: .brief(bad), items: [])).hero?.id == SamplePodcastsData.hero.id)
     }
 }

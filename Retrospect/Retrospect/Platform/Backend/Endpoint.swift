@@ -40,6 +40,8 @@ extension Backend {
         case onboardingAnswers = "/v2/onboarding/answers"
         /// Contract 01 §3: first run is over (approved → member).
         case onboardingComplete = "/v2/onboarding/complete"
+        /// WK.onboarding-voice: a short reflection of one spoken answer, said back before the next question.
+        case onboardingReflect = "/v2/onboarding/reflect"
         case youPortrait = "/v2/you/portrait"
         case youUnderstanding = "/v2/you/understanding"
         case youNodeByKindByID = "/v2/you/nodes/:kind/:id"
@@ -59,6 +61,10 @@ extension Backend {
         case goalsRead = "/v2/goals/read"
         /// Contract 02 §3: the morning brief switch (ST.live.brief).
         case briefsEnabled = "/v2/briefs/enabled"
+        /// Contract 02 §3 / 03 §6: one brief by id, with its signed audio when voiced (any day's, from the podcasts lead).
+        case briefByID = "/v2/briefs/:id"
+        /// Contract 02 §2 (BE.conversation): what the person wrote reaches Retro once; the reply comes back whole.
+        case conversation = "/v2/conversation"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

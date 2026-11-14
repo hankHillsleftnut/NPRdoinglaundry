@@ -258,13 +258,15 @@ extension Platform.Log {
             case .meta: logger.info("request /v2/meta: status \(status), \(ms) ms")
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
             case .entries: logger.info("request /v2/entries: status \(status), \(ms) ms")
-            case .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID: record(sentJournal: path, status: status, ms: ms)
+            case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID:
+                record(sentJournal: path, status: status, ms: ms)
             case .authApple, .authGoogle: record(sentAuth: path, status: status, ms: ms)
             case .authRefresh: logger.info("request /v2/auth/refresh: status \(status), \(ms) ms")
             case .authSignout: logger.info("request /v2/auth/signout: status \(status), \(ms) ms")
             case .guessByID: logger.info("request /v2/guesses/:id: status \(status), \(ms) ms")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect,
+                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
                 record(sentInvite: path, status: status, ms: ms)
             }
         }
@@ -274,6 +276,8 @@ extension Platform.Log {
             case .entriesToday: logger.info("request /v2/entries/today: status \(status), \(ms) ms")
             case .briefsLatest: logger.info("request /v2/briefs/latest: status \(status), \(ms) ms")
             case .briefsEnabled: logger.info("request /v2/briefs/enabled: status \(status), \(ms) ms")
+            case .briefByID: logger.info("request /v2/briefs/:id: status \(status), \(ms) ms")
+            case .conversation: logger.info("request /v2/conversation: status \(status), \(ms) ms")
             case .guesses: logger.info("request /v2/guesses: status \(status), \(ms) ms")
             case .entryByID: logger.info("request /v2/entries/:id: status \(status), \(ms) ms")
             default: break
@@ -285,6 +289,8 @@ extension Platform.Log {
             case .entriesToday: logger.error("unknown error code from /v2/entries/today")
             case .briefsLatest: logger.error("unknown error code from /v2/briefs/latest")
             case .briefsEnabled: logger.error("unknown error code from /v2/briefs/enabled")
+            case .briefByID: logger.error("unknown error code from /v2/briefs/:id")
+            case .conversation: logger.error("unknown error code from /v2/conversation")
             case .guesses: logger.error("unknown error code from /v2/guesses")
             case .entryByID: logger.error("unknown error code from /v2/entries/:id")
             default: break
@@ -296,6 +302,8 @@ extension Platform.Log {
             case .entriesToday: logger.info("401 on /v2/entries/today: refreshed and replayed once")
             case .briefsLatest: logger.info("401 on /v2/briefs/latest: refreshed and replayed once")
             case .briefsEnabled: logger.info("401 on /v2/briefs/enabled: refreshed and replayed once")
+            case .briefByID: logger.info("401 on /v2/briefs/:id: refreshed and replayed once")
+            case .conversation: logger.info("401 on /v2/conversation: refreshed and replayed once")
             case .guesses: logger.info("401 on /v2/guesses: refreshed and replayed once")
             case .entryByID: logger.info("401 on /v2/entries/:id: refreshed and replayed once")
             default: break
@@ -311,7 +319,7 @@ extension Platform.Log {
             case .invitesMine: logger.info("request /v2/invites/mine: status \(status), \(ms) ms")
             case .invitePreview: logger.info("request /public/invites/:code: status \(status), \(ms) ms")
             case .account: logger.info("request /v2/account: status \(status), \(ms) ms")
-            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(
+            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .goalsRead: record(
                     sentFirstRun: path,
                     status: status,
                     ms: ms
@@ -328,13 +336,14 @@ extension Platform.Log {
             case .meta: logger.error("unknown error code from /v2/meta")
             case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
             case .entries: logger.error("unknown error code from /v2/entries")
-            case .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID: record(unknownCodeFromJournal: path)
+            case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID: record(unknownCodeFromJournal: path)
             case .authApple, .authGoogle: record(unknownAuth: path)
             case .authRefresh: logger.error("unknown error code from /v2/auth/refresh")
             case .authSignout: logger.error("unknown error code from /v2/auth/signout")
             case .guessByID: logger.error("unknown error code from /v2/guesses/:id")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect,
+                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
                 record(unknownCodeFromInvite: path)
             }
         }
@@ -348,7 +357,8 @@ extension Platform.Log {
             case .invitesMine: logger.error("unknown error code from /v2/invites/mine")
             case .invitePreview: logger.error("unknown error code from /public/invites/:code")
             case .account: logger.error("unknown error code from /v2/account")
-            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(unknownCodeFromFirstRun: path)
+            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect,
+                 .goalsRead: record(unknownCodeFromFirstRun: path)
             case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(unknownCodeFromSources: path)
             default: break
             }
@@ -415,13 +425,14 @@ extension Platform.Log {
             case .meta: logger.info("401 on /v2/meta: refreshed and replayed once")
             case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
             case .entries: logger.info("401 on /v2/entries: refreshed and replayed once")
-            case .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID: record(replayedJournal: path)
+            case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID: record(replayedJournal: path)
             case .authApple, .authGoogle: record(replayedAuth: path)
             case .authRefresh: logger.info("401 on /v2/auth/refresh: refreshed and replayed once")
             case .authSignout: logger.info("401 on /v2/auth/signout: refreshed and replayed once")
             case .guessByID: logger.info("401 on /v2/guesses/:id: refreshed and replayed once")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
+                 .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect,
+                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
                 record(replayedInvite: path)
             }
         }
@@ -435,10 +446,11 @@ extension Platform.Log {
             case .invitesMine: logger.info("401 on /v2/invites/mine: refreshed and replayed once")
             case .invitePreview: logger.info("401 on /public/invites/:code: refreshed and replayed once")
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
-            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .goalsRead: record(replayedFirstRun: path)
+            case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect,
+                 .goalsRead: record(replayedFirstRun: path)
             case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
-            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .guesses, .entryByID, .authApple, .authGoogle,
-                 .authRefresh, .authSignout, .guessByID,
+            case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
+                 .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
                  .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
             }
         }
@@ -620,6 +632,7 @@ extension Platform.Log.SystemSink {
         case .episodeFeedback: logger.info("request /v2/episodes/:id/feedback: status \(status), \(ms) ms")
         case .onboardingAnswers: logger.info("request /v2/onboarding/answers: status \(status), \(ms) ms")
         case .onboardingComplete: logger.info("request /v2/onboarding/complete: status \(status), \(ms) ms")
+        case .onboardingReflect: logger.info("request /v2/onboarding/reflect: status \(status), \(ms) ms")
         case .goalsRead: logger.info("request /v2/goals/read: status \(status), \(ms) ms")
         default: break
         }
@@ -632,6 +645,7 @@ extension Platform.Log.SystemSink {
         case .episodeFeedback: logger.error("unknown error code from /v2/episodes/:id/feedback")
         case .onboardingAnswers: logger.error("unknown error code from /v2/onboarding/answers")
         case .onboardingComplete: logger.error("unknown error code from /v2/onboarding/complete")
+        case .onboardingReflect: logger.error("unknown error code from /v2/onboarding/reflect")
         case .goalsRead: logger.error("unknown error code from /v2/goals/read")
         default: break
         }
@@ -644,6 +658,7 @@ extension Platform.Log.SystemSink {
         case .episodeFeedback: logger.info("401 on /v2/episodes/:id/feedback: refreshed and replayed once")
         case .onboardingAnswers: logger.info("401 on /v2/onboarding/answers: refreshed and replayed once")
         case .onboardingComplete: logger.info("401 on /v2/onboarding/complete: refreshed and replayed once")
+        case .onboardingReflect: logger.info("401 on /v2/onboarding/reflect: refreshed and replayed once")
         case .goalsRead: logger.info("401 on /v2/goals/read: refreshed and replayed once")
         default: break
         }

@@ -75,5 +75,12 @@ struct SettingsStackTests {
         #expect(DailyBriefPage.caption(for: data.brief) == "short is about 2 minutes.")
         data.setBrief(isOn: false)
         #expect(SettingsHubPage.briefValue(data.brief) == "8:30 · off")
+        // the sources row counts the connected (syncing too), then who needs you, as the You page does
+        func source(_ id: String, _ status: Flows.Settings.SourceStatus) -> Flows.Settings.Source {
+            Flows.Settings.Source(id: id, name: id, purpose: "", symbol: "circle", status: status)
+        }
+        #expect(SettingsHubPage.sourcesValue([source("a", .connected), source("b", .syncing), source("c", .notConnected)]) == "2")
+        #expect(SettingsHubPage.sourcesValue([source("a", .connected), source("b", .needsYou), source("c", .notConnected)]) == "1 · 1 needs you")
+        #expect(SettingsHubPage.sourcesValue([source("a", .needsYou), source("b", .needsYou)]) == "0 · 2 need you")
     }
 }

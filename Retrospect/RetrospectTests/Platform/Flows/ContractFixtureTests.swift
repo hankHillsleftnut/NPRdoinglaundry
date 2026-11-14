@@ -275,11 +275,13 @@ struct ContractFixtureTests {
         #expect(library.hero?.number == 6 && library.hero?.timing == .measured && library.hero?.hasAudio == true)
         #expect(library.upcoming == .nothing)
         #expect(library.nextCursor != nil)
-        guard case let .brief(first) = library.items.first, case .episode = library.items.last else {
-            Issue.record("the library's items didn't decode as brief … episode")
+        // Founder, 5 Nov: the newest item (a voiced brief) leads, the hero stays the newest episode, and the lead is not in items
+        guard case let .brief(lead) = library.lead, case .brief = library.items.first, case .episode = library.items.last else {
+            Issue.record("the library's lead and items didn't decode as brief … brief, episode")
             return
         }
-        #expect(first.date == "2026-10-20" && first.durationSeconds == 248.0)
+        #expect(lead.date == "2026-10-20" && lead.durationSeconds == 248.0)
+        #expect(!library.items.contains { if case let .brief(brief) = $0 { brief.id == lead.id } else { false } })
 
         let page2 = try envelope(Podcasts.Library.self, "03", "podcasts.library.page2")
         #expect(page2.hero == nil && page2.upcoming == nil && page2.nextCursor == nil)

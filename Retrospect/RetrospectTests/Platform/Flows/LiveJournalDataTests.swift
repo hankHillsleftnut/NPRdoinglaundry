@@ -81,6 +81,25 @@ struct LiveJournalDataTests {
         try database.writer.write { try $0.execute(sql: sql, arguments: arguments) }
     }
 
+    @Test("a brief opens by its id, any day's, from GET /v2/briefs/:id; after stop() nothing is fetched")
+    func briefByID() async throws {
+        let briefID = "7c1e0d4e-9a01-4d0a-9b1e-2f7c0b6f3a52"
+        StubProtocol.register(on: session) { request in
+            let body = """
+            {"success":true,"data":{"brief":{"id":"\(briefID)","date":"2026-10-19","kind":"brief","parts":[{"text":"one.","why":null,\
+            "sources":[],"startSeconds":0}],"audio":null,"createdAt":"2026-10-19T07:00:00Z"}}}
+            """
+            return (HTTPURLResponse.stub(request, status: 200), Data(body.utf8))
+        }
+        let brief = try await data.brief(id: briefID)
+        #expect(brief.id == briefID && brief.date == "2026-10-19" && brief.audio == nil)
+        #expect(StubProtocol.requests(on: session).map { $0.url?.path } == ["/v2/briefs/\(briefID)"])
+
+        data.stop()
+        await #expect(throws: CancellationError.self) { try await data.brief(id: briefID) }
+        #expect(StubProtocol.requests(on: session).count == 1)
+    }
+
     @Test("a 4,200-word note over the unchanged door limit fails without enqueueing")
     func longNoteKeepsTheDoorLimit() async throws {
         let text = Array(repeating: "words", count: 4200).joined(separator: " ")

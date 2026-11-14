@@ -35,6 +35,10 @@ final class LiveFirstRunData: Flows.FirstRun {
 
     @ObservationIgnored private let outbox: Store.Outbox
     @ObservationIgnored private let listening: LiveListening?
+    /// Retro's voice while the ear is live (WK.onboarding-voice).
+    @ObservationIgnored private let speaker: (any Platform.Speech.Speaking)?
+    /// The reflect door; nil without a client (tests).
+    @ObservationIgnored private let reflector: (@Sendable (String, String) async -> String?)?
     @ObservationIgnored private let setAccess: @Sendable (Session.AccessState) async -> Void
     /// Where the session says the account stands now; nil when not signed in.
     @ObservationIgnored private let accessNow: @Sendable () async -> Session.AccessState?
@@ -55,7 +59,9 @@ final class LiveFirstRunData: Flows.FirstRun {
         setAccess: @escaping @Sendable (Session.AccessState) async -> Void,
         accessNow: @escaping @Sendable () async -> Session.AccessState? = { nil },
         now: @escaping @Sendable () -> Date = { Date() },
-        listening: LiveListening? = nil
+        listening: LiveListening? = nil,
+        voice: (any Platform.Speech.Speaking)? = nil,
+        reflect: (@Sendable (String, String) async -> String?)? = nil
     ) {
         self.outbox = outbox
         self.questions = Self.asked(questions)
@@ -63,13 +69,16 @@ final class LiveFirstRunData: Flows.FirstRun {
         self.accessNow = accessNow
         self.now = now
         self.listening = listening
+        speaker = voice
+        reflector = reflect
     }
 
     /// The seam on the person's outbox and session (built by `AppEnvironment` with the stack). The access state
     /// is written for `userID` only: a receipt landing after someone else signed in changes nothing.
     convenience init(
         outbox: Store.Outbox, session: Session.Manager, userID: String,
-        questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core, listening: LiveListening? = nil
+        questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core, listening: LiveListening? = nil,
+        voice: (any Platform.Speech.Speaking)? = nil, reflect: (@Sendable (String, String) async -> String?)? = nil
     ) {
         self.init(
             outbox: outbox, questions: questions,
@@ -78,7 +87,7 @@ final class LiveFirstRunData: Flows.FirstRun {
                 guard case let .signedIn(id, access) = await session.state, id == userID else { return nil }
                 return access
             },
-            listening: listening
+            listening: listening, voice: voice, reflect: reflect
         )
     }
 
@@ -180,6 +189,7 @@ final class LiveFirstRunData: Flows.FirstRun {
     func stop() {
         stopped = true
         listening?.stop()
+        speaker?.stop()
         completionWatch?.cancel()
         completionWatch = nil
         refusalWatch?.cancel()
@@ -191,6 +201,20 @@ final class LiveFirstRunData: Flows.FirstRun {
     func listening(for _: Flows.QuestionKey) -> (any Flows.Listening)? {
         guard !stopped, let listening, listening.availability == .available else { return nil }
         return listening
+    }
+
+    /// Retro speaks only while there is an ear to answer it (a typed first run stays quiet).
+    var voice: (any Platform.Speech.Speaking)? {
+        stopped || listening?.availability != .available ? nil : speaker
+    }
+
+    var voiceRefused: Bool {
+        listening?.isRefused ?? false
+    }
+
+    func reflect(question: String, answer: String) async -> String? {
+        guard !stopped, let reflector else { return nil }
+        return await reflector(question, answer)
     }
 
     func answer(_ key: Flows.QuestionKey, text: String, given: Flows.FirstRunQuestion.Given) async -> Flows.AnswerOutcome {

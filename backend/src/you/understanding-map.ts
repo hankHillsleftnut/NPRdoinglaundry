@@ -21,10 +21,11 @@ export const BrainUnderstanding = z.object({
   // These read-contract fields are deliberately not mapped by this door.
   patterns: z.array(z.unknown()), whys: z.array(z.unknown()), goals: z.array(z.unknown()),
   shifts: z.array(z.unknown()), time: z.unknown(),
+  // AnswerMove (retrospect-agent src/understanding/answer-moves.ts): before/after are confidences, 0..1, never text.
   moves: z.object({
     since: z.string().nullable().optional(),
     items: z.array(z.object({
-      answerId: z.string().uuid(), questionId: z.number().int(), before: z.string().nullable(), after: z.string(),
+      answerId: z.string().uuid(), questionId: z.number().int(), before: z.number().nullable(), after: z.number(),
       isNew: z.boolean(), newSupporting: z.number().int().nonnegative(), newContradicting: z.number().int().nonnegative(),
       evidenceIds: z.array(z.string().uuid()),
     }).passthrough()),

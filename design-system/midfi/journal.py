@@ -9,7 +9,7 @@ S.append(screen('JR-1 · journal', 'Message retro, and hear back; today\'s brief
   thread(exchange('yesterday', voice_mine('1:42', 'on the walk home i kept thinking about…'), mine('slept badly, long day of meetings'),
                   col(retro("third monday like that. what's different about mondays?"), because('from your last 3 mondays ›'), gap='spacing-1')),
          exchange('today', mine("i think it's the 9am standup. i dread it."), retro('want me to keep an eye on how mondays go for the next few weeks?'), mine('yes', '↻ sending'))),
-  bottom(composer('message retro…', anchor=False), tabbar('journal'), gap='spacing-3')))
+  bottom(composer('new journal', anchor=False), tabbar('journal'), gap='spacing-3')))
 
 def drow(words, meta, here=False):  # a conversation or note: your words lead, two lines; the one in view sits on a raised row
     inner = col(t(words, 'text-body', 'text-primary'), t(meta, 'text-sm', 'text-label'), gap='spacing-1')

@@ -340,6 +340,9 @@ struct ConnectModelTests {
         let full = make(SampleConnect(scenario: .connectAll))
         #expect(full.knowsYou.filled == 3)
         #expect(full.showsContinue)
+        // W17: everything connected: one button, no "later"
+        #expect(full.everythingConnected && !full.showsLater)
+        #expect(!make().everythingConnected && make().showsLater)
         #expect((full.onThisIphone + full.yourOtherApps).allSatisfy { $0.state == .connected })
         #expect(make().knowsYou.filled == 1)
     }

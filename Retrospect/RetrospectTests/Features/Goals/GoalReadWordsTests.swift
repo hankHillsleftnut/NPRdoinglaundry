@@ -14,7 +14,6 @@ struct GoalReadWordsTests {
         #expect(GoalReadWords.empty == "What you want and what you're working towards will appear here. Retro looks for these in what you write or say.")
         #expect(GoalReadWords.offline == "you're offline")
         #expect(GoalReadWords.failed == "retro couldn't load this. try again.")
-        #expect(GoalReadWords.retry == "try again")
     }
 
     @Test func evidenceDateWords() throws {

@@ -93,7 +93,7 @@ test('the old /podcasts/generate route answers the envelope, 429, with Retry-Aft
     const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/podcasts/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(res.status, 429);
     assert.equal(res.headers.get('retry-after'), '600');
-    assert.deepEqual(await res.json(), { success: false, error: { code: 'spend_limited', message: "I've done all I can today. This comes back tomorrow.", retryAfterSeconds: 600 } });
+    assert.deepEqual(await res.json(), { success: false, error: { code: 'spend_limited', message: "i've done all i can today. this comes back tomorrow.", retryAfterSeconds: 600 } });
     assert.deepEqual(reported, [], 'a spend refusal is not a bug');
   } finally {
     console.warn = warn;

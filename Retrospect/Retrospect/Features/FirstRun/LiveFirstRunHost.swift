@@ -2,7 +2,7 @@
 //  LiveFirstRunHost.swift
 //  FR.b1.root (founder go 28 Oct, pipeline/screens/DECISIONS.md): the first run on the live root, between
 //  "begin" and the journal. The questions (ON-3–9) use the live seam the stack built
-//  (`platform.firstRun`, FR.b1.data), then privacy (ON-5) advances silently after 8 s or a tap.
+//  (`platform.firstRun`, FR.b1.data), then privacy (ON-5, which moves on only with its next button) and connect (ON-6).
 //  Later bites add getting ready, the tease, the paywall
 //  and first home here, in the order `FlowPlan.edges` draws (a DEBUG test pins `Step` to that plan, so there
 //  is no second route table). The seam's kept words are the page's `kept` (resume shows them); when the
@@ -18,6 +18,8 @@ struct LiveFirstRunHost: View {
         case questions
         /// ON-5.
         case privacy
+        /// ON-6: the sources (F55: the live host had no row for it, so privacy went straight to getting ready).
+        case connect
         /// ON-10.
         case gettingReady
         /// ON-11.
@@ -28,7 +30,8 @@ struct LiveFirstRunHost: View {
         static func next(after step: Step) -> Step? {
             switch step {
             case .questions: .privacy
-            case .privacy: .gettingReady
+            case .privacy: .connect
+            case .connect: .gettingReady
             case .gettingReady: .tease
             case .tease: .paywall
             case .paywall: nil
@@ -75,6 +78,12 @@ struct LiveFirstRunHost: View {
 
     var body: some View {
         content
+            // behind the keyboard and the home indicator too: the keyboard's rounded corners would show the window's white (F48)
+            .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
+            // a haptic as the run moves to its next page (F51); not for the first page appearing
+            .sensoryFeedback(trigger: step) { old, new in
+                old != nil && new != nil ? RHaptic.select : nil
+            }
             .task {
                 guard step == nil else { return }
                 let heard = await platform.personFlags?.teaseHeard()
@@ -99,6 +108,17 @@ struct LiveFirstRunHost: View {
                         cameBack = true
                         step = .questions
                     })
+                case .connect:
+                    if let connect = platform.person?.connectData {
+                        ConnectPageContainer(
+                            data: connect,
+                            onDone: { _ in advance() },
+                            onBack: { step = .privacy }
+                        )
+                        .accessibilityIdentifier("firstrun.connect")
+                    } else {
+                        StoreFailedView { platform.retryOpeningStore() }
+                    }
                 case .gettingReady, .tease:
                     // one identity for both steps: getting ready stays mounted under the tease, so nothing typed
                     // there is lost when the sheet rises

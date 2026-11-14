@@ -22,15 +22,16 @@ struct WhatIKnowPage: View {
                 case .loading: REmptyLine(line: "loading…")
                 case let .content(known): content(known)
                 case let .offline(known):
-                    REmptyLine(line: "you're offline. try again when you're connected.", action: .init(title: "try again") { Task { await model.load() } })
+                    REmptyLine(line: "you're offline. try again when you're connected.")
+                    RTryAgainPill { Task { await model.load() } }
                     if let known {
                         content(known)
                     }
                 case let .failed(failure):
-                    REmptyLine(
-                        line: "couldn't load this. try again.",
-                        action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
-                    )
+                    REmptyLine(line: "couldn't load this. try again.")
+                    if failure.isRetryable {
+                        RTryAgainPill { Task { await model.load() } }
+                    }
                 }
             }
         }

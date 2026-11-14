@@ -2,7 +2,7 @@
   "success": false,
   "error": {
     "code": "spend_limited",
-    "message": "I've done all I can today. This comes back tomorrow.",
+    "message": "i've done all i can today. this comes back tomorrow.",
     "retryAfterSeconds": 3600
   }
 }

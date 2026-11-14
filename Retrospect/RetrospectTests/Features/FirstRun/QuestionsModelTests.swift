@@ -18,7 +18,7 @@ struct QuestionsModelTests {
     func coreOrder() {
         #expect(Flows.FirstRunQuestion.core.map(\.key) == coreKeys)
         #expect(Flows.FirstRunQuestion.core.allSatisfy { !$0.text.isEmpty })
-        #expect(Flows.FirstRunQuestion.core.first?.text == "first, what should i call you, and where are you based?")
+        #expect(Flows.FirstRunQuestion.core.first?.text == "first, where are you based?")
         #expect(
             Flows.FirstRunQuestion.core.first { $0.key == .struggle }?.text
                 == "what's one thing you're really struggling with these days that could be really important?"

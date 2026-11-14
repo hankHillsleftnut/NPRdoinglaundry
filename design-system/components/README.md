@@ -47,7 +47,7 @@ Paper has no linked instances we can rely on, so the link between a component an
 | Controls | [switch](./switch.md) · [tag](./tag.md) · [segmented](./segmented.md) · [chip](./chip.md) | specified, drawn, audited |
 | Listening | [player](./player.md) · [scrubber](./scrubber.md) · [transport](./transport.md) · [mini-player](./mini-player.md) · [brief-card](./brief-card.md) | specified, drawn, audited |
 | Structure | [tab-bar](./tab-bar.md) · [the-mark](./the-mark.md) · [title-menu](./title-menu.md) · [settings-row](./settings-row.md) · [sheet-and-dialog](./sheet-and-dialog.md) · [toast](./toast.md) | specified, drawn, audited |
-| Conversation | [onboarding-question](./onboarding-question.md) · [message](./message.md) · [composer](./composer.md) · [voice-composer](./voice-composer.md) · [guess-card](./guess-card.md) | specified, drawn, audited |
+| Conversation | [onboarding-question](./onboarding-question.md) · [message](./message.md) · [composer](./composer.md) · [voice-composer](./voice-composer.md) · [journal-entry](./journal-entry.md) · [guess-card](./guess-card.md) | specified, drawn, audited |
 | You | [you-map](./you-map.md) · [goal](./goal.md) · [source-row](./source-row.md) | specified, drawn, audited |
 | Patterns | [paywall](./paywall.md) · [loading-and-empty](./loading-and-empty.md) · [lock-screen-and-widget](./lock-screen-and-widget.md) | specified, drawn, audited |
 | Next | journal entry page, list row, search results | to specify when their pages are defined |

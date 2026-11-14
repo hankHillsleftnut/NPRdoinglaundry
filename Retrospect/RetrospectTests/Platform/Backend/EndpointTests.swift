@@ -199,6 +199,23 @@ struct EndpointTests {
         #expect(episode.requiresAuth && episode.idempotencyKey == nil)
     }
 
+    @Test("one brief is an authenticated GET to /v2/briefs/:id with the id as its parameter, decoding the brief")
+    func briefByIDIsAGetWithItsID() throws {
+        let brief = Backend.Endpoints.BriefByID(id: "7c1e0d4e-9a01-4d0a-9b1e-2f7c0b6f3a52")
+
+        #expect(brief.method == .get)
+        #expect(brief.path == .briefByID && brief.path.rawValue == "/v2/briefs/:id")
+        #expect(brief.pathParameters == ["id": "7c1e0d4e-9a01-4d0a-9b1e-2f7c0b6f3a52"])
+        #expect(brief.requiresAuth && brief.idempotencyKey == nil)
+
+        let body = Data("""
+        {"brief":{"id":"b1","date":"2025-10-20","kind":"brief","parts":[{"text":"one.","why":null,"sources":[],"startSeconds":0}],\
+        "audio":null,"createdAt":"2025-10-20T07:00:00Z"}}
+        """.utf8)
+        let found = try Backend.Coding.decoder.decode(Backend.Endpoints.BriefByID.Found.self, from: body)
+        #expect(found.brief.id == "b1" && found.brief.date == "2025-10-20" && found.brief.audio == nil)
+    }
+
     @Test("episode feedback is a POST to /v2/episodes/:id/feedback keyed by its clientFeedbackId, a tap sends the verdict only")
     func episodeFeedbackIsKeyedByItsID() throws {
         let id = try #require(UUID(uuidString: "AA11BB22-CC33-4D44-8E55-FF6677889900"))
@@ -242,5 +259,22 @@ struct EndpointTests {
         #expect(complete.requiresAuth && complete.idempotencyKey == nil)
         let body = try #require(complete.body)
         #expect(try #require(String(data: Backend.Coding.encoder.encode(body), encoding: .utf8)) == "{}")
+    }
+
+    @Test("WK.onboarding-voice: reflect is an authenticated POST of the question and the answer, 3 s, never retried")
+    func onboardingReflect() throws {
+        let reflect = Backend.Endpoints.OnboardingReflect(question: "first, where are you based?", answer: "i'm in london")
+        #expect(reflect.method == .post)
+        #expect(reflect.path == .onboardingReflect && reflect.path.rawValue == "/v2/onboarding/reflect")
+        #expect(reflect.requiresAuth && reflect.idempotencyKey == nil)
+        #expect(reflect.timeout == VoiceTiming.reflectTimeout)
+        #expect(reflect.retry == .never)
+        let body = try #require(reflect.body)
+        #expect(try #require(String(data: Backend.Coding.encoder.encode(body), encoding: .utf8))
+            == #"{"answer":"i'm in london","question":"first, where are you based?"}"#)
+        let reply = try Backend.Coding.decoder.decode(
+            Backend.Endpoints.OnboardingReflect.Reflected.self, from: Data(#"{"reflection":"london. got it.","placeholder":true}"#.utf8)
+        )
+        #expect(reply == .init(reflection: "london. got it.", placeholder: true))
     }
 }

@@ -23,6 +23,14 @@ extension Flows {
             let title: String?
             let text: String
             let startSeconds: Double
+
+            /// Words shown on screen come without performance tags (F62).
+            init(id: Int, title: String?, text: String, startSeconds: Double) {
+                self.id = id
+                self.title = title?.withoutPerformanceTags
+                self.text = text.withoutPerformanceTags
+                self.startSeconds = startSeconds
+            }
         }
 
         let id: String
@@ -31,6 +39,15 @@ extension Flows {
         let parts: [Part]
         /// From the contract; the player's own `duration` replaces it once audio has loaded.
         let durationSeconds: Double?
+
+        /// The title is shown (header, share, lock screen): no performance tags (F62).
+        init(id: String, kind: Kind, title: String, parts: [Part], durationSeconds: Double?) {
+            self.id = id
+            self.kind = kind
+            self.title = title.withoutPerformanceTags
+            self.parts = parts
+            self.durationSeconds = durationSeconds
+        }
     }
 
     enum PlaybackState: Hashable, Sendable {

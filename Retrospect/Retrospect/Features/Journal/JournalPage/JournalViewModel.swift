@@ -20,20 +20,14 @@ final class JournalViewModel {
 
     /// One thing in the thread, oldest first, with an identity that stays put as entries arrive.
     enum Item: Identifiable, Equatable {
-        /// The day label above a day's first entry ("today").
-        case day(label: String)
-        /// Something you sent.
+        /// A journal you completed.
         case mine(Journal.Entry)
-        /// Retro's line after one of yours landed, keyed by that entry.
-        case retro(entryId: String, line: String)
-        /// A guess, as Retro's item after your last acknowledgement (founder question 1's lean).
+        /// A guess, after your last acknowledged entry (founder question 1's lean).
         case guess(Journal.Guess)
 
         var id: String {
             switch self {
-            case let .day(label): "day-\(label)"
             case let .mine(entry): entry.id
-            case let .retro(entryId, _): "retro-\(entryId)"
             case let .guess(guess): "guess-\(guess.id)"
             }
         }
@@ -55,8 +49,20 @@ final class JournalViewModel {
 
     var draft = ""
     var composerMode: RVoiceComposer.Mode = .muted
+    /// The writing page is open (J2): a tap on "new journal" opens it; only done or discard closes it.
+    var pageOpen = false
+    /// The discard's confirm is up (J3): asked only when there are words to lose.
+    var confirmingDiscard = false
+    /// Where the unfinished words are kept across an app kill (J3); nil keeps nothing (the sample page).
+    @ObservationIgnored var drafts: (any Flows.JournalDraftStore)?
+    /// The draft's bookkeeping (JournalViewModel+Draft.swift): read back yet, the last write, and whether it still waits.
+    @ObservationIgnored var draftRestored = false
+    @ObservationIgnored var draftWrite: Task<Void, Never>?
+    @ObservationIgnored var draftWriteWaits = false
     /// The thread has been scrolled up past the threshold: the brief card compacts.
     var collapsed = false
+    /// The whole thread fits on the page with room to spare: the brief card stays compact.
+    var threadFits = false
     /// How far the thread sits above its bottom, in 8pt steps, for the top edge's blur band.
     var scrollSteps = 0
     /// The brief's sheet is up (JR-2): the card's body, and the play when there is no sound to play.
@@ -83,6 +89,8 @@ final class JournalViewModel {
     @ObservationIgnored private var awaiting: [Awaited] = []
     /// Every row ever claimed for a send, so one row is never claimed twice.
     @ObservationIgnored private var claimed: Set<String> = []
+    /// The last entry this session completed to reach the thread: it ends the thread, and the page rests on it.
+    private(set) var arrival: String?
     /// Counts failed loads, for the error announcement.
     private(set) var loadAttempts = 0
     /// The last guess answer that failed, until one works; the page plays the error haptic and
@@ -144,7 +152,7 @@ final class JournalViewModel {
     /// The thread, oldest first; empty while loading or failed.
     var thread: [Item] {
         guard case let .loaded(entries) = data.today else { return [] }
-        return Self.items(entries: entries, acknowledgement: data.acknowledgement(for:), guess: data.guesses.first, today: today)
+        return Self.items(entries: entries, acknowledgement: data.retroLine(for:), guess: data.guesses.first, newest: arrival)
     }
 
     var briefCard: BriefCard? {
@@ -168,9 +176,14 @@ final class JournalViewModel {
         return nil
     }
 
-    /// The acknowledgement to announce: the landed entry's, once it has one.
-    var landedLine: String? {
-        landed.flatMap { data.acknowledgement(for: $0) }
+    /// The writing page is open: the composer is the page, over the brief and the thread.
+    var isWriting: Bool {
+        RVoiceComposer.isWriting(mode: composerMode, open: pageOpen)
+    }
+
+    /// The date and time above the words on the writing page, as the finished entry will carry them.
+    var writingHeading: String {
+        "\(EntryWords.dayLabel(today, today: today)) · \(EntryWords.time(Date(), in: .current))"
     }
 
     // MARK: - Actions
@@ -197,11 +210,15 @@ final class JournalViewModel {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         draft = ""
+        // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
+        pageOpen = false
+        writeDraft("", after: nil)
         let before = Set((data.today.value ?? []).map(\.id))
         if case let .failed(failure) = await data.send(text: words) {
             // nothing was saved: the words go back in the composer, ahead of anything typed
             // since, and the person is told
             draft = Self.restored(failed: text, typed: draft)
+            writeDraft(draft, after: nil)
             sendFailure = failure
             sendFailures += 1
             return
@@ -209,16 +226,6 @@ final class JournalViewModel {
         sendFailure = nil
         awaiting.append(Awaited(words: words, before: before))
         noteDeliveries()
-    }
-
-    /// The draft after a send that saved nothing: the failed words, then whatever was typed
-    /// while it was on its way. Neither is dropped.
-    static func restored(failed: String, typed: String) -> String {
-        if typed.isEmpty {
-            return failed
-        }
-        let words = failed.trimmingCharacters(in: .whitespacesAndNewlines)
-        return words.isEmpty ? typed : words + " " + typed
     }
 
     func retry(_ entry: Journal.Entry) async {
@@ -254,6 +261,7 @@ final class JournalViewModel {
             awaiting.remove(at: index)
             claimed.insert(entry.id)
             watching.insert(entry.id)
+            arrival = entry.id
         }
     }
 
@@ -435,31 +443,26 @@ final class JournalViewModel {
         let before: Set<String>
     }
 
-    /// The thread from today's entries: a day label above each day's first entry, your bubble,
-    /// Retro's line once the entry is sent and acknowledged, and the one guess as Retro's item
-    /// after your last acknowledgement.
+    /// The thread from today's entries: your journals, each carrying its own date and time, and
+    /// the one guess after your last acknowledged entry, but never after `newest`, the journal you
+    /// just completed, which stays last so you see it land. Nothing answers an entry in the thread:
+    /// the acknowledgement stays in the data, and only places the guess.
     static func items(
         entries: [Journal.Entry],
         acknowledgement: (String) -> String?,
         guess: Journal.Guess?,
-        today: String
+        newest: String? = nil
     ) -> [Item] {
         var items: [Item] = []
-        var day: String?
-        var lastRetro: Int?
+        var lastAcknowledged: Int?
         for entry in entries {
-            if entry.day != day {
-                day = entry.day
-                items.append(.day(label: dayLabel(entry.day, today: today)))
-            }
             items.append(.mine(entry))
-            if entry.delivery == .sent, let id = entry.clientEntryId, let line = acknowledgement(id) {
-                items.append(.retro(entryId: entry.id, line: line))
-                lastRetro = items.count
+            if entry.delivery == .sent, let id = entry.clientEntryId, acknowledgement(id) != nil {
+                lastAcknowledged = entry.id == newest ? items.count - 1 : items.count
             }
         }
         // A declined guess stays for the session, dimmed (C28); an expired or unknown one is gone.
-        if let guess, guess.status == .offered || guess.status == .confirmed || guess.status == .declined, let at = lastRetro {
+        if let guess, guess.status == .offered || guess.status == .confirmed || guess.status == .declined, let at = lastAcknowledged {
             items.insert(.guess(guess), at: at)
         }
         return items
@@ -474,9 +477,9 @@ final class JournalViewModel {
         }
     }
 
-    /// "today" for the person's day; otherwise the day as "tue 21 oct".
-    static func dayLabel(_ day: String, today: String) -> String {
-        day == today ? "today" : dateLabel(day)
+    /// An entry's date and time, as the drawer shows them: "today · 9:41", "tue 21 oct · 9:41".
+    static func stamp(_ entry: Journal.Entry, today: String, in zone: TimeZone = .current) -> String {
+        "\(EntryWords.dayLabel(entry.day, today: today)) · \(EntryWords.time(entry.createdAt, in: zone))"
     }
 
     private static func formatter(_ format: String, zone: TimeZone?) -> DateFormatter {
@@ -583,5 +586,14 @@ extension JournalViewModel {
     /// The journal keeps its large title independently of the brief card.
     var titleCollapsed: Bool {
         false
+    }
+}
+
+extension Flows.JournalData {
+    /// What Retro says under a sent entry: its real reply when one came (a silent one says nothing), else the
+    /// fixed line (offline, a failure, or the reply still on its way).
+    func retroLine(for clientEntryId: String) -> String? {
+        guard let reply = reply(for: clientEntryId) else { return acknowledgement(for: clientEntryId) }
+        return reply.isEmpty ? nil : reply
     }
 }

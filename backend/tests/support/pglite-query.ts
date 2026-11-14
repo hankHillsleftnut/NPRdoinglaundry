@@ -42,7 +42,9 @@ export function pgliteQuery(db: PGlite): BriefDbClient {
     let limitN: number | null = null;
     const bind = (v: unknown) => { params.push(v); return `$${params.length}`; };
     const sql = () => `SELECT ${columns(cols)} FROM ${ident(table)}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}${order.length ? ` ORDER BY ${order.join(', ')}` : ''}${limitN !== null ? ` LIMIT ${limitN}` : ''}`;
-    const self: BriefFilter & { not(column: string, operator: 'is', value: null): BriefFilter } = {
+    const self: BriefFilter & { not(column: string, operator: 'is', value: null): BriefFilter; in(column: string, values: unknown[]): BriefFilter; is(column: string, value: null): BriefFilter } = {
+      in(c, values) { where.push(`${ident(c)} = ANY(${bind(values)})`); return self; },
+      is(c, value) { if (value !== null) throw new Error('pglite-query: unsupported is filter'); where.push(`${ident(c)} IS NULL`); return self; },
       eq(c, v) { where.push(`${ident(c)} = ${bind(v)}`); return self; },
       not(c, operator, value) {
         if (operator !== 'is' || value !== null) throw new Error('pglite-query: unsupported not filter');

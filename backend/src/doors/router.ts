@@ -42,9 +42,10 @@ export function createV2Router(door: DoorFactory, deps: V2RouterDeps): Router {
   const { diagnostics } = deps;
   router.post('/diagnostics', (req, res, next) => {
     // The report id is the Idempotency-Key, required as on every write door.
-    const key = req.header('Idempotency-Key');
+    // Compared without case: the phone lowercases the header, and a UUID in the body may arrive uppercase.
+    const key = req.header('Idempotency-Key')?.toLowerCase();
     const reportId = (req.body as { reportId?: unknown } | undefined)?.reportId;
-    if (key === undefined || key !== reportId) {
+    if (key === undefined || typeof reportId !== 'string' || key !== reportId.toLowerCase()) {
       sendError(res, new DoorError('invalid_request'));
       return;
     }

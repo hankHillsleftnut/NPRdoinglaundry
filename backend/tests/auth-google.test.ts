@@ -241,7 +241,7 @@ for (const phase of ['keys', 'nonce'] as const) {
         assert.equal(answer.status, phase === 'keys' ? 504 : 401);
         assert.equal(answer.body.error.code, phase === 'keys' ? 'upstream_timeout' : 'invalid_credentials');
         assert.equal(answer.body.error.message, phase === 'keys'
-          ? 'That took too long. Try again.' : "That didn't work. Nothing is lost; try again.");
+          ? 'that took too long. try again.' : "that didn't work. nothing is lost; try again.");
         assert.deepEqual((await db.query('SELECT count(*) FROM refresh_tokens')).rows, before);
       }
       assert.equal(nonceCalls, phase === 'keys' && duration > 15_000 ? 0 : 1);

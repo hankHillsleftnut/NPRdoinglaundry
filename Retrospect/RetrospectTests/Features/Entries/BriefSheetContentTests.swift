@@ -40,6 +40,17 @@ struct BriefSheetContentTests {
         #expect(parts.allSatisfy { $0.why == nil && $0.source == nil }, "the served sources carry no label")
     }
 
+    @Test("F68: each part carries all of its words, so the card can be read along; the title stays the first sentence")
+    func partsCarryTheirWords() {
+        let content = BriefSheetContent(brief: brief(parts: [part("Morning. Three things today. The call is at 10.")]))
+        guard case let .brief(parts) = content.kind else {
+            Issue.record("expected a brief")
+            return
+        }
+        #expect(parts[0].title == "Morning")
+        #expect(parts[0].text == "Morning. Three things today. The call is at 10.")
+    }
+
     @Test("a title is the first sentence: up to '. ', '? ' or '! ', else the whole text, trimmed")
     func titles() {
         #expect(BriefSheetContent.title(of: "slept short. the call is at 10.") == "slept short")

@@ -11,26 +11,26 @@ import type { NextFunction, Request, Response } from 'express';
  * messages can carry raw Postgres text (agent-api-reference §11).
  */
 export const DOOR_ERRORS = {
-  invalid_request: { status: 400, message: "That didn't look right." },
-  invalid_credentials: { status: 401, message: "That didn't work. Nothing is lost; try again." },
-  unauthenticated: { status: 401, message: "Please sign in again." },
-  session_revoked: { status: 401, message: "Please sign in again." },
-  invite_required: { status: 403, message: "You'll need an invite to get in." },
-  suspended: { status: 403, message: "Your account is paused." },
-  not_found: { status: 404, message: "That isn't here any more." },
-  idempotency_mismatch: { status: 409, message: "That was already sent with different words." },
-  update_required: { status: 426, message: "There's a new version of Retrospect." },
-  rate_limited: { status: 429, message: "Too many tries. Try again in a minute." },
-  spend_limited: { status: 429, message: "I've done all I can today. This comes back tomorrow." },
-  upstream_timeout: { status: 504, message: "That took too long. Try again." },
-  upstream_unavailable: { status: 502, message: "Something's down on our side. Try again soon." },
-  internal: { status: 500, message: "Something went wrong on our side." },
+  invalid_request: { status: 400, message: "that didn't look right." },
+  invalid_credentials: { status: 401, message: "that didn't work. nothing is lost; try again." },
+  unauthenticated: { status: 401, message: "please sign in again." },
+  session_revoked: { status: 401, message: "please sign in again." },
+  invite_required: { status: 403, message: "you'll need an invite to get in." },
+  suspended: { status: 403, message: "your account is paused." },
+  not_found: { status: 404, message: "that isn't here any more." },
+  idempotency_mismatch: { status: 409, message: "that was already sent with different words." },
+  update_required: { status: 426, message: "there's a new version of retrospect." },
+  rate_limited: { status: 429, message: "too many tries. try again in a minute." },
+  spend_limited: { status: 429, message: "i've done all i can today. this comes back tomorrow." },
+  upstream_timeout: { status: 504, message: "that took too long. try again." },
+  upstream_unavailable: { status: 502, message: "something's down on our side. try again soon." },
+  internal: { status: 500, message: "something went wrong on our side." },
   // Contract 00 §4: redeeming an invite.
-  invite_invalid: { status: 400, message: "That code doesn't look right." },
-  invite_used: { status: 400, message: "That invite has already been used." },
-  invite_expired: { status: 400, message: "That invite has expired." },
+  invite_invalid: { status: 400, message: "that code doesn't look right." },
+  invite_used: { status: 400, message: "that invite has already been used." },
+  invite_expired: { status: 400, message: "that invite has expired." },
   // Contract 06 §8: deleting an Apple-signed account with no Apple token kept and no fresh code.
-  apple_confirmation_required: { status: 409, message: "Confirm with Apple to finish deleting your account." },
+  apple_confirmation_required: { status: 409, message: "confirm with apple to finish deleting your account." },
 } as const satisfies Record<string, { status: number; message: string }>;
 
 export type DoorErrorCode = keyof typeof DOOR_ERRORS;

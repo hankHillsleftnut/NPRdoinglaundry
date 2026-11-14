@@ -6,11 +6,14 @@ import { ACCESS_STATES } from '../access/store.js';
 import { CLOCK_SKEW_MS } from '../entries/doors.js';
 import { ACCEPTED_QUESTION_KEYS, AnswerCreateBody, GIVEN, MAX_ANSWER_AGE_MS, composeProfile, profileKey } from './profile.js';
 import type { OnboardingStore, StoredAnswer } from './store.js';
+import { ReflectBody, reflect } from './reflect.js';
 
 /**
  * First run's doors (BE2.2b.min, contract 01 §3 and §4):
  *   POST /v2/onboarding/answers   one answer, once (Idempotency-Key = clientEntryId)
  *   POST /v2/onboarding/complete  approved -> member, idempotent
+ *   POST /v2/onboarding/reflect   a short line said back after a spoken answer (WK.onboarding-voice);
+ *                                 a placeholder today, nothing stored or logged (reflect.ts, TODO O8)
  * Neither calls the brain while answering. A new answer re-composes the
  * person's profile (their latest answer per key, as question line + answer)
  * into one `onboarding_profile` row, so the newest row is current whenever
@@ -102,6 +105,16 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
     status: (r) => (r.created ? 201 : 200),
     // Counted once, when the answer is stored; a replay of a clamped answer is not a second skew.
     logCounts: (r) => (r.skewed && r.created ? { clockSkew: 1 } : {}),
+  }));
+
+  // The line Retro says back after a spoken answer, before the next question. v0 is reflect.ts's
+  // placeholder: no model, no store, nothing about the words in the log line (TODO O8: the brain).
+  router.post('/onboarding/reflect', door({
+    name: 'onboarding.reflect',
+    bucket: 'read',
+    request: ReflectBody,
+    call: async (_ctx, body) => reflect(body),
+    map: (r) => r,
   }));
 
   // The end of first run. The profile is composed and stored first (idempotent:
