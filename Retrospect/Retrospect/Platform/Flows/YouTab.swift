@@ -24,15 +24,20 @@ extension Flows {
         case source(kind: String, id: String)
     }
 
-    /// A run of an answer's words, with the source number it cites ("after days you run¹").
+    /// A run of an answer's words, with the source numbers it rests on ("after days you run" + 1).
     struct Cited: Hashable, Sendable {
         let text: String
-        /// 1-based source number, drawn as a superscript after the text.
-        let source: Int?
+        /// 1-based source numbers, drawn as small raised figures after the text (`AnswerText`).
+        let sources: [Int]
 
         init(_ text: String, source: Int? = nil) {
             self.text = text
-            self.source = source
+            sources = source.map { [$0] } ?? []
+        }
+
+        init(_ text: String, sources: [Int]) {
+            self.text = text
+            self.sources = sources
         }
     }
 

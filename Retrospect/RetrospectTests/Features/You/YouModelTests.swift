@@ -105,17 +105,15 @@ struct YouModelTests {
         #expect(SampleYou.sleepAnswer.sources.map(\.open) == [nil, .entry(id: SampleYou.sleepEntry.id), nil])
     }
 
-    @Test("citations: unicode superscripts as Paper writes them, words not links (the source rows are the way in)")
+    @Test("citations: small figures after the punctuation, words not links (the source rows are the way in)")
     func citations() {
-        #expect(AnswerCard.superscript(1) == "¹")
-        #expect(AnswerCard.superscript(12) == "¹²")
-        #expect(AnswerCard.written(SampleYou.sleepAnswer.headline) == "after days you run¹, and when work stops before 9².")
+        #expect(AnswerText.plain(SampleYou.sleepAnswer.headline) == "after days you run,\u{00A0}1 and when work stops before 9.\u{00A0}2")
     }
 
     @Test("YO-1 and YO-2 are registered with their states")
     func registered() {
         #expect(ScreenRegistry.screen("YO-1")?.states == ["rest"])
-        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing", "offline", "spent"])
+        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing", "offline", "spent", "cited"])
     }
 
     @Test("a named orb opens priya's sheet (the one person drawn); still true keeps it and closes")

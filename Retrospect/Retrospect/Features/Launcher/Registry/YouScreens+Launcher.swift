@@ -4,7 +4,8 @@
 //  about you, opened with `-Screen YO-<n> -State <state> -Data sample`. Dark: listed here and
 //  nowhere in the release root.
 //
-//  States: YO-1 `rest`; YO-2 `found`, `nothing` (c:answer/abstained K24-0); YO-3 `rest` (no edit from You, founder 27 Oct);
+//  States: YO-1 `rest`; YO-2 `found`, `cited` (a real-shaped answer: change 21), `nothing` (c:answer/abstained
+//  K24-0); YO-3 `rest` (no edit from You, founder 27 Oct);
 //  YO-4 `person` (the map with a node's sheet up); YO-5 `rest`. The tab page sits under a static tab bar
 //  (the shell joins in a wiring PR, integrator 26 Oct). Pages that aren't built yet below a pushed one
 //  open at their stack's root, so back has nowhere to go there (as the account page's launcher).
@@ -36,7 +37,7 @@ enum YouScreens: ScreenGroup {
 
 /// YO-2's launcher states.
 enum YouSearchState: String, CaseIterable {
-    case found, nothing, offline, spent
+    case found, nothing, offline, spent, cited
 }
 
 /// The You tab on the sample: the page under a static tab bar (you selected; the other tabs are drawn
@@ -80,7 +81,7 @@ private struct YouTabLaunch: View {
             await model.openNode(ref: SampleYou.priya.ref)
         }
         guard let asking else { return model }
-        model.query = asking == .nothing ? SampleYou.unansweredQuestion : SampleYou.sleepQuestion
+        model.query = asking == .nothing ? SampleYou.unansweredQuestion : (asking == .cited ? SampleYou.moveQuestion : SampleYou.sleepQuestion)
         await model.ask()
         return model
     }

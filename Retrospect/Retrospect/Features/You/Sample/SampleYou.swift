@@ -30,7 +30,7 @@ final class SampleYou: YouData {
     /// finds nothing, as K24-0 draws it.
     func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure> {
         switch scenario {
-        case .content: .success(Self.asksSleep(question) ? Self.sleepAnswer : Self.nothingFound)
+        case .content: .success(Self.asksSleep(question) ? Self.sleepAnswer : (Self.asksMove(question) ? Self.moveAnswer : Self.nothingFound))
         case .offline: .failure(.offline)
         case .failed: .failure(.server)
         case .spent: .failure(.spent(retryAfter: 3600))

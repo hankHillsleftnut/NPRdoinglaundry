@@ -10,7 +10,7 @@ extension Flows {
             )
             return Answer(
                 kind: found ? .found : .abstained,
-                headline: search.sentences.prefix(5).map { Cited($0.text, source: $0.cites.first) },
+                headline: search.sentences.prefix(5).map { Cited($0.text, sources: $0.cites) },
                 secondLine: nil,
                 secondLineIsGuess: false,
                 sources: search.sources.prefix(15).map { source in

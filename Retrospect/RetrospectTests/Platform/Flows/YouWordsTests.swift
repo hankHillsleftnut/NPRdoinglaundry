@@ -132,7 +132,7 @@ extension YouWordsTests {
         #expect(answer.kind == .found)
         #expect(answer.headline == [
             .init("you signed up for the half in march on 2 september.", source: 4),
-            .init("since mid october, runs have stopped on days with late meetings.", source: 1),
+            .init("since mid october, runs have stopped on days with late meetings.", sources: [1, 2]),
             .init("evening runs may be the ones you skip most.", source: 3),
         ])
         #expect(answer.secondLine == nil)
@@ -180,7 +180,7 @@ extension YouWordsTests {
         #expect(answer.kind == .abstained)
         #expect(answer.abstainReason == .unknown)
         #expect(answer.headline.count == 5)
-        #expect(answer.headline.allSatisfy { $0.text == "sentence" && $0.source == nil })
+        #expect(answer.headline.allSatisfy { $0.text == "sentence" && $0.sources.isEmpty })
         let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
         for (via, row) in zip(Backend.You.Via.allCases, answer.sources) {
             #expect(row.meta == via.rawValue + " · 20 oct")
