@@ -512,9 +512,11 @@ final class LiveJournalData: Flows.JournalData {
         default: false
         }
     }
+}
 
-    // MARK: Not yet (PL3.1e)
+// MARK: Not yet (PL3.1e)
 
+extension LiveJournalData {
     // `delete` is in LiveJournalData+Delete.
 
     func edit(id _: String, text _: String) async -> Journal.WriteOutcome {
