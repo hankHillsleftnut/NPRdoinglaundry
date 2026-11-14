@@ -308,7 +308,9 @@
     "id": "YO-3",
     "states": [
       "rest",
-      "document"
+      "document",
+      "markdown",
+      "long"
     ]
   },
   {

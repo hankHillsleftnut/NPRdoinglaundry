@@ -5,7 +5,8 @@
 //  nowhere in the release root.
 //
 //  States: YO-1 `rest`; YO-2 `found`, `cited` (a real-shaped answer: change 21), `nothing` (c:answer/abstained
-//  K24-0); YO-3 `rest` (no edit from You, founder 27 Oct), `document` (a named document: change 22);
+//  K24-0); YO-3 `rest` (no edit from You, founder 27 Oct), `document` (a named document: change 22), `markdown` and
+//  `long` (a document read as headings and text: change 23);
 //  YO-4 `person` (the map with a node's sheet up); YO-5 `rest`. The tab page sits under a static tab bar
 //  (the shell joins in a wiring PR, integrator 26 Oct). Pages that aren't built yet below a pushed one
 //  open at their stack's root, so back has nowhere to go there (as the account page's launcher).
@@ -29,9 +30,14 @@ enum YouScreens: ScreenGroup {
         LaunchableScreen(id: "YO-5", states: ["rest", "offline", "failed"]) { arguments in
             AnyView(WhatIKnowLaunch(scenario: arguments.state == "offline" ? .offline : (arguments.state == "failed" ? .failed : .content)))
         },
-        LaunchableScreen(id: "YO-3", states: ["rest", "document"]) { arguments in
-            AnyView(SourceLaunch(sourceID: arguments.state == "document" ? SampleYou.tenancy.id : SampleYou.sleepEntry.id))
+        LaunchableScreen(id: "YO-3", states: ["rest"] + YouScreens.documents.map(\.state)) { arguments in
+            AnyView(SourceLaunch(sourceID: YouScreens.documents.first { $0.state == arguments.state }?.id ?? SampleYou.sleepEntry.id))
         },
+    ]
+
+    /// YO-3's document states: a named document, one with every markdown mark, and a long one.
+    static let documents: [(state: String, id: String)] = [
+        ("document", SampleYou.tenancy.id), ("markdown", SampleYou.moveNotes.id), ("long", SampleYou.longDocument.id),
     ]
 }
 

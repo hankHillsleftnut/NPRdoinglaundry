@@ -73,8 +73,8 @@ struct YouSourcePage: View {
     }
 
     /// A document, record or saved link (Paper "5 · You and search", frame 3): what it is and when in
-    /// the label face, its name in the display face, then its text. It is not your handwriting, so it
-    /// is not set in the inky face.
+    /// the label face, its name in the display face, then its text as headings and text (change 23:
+    /// `SourceTextView`). It is not your handwriting, so it is not set in the inky face.
     private func document(_ entry: Flows.SourceEntry, title: String) -> some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
             Text(entry.meta)
@@ -86,10 +86,8 @@ struct YouSourcePage: View {
                 .foregroundStyle(RColor.textPrimary)
                 .rBalancedLines()
                 .accessibilityAddTraits(.isHeader)
-            if !entry.words.isEmpty {
-                Text(entry.words)
-                    .rText(.bodyReading)
-                    .foregroundStyle(RColor.textPrimary)
+            if !model.blocks.isEmpty {
+                SourceTextView(blocks: model.blocks)
                     .padding(.top, RDimension.space1)
             }
         }

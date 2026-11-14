@@ -103,7 +103,7 @@ final class SampleYou: YouData {
     )
 
     func source(kind _: String, id: String) async -> Flows.YouState<Flows.SourceEntry> {
-        id == Self.sleepEntry.id ? state(Self.sleepEntry) : (id == Self.tenancy.id ? state(Self.tenancy) : .failed(.gone))
+        id == Self.sleepEntry.id ? state(Self.sleepEntry) : (Self.documents.first { $0.id == id }.map(state) ?? .failed(.gone))
     }
 
     /// YO-3 as drawn (1GAS-0): the journal entry behind source 2 of "when do i sleep best?".
