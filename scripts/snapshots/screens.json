@@ -307,7 +307,8 @@
     "group": "you",
     "id": "YO-3",
     "states": [
-      "rest"
+      "rest",
+      "document"
     ]
   },
   {

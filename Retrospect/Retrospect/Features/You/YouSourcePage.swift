@@ -45,11 +45,15 @@ struct YouSourcePage: View {
 
     private func content(_ entry: Flows.SourceEntry) -> some View {
         VStack(alignment: .leading, spacing: RDimension.space8) {
-            VStack(alignment: .leading, spacing: RDimension.space2) {
-                REntryWords(text: entry.words, draft: .constant(entry.words))
-                MetaLine(meta: entry.meta, read: entry.read)
-                RConversationLink {}
-                    .youInert()
+            if let title = entry.title {
+                document(entry, title: title)
+            } else {
+                VStack(alignment: .leading, spacing: RDimension.space2) {
+                    REntryWords(text: entry.words, draft: .constant(entry.words))
+                    MetaLine(meta: entry.meta, read: entry.read)
+                    RConversationLink {}
+                        .youInert()
+                }
             }
             if !entry.supports.isEmpty {
                 VStack(alignment: .leading, spacing: RDimension.space1) {
@@ -62,9 +66,33 @@ struct YouSourcePage: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, RDimension.space4)
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.bottom, RDimension.spaceScreenMargin)
+    }
+
+    /// A document, record or saved link (Paper "5 · You and search", frame 3): what it is and when in
+    /// the label face, its name in the display face, then its text. It is not your handwriting, so it
+    /// is not set in the inky face.
+    private func document(_ entry: Flows.SourceEntry, title: String) -> some View {
+        VStack(alignment: .leading, spacing: RDimension.space3) {
+            Text(entry.meta)
+                .rText(.metaLine)
+                .foregroundStyle(RColor.textLabel)
+                .accessibilityLabel(entry.meta.replacingOccurrences(of: " · ", with: ", "))
+            Text(title)
+                .rText(.displayTitle)
+                .foregroundStyle(RColor.textPrimary)
+                .rBalancedLines()
+                .accessibilityAddTraits(.isHeader)
+            if !entry.words.isEmpty {
+                Text(entry.words)
+                    .rText(.bodyReading)
+                    .foregroundStyle(RColor.textPrimary)
+                    .padding(.top, RDimension.space1)
+            }
+        }
     }
 }
 

@@ -310,6 +310,10 @@ extension Backend {
                 let date: String?
                 let snippet: String
                 let matches: [SearchMatch]
+                /// The source's name (Y.source-names). Nil from a server older than the change.
+                var title: String?
+                /// "doc", "your note", "mail": the kind word. Nil from an older server.
+                var kindLabel: String?
             }
 
             let id: String
@@ -340,6 +344,8 @@ extension Backend {
             let body: String
             let url: String?
             let yourReason: String?
+            /// "doc", "mail", "saved link" (Y.source-names). Nil from an older server.
+            var kindLabel: String?
         }
 
         enum SourceStatus: String, Flows.ContractEnum {

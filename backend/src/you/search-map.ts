@@ -1,13 +1,20 @@
 import { z } from 'zod';
 import { VIAS, viaFor, type Via } from './portrait-map.js';
+import { kindLabelFor, MAX_TITLE_CHARS, titleFor } from './source-title.js';
 
 /**
  * The search map (BE5.ask; contract 05 §6): the brain's `POST /search/answer`
  * answer shaped to `{ search }`. Pure: no I/O, no clock, no model. The brain
  * leaves `[n]` markers inside `summary` and gives no per-sentence sureness, so
  * every sentence is `sure: "unknown"` and `guessCount` 0 until BE5.4a. The
- * person's words (query, snippets, the model's `why`) go in the response and
- * nowhere else; `counts` are numbers only.
+ * person's words (query, snippets, titles, the model's `why`) go in the
+ * response and nowhere else; `counts` are numbers only.
+ *
+ * Y.source-names (change 22, F102): each source also carries `title` and
+ * `kindLabel` (source-title.ts). It is done here and not in the brain's answer
+ * shape because the door already looks each entry up for its `via`; the stored
+ * title rides the same kind of read, and the fallback is a pure function of the
+ * snippet the brain already sends.
  */
 
 export const MAX_SENTENCES = 5;
@@ -54,6 +61,10 @@ export const SearchBody = z.object({
     source: z.object({ kind: SourceKind, id: z.string() }).strict(),
     via: z.enum(VIAS),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    // Y.source-names (F102): the name and kind a row shows ("Tenancy agreement" over "doc · mar 2025"). Always sent by the door;
+    // optional in the schema so the target-shape fixtures written before it still validate.
+    title: z.string().min(1).max(MAX_TITLE_CHARS).optional(),
+    kindLabel: z.string().min(1).optional(),
     snippet: z.string().max(MAX_SNIPPET_CHARS),
     matches: z.array(z.object({ start: z.number().int().min(0), length: z.number().int().positive() }).strict()),
   }).strict()).max(MAX_SOURCES),
@@ -143,6 +154,8 @@ export interface MapInput {
   query: string;
   /** `raw_content.content_type` per entry id (YouStore.contentTypes); an id that is missing is `unknown`. */
   contentTypes: ReadonlyMap<string, string | null>;
+  /** The stored title or subject per entry id (YouStore.storedTitles); an id that is missing falls back to the snippet's first meaningful line. */
+  storedTitles?: ReadonlyMap<string, string>;
 }
 
 /** The ids of the brain's entry sources the door must look up (the first MAX_SOURCES, as mapped). */
@@ -170,11 +183,14 @@ export function mapSearch(brain: BrainSearch, input: MapInput): { search: Search
       via = mapped === 'unknown' ? 'unknown' : 'other';
     }
     const snippet = (s.snippet ?? '').slice(0, MAX_SNIPPET_CHARS);
+    const kindLabel = kindLabelFor(mapped, mapped === 'entry' ? input.contentTypes.get(s.id) : null);
     return {
       n: s.n,
       source: { kind: mapped, id: s.id },
       via,
       ...(typeof s.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? { date: s.date } : {}),
+      title: titleFor({ stored: mapped === 'entry' ? input.storedTitles?.get(s.id) : null, text: s.snippet, kindLabel }),
+      kindLabel,
       snippet,
       matches: matchesIn(snippet, input.query),
     };

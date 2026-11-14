@@ -87,9 +87,9 @@ final class SampleYou: YouData {
         secondLine: [.init("a guess: weekends help less than you think", source: 3), .init(".")],
         secondLineIsGuess: true,
         sources: [
-            .init(id: 1, meta: "apple health · 14 nights", words: "you slept 40 min longer after a run", backsGuessOnly: false, open: nil),
-            .init(id: 2, meta: "journal · 3 entries", words: "\"stopped at 8, slept like a rock\"", backsGuessOnly: false, open: .entry(id: sleepEntry.id)),
-            .init(id: 3, meta: "calendar · 4 weekends", words: "no early events, no better sleep", backsGuessOnly: true, open: nil),
+            .init(id: 1, title: "you slept 40 min longer after a run", meta: "health · oct 2026", backsGuessOnly: false, open: nil),
+            .init(id: 2, title: "\"stopped at 8, slept like a rock\"", meta: "your note · oct 2026", backsGuessOnly: false, open: .entry(id: sleepEntry.id)),
+            .init(id: 3, title: "no early events, no better sleep", meta: "calendar · oct 2026", backsGuessOnly: true, open: nil),
         ]
     )
 
@@ -103,7 +103,7 @@ final class SampleYou: YouData {
     )
 
     func source(kind _: String, id: String) async -> Flows.YouState<Flows.SourceEntry> {
-        id == Self.sleepEntry.id ? state(Self.sleepEntry) : .failed(.gone)
+        id == Self.sleepEntry.id ? state(Self.sleepEntry) : (id == Self.tenancy.id ? state(Self.tenancy) : .failed(.gone))
     }
 
     /// YO-3 as drawn (1GAS-0): the journal entry behind source 2 of "when do i sleep best?".

@@ -41,14 +41,16 @@ extension Flows {
         }
     }
 
-    /// One source under an answer (c:source-result/rest): its number, where and how much, and one line.
+    /// One source under an answer (c:source-result/rest; change 22): its number, its name, and what
+    /// kind of thing it is and when.
     struct SourceResult: Identifiable, Hashable, Sendable {
         /// 1-based, the number the answer cites.
         let id: Int
-        /// "apple health · 14 nights"
+        /// The source's name: a document's title, or the first line that says something (your own
+        /// words in quotes). Never empty, never "unknown".
+        let title: String
+        /// "doc · mar 2024"
         let meta: String
-        /// One line of what it says.
-        let words: String
         /// It only backs the guess line, so "only what's certain" hides it.
         let backsGuessOnly: Bool
         /// The source's page (YO-3), when one is drawn; nil: the row opens nothing yet (YO-D7).

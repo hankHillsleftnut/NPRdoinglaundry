@@ -14,11 +14,10 @@ extension Flows {
                 secondLine: nil,
                 secondLineIsGuess: false,
                 sources: search.sources.prefix(15).map { source in
-                    let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
-                    return SourceResult(
+                    SourceResult(
                         id: source.n,
-                        meta: [source.via.rawValue, day(source.date)].compactMap { $0 }.joined(separator: " · "),
-                        words: source.snippet,
+                        title: title(source.title, text: source.snippet, kind: kind(source.kindLabel, via: source.via), via: source.via),
+                        meta: [kind(source.kindLabel, via: source.via), month(source.date)].compactMap { $0 }.joined(separator: " · "),
                         backsGuessOnly: false,
                         open: ownWords.contains(source.via) ? .entry(id: source.source.id)
                             : .source(kind: source.source.kind.rawValue, id: source.source.id)
@@ -26,6 +25,43 @@ extension Flows {
                 },
                 abstainReason: reason
             )
+        }
+
+        /// Typed or said by the person: these open the journal's own page, and their first line is quoted.
+        static let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
+
+        /// The kind word for a row or a source page: the server's, or (an older server) one from `via`.
+        /// Never "unknown": a thing we can't name is an "item".
+        static func kind(_ label: String?, via: Backend.You.Via) -> String {
+            if let label = label?.trimmingCharacters(in: .whitespaces), !label.isEmpty, label != "unknown" {
+                return label
+            }
+            return kindByVia[via] ?? "item"
+        }
+
+        private static let kindByVia: [Backend.You.Via: String] = [
+            .journal: "your note", .voice: "voice note", .conversation: "conversation", .calendar: "calendar",
+            .mail: "mail", .health: "health", .document: "doc", .saved: "saved link", .listening: "listening",
+        ]
+
+        /// A source's name: the server's title, or (an older server) the first line of `text` that says
+        /// something, with any leading "#" off; your own words go in quotes. Last resort: the kind word.
+        static func title(_ title: String?, text: String, kind: String, via: Backend.You.Via) -> String {
+            let given = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let line = given.isEmpty || given == "unknown" ? firstLine(text) : given
+            guard !line.isEmpty else { return kind }
+            return ownWords.contains(via) && line != kind ? "\"\(line)\"" : line
+        }
+
+        /// The first line with a letter or digit in it, without leading heading, quote or list marks.
+        static func firstLine(_ text: String) -> String {
+            for raw in text.split(whereSeparator: \.isNewline) {
+                let line = raw.drop { "#>-*+ \t".contains($0) }.trimmingCharacters(in: .whitespaces)
+                if line.contains(where: { $0.isLetter || $0.isNumber }), line.lowercased() != "untitled document" {
+                    return line
+                }
+            }
+            return ""
         }
 
         static func node(_ node: Backend.You.Node, now: Date, calendar: Calendar = .current) -> Node {
@@ -47,7 +83,6 @@ extension Flows {
         }
 
         static func evidence(_ evidence: Backend.You.Evidence) -> Evidence {
-            let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
             let kind: Evidence.Kind = evidence.via == .calendar ? .calendar : (ownWords.contains(evidence.via) ? .yourWords : .record)
             let label = kind == .yourWords ? "your words" : evidence.via.rawValue
             return Evidence(
@@ -105,13 +140,19 @@ extension Flows {
             }
         }
 
+        /// YO-3. A document, record or saved link has a name and a kind line ("doc · dec 2023"); when its
+        /// whole text is its name (a calendar line), the text is not said twice.
         static func source(_ source: Backend.You.Source) -> SourceEntry {
-            SourceEntry(
+            let kind = kind(source.kindLabel, via: source.via)
+            let name = title(source.title == source.via.rawValue ? nil : source.title, text: source.body, kind: kind, via: .other)
+            let body = source.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            return SourceEntry(
                 id: source.source.id,
-                words: source.body,
-                meta: [source.title, day(source.date)].compactMap { $0 }.joined(separator: " · "),
+                words: body == name ? "" : source.body,
+                meta: [kind, month(source.date)].compactMap { $0 }.joined(separator: " · "),
                 read: true,
-                supports: []
+                supports: [],
+                title: name
             )
         }
 
@@ -135,14 +176,23 @@ extension Flows {
             }
         }
 
+        /// "2024-03-02" → "mar 2024" (a source row's and a source page's date).
+        static func month(_ text: String?) -> String? {
+            formatted(text, as: "MMM yyyy")
+        }
+
         static func day(_ text: String?) -> String? {
+            formatted(text, as: "d MMM")
+        }
+
+        private static func formatted(_ text: String?, as format: String) -> String? {
             guard let text else { return nil }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = .gmt
             formatter.dateFormat = "yyyy-MM-dd"
             guard let date = formatter.date(from: text) else { return nil }
-            formatter.dateFormat = "d MMM"
+            formatter.dateFormat = format
             return formatter.string(from: date).lowercased()
         }
     }

@@ -17,7 +17,7 @@ import type { YouStore } from './store.js';
  * The You doors (contract 05). Today:
  *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
  *   GET /v2/you/understanding   { understanding }   by area (§7; BE5.understand)
- *   GET /v2/you/sources/:kind/:id   { source }   one owned source (§6; BE5.source)
+ *   GET /v2/you/sources/:kind/:id   { source }   one owned source, with its real title and kind (§6; BE5.source, Y.source-names)
  *   GET /v2/you/nodes/:kind/:id   { node }   one belief and the evidence under it (§3; BE5.node)
  *   POST /v2/you/claims/:kind/:id/verdict   { confirmed, rejected }   "still true" or "not right" (§3; BE5.node)
  *   POST /v2/you/search    { search }     ask Retro (§6; BE5.ask)
@@ -92,7 +92,7 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
       const answer = await ctx.agent.get<unknown>(`/search/${ctx.userId}/source/${brainKind}/${req.id}`, AGENT);
       const brain = BrainSourceResponse.safeParse(answer);
       if (!brain.success) throw new Error('you.source: the brain answered an unexpected shape');
-      return mapSource(brain.data, req.kind, req.id, owner.content_type);
+      return mapSource(brain.data, req.kind, req.id, { contentType: owner.content_type, storedTitle: owner.title ?? owner.subject });
     },
     map: (r) => r,
     logCounts: (r) => ({ sizeBytes: Buffer.byteLength(r.source.body), ...(r.source.via === 'unknown' ? { dropped: 1 } : {}) }),
@@ -196,8 +196,10 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
       // Our bug or the brain's, never a half-mapped answer: the kit answers `internal` and reports it. No content in the message.
       if (!brain.success) throw new Error('you.search: the brain answered an unexpected shape');
       const ids = entryIds(brain.data);
-      const contentTypes = ids.length ? await store().contentTypes(ctx.userId, ids) : new Map<string, string | null>();
-      const { search, counts } = mapSearch(brain.data, { clientSearchId, query: req.query, contentTypes });
+      const [contentTypes, storedTitles] = ids.length
+        ? await Promise.all([store().contentTypes(ctx.userId, ids), store().storedTitles?.(ctx.userId, ids) ?? new Map<string, string>()])
+        : [new Map<string, string | null>(), new Map<string, string>()];
+      const { search, counts } = mapSearch(brain.data, { clientSearchId, query: req.query, contentTypes, storedTitles });
       searchReplay.set(ctx.userId, clientSearchId, search, ctx.now);
       return { search, counts, replayed: false };
     },

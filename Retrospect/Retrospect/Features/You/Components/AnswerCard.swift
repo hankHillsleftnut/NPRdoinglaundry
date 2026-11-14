@@ -8,7 +8,7 @@
 //    full stop (`AnswerText`, change 21). They are words, not links: a mark is 3 to 7pt wide, far
 //    under a 44pt target, so the numbered source rows below (56 high) are the one way in (QA batch 5;
 //    YO-D21). VoiceOver reads the card as one sentence with each citation as "source n".
-//  - Sources: "sources" over one grouped panel of REvidenceRow `.number` rows. A row opens its source's
+//  - Sources: "sources" over one grouped panel of `YouSourceRow`s (name over kind and date). A row opens its source's
 //    page only when one is drawn (the journal entry, YO-3); the others are drawn the same but inert (YO-D7).
 //  - "only what's certain": a wash panel (radius.panel, min 56, padding 8 / 16) with a switch; on, the
 //    guess line and the source that only backs it fold away.
@@ -64,12 +64,7 @@ struct SourceList: View {
             REvidenceGroup {
                 ForEach(sources) { source in
                     // Paper draws › on every source; one with no page yet is drawn the same, inert (YO-D7)
-                    REvidenceRow(leading: .number(source.id), meta: source.meta, words: source.words) {
-                        if let id = source.open {
-                            open(id)
-                        }
-                    }
-                    .youInert(source.open == nil)
+                    YouSourceRow(source: source, action: source.open.map { destination in { open(destination) } })
                 }
             }
         }

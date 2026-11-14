@@ -31,20 +31,30 @@ extension SampleYou {
     )
 
     static let moveSources: [Flows.SourceResult] = [
-        ("journal · 2 apr", "\"three weeks in and the boxes are still taped shut\""),
-        ("journal · 19 apr", "\"cooked properly for the first time. the kitchen feels like mine\""),
-        ("voice · 21 mar", "\"okay so the keys are in my hand, it's real\""),
-        ("journal · 27 apr", "\"finally opened the last of the boxes tonight\""),
-        ("calendar · 15 mar", "movers, 9 to 1"),
-        ("journal · 3 mar", "\"second viewing. the light in the front room\""),
-        ("mail · 12 mar", "your tenancy starts friday"),
-        ("document · 14 mar", "Tenancy agreement, 22 Linden Street"),
-        ("journal · 9 may", "\"haven't thought about the old flat in weeks\""),
-        ("saved · 28 feb", "how to pack a kitchen in a day"),
-        ("calendar · 1 mar", "viewing, linden street"),
-        ("document · 8 mar", "Packing list and mover's quote"),
+        ("\"three weeks in and the boxes are still taped shut\"", "your note · apr 2025", nil),
+        ("\"cooked properly for the first time. the kitchen feels like mine\"", "your note · apr 2025", nil),
+        ("\"okay so the keys are in my hand, it's real\"", "voice note · mar 2025", nil),
+        ("\"finally opened the last of the boxes tonight\"", "your note · apr 2025", nil),
+        ("movers, 9 to 1", "calendar · mar 2025", nil),
+        ("\"second viewing. the light in the front room\"", "your note · mar 2025", nil),
+        ("Your tenancy starts Friday", "mail · mar 2025", nil),
+        ("Tenancy agreement, 22 Linden Street", "doc · mar 2025", Flows.SourceOpen.source(kind: "entry", id: tenancy.id)),
+        ("\"haven't thought about the old flat in weeks\"", "your note · may 2025", nil),
+        ("How to pack a kitchen in a day", "saved link · feb 2025", nil),
+        ("viewing, linden street", "calendar · mar 2025", nil),
+        ("Packing list and mover's quote", "doc · mar 2025", nil),
     ].enumerated().map { index, row in
-        Flows.SourceResult(id: index + 1, meta: row.0, words: row.1, backsGuessOnly: false, open: nil)
+        Flows.SourceResult(id: index + 1, title: row.0, meta: row.1, backsGuessOnly: false, open: row.2)
     }
+
+    /// A document as a source (YO-3, change 22): a name, a kind line and its text.
+    static let tenancy = Flows.SourceEntry(
+        id: "doc-tenancy",
+        words: "This agreement is made on 14 March 2025 between the landlord and the tenant for the flat at 22 Linden Street.",
+        meta: "doc · mar 2025",
+        read: true,
+        supports: [],
+        title: "Tenancy agreement, 22 Linden Street"
+    )
 }
 #endif

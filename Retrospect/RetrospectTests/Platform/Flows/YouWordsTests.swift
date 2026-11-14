@@ -140,7 +140,9 @@ extension YouWordsTests {
         let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
         for (source, row) in zip(wire.sources, answer.sources) {
             #expect(row.id == source.n)
-            #expect(row.words == source.snippet)
+            // Y.source-names: the door's title; your own words in quotes; "kind · month year"
+            #expect(row.title == (ownWords.contains(source.via) ? "\"\(source.snippet)\"" : source.snippet))
+            #expect(row.meta == "\(source.kindLabel ?? "") · \(source.date == "2026-09-02" ? "sep" : "oct") 2026")
             let expectedOpen: Flows.SourceOpen = ownWords.contains(source.via)
                 ? .entry(id: source.source.id) : .source(kind: source.source.kind.rawValue, id: source.source.id)
             #expect(row.open == expectedOpen)
@@ -183,11 +185,58 @@ extension YouWordsTests {
         #expect(answer.headline.allSatisfy { $0.text == "sentence" && $0.sources.isEmpty })
         let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
         for (via, row) in zip(Backend.You.Via.allCases, answer.sources) {
-            #expect(row.meta == via.rawValue + " · 20 oct")
+            // an older server sends no title or kind word: the app names the kind from `via`, never "unknown"
+            #expect(row.meta == Flows.YouWords.kind(nil, via: via) + " · oct 2026")
+            #expect(!row.meta.contains("unknown"))
+            #expect(row.title == (ownWords.contains(via) ? "\"fixture words\"" : "fixture words"))
             #expect(!row.backsGuessOnly)
             let expectedOpen: Flows.SourceOpen = ownWords.contains(via)
                 ? .entry(id: "fixture") : .source(kind: "entry", id: "fixture")
             #expect(row.open == expectedOpen)
         }
+    }
+}
+
+/// Change 22 (F102): a source shows a real name, a kind and a date; never "#" and never "unknown".
+extension YouWordsTests {
+    private func row(title: String?, kindLabel: String?, via: Backend.You.Via, snippet: String, date: String? = "2024-03-02") -> Flows.SourceResult {
+        var source = Backend.You.Search.Source(n: 1, source: .init(kind: .entry, id: "fixture", label: nil), via: via, date: date, snippet: snippet, matches: [])
+        source.title = title
+        source.kindLabel = kindLabel
+        let wire = Backend.You.Search(id: "fixture", query: "q", outcome: .found, sentences: [], guessCount: 0, abstain: nil, sources: [source])
+        return Flows.YouWords.search(wire).sources[0]
+    }
+
+    @Test func sourceNames() {
+        let doc = row(title: "Tenancy agreement, 22 Linden Street", kindLabel: "doc", via: .document, snippet: "# Untitled document")
+        #expect(doc.title == "Tenancy agreement, 22 Linden Street")
+        #expect(doc.meta == "doc · mar 2024")
+        // the reported row, from a server that sends neither field: "unknown · # Untitled document…"
+        let old = row(title: nil, kindLabel: nil, via: .unknown, snippet: "# Untitled document\n\n## Notes from the call\nmore")
+        #expect(old.title == "Notes from the call")
+        #expect(old.meta == "item · mar 2024")
+        let note = row(title: "three weeks in", kindLabel: "your note", via: .journal, snippet: "three weeks in")
+        #expect(note.title == "\"three weeks in\"")
+        let empty = row(title: "", kindLabel: "unknown", via: .voice, snippet: " \n#\n", date: nil)
+        #expect(empty.title == "voice note")
+        #expect(empty.meta == "voice note")
+        #expect(YouSourceRow.spoken(doc) == "source 1, Tenancy agreement, 22 Linden Street, doc, mar 2024")
+    }
+
+    @Test func sourcePageNames() {
+        let source = Backend.You.Source(
+            source: .init(kind: .entry, id: "fixture", label: nil), via: .document, date: "2023-12-05",
+            title: "Packing list", body: "- kettle", url: nil, yourReason: nil, kindLabel: "doc"
+        )
+        let entry = Flows.YouWords.source(source)
+        #expect(entry.title == "Packing list")
+        #expect(entry.meta == "doc · dec 2023")
+        #expect(entry.words == "- kettle")
+        // an older server's title is the via word: the name falls back to the first line
+        let older = Backend.You.Source(source: source.source, via: .calendar, date: nil, title: "calendar", body: "board prep until 8", url: nil, yourReason: nil)
+        let record = Flows.YouWords.source(older)
+        #expect(record.title == "board prep until 8")
+        #expect(record.words.isEmpty)
+        #expect(record.meta == "calendar")
     }
 }

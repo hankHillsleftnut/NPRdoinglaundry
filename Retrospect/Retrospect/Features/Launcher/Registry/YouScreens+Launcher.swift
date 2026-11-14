@@ -5,7 +5,7 @@
 //  nowhere in the release root.
 //
 //  States: YO-1 `rest`; YO-2 `found`, `cited` (a real-shaped answer: change 21), `nothing` (c:answer/abstained
-//  K24-0); YO-3 `rest` (no edit from You, founder 27 Oct);
+//  K24-0); YO-3 `rest` (no edit from You, founder 27 Oct), `document` (a named document: change 22);
 //  YO-4 `person` (the map with a node's sheet up); YO-5 `rest`. The tab page sits under a static tab bar
 //  (the shell joins in a wiring PR, integrator 26 Oct). Pages that aren't built yet below a pushed one
 //  open at their stack's root, so back has nowhere to go there (as the account page's launcher).
@@ -29,8 +29,8 @@ enum YouScreens: ScreenGroup {
         LaunchableScreen(id: "YO-5", states: ["rest", "offline", "failed"]) { arguments in
             AnyView(WhatIKnowLaunch(scenario: arguments.state == "offline" ? .offline : (arguments.state == "failed" ? .failed : .content)))
         },
-        LaunchableScreen(id: "YO-3", states: ["rest"]) { _ in
-            AnyView(SourceLaunch())
+        LaunchableScreen(id: "YO-3", states: ["rest", "document"]) { arguments in
+            AnyView(SourceLaunch(sourceID: arguments.state == "document" ? SampleYou.tenancy.id : SampleYou.sleepEntry.id))
         },
     ]
 }
@@ -89,12 +89,13 @@ private struct YouTabLaunch: View {
 
 /// YO-3 on the sample, at its stack's root (YO-2 joins below it in V2.you.d).
 private struct SourceLaunch: View {
+    let sourceID: String
     @State private var data = SampleYou()
     @State private var navigator = YouNavigator()
 
     var body: some View {
         YouStack(data: data, navigator: navigator) {
-            YouSourceScreen(sourceID: SampleYou.sleepEntry.id, data: data, navigator: navigator)
+            YouSourceScreen(sourceID: sourceID, data: data, navigator: navigator)
         }
     }
 }

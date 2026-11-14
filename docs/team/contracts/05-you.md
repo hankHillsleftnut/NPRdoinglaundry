@@ -172,6 +172,8 @@ Header `Idempotency-Key: <clientSearchId>` (a UUID per submitted query): the doo
     "source": SourceRef,                      // entry | fact | answer | saved
     "via": Via,
     "date"?: string,                          // YYYY-MM-DD local
+    "title"?: string,                         // Y.source-names: the source's name, ≤ 80 characters; the stored title or subject, else the first line that says something (markdown off), else the kind word. Always sent
+    "kindLabel"?: string,                     // "doc" | "your note" | "voice note" | "mail" | "calendar" | "saved link" | "fact" | "answer" | … | "item". Always sent; never "unknown"
     "snippet": string,                        // ≤ 400 characters
     "matches": Array<{ "start": number; "length": number }>   // the query's own words in the snippet (UTF-16 offsets), for accent.text
   }>                                          // ≤ 15
@@ -187,13 +189,14 @@ Header `Idempotency-Key: <clientSearchId>` (a UUID per submitted query): the doo
 ```ts
 { "source": {
   "source": SourceRef, "via": Via, "date"?: string,
-  "title": string,                            // "calendar", "mail", or a saved link's title
+  "title": string,                            // the source's real name (as a search row's `title`), or a saved link's title
+  "kindLabel"?: string,                       // as on a search row; always sent
   "body": string,                             // the full text; for a saved link its summary ("" when none)
   "url"?: string,                             // saved links only; opened in Safari, never fetched by the app
   "yourReason"?: string                       // saved links: why you saved it, in your words
 } }
 ```
-**As built (BE5.source):** an entry's title is its `via` word (an unknown via uses the brain's title lowercased); owned journal, voice and conversation entries are also answered here; the log carries counts only.
+**As built (BE5.source, Y.source-names):** an entry's title is its real name, never its `via` word or content type; a first heading in `body` that only repeats the title is left out; documents, uploads, mail, Google Calendar and saved-link entries have a `via` (they were `unknown`); owned journal, voice and conversation entries are also answered here; the log carries counts only.
 Facts and answers from search open YO-4 through §3.
 
 ## 7. What Retro knows, by area (YO-5)

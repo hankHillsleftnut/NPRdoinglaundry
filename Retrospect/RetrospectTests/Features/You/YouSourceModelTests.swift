@@ -42,6 +42,6 @@ struct YouSourceModelTests {
 
     @Test("YO-3 is registered with its drawn state")
     func registered() {
-        #expect(ScreenRegistry.screen("YO-3")?.states == ["rest"])
+        #expect(ScreenRegistry.screen("YO-3")?.states == ["rest", "document"])
     }
 }
