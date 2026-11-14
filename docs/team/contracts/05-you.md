@@ -185,6 +185,21 @@ Header `Idempotency-Key: <clientSearchId>` (a UUID per submitted query): the doo
 - `matches`: computed in the door: each query word of 3+ letters, case- and diacritic-insensitive, all occurrences. Semantic hits may have none; that's fine.
 - **As built (BE5.ask):** every sentence is `sure: "unknown"` and `guessCount` is 0 until BE5.4a; the replay map is per process (one server instance); the log line carries counts only (`dropped`), never the query, a snippet or `why`. `fixtures/05/search.found.v1.json` is exactly what the door answers today for the `search.found` scene; `search.found.json` stays the target shape (after BE5.4a).
 
+`POST /v2/you/search/sources` (Y.live-steps; bucket `read`; no model call, not counted against the spend cap; timeout 8 s; retry none; no idempotency key)
+Same body as `POST /v2/you/search`. The app sends it alongside the search, so real rows can show while the answer is written.
+→
+```ts
+{ "found": {
+  "id": "6f1c…",                              // = clientSearchId
+  "count": number,                            // how many the search returned, 0..15: the only number the app may show while it waits
+  "sources": Array<{                          // best first; no `n` (numbers belong to the answer), no snippet
+    "source": SourceRef, "via": Via, "date"?: string, "title": string, "kindLabel": string
+  }>
+} }
+```
+- It is the brain's `POST /search/sources`: one hybrid search for the question as asked. The answer's own sources (`POST /v2/you/search`) come from that search plus up to three rewritten ones, so the two lists can differ; the answer's list is the one that stays. The app matches rows by `source.kind` + `source.id`.
+- If it fails, the app says nothing about it: the page keeps its staged words and the answer still arrives. `fixtures/05/search.sources.json`.
+
 `GET /v2/you/sources/:kind/:id` (`kind` ∈ `entry | saved`; bucket `read`; ownership) → used for records and saved links (own-words entries open JR-4 through contract 02):
 ```ts
 { "source": {
@@ -239,6 +254,7 @@ Area titles and each silent area's warm sentence are the app's copy (founder to 
 | `GET /v2/you/portrait` | read | n/a | — |
 | `GET /v2/you/questions` · `POST /v2/you/questions/:id` | read · write | the stored status | `not_found` |
 | `POST /v2/you/search` | expensive | key required (10 min replay) | `spend_limited`, `rate_limited`, `upstream_timeout` |
+| `POST /v2/you/search/sources` | read | none | `rate_limited`, `upstream_timeout` |
 | `GET /v2/you/sources/:kind/:id` | read | n/a | `not_found` |
 | `GET /v2/you/understanding` | read | n/a | — |
 
@@ -259,4 +275,4 @@ Each has a lean; the plan proceeds on the lean. Full options in `../flows/you/RE
 
 ## 10. Fixtures
 
-`fixtures/05/`: `map.json`, `map.empty.json`, `node.person.json`, `node.person.nofact.json`, `node.theme.json`, `node.answer.guess.json`, `verdict.request.json`, `verdict.request.notright.json`, `verdict.response.json`, `verdict.response.notright.json`, `portrait.v1.json` (what BE5.know answers today), `portrait.json` (the target, after BE5.2a), `portrait.empty.json`, `questions.json`, `question.answer.request.json`, `question.answer.response.json`, `search.request.json`, `search.found.v1.json` (what BE5.ask answers today), `search.found.json` (the target, after BE5.4a), `search.found.certain-only.json`, `search.abstained.nothing.json`, `search.abstained.not-answered.json`, `search.abstained.closest.json`, `source.record.json`, `source.saved.json`, `understanding.json`, `understanding.dayone.json`, `error.not_found.json`, `error.spend_limited.json`, `error.rate_limited.json`, `error.upstream_timeout.json`, `error.idempotency_mismatch.json`, `error.invalid_request.json`. All content is invented ("sam", "priya", "the half marathon"), never a real person's.
+`fixtures/05/`: `map.json`, `map.empty.json`, `node.person.json`, `node.person.nofact.json`, `node.theme.json`, `node.answer.guess.json`, `verdict.request.json`, `verdict.request.notright.json`, `verdict.response.json`, `verdict.response.notright.json`, `portrait.v1.json` (what BE5.know answers today), `portrait.json` (the target, after BE5.2a), `portrait.empty.json`, `questions.json`, `question.answer.request.json`, `question.answer.response.json`, `search.request.json`, `search.found.v1.json` (what BE5.ask answers today), `search.found.json` (the target, after BE5.4a), `search.found.certain-only.json`, `search.abstained.nothing.json`, `search.abstained.not-answered.json`, `search.abstained.closest.json`, `search.sources.json` (the fast list), `source.record.json`, `source.saved.json`, `understanding.json`, `understanding.dayone.json`, `error.not_found.json`, `error.spend_limited.json`, `error.rate_limited.json`, `error.upstream_timeout.json`, `error.idempotency_mismatch.json`, `error.invalid_request.json`. All content is invented ("sam", "priya", "the half marathon"), never a real person's.

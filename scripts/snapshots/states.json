@@ -137,14 +137,23 @@
     },
     "YO-2": {
       "error": [
-        "spent"
+        "spent",
+        "failed"
       ],
       "content": [
         "found",
         "cited"
       ],
       "empty": [
-        "nothing"
+        "nothing",
+        "empty"
+      ],
+      "loading": [
+        "searching",
+        "sources"
+      ],
+      "offline": [
+        "offline"
       ]
     },
     "YO-5": {

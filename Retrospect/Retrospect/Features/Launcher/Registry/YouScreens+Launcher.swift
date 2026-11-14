@@ -5,7 +5,8 @@
 //  nowhere in the release root.
 //
 //  States: YO-1 `rest`; YO-2 `found`, `cited` (a real-shaped answer: change 21), `nothing` (c:answer/abstained
-//  K24-0); YO-3 `rest` (no edit from You, founder 27 Oct), `document` (a named document: change 22), `markdown` and
+//  K24-0), `empty`, `searching`, `sources`, `live`, `failed`, `offline`, `spent` (the wait and its ends: change 17); YO-3 `rest` (no edit from You, founder 27
+//  Oct), `document` (a named document: change 22), `markdown` and
 //  `long` (a document read as headings and text: change 23);
 //  YO-4 `person` (the map with a node's sheet up); YO-5 `rest`. The tab page sits under a static tab bar
 //  (the shell joins in a wiring PR, integrator 26 Oct). Pages that aren't built yet below a pushed one
@@ -44,6 +45,29 @@ enum YouScreens: ScreenGroup {
 /// YO-2's launcher states.
 enum YouSearchState: String, CaseIterable {
     case found, nothing, offline, spent, cited
+    /// Y.live-steps: `empty` (nothing asked), `searching` (the first second, held), `sources` (the sources
+    /// found so far, held), `live` (a whole search at a real pace: the film), `failed`.
+    case empty, searching, sources, live, failed
+
+    var scenario: SampleYou.Scenario {
+        switch self {
+        case .offline: .offline
+        case .spent: .spent
+        case .failed: .failed
+        case .searching: .held(found: false)
+        case .sources: .held(found: true)
+        case .live: .paced
+        case .found, .nothing, .cited, .empty: .content
+        }
+    }
+
+    var question: String {
+        switch self {
+        case .nothing: SampleYou.unansweredQuestion
+        case .found, .offline, .spent, .failed: SampleYou.sleepQuestion
+        case .cited, .searching, .sources, .live, .empty: SampleYou.moveQuestion
+        }
+    }
 }
 
 /// The You tab on the sample: the page under a static tab bar (you selected; the other tabs are drawn
@@ -81,14 +105,33 @@ private struct YouTabLaunch: View {
     }
 
     private func prepared() async -> YouModel {
-        let scenario: SampleYou.Scenario = asking == .offline ? .offline : (asking == .spent ? .spent : .content)
-        let model = YouModel(data: asking == .offline || asking == .spent ? SampleYou(scenario: scenario) : data, nodeRefs: ["maya": SampleYou.priya.ref])
-        if opensNode {
-            await model.openNode(ref: SampleYou.priya.ref)
+        guard let asking else {
+            let model = YouModel(data: data, nodeRefs: ["maya": SampleYou.priya.ref])
+            if opensNode {
+                await model.openNode(ref: SampleYou.priya.ref)
+            }
+            return model
         }
-        guard let asking else { return model }
-        model.query = asking == .nothing ? SampleYou.unansweredQuestion : (asking == .cited ? SampleYou.moveQuestion : SampleYou.sleepQuestion)
-        await model.ask()
+        // the held states stay at their moment: their stage clock never ticks
+        let holds = asking == .searching || asking == .sources
+        let pause: @Sendable (Duration) async throws -> Void = { wait in try await Task.sleep(for: holds ? .seconds(3600) : wait) }
+        let model = YouModel(data: SampleYou(scenario: asking.scenario), nodeRefs: ["maya": SampleYou.priya.ref], pause: pause)
+        guard asking != .empty else { return model }
+        model.query = asking.question
+        switch asking {
+        case .searching, .sources:
+            // the answer never comes: ask, and show the page as it waits
+            Task { await model.ask() }
+            await Task.yield()
+        case .live:
+            // the page first, then the search, so the film shows the press and everything after it
+            Task {
+                try? await Task.sleep(for: .milliseconds(1500))
+                await model.ask()
+            }
+        default:
+            await model.ask()
+        }
         return model
     }
 }

@@ -9,13 +9,20 @@ import Foundation
 #if DEBUG
 @MainActor
 final class SampleYou: YouData {
-    enum Scenario { case content, offline, failed, spent }
+    enum Scenario {
+        case content, offline, failed, spent
+        /// Y.live-steps: the answer never comes (for filming the wait), with or without the fast list.
+        case held(found: Bool)
+        /// The fast list after about a second, the answer after about five: a search at a real pace.
+        case paced
+    }
+
     private let scenario: Scenario
     init(scenario: Scenario = .content) { self.scenario = scenario }
 
     private func state<T>(_ value: T) -> Flows.YouState<T> {
         switch scenario {
-        case .content: .content(value)
+        case .content, .held, .paced: .content(value)
         case .offline: .offline(nil)
         case .failed: .failed(.server)
         case .spent: .failed(.spent(retryAfter: 3600))
@@ -30,10 +37,31 @@ final class SampleYou: YouData {
     /// finds nothing, as K24-0 draws it.
     func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure> {
         switch scenario {
-        case .content: .success(Self.asksSleep(question) ? Self.sleepAnswer : (Self.asksMove(question) ? Self.moveAnswer : Self.nothingFound))
-        case .offline: .failure(.offline)
-        case .failed: .failure(.server)
-        case .spent: .failure(.spent(retryAfter: 3600))
+        case .content: return .success(Self.answer(to: question))
+        case .offline: return .failure(.offline)
+        case .failed: return .failure(.server)
+        case .spent: return .failure(.spent(retryAfter: 3600))
+        case .held:
+            try? await Task.sleep(for: .seconds(3600))
+            return .failure(.signedOut)
+        case .paced:
+            try? await Task.sleep(for: .milliseconds(5200))
+            return Task.isCancelled ? .failure(.signedOut) : .success(Self.answer(to: question))
+        }
+    }
+
+    static func answer(to question: String) -> Flows.Answer {
+        asksSleep(question) ? sleepAnswer : (asksMove(question) ? moveAnswer : nothingFound)
+    }
+
+    /// The fast list: only the move question has one drawn.
+    func found(_ question: String) async -> [Flows.SourceResult]? {
+        switch scenario {
+        case .held(found: true): return Self.asksMove(question) ? Self.moveFound : []
+        case .paced:
+            try? await Task.sleep(for: .milliseconds(900))
+            return Task.isCancelled ? nil : (Self.asksMove(question) ? Self.moveFound : [])
+        case .content, .offline, .failed, .spent, .held: return nil
         }
     }
 
@@ -87,9 +115,19 @@ final class SampleYou: YouData {
         secondLine: [.init("a guess: weekends help less than you think", source: 3), .init(".")],
         secondLineIsGuess: true,
         sources: [
-            .init(id: 1, title: "you slept 40 min longer after a run", meta: "health · oct 2026", backsGuessOnly: false, open: nil),
-            .init(id: 2, title: "\"stopped at 8, slept like a rock\"", meta: "your note · oct 2026", backsGuessOnly: false, open: .entry(id: sleepEntry.id)),
-            .init(id: 3, title: "no early events, no better sleep", meta: "calendar · oct 2026", backsGuessOnly: true, open: nil),
+            .init(id: "health:sleep", number: 1, title: "you slept 40 min longer after a run", meta: "health · oct 2026", symbol: "heart"),
+            .init(
+                id: "entry:" + sleepEntry.id, number: 2, title: "\"stopped at 8, slept like a rock\"", meta: "your note · oct 2026",
+                symbol: "pencil", open: .entry(id: sleepEntry.id)
+            ),
+            .init(
+                id: "calendar:weekends",
+                number: 3,
+                title: "no early events, no better sleep",
+                meta: "calendar · oct 2026",
+                symbol: "calendar",
+                backsGuessOnly: true
+            ),
         ]
     )
 

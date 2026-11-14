@@ -4,8 +4,9 @@
 //  its name over what kind of thing it is and when ("Tenancy agreement" over "doc · mar 2025").
 //  The evidence row's shape (min 56, padding 12 / 16, 12 between parts, a 32 well, ›), with the two
 //  lines the other way up: here the name is what you look for, so it leads in SF 14 text.primary and the
-//  kind line sits under it in Geist 12 text.label. The well holds the number the answer cites, in the
-//  accent's text colour, the same ink as the small figures in the answer, so the eye ties them together.
+//  kind line sits under it in Geist 12 text.label. The well holds the kind's glyph while the source is
+//  only found (change 17), then the number the answer cites it by, in the accent's text colour: the same
+//  ink as the small figures in the answer, so the eye ties them together.
 //  Rows sit in one grouped panel (REvidenceGroup). A row with nowhere to open is the same row, inert.
 //
 import SwiftUI
@@ -16,6 +17,7 @@ struct YouSourceRow: View {
     var action: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let action {
@@ -32,19 +34,38 @@ struct YouSourceRow: View {
         }
     }
 
-    /// "source 1, Tenancy agreement, doc, mar 2025".
+    /// "source 1, Tenancy agreement, doc, mar 2025"; a source the answer doesn't cite has no number to say.
     static func spoken(_ source: Flows.SourceResult) -> String {
-        "source \(source.id), \(source.title), \(source.meta.replacingOccurrences(of: " · ", with: ", "))"
+        let lead = source.number.map { "source \($0), " } ?? ""
+        return "\(lead)\(source.title), \(source.meta.replacingOccurrences(of: " · ", with: ", "))"
+    }
+
+    /// The 32 well: the kind's glyph while the source is only found, the number once the answer rests
+    /// on it. The change happens in place (Settle In Place), so the row is the same object throughout.
+    private var well: some View {
+        ZStack {
+            if let number = source.number {
+                // a figure that counts, so mono (screen rules 4); accent.text, as the figures in the answer
+                Text(String(number))
+                    .rText(.voiceLength)
+                    .foregroundStyle(RColor.accentText)
+                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
+            } else {
+                RSymbol(
+                    name: source.symbol,
+                    tint: RColor.iconMuted,
+                    glyphScale: RSymbol.defaultGlyphScale * RDimension.sizeIconInWell / RDimension.sizeIconDefault
+                )
+                .transition(.rBlurReplace(reduceMotion: reduceMotion))
+            }
+        }
+        .frame(width: RDimension.sizeSourceIcon, height: RDimension.sizeSourceIcon)
+        .background(RColor.surfaceWash, in: RShape.rect(RDimension.radiusDefault))
     }
 
     private var row: some View {
         HStack(spacing: RDimension.space3) {
-            // a figure that counts, so mono (screen rules 4); accent.text, as the figures in the answer
-            Text(String(source.id))
-                .rText(.voiceLength)
-                .foregroundStyle(RColor.accentText)
-                .frame(width: RDimension.sizeSourceIcon, height: RDimension.sizeSourceIcon)
-                .background(RColor.surfaceWash, in: RShape.rect(RDimension.radiusDefault))
+            well
             VStack(alignment: .leading, spacing: RDimension.sizeBorderRing) {
                 Text(source.title)
                     .rText(.evidenceWords)

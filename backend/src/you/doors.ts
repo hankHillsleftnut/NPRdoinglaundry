@@ -9,7 +9,7 @@ import { forgetPortrait, portraitCache as cache } from './portrait-cache.js';
 import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
 import { forgetUnderstanding, understandingCache } from './understanding-cache.js';
 import { BrainUnderstanding, mapUnderstanding, type Understanding } from './understanding-map.js';
-import { BrainSearch, entryIds, mapSearch, type Search, type SearchCounts } from './search-map.js';
+import { BrainFound, BrainSearch, entryIds, foundEntryIds, mapFound, mapSearch, type Found, type Search, type SearchCounts } from './search-map.js';
 import { searchReplay } from './search-replay.js';
 import type { YouStore } from './store.js';
 
@@ -21,6 +21,7 @@ import type { YouStore } from './store.js';
  *   GET /v2/you/nodes/:kind/:id   { node }   one belief and the evidence under it (§3; BE5.node)
  *   POST /v2/you/claims/:kind/:id/verdict   { confirmed, rejected }   "still true" or "not right" (§3; BE5.node)
  *   POST /v2/you/search    { search }     ask Retro (§6; BE5.ask)
+ *   POST /v2/you/search/sources   { found }   the sources found so far, in about a second, while the answer is written (§6; Y.live-steps)
  *
  * The portrait is a read over the brain's `GET /portrait/:userId` (no model
  * call, no store), always under the token's user: the request is the empty
@@ -47,6 +48,8 @@ const SearchRequest = z.object({ query: z.string().trim().min(1).max(200), clien
 const SEARCH_AGENT = { timeoutMs: 30_000, retry: 'none' } as const; // a retry would pay twice
 
 interface SearchResult { search: Search; counts: SearchCounts; replayed: boolean }
+/** The fast list is a read with no model call: one try, and short, because the page is already showing staged words if it fails. */
+const FOUND_AGENT = { timeoutMs: 8_000, retry: 'none' } as const;
 const NO_SEARCH_COUNTS = (search: Search): SearchCounts => ({
   sources: search.sources.length, sentences: search.sentences.length, outcome: search.outcome === 'abstained' ? 'abstained' : 'found',
   reason: search.abstain?.reason ?? '', droppedSentences: 0, droppedSources: 0, unknownSourceKinds: 0, unknownVia: 0, dropped: 0,
@@ -167,6 +170,29 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
     map: (r) => ({ portrait: r.portrait }),
     // The kit's log line has a closed field list (utils/log.ts): `dropped` is the one count it can carry.
     logCounts: (r) => (r.counts.dropped > 0 ? { dropped: r.counts.dropped } : {}),
+  }));
+
+  // Y.live-steps (change 17, F110): what the search has found so far, from the brain's fast route (no model call, not counted
+  // against the spend cap), so the page can show real rows while the answer is written. A POST because the question travels
+  // only in a body, never in a URL (contract 05 §6). Its rows carry no numbers: numbers belong to the answer.
+  router.post('/you/search/sources', door({
+    name: 'you.search.sources',
+    bucket: 'read',
+    request: SearchRequest,
+    call: async (ctx, req): Promise<{ found: Found; dropped: number }> => {
+      const answer = await ctx.agent.post<unknown>('/search/sources', { userId: ctx.userId, q: req.query }, FOUND_AGENT);
+      const brain = BrainFound.safeParse(answer);
+      // No content in the message, as on the search door.
+      if (!brain.success) throw new Error('you.search.sources: the brain answered an unexpected shape');
+      const ids = foundEntryIds(brain.data);
+      const [contentTypes, storedTitles] = ids.length
+        ? await Promise.all([store().contentTypes(ctx.userId, ids), store().storedTitles?.(ctx.userId, ids) ?? new Map<string, string>()])
+        : [new Map<string, string | null>(), new Map<string, string>()];
+      return mapFound(brain.data, { clientSearchId: req.clientSearchId.toLowerCase(), contentTypes, storedTitles });
+    },
+    map: (r) => ({ found: r.found }),
+    // Counts only: never the query or a title.
+    logCounts: (r) => (r.dropped > 0 ? { dropped: r.dropped } : {}),
   }));
 
   // The search is idempotent on its key (contract 05 §6): the key must equal the body's clientSearchId, as on /v2/diagnostics.

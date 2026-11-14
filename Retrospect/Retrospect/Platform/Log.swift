@@ -253,7 +253,7 @@ extension Platform.Log {
         /// One fixed line per door: the template is never interpolated.
         private func record(sent path: Backend.PathTemplate, status: Int, ms: Int) {
             switch path {
-            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(sentYou: path, status: status, ms: ms)
             case .meta: logger.info("request /v2/meta: status \(status), \(ms) ms")
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
@@ -331,7 +331,7 @@ extension Platform.Log {
 
         private func record(unknownCodeFrom path: Backend.PathTemplate) {
             switch path {
-            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(unknownCodeFromYou: path)
             case .meta: logger.error("unknown error code from /v2/meta")
             case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
@@ -420,7 +420,7 @@ extension Platform.Log {
 
         private func record(replayed path: Backend.PathTemplate) {
             switch path {
-            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(replayedYou: path)
             case .meta: logger.info("401 on /v2/meta: refreshed and replayed once")
             case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
@@ -451,7 +451,7 @@ extension Platform.Log {
             case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
                  .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
-                 .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
+                 .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources: break
             }
         }
 
@@ -589,6 +589,7 @@ extension Platform.Log.SystemSink {
         case .youNodeByKindByID: logger.info("request /v2/you/nodes/:kind/:id: status \(status), \(ms) ms")
         case .youClaimVerdict: logger.info("request /v2/you/claims/:kind/:id/verdict: status \(status), \(ms) ms")
         case .youSearch: logger.info("request /v2/you/search: status \(status), \(ms) ms")
+        case .youSearchSources: logger.info("request /v2/you/search/sources: status \(status), \(ms) ms")
         case .youSourceByKindByID: logger.info("request /v2/you/sources/:kind/:id: status \(status), \(ms) ms")
         case .sources: logger.info("request /v2/sources: status \(status), \(ms) ms")
         default: break
@@ -602,6 +603,7 @@ extension Platform.Log.SystemSink {
         case .youNodeByKindByID: logger.error("unknown error code from /v2/you/nodes/:kind/:id")
         case .youClaimVerdict: logger.error("unknown error code from /v2/you/claims/:kind/:id/verdict")
         case .youSearch: logger.error("unknown error code from /v2/you/search")
+        case .youSearchSources: logger.error("unknown error code from /v2/you/search/sources")
         case .youSourceByKindByID: logger.error("unknown error code from /v2/you/sources/:kind/:id")
         case .sources: logger.error("unknown error code from /v2/sources")
         default: break
@@ -615,6 +617,7 @@ extension Platform.Log.SystemSink {
         case .youNodeByKindByID: logger.info("401 on /v2/you/nodes/:kind/:id: refreshed and replayed once")
         case .youClaimVerdict: logger.info("401 on /v2/you/claims/:kind/:id/verdict: refreshed and replayed once")
         case .youSearch: logger.info("401 on /v2/you/search: refreshed and replayed once")
+        case .youSearchSources: logger.info("401 on /v2/you/search/sources: refreshed and replayed once")
         case .youSourceByKindByID: logger.info("401 on /v2/you/sources/:kind/:id: refreshed and replayed once")
         case .sources: logger.info("401 on /v2/sources: refreshed and replayed once")
         default: break

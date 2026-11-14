@@ -3,6 +3,10 @@
 //  V2.you · YO-1 and YO-2 are one tab page: at rest it shows the map and two rows; asking replaces them
 //  in place with what was found (SCREEN-MAP row 83: "in place"; clearing the field goes back to rest).
 //  One phase enum; the query, "only what's certain" and the cited row being shown live beside it.
+//  Y.live-steps (change 17, F110): while an answer is out, `search` says what is happening and holds the
+//  sources found so far. The words are honest: a number is shown only when the server gave it (how many
+//  sources the fast list found); the stages ("reading…", "writing…") move on a clock, because the server
+//  does not report them yet, and they never carry a made-up count.
 //
 import Foundation
 
@@ -30,7 +34,50 @@ final class YouModel {
         }
     }
 
+    /// What the page says and shows while an answer is being written.
+    struct Search: Equatable {
+        enum Stage: Int, Comparable {
+            case looking, reading, writing, stillWriting
+
+            static func < (lhs: Self, rhs: Self) -> Bool {
+                lhs.rawValue < rhs.rawValue
+            }
+        }
+
+        var stage: Stage = .looking
+        /// The sources found so far; nil until the fast list answers (or for good, if it fails).
+        var found: [Flows.SourceResult]?
+
+        /// "found 12 · reading…": the one line under the field.
+        var line: String {
+            Self.line(stage, found: found?.count)
+        }
+
+        /// The most the fast list returns: at that many, it found "the 15 closest", not "15".
+        static let most = 15
+
+        static func line(_ stage: Stage, found: Int?) -> String {
+            let doing = switch stage {
+            case .looking: "looking through your notes…"
+            case .reading: "reading…"
+            case .writing: "writing…"
+            case .stillWriting: "still writing…"
+            }
+            guard let found, stage > .looking else { return doing }
+            // nothing close to the question as asked; the answer's wider search may still find something
+            guard found > 0 else { return "still looking…" }
+            return "found \(found == most ? "the \(most) closest" : String(found)) · \(doing)"
+        }
+    }
+
+    /// When the stages move on, measured from pressing search: reading by 2 s (sooner if the sources
+    /// arrive), writing 2.5 s after that, "still" 10 s after that. Guesses at the server's pace (search
+    /// about 1 to 2 s, then the writer), so the words are stages only.
+    static let stagePauses: [(Search.Stage, Duration)] = [(.reading, .seconds(2)), (.writing, .milliseconds(2500)), (.stillWriting, .seconds(10))]
+
     private(set) var phase: Phase = .rest
+    /// Non-nil exactly while a question is out.
+    private(set) var search: Search?
     private(set) var restState: Flows.YouState<Flows.YouAtRest> = .loading
     private(set) var nodeState: Flows.YouState<Flows.Node> = .loading
     let nodeRefs: [String: Flows.NodeRef]
@@ -55,11 +102,20 @@ final class YouModel {
     private var submittedQuestion: String?
     private var inFlightQuestion: String?
     private var searchTask: Task<Result<Flows.Answer, Flows.Failure>, Never>?
+    private var progressTasks: [Task<Void, Never>] = []
+    private let pause: @Sendable (Duration) async throws -> Void
     private static let debounce: Duration = .milliseconds(600)
 
-    init(data: any YouData, nodeRefs: [String: Flows.NodeRef] = [:], showsAsk: Bool = true, now: @escaping () -> ContinuousClock.Instant = { .now }) {
+    init(
+        data: any YouData,
+        nodeRefs: [String: Flows.NodeRef] = [:],
+        showsAsk: Bool = true,
+        now: @escaping () -> ContinuousClock.Instant = { .now },
+        pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
         self.data = data
         self.now = now
+        self.pause = pause
         self.nodeRefs = nodeRefs
         self.showsAsk = showsAsk
     }
@@ -122,6 +178,7 @@ final class YouModel {
         let data = data
         let task = Task { await data.ask(question) }
         searchTask = task
+        follow(question, submission: mine)
         let result = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
@@ -130,12 +187,51 @@ final class YouModel {
         guard mine == submission, !task.isCancelled, !Task.isCancelled, !data.isStopped else { return }
         searchTask = nil
         inFlightQuestion = nil
+        stopFollowing()
         switch result {
         case let .success(answer): phase = .answered(answer)
         case let .failure(failure):
             guard failure != .signedOut else { return }
             phase = .failed(failure, previous: previous)
         }
+    }
+
+    /// Starts what the page shows while `question` is out: the words at once, the sources found so far
+    /// when the fast list answers, and the stages on the clock. Only the latest submission may change it.
+    private func follow(_ question: String, submission mine: Int) {
+        stopFollowing()
+        search = Search()
+        let data = data
+        let pause = pause
+        progressTasks = [
+            Task { [weak self] in
+                let found = await data.found(question)
+                guard let self, !Task.isCancelled, mine == submission, search != nil, let found else { return }
+                search?.found = found
+                advance(to: .reading)
+            },
+            Task { [weak self] in
+                for (stage, wait) in Self.stagePauses {
+                    guard await (try? pause(wait)) != nil, let self, !Task.isCancelled, mine == submission else { return }
+                    advance(to: stage)
+                }
+            },
+        ]
+    }
+
+    /// Stages only move forward.
+    private func advance(to stage: Search.Stage) {
+        if let now = search?.stage, now < stage {
+            search?.stage = stage
+        }
+    }
+
+    private func stopFollowing() {
+        for task in progressTasks {
+            task.cancel()
+        }
+        progressTasks = []
+        search = nil
     }
 
     func retry() async {
@@ -148,6 +244,7 @@ final class YouModel {
     func clear() {
         searchTask?.cancel()
         searchTask = nil
+        stopFollowing()
         inFlightQuestion = nil
         submittedQuestion = nil
         lastSubmittedAt = nil
@@ -166,6 +263,42 @@ final class YouModel {
         case let .asking(previous): previous
         case let .answered(answer): answer
         }
+    }
+
+    /// The search column is up: a question is out, or an answer is on screen.
+    var showsResults: Bool {
+        search != nil || answer != nil
+    }
+
+    /// Everything a search changes on the page, as one value to animate on.
+    struct Step: Equatable {
+        let line: String?
+        let rows: [String]
+        let numbered: Int
+        let answered: Bool
+        let failed: Bool
+    }
+
+    var step: Step {
+        var failed = false
+        if case .failed = phase {
+            failed = true
+        }
+        return Step(line: search?.line, rows: rows.map(\.id), numbered: rows.count { $0.number != nil }, answered: shownAnswer != nil, failed: failed)
+    }
+
+    /// What the page draws as the answer: nothing while a question is out (the page shows the search
+    /// then, not the answer to the question before).
+    var shownAnswer: Flows.Answer? {
+        search == nil ? answer : nil
+    }
+
+    /// The rows the page draws: the sources found so far while a question is out, then the answer's.
+    var rows: [Flows.SourceResult] {
+        if let search {
+            return search.found ?? []
+        }
+        return sources
     }
 
     /// The second line, unless it is a guess and only what's certain is on.

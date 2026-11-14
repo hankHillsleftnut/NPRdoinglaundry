@@ -130,16 +130,18 @@ extension YouWordsTests {
         let wire = try YouWordsTests.payload(Backend.Endpoints.SearchYou.Found.self, "search.found.v1").search
         let answer = Flows.YouWords.search(wire)
         #expect(answer.kind == .found)
+        // Y.live-steps: numbered as the answer cites them (the brain's 4, 1, 2, 3 read 1, 2, 3, 4), used rows first
         #expect(answer.headline == [
-            .init("you signed up for the half in march on 2 september.", source: 4),
-            .init("since mid october, runs have stopped on days with late meetings.", sources: [1, 2]),
-            .init("evening runs may be the ones you skip most.", source: 3),
+            .init("you signed up for the half in march on 2 september.", source: 1),
+            .init("since mid october, runs have stopped on days with late meetings.", sources: [2, 3]),
+            .init("evening runs may be the ones you skip most.", source: 4),
         ])
         #expect(answer.secondLine == nil)
         #expect(!answer.secondLineIsGuess)
         let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
-        for (source, row) in zip(wire.sources, answer.sources) {
-            #expect(row.id == source.n)
+        #expect(answer.sources.map(\.number) == [1, 2, 3, 4])
+        for (source, row) in zip([4, 1, 2, 3].compactMap { n in wire.sources.first { $0.n == n } }, answer.sources) {
+            #expect(row.id == source.source.kind.rawValue + ":" + source.source.id)
             // Y.source-names: the door's title; your own words in quotes; "kind · month year"
             #expect(row.title == (ownWords.contains(source.via) ? "\"\(source.snippet)\"" : source.snippet))
             #expect(row.meta == "\(source.kindLabel ?? "") · \(source.date == "2026-09-02" ? "sep" : "oct") 2026")
@@ -220,7 +222,8 @@ extension YouWordsTests {
         let empty = row(title: "", kindLabel: "unknown", via: .voice, snippet: " \n#\n", date: nil)
         #expect(empty.title == "voice note")
         #expect(empty.meta == "voice note")
-        #expect(YouSourceRow.spoken(doc) == "source 1, Tenancy agreement, 22 Linden Street, doc, mar 2024")
+        #expect(YouSourceRow.spoken(doc) == "Tenancy agreement, 22 Linden Street, doc, mar 2024")
+        #expect(YouSourceRow.spoken(.init(id: "x", number: 3, title: "Packing list", meta: "doc · mar 2024")) == "source 3, Packing list, doc, mar 2024")
     }
 
     @Test func sourcePageNames() {

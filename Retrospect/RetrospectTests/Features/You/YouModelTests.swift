@@ -26,7 +26,7 @@ struct YouModelTests {
     func found(question: String) async {
         let model = await asked(question)
         #expect(model.answer == SampleYou.sleepAnswer)
-        #expect(model.sources.map(\.id) == [1, 2, 3])
+        #expect(model.sources.map(\.number) == [1, 2, 3])
         #expect(model.secondLine != nil)
         #expect(model.offersOnlyCertain)
     }
@@ -87,7 +87,7 @@ struct YouModelTests {
         let model = await asked(SampleYou.sleepQuestion)
         model.onlyCertain = true
         #expect(model.secondLine == nil)
-        #expect(model.sources.map(\.id) == [1, 2])
+        #expect(model.sources.map(\.number) == [1, 2])
     }
 
     @Test("clearing goes back to the map and resets the switch")
@@ -113,7 +113,7 @@ struct YouModelTests {
     @Test("YO-1 and YO-2 are registered with their states")
     func registered() {
         #expect(ScreenRegistry.screen("YO-1")?.states == ["rest"])
-        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing", "offline", "spent", "cited"])
+        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing", "offline", "spent", "cited", "empty", "searching", "sources", "live", "failed"])
     }
 
     @Test("a named orb opens priya's sheet (the one person drawn); still true keeps it and closes")

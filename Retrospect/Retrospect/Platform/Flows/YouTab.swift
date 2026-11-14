@@ -41,20 +41,35 @@ extension Flows {
         }
     }
 
-    /// One source under an answer (c:source-result/rest; change 22): its number, its name, and what
-    /// kind of thing it is and when.
+    /// One source under an answer (c:source-result/rest; changes 17 and 22): its name, what kind of
+    /// thing it is and when, and, once the answer has used it, the number the answer cites it by.
     struct SourceResult: Identifiable, Hashable, Sendable {
-        /// 1-based, the number the answer cites.
-        let id: Int
+        /// The same for a source however it was found ("entry:<id>"), so a row found while searching
+        /// is the same row when the answer lands.
+        let id: String
+        /// 1-based, the number the answer cites; nil: found (and read), but the answer does not rest on it.
+        let number: Int?
         /// The source's name: a document's title, or the first line that says something (your own
         /// words in quotes). Never empty, never "unknown".
         let title: String
         /// "doc · mar 2024"
         let meta: String
+        /// The kind's glyph, shown in the row's well until the row has a number.
+        let symbol: String
         /// It only backs the guess line, so "only what's certain" hides it.
         let backsGuessOnly: Bool
         /// The source's page (YO-3), when one is drawn; nil: the row opens nothing yet (YO-D7).
         let open: SourceOpen?
+
+        init(id: String, number: Int?, title: String, meta: String, symbol: String = "doc.text", backsGuessOnly: Bool = false, open: SourceOpen? = nil) {
+            self.id = id
+            self.number = number
+            self.title = title
+            self.meta = meta
+            self.symbol = symbol
+            self.backsGuessOnly = backsGuessOnly
+            self.open = open
+        }
     }
 
     enum AbstainReason: String, Hashable, Sendable {

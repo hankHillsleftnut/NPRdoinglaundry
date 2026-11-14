@@ -291,7 +291,12 @@
       "nothing",
       "offline",
       "spent",
-      "cited"
+      "cited",
+      "empty",
+      "searching",
+      "sources",
+      "live",
+      "failed"
     ]
   },
   {

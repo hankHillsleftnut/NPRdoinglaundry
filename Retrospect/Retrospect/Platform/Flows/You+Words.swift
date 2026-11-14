@@ -8,24 +8,64 @@ extension Flows {
             let reason: AbstainReason? = found ? nil : (
                 search.outcome == .unknown ? .unknown : AbstainReason(rawValue: search.abstain?.reason.rawValue ?? "") ?? .unknown
             )
+            // Y.live-steps: the brain numbers sources by rank, so an answer cited 8 and 12 as readily as 1.
+            // Here a source is numbered by where the answer first rests on it (1, 2, 3 as you read), the
+            // sources the answer uses lead in that order, and the ones it only read follow, unnumbered.
+            let sentences = search.sentences.prefix(5)
+            let shown = search.sources.prefix(15)
+            var order: [Int] = []
+            for cite in sentences.flatMap(\.cites) where shown.contains(where: { $0.n == cite }) && !order.contains(cite) {
+                order.append(cite)
+            }
+            let number: (Int) -> Int? = { n in order.firstIndex(of: n).map { $0 + 1 } }
+            let rows = shown.map { source in
+                SourceResult(
+                    id: source.source.kind.rawValue + ":" + source.source.id,
+                    number: number(source.n),
+                    title: title(source.title, text: source.snippet, kind: kind(source.kindLabel, via: source.via), via: source.via),
+                    meta: [kind(source.kindLabel, via: source.via), month(source.date)].compactMap { $0 }.joined(separator: " · "),
+                    symbol: symbol(source.via),
+                    open: open(source.source, via: source.via)
+                )
+            }
             return Answer(
                 kind: found ? .found : .abstained,
-                headline: search.sentences.prefix(5).map { Cited($0.text, sources: $0.cites) },
+                headline: sentences.map { Cited($0.text, sources: $0.cites.compactMap(number)) },
                 secondLine: nil,
                 secondLineIsGuess: false,
-                sources: search.sources.prefix(15).map { source in
-                    SourceResult(
-                        id: source.n,
-                        title: title(source.title, text: source.snippet, kind: kind(source.kindLabel, via: source.via), via: source.via),
-                        meta: [kind(source.kindLabel, via: source.via), month(source.date)].compactMap { $0 }.joined(separator: " · "),
-                        backsGuessOnly: false,
-                        open: ownWords.contains(source.via) ? .entry(id: source.source.id)
-                            : .source(kind: source.source.kind.rawValue, id: source.source.id)
-                    )
-                },
+                sources: rows.filter { $0.number != nil }.sorted { ($0.number ?? 0) < ($1.number ?? 0) } + rows.filter { $0.number == nil },
                 abstainReason: reason
             )
         }
+
+        /// The fast list (Y.live-steps): the same rows, before any answer, so none has a number.
+        static func found(_ found: Backend.You.Found) -> [SourceResult] {
+            found.sources.prefix(15).map { source in
+                SourceResult(
+                    id: source.source.kind.rawValue + ":" + source.source.id,
+                    number: nil,
+                    title: title(source.title, text: "", kind: kind(source.kindLabel, via: source.via), via: source.via),
+                    meta: [kind(source.kindLabel, via: source.via), month(source.date)].compactMap { $0 }.joined(separator: " · "),
+                    symbol: symbol(source.via),
+                    open: open(source.source, via: source.via)
+                )
+            }
+        }
+
+        /// Your own words open the journal's page; anything else its source page.
+        static func open(_ source: Backend.You.SourceRef, via: Backend.You.Via) -> SourceOpen {
+            ownWords.contains(via) ? .entry(id: source.id) : .source(kind: source.kind.rawValue, id: source.id)
+        }
+
+        /// The glyph for a kind of source, in a row's well before the row has a number.
+        static func symbol(_ via: Backend.You.Via) -> String {
+            symbolByVia[via] ?? "doc.text"
+        }
+
+        private static let symbolByVia: [Backend.You.Via: String] = [
+            .journal: "pencil", .voice: "waveform", .conversation: "bubble.left", .calendar: "calendar", .mail: "envelope",
+            .health: "heart", .saved: "link", .listening: "headphones",
+        ]
 
         /// Typed or said by the person: these open the journal's own page, and their first line is quoted.
         static let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]

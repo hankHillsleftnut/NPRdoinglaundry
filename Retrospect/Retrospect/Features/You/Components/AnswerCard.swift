@@ -53,18 +53,23 @@ struct AnswerCard: View {
     }
 }
 
-/// "sources" and the numbered rows (1G97-0): the label 8 above one grouped panel.
+/// "sources" and the rows (1G97-0): the label 8 above one grouped panel. While a question is out the
+/// label is "sources so far" and the rows are the ones found so far, with their kind's glyph (change
+/// 17); the page swaps this list for the answer's as a whole when the answer lands.
 struct SourceList: View {
+    var label = "sources"
     let sources: [Flows.SourceResult]
     let open: (Flows.SourceOpen) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space1) {
-            RSectionLabel(title: "sources")
+            RSectionLabel(title: label)
             REvidenceGroup {
                 ForEach(sources) { source in
                     // Paper draws › on every source; one with no page yet is drawn the same, inert (YO-D7)
                     YouSourceRow(source: source, action: source.open.map { destination in { open(destination) } })
+                        // "only what's certain" folds a row away: a 140 fade, on the page's own clock
+                        .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
                 }
             }
         }
