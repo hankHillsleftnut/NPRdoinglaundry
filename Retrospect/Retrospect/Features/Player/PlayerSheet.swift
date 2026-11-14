@@ -25,32 +25,23 @@ struct PlayerSheet: View {
     var onTapLine: ((Int) -> Void)?
 
     var body: some View {
-        PlayerSheetLayout {
-            PlayerSheetHeader(title: model.title, shareText: model.shareText, onCollapse: model.collapse)
-            VStack(alignment: .leading, spacing: RDimension.space2) {
-                if let reading = model.readingTitle {
-                    Text(reading)
-                        .rText(.playerHeaderTitle)
-                        .foregroundStyle(RColor.textPrimary)
-                        .lineLimit(1) // as the header above it: a long chapter name never eats the transcript's room
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("player.readingTitle")
-                }
-                TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
-                    .frame(maxHeight: .infinity)
-            }
-            CorrectThisPart()
-                .frame(maxWidth: .infinity, alignment: .leading)
-            RScrubber(playback: model.playback, partLabel: partLabel)
-            RTransport(playback: model.playback, more: moreRows)
+        PlayerSheetChrome(
+            title: model.title, shareText: model.shareText, onCollapse: model.collapse,
+            playback: model.playback, partLabel: partLabel, more: moreRows
+        ) {
+            PlayerSheetWords(model: model, onTapLine: onTapLine)
         }
         .accessibilityAction(.escape) { model.collapse() }
         .sensoryFeedback(RHaptic.confirm, trigger: model.givenVerdict)
     }
 
+    private var moreRows: [RMenuRow] {
+        Self.moreRows(for: model)
+    }
+
     /// The "…" rows (founder Q2 = B): drawn as the build note describes them; choosing one only closes
     /// the menu until chapters and downloads exist, and VoiceOver says so.
-    private var moreRows: [RMenuRow] {
+    static func moreRows(for model: PlayerSheetModel) -> [RMenuRow] {
         model.menuItems.map { entry in
             switch entry {
             case let .feedback(item):
@@ -62,14 +53,66 @@ struct PlayerSheet: View {
                     accessibilityNote: model.givenVerdict == item.verdict ? "chosen" : nil
                 ) { model.give(item.verdict) }
             case let .more(item):
-                RMenuRow(
-                    id: item.rawValue,
-                    title: item.title,
-                    symbol: item.symbol,
-                    opensMore: item.opensMore,
-                    accessibilityNote: PlayerSheetModel.notAvailableYet
-                ) {}
+                moreRow(item)
             }
+        }
+    }
+
+    /// A row drawn ahead of its destination: the same before and after the episode has answered.
+    static func moreRow(_ item: PlayerSheetModel.MoreItem) -> RMenuRow {
+        RMenuRow(
+            id: item.rawValue,
+            title: item.title,
+            symbol: item.symbol,
+            opensMore: item.opensMore,
+            accessibilityNote: PlayerSheetModel.notAvailableYet
+        ) {}
+    }
+}
+
+/// Where the words go on the sheet: the chapter being read (when it has a name) over the transcript, exactly as
+/// PS.sheet.a laid them out. The lyrics redesign (changes 12–13) replaces this view and nothing around it.
+struct PlayerSheetWords: View {
+    let model: PlayerSheetModel
+    var onTapLine: ((Int) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RDimension.space2) {
+            if let reading = model.readingTitle {
+                Text(reading)
+                    .rText(.playerHeaderTitle)
+                    .foregroundStyle(RColor.textPrimary)
+                    .lineLimit(1) // as the header above it: a long chapter name never eats the transcript's room
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("player.readingTitle")
+            }
+            TranscriptColumn(transcript: model.transcript, current: model.currentLine, onTapLine: onTapLine)
+                .frame(maxHeight: .infinity)
+        }
+    }
+}
+
+/// Everything on the sheet that is not the words: the header, the correction pill, the scrubber and the
+/// transport, in `PlayerSheetLayout`'s places, around whatever stands where the words go. `PlayerSheet` puts
+/// the transcript there; the episode sheet puts loading lines there while the episode is on its way
+/// (P.load-box), so the sheet is one object from the moment it rises and only the words arrive.
+struct PlayerSheetChrome<Words: View>: View {
+    let title: String
+    let shareText: String
+    let onCollapse: () -> Void
+    let playback: any Flows.Playback
+    var partLabel: RScrubber.PartLabel = .title
+    var more: [RMenuRow]?
+    @ViewBuilder let words: () -> Words
+
+    var body: some View {
+        PlayerSheetLayout {
+            PlayerSheetHeader(title: title, shareText: shareText, onCollapse: onCollapse)
+            words()
+            CorrectThisPart()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            RScrubber(playback: playback, partLabel: partLabel)
+            RTransport(playback: playback, more: more)
         }
     }
 }
