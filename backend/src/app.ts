@@ -31,6 +31,7 @@ import type { AccessStore } from './access/store.js';
 import type { InviteStore } from './invites/store.js';
 import { supabaseShareStore, type ShareStore, type ShareDbClient } from './shares/store.js';
 import type { EntryStore } from './entries/store.js';
+import { makeStartTitle } from './entries/title.js';
 import { handOffToAgent } from './services/agent-handoff.js';
 import { createPublicInviteRouter } from './invites/public.js';
 import { supabaseBriefStore, type BriefDbClient, type BriefStore } from './briefs/store.js';
@@ -104,6 +105,8 @@ export interface AppDeps {
   shares?: ShareStore;
   /** Starts the brain's read of a stored entry after the response; the agent's /ingest/run by default (tests record calls). */
   startIngest?: (userId: string, rawContentId: string) => void;
+  /** Starts a new entry's short title after the response (J.titles); the brain's /titles when JOURNAL_TITLES_ENABLED, else nothing. Tests pass a recorder. */
+  startTitle?: (userId: string, entryId: string, text: string) => void;
   /** The version floor, the newest version and the environment (BE0.10); from config by default. */
   versions?: AppVersions;
   /** Which commit runs and when it was built (BE.meta-sha); RENDER_GIT_COMMIT or dist/build-info.json by default. */
@@ -270,6 +273,9 @@ export function createApp(deps: AppDeps): express.Express {
       );
     });
   });
+  const startTitle = deps.startTitle ?? (config.journal.titlesEnabled
+    ? makeStartTitle({ agent: deps.agent, entries: deps.entries, log: (line) => console.warn(line) })
+    : undefined);
   app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {
@@ -290,6 +296,7 @@ export function createApp(deps: AppDeps): express.Express {
       // row's status (agent-handoff.ts). No retry here: a row the agent didn't
       // hear about stays pending for its next sweep.
       startIngest,
+      ...(startTitle ? { startTitle } : {}),
     },
     account: {
       ...(deps.account ? { deletion: deps.account } : {}),

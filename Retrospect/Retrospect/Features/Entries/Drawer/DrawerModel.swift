@@ -189,16 +189,19 @@ final class DrawerModel {
         // queue and the server's pages arrive (a day never appears twice)
         let days = Dictionary(grouping: entries, by: \.day)
         let sections = days.keys.sorted(by: >).map { day in
-            let rows = (days[day] ?? []).sorted { $0.createdAt > $1.createdAt }.map { row($0, meta: kindAndTime($0)) }
+            // a day's rows carry the entry's one-line title (J.titles); a search keeps the words its matches point into
+            let rows = (days[day] ?? []).sorted { $0.createdAt > $1.createdAt }.map {
+                row($0, meta: kindAndTime($0), words: EntryWords.title(of: $0))
+            }
             return Section(id: day, title: dayLabel(day), rows: rows)
         }
         return .list(sections)
     }
 
-    private func row(_ entry: Entry, meta: String) -> Row {
+    private func row(_ entry: Entry, meta: String, words: String? = nil) -> Row {
         Row(
             id: entry.id,
-            words: entry.text,
+            words: words ?? entry.text,
             meta: meta,
             matches: (entry.matches ?? []).map { $0.start ..< $0.start + $0.length },
             status: Self.status(entry.delivery),

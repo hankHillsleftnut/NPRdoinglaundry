@@ -99,6 +99,13 @@ export const config = {
   },
 
   // Admin
+  // J.titles: a new entry is given a short title by the brain (POST /titles) and it is stored by
+  // migration 042's entry_set_title. Off by default: turn it on only after 042 is applied and the
+  // brain with /titles is deployed; until then nothing is asked and nothing is spent.
+  journal: {
+    titlesEnabled: optionalEnv('JOURNAL_TITLES_ENABLED', 'false') === 'true',
+  },
+
   admin: {
     // No default: without ADMIN_SECRET the admin routes are not mounted.
     secret: process.env.ADMIN_SECRET || null,

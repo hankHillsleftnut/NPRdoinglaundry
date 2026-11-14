@@ -28,6 +28,7 @@ const responses: Record<string, z.ZodTypeAny> = {
   'entries.today.empty.json': TodayResponse,
   'entries.list.json': ListResponse,
   'entries.list.last.json': ListResponse,
+  'entries.list.titled.json': ListResponse,
   'entries.search.json': ListResponse,
   'entries.search.empty.json': ListResponse,
   'entries.search.astral.json': ListResponse,
@@ -80,4 +81,13 @@ test('the list fixture\'s cursor is opaque and names its last entry; search rang
   }
   const astral = ListResponse.parse(envelope('entries.search.astral.json')).entries[0]!;
   assert.notEqual(astral.matches![0]!.start, [...astral.text].indexOf('c'), 'a surrogate pair before the match: units, not scalars');
+});
+
+test('a title is optional on an entry, 1 to 80 characters when present (J.titles)', () => {
+  const titled = ListResponse.parse(envelope('entries.list.titled.json'));
+  assert.deepEqual(titled.entries.map((e) => e.title), ['The long way home', undefined]);
+  const one = titled.entries[0]!;
+  assert.throws(() => Entry.parse({ ...one, title: '' }));
+  assert.throws(() => Entry.parse({ ...one, title: 'x'.repeat(81) }));
+  assert.doesNotThrow(() => Entry.parse({ ...one, title: 'x'.repeat(80) }));
 });
