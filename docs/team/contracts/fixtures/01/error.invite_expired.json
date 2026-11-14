@@ -2,6 +2,6 @@
   "success": false,
   "error": {
     "code": "invite_expired",
-    "message": "That invite has expired."
+    "message": "that invite has expired."
   }
 }

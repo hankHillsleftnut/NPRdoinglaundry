@@ -47,8 +47,10 @@ private struct EpisodeRouteSheet: View {
         Group {
             if let sheet = model?.sheet {
                 PlayerSheet(model: sheet, partLabel: .counted, onTapLine: nil)
+                    .playerPageTop()
             } else {
-                RColor.backgroundCanvas.ignoresSafeArea()
+                // the page's own surface while the episode loads: nothing reaches under the Dynamic Island (F57)
+                RColor.backgroundCanvas.ignoresSafeArea(edges: .bottom)
             }
         }
         .task {

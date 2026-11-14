@@ -47,7 +47,8 @@ struct BriefItemNow: View {
                     .rText(.voiceLength)
                     .foregroundStyle(RColor.textLabel)
             }
-            Text(part.title)
+            // the whole part, so it can be read along with the audio (F68); the title is only its first sentence
+            Text(part.text)
                 .rText(.inkBriefPart)
                 .foregroundStyle(RColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)

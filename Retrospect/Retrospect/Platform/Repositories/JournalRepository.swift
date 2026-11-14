@@ -87,6 +87,12 @@ extension Platform.Repositories {
             return latest
         }
 
+        /// One brief by id, any day's (`GET /v2/briefs/:id`; the podcasts lead opens it). Never kept: its audio
+        /// link is signed and short-lived.
+        func brief(id: String) async throws -> Flows.Journal.Brief {
+            try await client.send(Backend.Endpoints.BriefByID(id: id)).brief
+        }
+
         /// What the last fetch of the guesses left in the store; nil when nothing was kept.
         func cachedGuesses() -> [Flows.Journal.Guess]? {
             guard let document = try? database.writer.read({ try Store.CachedDocument.fetchOne($0, key: "guesses") }) else { return nil }

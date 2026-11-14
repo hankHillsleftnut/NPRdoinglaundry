@@ -65,6 +65,17 @@ final class ShellModel {
     private(set) var presented: AppSheet?
     /// Counts presentations: each one is its own request to the sheet host.
     private(set) var presentation = 0
+    /// First home is up on the journal tab: the journal draws the one mini-player itself (F58).
+    private(set) var firstHomeShowing = false
+
+    func setFirstHome(_ showing: Bool) {
+        firstHomeShowing = showing
+    }
+
+    /// Whether the shell's floating mini-player may show with this tab selected.
+    static func floatingMiniPlayerAllowed(selection: RTab, firstHomeShowing: Bool) -> Bool {
+        !(selection == .journal && firstHomeShowing)
+    }
 
     /// Opens on `selection` if it has a page, else on the first tab that does (journal first).
     /// Whether a sheet has a page (the route table's answer; tests stand in for groups not built yet).
@@ -130,6 +141,11 @@ extension EnvironmentValues {
     @Entry var shellTab = ShellTabContext(isShown: true, reselects: 0)
     /// The room the mini-player takes above the bar right now; 0 outside the shell or while it isn't showing.
     @Entry var shellMiniPlayerRoom: CGFloat = 0
+    /// A page's word to the shell: show this tab (first home's learned card opens You). Outside the shell: nothing.
+    @Entry var shellSelectTab: (RTab) -> Void = { _ in }
+    /// The journal says whether first home is up: its own episode row is then the one mini-player (F58), so the
+    /// shell's floating one stays down while the journal tab is showing. Outside the shell: nothing.
+    @Entry var shellFirstHome: (Bool) -> Void = { _ in }
 }
 
 extension View {
@@ -192,6 +208,8 @@ struct ShellPage: View {
                 .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.selection)
                 // the pages end above the mini-player: it never covers their content (mini-player.md rule)
                 .environment(\.shellMiniPlayerRoom, miniPlayerRoom)
+                .environment(\.shellSelectTab) { model.select($0) }
+                .environment(\.shellFirstHome) { model.setFirstHome($0) }
                 .safeAreaPadding(.bottom, miniPlayerRoom)
                 .overlay(alignment: .bottom) {
                     if let floatingMiniPlayer {
@@ -256,7 +274,7 @@ struct ShellPage: View {
 
     /// The mini-player while it may show: something is loaded and the keyboard is down.
     private var floatingMiniPlayer: AnyView? {
-        keyboardUp ? nil : miniPlayer
+        keyboardUp || !ShellModel.floatingMiniPlayerAllowed(selection: model.selection, firstHomeShowing: model.firstHomeShowing) ? nil : miniPlayer
     }
 
     /// What the mini-player takes from the bottom of the pages: nothing while it isn't showing.

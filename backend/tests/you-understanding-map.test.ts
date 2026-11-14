@@ -32,7 +32,7 @@ test('confidence boundaries, truncation, guesses, sources, confirmed and moves',
   const b = brain();
   b.answers = [0.249, 0.25, 0.499, 0.5, 0.799, 0.8].map((c, n) => ({ ...answer(n + 1, 'in_the_way', c), register: 'asked' }));
   b.moves.since = '2026-10-14T08:00:00Z';
-  b.moves.items = [{ answerId: id(1), questionId: 1, before: null, after: '', isNew: true, newSupporting: 0, newContradicting: 0, evidenceIds: [] }];
+  b.moves.items = [{ answerId: id(1), questionId: 1, before: null, after: 0.4, isNew: true, newSupporting: 0, newContradicting: 0, evidenceIds: [] }];
   const { understanding, counts } = mapUnderstanding(b);
   const rows = understanding.areas[6]!.answers;
   assert.deepEqual(rows.map((a) => a.dots), [1, 2, 2, 3, 3, 4]);
@@ -44,6 +44,21 @@ test('confidence boundaries, truncation, guesses, sources, confirmed and moves',
   assert.equal(counts.guesses, 6);
   b.moves.since = null;
   assert.equal(mapUnderstanding(b).understanding.moved.answersChanged, 0);
+});
+
+test('a move is the brain\'s AnswerMove: confidences are numbers, text is refused', () => {
+  const move = { answerId: id(1), questionId: 1, before: 0.25, after: 0.6, isNew: false, newSupporting: 2, newContradicting: 0, evidenceIds: [id(9)] };
+  const parse = (m: object) => BrainUnderstanding.safeParse({ ...brain(), moves: { since: '2026-10-14T08:00:00.000Z', items: [m] } }).success;
+  assert.equal(parse(move), true);
+  assert.equal(parse({ ...move, before: null, isNew: true }), true, 'a new answer has no before');
+  assert.equal(parse({ ...move, before: '0.25' }), false);
+  assert.equal(parse({ ...move, after: '0.6' }), false);
+  const b = brain();
+  b.answers = [answer(1, 'who', 0.6)];
+  b.moves = { since: '2026-10-14T08:00:00.000Z', items: [move] };
+  const { understanding } = mapUnderstanding(BrainUnderstanding.parse(JSON.parse(JSON.stringify(b))));
+  assert.equal(understanding.areas[0]!.answers[0]!.movedThisWeek, true, 'matched by answer id');
+  assert.deepEqual(understanding.moved, { since: '2026-10-14', answersChanged: 1 });
 });
 
 test('question table covers exactly 1–36, lowercase nonempty and pinned fixture copy', () => {

@@ -10,6 +10,8 @@
 //  `miniPlayer` (G0b, test state): the same, with a sample episode loaded, so the mini-player floats 12
 //  above the bar; tapping it opens the player sheet through the shell's host, over the tab bar (L0-14).
 //  `sheet` (G0b, test state): the same with the player sheet already up, to see it cover the bar.
+//  `page` (F57, test state): the player up as the episode route shows it, a page (`.page`) whose top edge sits
+//  at the top safe area, below the Dynamic Island.
 //  `journalMini` (JR.mini-overlap, test state): the journal mounted as the app mounts it (the navigation stack
 //  and the drawer around it), with the mini-player up; `journalBriefMini` adds the brief's own mini-player.
 //
@@ -30,6 +32,7 @@ enum ShellScenario: String, CaseIterable {
     case tabs
     case miniPlayer
     case sheet
+    case page
     /// TABBAR.blend (test states, not shipped): PC-1 on its sample library in the shell, opened on
     /// podcasts, so a page that scrolls under the bar shows the blend; `blendPlayer` with the
     /// mini-player up on it. The podcasts lane wires PC-1 into the shipped states itself.
@@ -40,7 +43,7 @@ enum ShellScenario: String, CaseIterable {
 
     var tab: RTab {
         switch self {
-        case .tabs, .miniPlayer, .sheet, .journalMini, .journalBriefMini: .journal
+        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini: .journal
         case .blend, .blendPlayer: .podcasts
         }
     }
@@ -48,7 +51,7 @@ enum ShellScenario: String, CaseIterable {
     /// The tabs with a page in this state (their lanes add theirs to `tabs`).
     var pages: Set<RTab> {
         switch self {
-        case .tabs, .miniPlayer, .sheet, .journalMini, .journalBriefMini: [.journal]
+        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini: [.journal]
         case .blend, .blendPlayer: [.journal, .podcasts]
         }
     }
@@ -86,6 +89,7 @@ struct ShellLaunch: View {
         case .tabs, .blend: nil
         case .miniPlayer, .blendPlayer, .journalMini, .journalBriefMini: AnyView(ShellMiniPlayerLaunch(playerShown: false))
         case .sheet: AnyView(ShellMiniPlayerLaunch(playerShown: true))
+        case .page: AnyView(ShellMiniPlayerLaunch(playerShown: true, detent: .page))
         }
     }
 }
@@ -140,9 +144,11 @@ private struct ShellMountedJournalLaunch: View {
 private struct ShellMiniPlayerLaunch: View {
     @State private var playing = true
     @State private var playerShown: Bool
+    let detent: RSheetDetent
 
-    init(playerShown: Bool) {
+    init(playerShown: Bool, detent: RSheetDetent = .full) {
         _playerShown = State(initialValue: playerShown)
+        self.detent = detent
     }
 
     var body: some View {
@@ -155,8 +161,13 @@ private struct ShellMiniPlayerLaunch: View {
             open: { playerShown = true },
             well: { playing.toggle() }
         )
-        .rSheet(isPresented: $playerShown, detent: .full) {
-            ShellPlayerLaunch { playerShown = false }
+        .rSheet(isPresented: $playerShown, detent: detent) {
+            if detent == .page {
+                ShellPlayerLaunch { playerShown = false }
+                    .playerPageTop()
+            } else {
+                ShellPlayerLaunch { playerShown = false }
+            }
         }
     }
 }

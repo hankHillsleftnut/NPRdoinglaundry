@@ -181,6 +181,12 @@ The app decides the first screen from what it already has (PL1.9); one door help
 | signed in | — | — | suspended | "your account is paused." |
 | any | — | — | — | PX force update, whenever `update_required` (426) or `GET /v2/meta` says so |
 
+`POST /v2/onboarding/reflect` — bucket `read`, stores nothing, logs no words, no model call in v0 (WK.onboarding-voice). The line Retro says back after a spoken answer, before the next question.
+```json
+{ "question": "first, where are you based?", "answer": "um, i'm in london" }
+```
+→ 200 `{ "reflection": "you're in london. got it.", "placeholder": true }`. `question` 1–500 units, `answer` 1–8,000 after trimming. The reflection is under 20 words and quotes at most 8 of the answer's words. `placeholder: true` until O8's brain call fills it. The app waits 3 s and says its own "got it. thank you." on any failure.
+
 `POST /v2/onboarding/complete` — idempotent, bucket `write`, no model call (BE2.2b)
 ```json
 {}
@@ -310,6 +316,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | `POST /v2/invites/redeem` | as check, plus `idempotency_mismatch` |
 | `POST /v2/onboarding/complete` | `invite_required`, `unauthenticated` |
 | `POST /v2/onboarding/answers` | `invalid_request`, `idempotency_mismatch`, `invite_required`, `rate_limited` |
+| `POST /v2/onboarding/reflect` | `invalid_request`, `invite_required`, `rate_limited` |
 | `GET /v2/onboarding/answers` | `invite_required` |
 | `POST /v2/onboarding/goals` | `spend_limited`, `upstream_timeout`, `upstream_unavailable`, `rate_limited` |
 | `GET /v2/sources`, `POST /v2/sources/:id/connect` | `not_found`, `upstream_unavailable`, `invalid_request`, `idempotency_mismatch` |
@@ -332,6 +339,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | redeem | BE0.12: 5/10 min/user and IP | `Idempotency-Key` + per-redeemer | no | no |
 | onboarding/complete | write | by state | no | no |
 | answers (POST) | write | `clientEntryId` | no | no (ingest handed off) |
+| onboarding/reflect | read | yes (stores nothing) | no | no (v0 placeholder; O8 adds the brain) |
 | answers (GET), knows-you, sources (GET), podcasts (GET, `upcoming`), episode (GET), entitlement (GET) | read | read | no | readiness / summary only |
 | goals | expensive | no (saves nothing) | yes | yes (one model call) |
 | sources connect | write | key | no | no |

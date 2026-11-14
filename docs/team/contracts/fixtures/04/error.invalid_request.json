@@ -2,6 +2,6 @@
   "success": false,
   "error": {
     "code": "invalid_request",
-    "message": "That didn't look right."
+    "message": "that didn't look right."
   }
 }

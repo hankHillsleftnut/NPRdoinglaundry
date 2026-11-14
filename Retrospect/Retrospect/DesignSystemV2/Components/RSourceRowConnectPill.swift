@@ -11,10 +11,23 @@ import SwiftUI
 struct RSourceRowConnectPill: View {
     /// The source it connects: VoiceOver hears "connect health", not a bare "connect".
     let source: String
+    /// A source that stopped working says "reconnect" instead (F34).
+    var reconnect = false
+    /// Settings rows (F34): words only, and as wide as "reconnect" whichever word shows, so the buttons line up
+    /// down the page. Onboarding's keeps Paper's "+ connect".
+    var fixedWidth = false
     let action: () -> Void
 
+    /// The pill's one word; also what VoiceOver says before the source's name.
+    var accessibilityWord: String {
+        reconnect ? "reconnect" : "connect"
+    }
+
     var body: some View {
-        RPill(title: "connect", symbol: "plus", style: .raised, look: .paper, action: action)
-            .accessibilityLabel("connect \(source)")
+        RPill(
+            title: accessibilityWord, symbol: fixedWidth || reconnect ? nil : "plus", style: .raised,
+            widthFits: fixedWidth ? "reconnect" : nil, look: .paper, action: action
+        )
+        .accessibilityLabel("\(accessibilityWord) \(source)")
     }
 }

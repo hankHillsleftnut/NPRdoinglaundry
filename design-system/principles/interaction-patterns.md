@@ -1,6 +1,6 @@
 # interaction patterns · which motion goes with which situation
 
-**Bottom line:** the tokens say how fast; the patterns say which. Eight principles sit above [motion-system.md](./motion-system.md) section 1 and do not replace it. Thirteen named patterns sit on top of the tokens, each one a modifier or a component, so later work picks a name instead of making a choice. Everything here feels like a physical object: it follows the finger, keeps its momentum, can be caught mid-flight, and honours Reduce Motion.
+**Bottom line:** the tokens say how fast; the patterns say which. Eight principles sit above [motion-system.md](./motion-system.md) section 1 and do not replace it. Fourteen named patterns sit on top of the tokens, each one a modifier or a component, so later work picks a name instead of making a choice. Everything here feels like a physical object: it follows the finger, keeps its momentum, can be caught mid-flight, and honours Reduce Motion.
 
 Plan: `pipeline/state/interaction-patterns-plan-5nov.md`. The founder signs patterns off by feeling them on the lab page (`-DesignLab -DesignLabPage patterns`, a segmented switch for page slide, sheet rise, drawer slide and press); a PR that uses a pattern names it and attaches a simulator film strip.
 
@@ -53,7 +53,7 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 ### 3. Drawer Slide: FINISH
 - **For:** the journal's index.
 - **Metaphor:** the journal is a card on the desk. Slide it right and the index underneath shows. It is the top card that moves.
-- **Tokens:** `sheet` spring; travel = width − `layout.drawerPeek` (74); commit at `motion.gesture.drawerCommit` (a third of travel) on the projected end; `rOverlay` while pushed; edge width `space5`.
+- **Tokens:** `sheet` spring; travel = width − `layout.drawerPeek` (74); commit at `motion.gesture.drawerCommit` (a third of travel) on the projected end; `rOverlay` while pushed; edge width `space5`; the card's corners are the phone's own corner (`RDisplayCorner`, a table keyed by screen size; `radius.display`, 62, when the size is unknown) times drag progress held to 0...1, so they grow with the finger from square (closed) to the display corner (fully open).
 - **Gesture:** 1:1, open from the leading edge, close from the peek. **Proposed:** rubber band past fully open and past closed, release carries speed.
 - **Reduce Motion:** fade the drawer, jump the journal.
 - **Applies:** `DrawerHost`.
@@ -84,8 +84,15 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Busy button:** the label stays in layout and in VoiceOver but is fully invisible under the dots. The width stays and nothing overlaps (changes [button](../components/button.md) rule 3).
 - **Reduce Motion:** 140 fade.
 
+### 7b. Question Rise: EXISTS (F50, reworked 5 Nov)
+- **For:** the next onboarding question replacing the last. **First use of Step Turn (pattern 8):** Step Turn is onboarding steps and questions, and this is the first piece of it to be built, for questions. Pages and steps turn as before until they get their own piece. **Metaphor:** one scroll going up: the old question lifts away while the new one rises into its place. No gap, nothing slides sideways.
+- **Motion:** both move together, not one after the other. Old: shrinks to 0.96, blurs to 8, fades to 0 and moves up 32. New: starts 32 below, 0.96, blur 8, opacity 0, and does the opposite into the same position. The answer that was given dissolves (opacity 0, blur 6) on `motion.duration.fast` 140 `exit` as the old question leaves.
+- **Tokens:** `RMotion.sheetDismiss` spring (0.32, 0.9, no overshoot), about 300 ms; space.8 for the move; never linear.
+- **Reduce Motion:** a short fade (`motion.duration.fast` 140 on `standard`), no movement, scale or blur.
+- **In code:** `.rQuestionRise()` on the question column (keyed with `.id`), both kept in one `ZStack(alignment: .topLeading)`, and `.animation(RMotion.sheetDismiss, value:)` on the key; `.rDissolveWhenLeaving()` on the answer text inside. The pose numbers are `RRisePose`. Settle In Place stays for a line changing where it stands without being replaced.
+
 ### 8. Step Turn: FINISH, waits on the founder (W15)
-- **For:** onboarding steps and questions. **Metaphor:** turning a page in a notebook; back turns it the other way. Values as today.
+- **For:** onboarding steps and questions. **Metaphor:** turning a page in a notebook; back turns it the other way. Values as today. **First use built:** Question Rise (7b) for the next question; the other steps wait for their own piece.
 
 ### 9. Keyboard Ride: NEW, waits (W2 and the mini player)
 - **For:** anything near the keyboard. Use the system's keyboard animation only, never our own.
@@ -104,6 +111,13 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 ### 13. Grow From Source: EXISTS
 - **For:** menus, dialogs, toasts. **Metaphor:** it swells out of what you touched and shrinks back into it.
 - **Tokens:** source dims 66; from 0.86, blur 8 to 0, `popover` 0.30/0.74; closes 110 `exit`.
+
+### 14. Set Down: NEW
+- **For:** completing something you wrote: the journal's checkmark. **Metaphor:** a finished page laid on the pile. It is not sent anywhere; it comes to rest.
+- **Tokens:** the writing page closes on `sheet`, the page's own rise; the entry arrives `motion.duration.fast` later on `settle`, from `space3` low, `motion.scale.enter` and transparent. Haptic `press` on the checkmark, `confirm` once the entry is safely in (M08). The keyboard leaves with it, on the system's own animation.
+- **Rules:** one settle per entry, only on the entry you finished; everything already on the page stays put. The saving state changes in place (Settle In Place), never as a reply.
+- **Reduce Motion:** 140 fade; the haptics stay.
+- **In code:** `.transition(.rSetDown(reduceMotion:))`, component [journal entry](../components/journal-entry.md).
 
 Kept, unused: `rFloat`, `rScrollLag`. Leave them in the lab and do not build on them.
 

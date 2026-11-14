@@ -191,6 +191,29 @@ extension Flows.Journal {
             let sources: [SourceRef]
             /// Where this part starts in the audio, once briefs have audio.
             let startSeconds: Double?
+
+            init(text: String, why: String?, sources: [SourceRef], startSeconds: Double?) {
+                self.text = text.withoutPerformanceTags
+                self.why = why?.withoutPerformanceTags
+                self.sources = sources
+                self.startSeconds = startSeconds
+            }
+
+            /// Read from the wire (and the cache) the same way: the words that reach the screen never carry
+            /// performance tags (F62).
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.init(
+                    text: try container.decode(String.self, forKey: .text),
+                    why: try container.decodeIfPresent(String.self, forKey: .why),
+                    sources: try container.decode([SourceRef].self, forKey: .sources),
+                    startSeconds: try container.decodeIfPresent(Double.self, forKey: .startSeconds)
+                )
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case text, why, sources, startSeconds
+            }
         }
 
         struct Audio: Codable, Hashable, Sendable {
@@ -388,6 +411,9 @@ extension Flows {
         /// Retro's short line for a sent entry: nil until the entry is `.sent`, never the same
         /// line twice in a row, and never changes once chosen.
         func acknowledgement(for clientEntryId: String) -> String?
+        /// Retro's real reply to a sent entry (F32): nil until one arrives or when none can (offline, a failure:
+        /// the fixed line stays); "" is a silent reply (Retro says nothing).
+        func reply(for clientEntryId: String) -> String?
 
         func answer(_ guess: Journal.Guess, verdict: Journal.GuessVerdict) async -> Journal.GuessOutcome
 
@@ -404,5 +430,12 @@ extension Flows {
         func tookUpdates(id: String) -> AsyncStream<Result<Journal.Took, Failure>>
         func correct(text: String, about: Journal.ClaimRef?) async -> Journal.CorrectionOutcome
         func confirm(_ target: Journal.ClaimRef, mode: Journal.CorrectionMode, note: String?) async -> Journal.CorrectionOutcome
+    }
+}
+
+extension Flows.JournalData {
+    /// Sample data has no real replies: the fixed line stays.
+    func reply(for _: String) -> String? {
+        nil
     }
 }

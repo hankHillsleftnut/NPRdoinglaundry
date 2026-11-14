@@ -131,6 +131,24 @@ struct LiveFirstEpisodeTests {
         #expect(LiveFirstEpisode.state(for: .offline(library), since: since) == .quiet(line: line))
     }
 
+    @Test("a brief leading the library never makes the first episode ready: it keys off the hero only (Founder, 5 Nov)")
+    func briefLeadIsNotTheFirstEpisode() throws {
+        let brief = Backend.Podcasts.BriefSummary(id: "b", date: "2026-10-20", title: "t", durationSeconds: 248, hasAudio: true)
+        let since = clock.now
+        // a brief alone: no hero, so the seam still waits and `upcoming` still speaks first
+        let alone = Flows.Podcasts.Library(hero: nil, lead: .brief(brief), upcoming: .making(readyAt: nil), items: [], nextCursor: nil)
+        #expect(LiveFirstEpisode.state(for: .content(alone), since: since) == .waiting(since: since))
+        let none = Flows.Podcasts.Library(hero: nil, lead: .brief(brief), upcoming: .nothing, items: [], nextCursor: nil)
+        #expect(LiveFirstEpisode.state(for: .content(none), since: since) == .waiting(since: since))
+        // the fixture's library has a brief lead and a hero with audio: the hero is the first episode
+        let envelope = try #require(JSONSerialization.jsonObject(with: Fixtures.data("03", "podcasts.library")) as? [String: Any])
+        let fixture = try Backend.Coding.decoder.decode(Flows.Podcasts.Library.self, from: JSONSerialization.data(withJSONObject: #require(envelope["data"])))
+        guard case .brief = fixture.lead, case .ready = LiveFirstEpisode.state(for: .content(fixture), since: since) else {
+            Issue.record("the fixture leads with a brief and its hero is ready")
+            return
+        }
+    }
+
     @Test("offline keeps waiting, never unavailable")
     func offlineWaits() async {
         let start = clock.now

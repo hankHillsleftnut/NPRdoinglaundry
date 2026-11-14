@@ -2,6 +2,6 @@
   "success": false,
   "error": {
     "code": "invite_required",
-    "message": "You'll need an invite to get in."
+    "message": "you'll need an invite to get in."
   }
 }

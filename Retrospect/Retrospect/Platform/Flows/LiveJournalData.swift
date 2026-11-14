@@ -41,6 +41,16 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var server: [Journal.Entry]?
     @ObservationIgnored private var rows: [Store.EntryRow] = []
     @ObservationIgnored private var acknowledgements: [String: String] = [:]
+    /// Where Retro's reply is asked for; nil sends no reply (the fixed line stays).
+    @ObservationIgnored private let conversation: (any Backend.Sending)?
+    /// Typed entries saved here this session that Retro has not been asked about yet.
+    @ObservationIgnored private var awaitingReply: Set<String> = []
+    /// Retro's replies by entry, kept in memory ("" is a silent reply). Observed: the thread redraws when one lands.
+    private var replies: [String: String] = [:]
+    @ObservationIgnored private var replyTasks: [Task<Void, Never>] = []
+    /// How many times a reply that timed out is asked for again, and the wait between.
+    static let replyRetries = 2
+    static let replyRetryWait: Duration = .seconds(20)
     @ObservationIgnored private var observing: Task<Void, Never>?
     @ObservationIgnored private var watchingReachability: Task<Void, Never>?
     @ObservationIgnored private var day: String?
@@ -62,8 +72,10 @@ final class LiveJournalData: Flows.JournalData {
         reachability: any Backend.Reachability,
         now: @escaping @Sendable () -> Date = { Date() },
         timeZone: @escaping @Sendable () -> TimeZone = { .current },
-        clock: any Clock<Duration> = ContinuousClock()
+        clock: any Clock<Duration> = ContinuousClock(),
+        conversation: (any Backend.Sending)? = nil
     ) {
+        self.conversation = conversation
         self.clock = clock
         self.repository = repository
         self.outbox = outbox
@@ -79,6 +91,8 @@ final class LiveJournalData: Flows.JournalData {
         reads = [:]
         observing?.cancel()
         watchingReachability?.cancel()
+        replyTasks.forEach { $0.cancel() }
+        replyTasks = []
         briefPoll?.cancel()
         briefPoll = nil
         observing = nil
@@ -208,6 +222,14 @@ final class LiveJournalData: Flows.JournalData {
 
     // MARK: The brief (PL3.1b)
 
+    /// One brief by id, any day's (JR-2 opened from the podcasts lead). Nothing is fetched after `stop()`.
+    func brief(id: String) async throws -> Journal.Brief {
+        guard !stopped else { throw CancellationError() }
+        let brief = try await repository.brief(id: id)
+        guard !stopped else { throw CancellationError() }
+        return brief
+    }
+
     /// When to look again while a brief is being made: at the time it is due, then 2, 5, 10 and 15 minutes
     /// after. Then it stops until the next load (the app coming to the front), which starts the same looks
     /// again from then if the brief is still being made.
@@ -334,6 +356,7 @@ final class LiveJournalData: Flows.JournalData {
                 acknowledgements[row.localID] = line
             }
         }
+        askForReplies()
         if server == nil, rows.isEmpty, case .loading = today {
             return
         }
@@ -401,7 +424,10 @@ final class LiveJournalData: Flows.JournalData {
         else { return .failed(Flows.Failure(.unknown)) }
         // The row lands in the store; the observation shows it as waiting. Nothing is appended here.
         do {
-            _ = try await outbox.enqueueEntry(draft)
+            let id = try await outbox.enqueueEntry(draft)
+            if kind == .typed {
+                awaitingReply.insert(id.uuidString.lowercased())
+            }
             return .queued
         } catch {
             return .failed(Flows.Failure(.unknown))
@@ -424,6 +450,53 @@ final class LiveJournalData: Flows.JournalData {
 
     func acknowledgement(for clientEntryId: String) -> String? {
         acknowledgements[clientEntryId]
+    }
+
+    func reply(for clientEntryId: String) -> String? {
+        replies[clientEntryId]
+    }
+
+    // MARK: Retro's reply (F32)
+
+    /// Once an entry written here has reached the server, Retro is asked about it (a separate call; the entry
+    /// itself is the outbox's). Any failure leaves the fixed line, and never touches the entry.
+    private func askForReplies() {
+        guard conversation != nil, !stopped, !awaitingReply.isEmpty else { return }
+        for row in rows where row.syncState == .sent && awaitingReply.contains(row.localID) {
+            awaitingReply.remove(row.localID)
+            guard let id = UUID(uuidString: row.localID),
+                  let request = Backend.Endpoints.Conversation(turnID: id, text: row.text, createdAt: row.createdAt)
+            else { continue }
+            replyTasks.append(Task { [weak self] in await self?.fetchReply(request, entry: row.localID) })
+        }
+    }
+
+    private func fetchReply(_ request: Backend.Endpoints.Conversation, entry: String) async {
+        guard let conversation else { return }
+        var retries = 0
+        while !Task.isCancelled, !stopped {
+            do {
+                let answer = try await conversation.send(request)
+                guard !stopped else { return }
+                replies[entry] = answer.reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                return
+            } catch let failure as Backend.Failure {
+                // a timeout or a bad moment on the line: the same key again (the server answers once); anything else
+                // (the spend limit, a refusal, no table yet) leaves the fixed line
+                guard Self.retriesReply(failure), retries < Self.replyRetries else { return }
+                retries += 1
+                guard (try? await clock.sleep(for: Self.replyRetryWait)) != nil else { return }
+            } catch {
+                return
+            }
+        }
+    }
+
+    static func retriesReply(_ failure: Backend.Failure) -> Bool {
+        switch failure.kind {
+        case .upstreamTimeout, .upstreamUnavailable, .timedOut, .transport, .offline: true
+        default: false
+        }
     }
 
     // MARK: Not yet (PL3.1e)

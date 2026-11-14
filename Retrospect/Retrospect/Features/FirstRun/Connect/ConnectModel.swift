@@ -83,7 +83,18 @@ final class ConnectModel {
         lastConnected.map { "\($0.name) connected. \(meterWords)." }
     }
 
-    /// "continue" shows once the meter reaches `continueAppearsAtMeter`; "later" always shows.
+    /// Every source is connected: nothing is left to do here, so the page offers "continue" alone (W17).
+    var everythingConnected: Bool {
+        let all = data.sources
+        return !all.isEmpty && all.allSatisfy { $0.state == .connected }
+    }
+
+    /// "later" shows until everything is connected; then "continue" is the only button.
+    var showsLater: Bool {
+        !everythingConnected
+    }
+
+    /// "continue" shows once the meter reaches `continueAppearsAtMeter`; "later" shows until everything is connected.
     var showsContinue: Bool {
         // a hair of slack, so 3 of 6 counts as 50% however the division rounds
         knowsYou.fraction + Self.meterSlack >= Self.continueAppearsAtMeter

@@ -31,6 +31,9 @@ struct RSourceRow: View {
     /// The page's side margin: 24, or 20 on the smallest phones (craft 8.4).
     var margin: CGFloat = RDimension.spaceScreenMargin
     var connect: () -> Void = {}
+    /// A row that stopped working offers "reconnect" in its place when the source can be connected again (F34);
+    /// otherwise it shows the status.
+    var canReconnect = false
     /// Opens the source's own page; nil where the row only connects (onboarding).
     var open: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -74,23 +77,32 @@ struct RSourceRow: View {
         .animation(RMotion.standard(RNumber.motionDurationBase), value: state)
         // one element ("calendar, so your brief knows your day, connected"); with the pill showing,
         // the words and the connect button stay two, so connect can be reached on its own
-        .accessibilityElement(children: state == .notConnected ? .contain : .combine)
-        .accessibilityAddTraits(open == nil || state == .notConnected ? [] : .isButton)
+        .accessibilityElement(children: showsPill ? .contain : .combine)
+        .accessibilityAddTraits(open == nil || showsPill ? [] : .isButton)
         // a default action only where the row opens something (onboarding rows only connect)
         .modifier(RSourceRowOpenAction(open: open))
+    }
+
+    private var showsPill: Bool {
+        state == .notConnected || (state == .needsAttention && canReconnect)
     }
 
     @ViewBuilder private var trailing: some View {
         switch state {
         case .notConnected:
-            RSourceRowConnectPill(source: title, action: connect)
+            RSourceRowConnectPill(source: title, fixedWidth: density == .settings, action: connect)
                 .transition(.opacity)
         case .connected:
             RStatusDot(status: .connected).allowsHitTesting(false)
         case .syncing:
             RStatusDot(status: .syncing).allowsHitTesting(false)
         case .needsAttention:
-            RStatusDot(status: .problem).allowsHitTesting(false)
+            if canReconnect {
+                RSourceRowConnectPill(source: title, reconnect: true, fixedWidth: density == .settings, action: connect)
+                    .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
+            } else {
+                RStatusDot(status: .problem).allowsHitTesting(false)
+            }
         case .unavailable:
             RStatusDot(status: .unavailable).allowsHitTesting(false)
         }
@@ -127,7 +139,10 @@ struct RSourceRowGallery: View {
                             voiceNotes = .connected
                         }
                     }, open: {})
-                    RSourceRow(title: "podcasts", purpose: "what you listen to", symbol: "dot.radiowaves.left.and.right", state: .needsAttention, open: {})
+                    RSourceRow(
+                        title: "podcasts", purpose: "what you listen to", symbol: "dot.radiowaves.left.and.right",
+                        state: .needsAttention, canReconnect: true, open: {}
+                    )
                     RSourceRow(title: "health", purpose: "how you slept, how you moved", symbol: "heart", state: .syncing, open: {})
                     RSourceRow(title: "screen time", purpose: "where your attention went", symbol: "hourglass", state: .unavailable, open: {})
                 }

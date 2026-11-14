@@ -11,16 +11,13 @@ import Testing
 struct QuestionsListeningTests {
     typealias Key = Flows.QuestionKey
 
-    @Test("hint and timeout never send; the mic appends and Done sends")
+    @Test("a timeout never sends; the mic appends and the ear's end sends")
     func pauseNeverSends() async {
         let ear = ScriptedEar()
         let data = EaredFirstRun(ear: ear)
         let model = QuestionsModel(data: data)
         await model.appear()
         ear.word("hello")
-        ear.say(.paused)
-        await until { model.isPaused }
-        #expect(model.isPaused)
         #expect(model.composer == .listening)
         #expect(data.sent.isEmpty)
         ear.say(.timedOut(["hello"]))
@@ -53,19 +50,21 @@ struct QuestionsListeningTests {
         #expect(data.sent.first?.given == .typed)
     }
 
-    @Test("Done during the quiet hint sends the spoken words")
-    func doneWhilePaused() async {
+    @Test("F47: the ear ending the answer (five quiet seconds after speech) sends the words and moves to the next question, with no Done")
+    func quietEndsAndAdvances() async {
         let ear = ScriptedEar()
         let data = EaredFirstRun(ear: ear)
         let model = QuestionsModel(data: data)
         await model.appear()
         ear.word("hello")
-        ear.say(.paused)
-        await until { model.isPaused }
         #expect(data.sent.isEmpty)
-        model.finishListening()
+        #expect(model.composer == .listening)
+        // the live ear sends `.ended` itself once the pause is over; nobody taps anything
+        ear.say(.ended)
         await until { !data.sent.isEmpty }
         #expect(data.sent.first == Sent(key: .namePlace, text: "hello", given: .voice))
+        await until { model.question?.key != .namePlace }
+        #expect(model.question?.key == .yearFromNow)
     }
 
     // MARK: Listening → thinking → next
@@ -80,11 +79,11 @@ struct QuestionsListeningTests {
         #expect(model.composer == .listening)
         #expect(ear.asked == [.namePlace])
 
-        ear.word("sam.")
+        // F63: the first question asks only where they are based, so the answer is a place, never a name
         ear.word("i'm in")
-        ear.word("london")
-        await until { model.heard.count == 3 }
-        #expect(model.heard.map(\.text) == ["sam.", "i'm in", "london"])
+        ear.word("london.")
+        await until { model.heard.count == 2 }
+        #expect(model.heard.map(\.text) == ["i'm in", "london."])
         #expect(model.draft.isEmpty)
 
         data.holds = true
@@ -92,11 +91,11 @@ struct QuestionsListeningTests {
         await until { data.isHolding }
         // thinking: the words settle under the question while the seam keeps them
         #expect(model.composer == .thinking)
-        #expect(model.heardText == "sam. i'm in london")
+        #expect(model.heardText == "i'm in london.")
         data.release()
         await until { model.question?.key == .yearFromNow }
-        #expect(data.sent == [Sent(key: .namePlace, text: "sam. i'm in london", given: .voice)])
-        #expect(model.answers[.namePlace] == "sam. i'm in london")
+        #expect(data.sent == [Sent(key: .namePlace, text: "i'm in london.", given: .voice)])
+        #expect(model.answers[.namePlace] == "i'm in london.")
         #expect(model.heard.isEmpty)
         #expect(model.composer == .listening)
         #expect(ear.asked == [.namePlace, .yearFromNow])
@@ -325,7 +324,7 @@ struct QuestionsListeningTests {
             }
         }
         #expect(events.last == .ended)
-        #expect(events.dropLast().last == .partial(["sam.", "i'm in", "london"]))
+        #expect(events.dropLast().last == .partial(["i'm in", "london."]))
         // the same ear for the question, so a second listen hears nothing new
         #expect(data.listening(for: .namePlace) === ear)
         // ...and ends after a pause, so the mic on an answer already heard never hangs on "listening…"
@@ -340,15 +339,15 @@ struct QuestionsListeningTests {
         #expect(Flows.FirstRunQuestion.core.allSatisfy { !(SampleFirstRunData.spoken[$0.key] ?? []).isEmpty })
     }
 
-    @Test("the held still is Paper's frame: Q1's words at once, 'london' soft, never ending")
+    @Test("the held still is Paper's frame: Q1's words at once (a place only, F63), 'london.' soft, never ending")
     func heldStill() async {
         let model = QuestionsModel(data: SampleFirstRunData(scenario: .questionsStill, clock: NoWaitClock()))
         await model.appear()
-        for _ in 0 ..< 5000 where model.heard.count < 3 {
+        for _ in 0 ..< 5000 where model.heard.count < 2 {
             await Task.yield()
         }
-        #expect(model.heard.map(\.text) == ["sam.", "i'm in", "london"])
-        #expect(model.heard.map(\.isPending) == [false, false, true])
+        #expect(model.heard.map(\.text) == ["i'm in", "london."])
+        #expect(model.heard.map(\.isPending) == [false, true])
         #expect(model.composer == .listening)
     }
 

@@ -1,8 +1,8 @@
 import Foundation
 
 extension Backend.Endpoints {
-    /// `GET /v2/podcasts` (contract 03 §2): the library, newest first, a page at a time. The hero (the newest ready
-    /// episode) and `upcoming` come on the first page only; the hero is never repeated in `items`.
+    /// `GET /v2/podcasts` (contract 03 §2): the library, newest first, a page at a time. The lead (the newest ready item, a brief
+    /// or an episode), the hero (the newest ready episode) and `upcoming` come on the first page only; the lead is never repeated in `items`.
     struct PodcastLibrary: Backend.Endpoint {
         typealias Response = Backend.Podcasts.Library
 
@@ -146,13 +146,40 @@ extension Backend {
 
         /// `GET /v2/podcasts`'s answer.
         struct Library: Decodable, Sendable, Equatable {
-            /// The newest ready episode; nil when there is none yet, and on every page after the first.
+            /// The newest ready episode; nil when there is none yet, and on every page after the first. Onboarding's
+            /// "ready" and `upcoming` key off it, never off `lead`.
             let hero: EpisodeSummary?
+            /// The newest ready item, a brief or an episode (Founder, 5 Nov): what the big card shows and plays. First page
+            /// only; nil from a server that doesn't send it (the card then shows `hero`), and for a kind this build doesn't know.
+            let lead: LibraryItem?
             /// First page only.
             let upcoming: Upcoming?
             let items: [LibraryItem]
             /// Nil on the last page.
             let nextCursor: String?
+
+            init(hero: EpisodeSummary?, lead: LibraryItem? = nil, upcoming: Upcoming?, items: [LibraryItem], nextCursor: String?) {
+                self.hero = hero
+                self.lead = lead
+                self.upcoming = upcoming
+                self.items = items
+                self.nextCursor = nextCursor
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case hero, lead, upcoming, items, nextCursor
+            }
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                hero = try container.decodeIfPresent(EpisodeSummary.self, forKey: .hero)
+                // Never fails the page: a lead this build can't read is no lead, and the card falls back to the hero.
+                let lead = try? container.decodeIfPresent(LibraryItem.self, forKey: .lead)
+                self.lead = lead == .unknown ? nil : lead
+                upcoming = try container.decodeIfPresent(Upcoming.self, forKey: .upcoming)
+                items = try container.decode([LibraryItem].self, forKey: .items)
+                nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
+            }
         }
 
         enum SourceKind: String, Flows.ContractEnum {
@@ -263,8 +290,8 @@ extension Backend.Podcasts.Episode: Decodable {
         id = try container.decode(String.self, forKey: .id)
         kind = try container.decode(Backend.Podcasts.EpisodeKind.self, forKey: .kind)
         number = try container.decodeIfPresent(Int.self, forKey: .number)
-        title = try container.decode(String.self, forKey: .title)
-        about = try container.decodeIfPresent(String.self, forKey: .about)
+        title = try container.decode(String.self, forKey: .title).withoutPerformanceTags
+        about = try container.decodeIfPresent(String.self, forKey: .about)?.withoutPerformanceTags
         durationSeconds = try container.decode(Double.self, forKey: .durationSeconds)
         timing = try container.decodeIfPresent(Backend.Podcasts.Timing.self, forKey: .timing) ?? .unknown
         createdAt = try container.decode(Date.self, forKey: .createdAt)
@@ -275,7 +302,7 @@ extension Backend.Podcasts.Episode: Decodable {
         madeFrom = try container.decodeIfPresent([Backend.Podcasts.MadeFrom].self, forKey: .madeFrom) ?? []
         chapters = try Self.chapters(in: container)
         lines = try Self.lines(in: container, chapters: chapters)
-        description = try container.decodeIfPresent(String.self, forKey: .description)
+        description = try container.decodeIfPresent(String.self, forKey: .description)?.withoutPerformanceTags
         claims = try container.decodeIfPresent([Backend.Podcasts.ClaimSummary].self, forKey: .claims) ?? []
         feedback = try container.decodeIfPresent(Backend.Podcasts.Feedback.self, forKey: .feedback)
     }
@@ -284,7 +311,7 @@ extension Backend.Podcasts.Episode: Decodable {
     private static func chapters(in container: KeyedDecodingContainer<CodingKeys>) throws -> [Backend.Podcasts.Chapter] {
         let wire = try container.decodeIfPresent([WireChapter].self, forKey: .chapters) ?? []
         return wire.enumerated().map { offset, chapter in
-            .init(index: chapter.index ?? offset, title: chapter.title, startSeconds: chapter.startSeconds, claimId: chapter.claimId)
+            .init(index: chapter.index ?? offset, title: chapter.title.withoutPerformanceTags, startSeconds: chapter.startSeconds, claimId: chapter.claimId)
         }
     }
 
@@ -319,5 +346,30 @@ extension Backend.Podcasts.Episode: Decodable {
     private struct WireTranscriptLine: Decodable {
         let text: String
         let startSeconds: Double?
+    }
+}
+
+/// The library's words never carry performance tags either (F62): the hero and the squares show `title` and `about`
+/// straight from here, so they are cleaned as they are read, like the full episode's.
+extension Backend.Podcasts.EpisodeSummary {
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, number, title, about, durationSeconds, timing, createdAt, coversFrom, coversTo, hasAudio
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            kind: try container.decode(Backend.Podcasts.EpisodeKind.self, forKey: .kind),
+            number: try container.decodeIfPresent(Int.self, forKey: .number),
+            title: try container.decode(String.self, forKey: .title).withoutPerformanceTags,
+            about: try container.decodeIfPresent(String.self, forKey: .about)?.withoutPerformanceTags,
+            durationSeconds: try container.decode(Double.self, forKey: .durationSeconds),
+            timing: try container.decode(Backend.Podcasts.Timing.self, forKey: .timing),
+            createdAt: try container.decode(Date.self, forKey: .createdAt),
+            coversFrom: try container.decodeIfPresent(String.self, forKey: .coversFrom),
+            coversTo: try container.decodeIfPresent(String.self, forKey: .coversTo),
+            hasAudio: try container.decode(Bool.self, forKey: .hasAudio)
+        )
     }
 }

@@ -74,6 +74,15 @@ struct PlayerSheet: View {
     }
 }
 
+extension View {
+    /// F57: the player as a full page (the `.page` detent: the episode route). The host starts the page's surface
+    /// at the top safe area (below the status bar and the Dynamic Island); the content sits a little below that
+    /// edge, not on it.
+    func playerPageTop() -> some View {
+        padding(.top, RDimension.space4)
+    }
+}
+
 /// The transcript takes all remaining room; its bottom meets the correction pill. The other
 /// sections keep their intrinsic heights, including when the transport has a status message.
 struct PlayerSheetLayout: SwiftUI.Layout {

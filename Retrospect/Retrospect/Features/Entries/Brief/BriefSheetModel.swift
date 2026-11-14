@@ -21,6 +21,16 @@ struct BriefSheetContent: Hashable, Sendable {
         /// "from the link you sent yesterday, 9:14": where the part came from; nil hides the line.
         /// Plain text: the destination isn't drawn (SCREEN-MAP row 53), so it is not a button.
         let source: String?
+        /// What the part says, all of it, so the card reads along with the audio (F68). The title is only its
+        /// first sentence, which is what the "next" rows name.
+        let text: String
+
+        init(title: String, why: String?, source: String?, text: String? = nil) {
+            self.title = title
+            self.why = why
+            self.source = source
+            self.text = text ?? title
+        }
     }
 
     enum Kind: Hashable, Sendable {

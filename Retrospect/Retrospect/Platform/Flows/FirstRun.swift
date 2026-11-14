@@ -56,7 +56,7 @@ extension Flows {
         /// own line (`QUESTION_LINES.yesterday`); `this.week` stays on getting ready. The first is Paper
         /// ON-3–9's frame.
         static let core: [Self] = [
-            Self(key: .namePlace, text: "first, what should i call you, and where are you based?"),
+            Self(key: .namePlace, text: "first, where are you based?"),
             Self(
                 key: .yearFromNow,
                 text: "picture a year from now, and everything has gone as well as it realistically could. what does your life look like?"
@@ -96,6 +96,15 @@ extension Flows {
         /// only, the default and the live seam until a recogniser lands (VC.1).
         func listening(for key: QuestionKey) -> (any Listening)?
 
+        /// Retro's voice for the spoken conversation (WK.onboarding-voice); nil = Retro never speaks (the sample,
+        /// most tests, no ear).
+        var voice: (any Platform.Speech.Speaking)? { get }
+        /// The person said no to the mic or speech recognition (O6).
+        var voiceRefused: Bool { get }
+        /// A short line said back after a spoken answer (`POST /v2/onboarding/reflect`); nil when there is none.
+        /// The page waits `VoiceTiming.reflectTimeout` for it, then says its own.
+        func reflect(question: String, answer: String) async -> String?
+
         /// Hands one answer over. `.saved` adds `key` to `answeredKeys`.
         func answer(_ key: QuestionKey, text: String, given: FirstRunQuestion.Given) async -> AnswerOutcome
         /// Every question is answered: the page calls this once, then reports done to its host.
@@ -107,11 +116,10 @@ extension Flows {
     enum Heard: Equatable, Sendable {
         /// The words of the utterance so far, in order. The last one may still change (it is pending).
         case partial([String])
-        /// Quiet after words: keep listening and offer Done.
-        case paused
         /// The mic stopped without sending. Keep these words in the editable draft.
         case timedOut([String])
-        /// The person tapped Done: every word is final and the answer can go in.
+        /// The utterance is final and the answer can go in (onboarding: the quiet after speech, `VoiceTiming`'s grace,
+        /// or a spoken "that's it").
         case ended
     }
 
@@ -122,12 +130,34 @@ extension Flows {
         func listen() -> AsyncStream<Heard>
         func finish()
         func stop()
+        /// The live voice level, 0...1, or nil when there is none to show (the bars then rest).
+        var level: Double? { get }
+    }
+}
+
+extension Flows.Listening {
+    var level: Double? {
+        nil
     }
 }
 
 extension Flows.FirstRun {
     /// No ear by default: the questions are typed only.
     func listening(for _: Flows.QuestionKey) -> (any Flows.Listening)? {
+        nil
+    }
+
+    /// No voice by default: Retro doesn't speak.
+    var voice: (any Platform.Speech.Speaking)? {
+        nil
+    }
+
+    var voiceRefused: Bool {
+        false
+    }
+
+    /// No reflection by default: the page says its own acknowledgement.
+    func reflect(question _: String, answer _: String) async -> String? {
         nil
     }
 }

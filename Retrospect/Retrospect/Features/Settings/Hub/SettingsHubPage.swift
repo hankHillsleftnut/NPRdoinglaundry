@@ -64,10 +64,15 @@ struct SettingsHubPage: View {
         "\(brief.time.short) · \(brief.isOn ? "on" : "off")"
     }
 
-    /// "4 · 1 needs you"
+    /// "3 · 1 needs you": the sources that are connected (syncing counts), then the ones that need you, as the You page counts them.
     private var sourcesValue: String {
-        let needs = data.sources.filter { $0.status == .needsYou }.count
-        let count = "\(data.sources.count)"
+        Self.sourcesValue(data.sources)
+    }
+
+    static func sourcesValue(_ sources: [Flows.Settings.Source]) -> String {
+        let needs = sources.filter { $0.status == .needsYou }.count
+        let connected = sources.filter { $0.status == .connected || $0.status == .syncing }.count
+        let count = "\(connected)"
         return needs == 0 ? count : "\(count) · \(needs) \(needs == 1 ? "needs" : "need") you"
     }
 

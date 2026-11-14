@@ -714,6 +714,8 @@ public enum RDimension {
     public static let radiusCard: CGFloat = 20
     /// Sheets.
     public static let radiusSheet: CGFloat = 38
+    /// The phone's own display corner (iPhone 17 Pro). The journal card's leading corners reach it as the drawer opens.
+    public static let radiusDisplay: CGFloat = 62
     /// Every button and pill: a capsule (paywall 29-30 on 60).
     public static let radiusControl: CGFloat = 999
     /// A message bubble.

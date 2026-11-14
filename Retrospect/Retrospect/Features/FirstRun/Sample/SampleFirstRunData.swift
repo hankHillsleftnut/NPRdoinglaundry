@@ -95,10 +95,11 @@ final class SampleFirstRunData: Flows.FirstRun {
         return ear
     }
 
-    /// What sam says to each question (QC-4: Q1 is Paper's 1F6C-0 "sam." · "i'm in" · "london"; the
-    /// rest are sample-only lines for the demo, never product copy). One entry = one word landing.
+    /// What sam says to each question (QC-4: Q1 is Paper's 1F6C-0 "i'm in" · "london", place only since F63 asks
+    /// only where they are based; the rest are sample-only lines for the demo, never product copy). One entry =
+    /// one word landing.
     static let spoken: [Flows.QuestionKey: [String]] = [
-        .namePlace: ["sam.", "i'm in", "london"],
+        .namePlace: ["i'm in", "london."],
         .yearFromNow: ["the", "seed", "is", "raised,", "and", "i", "sleep", "before", "midnight."],
         .careMost: ["my", "sister,", "my", "health,", "and", "the", "team."],
         .onYourMind: ["the", "raise.", "the", "investor", "call", "on", "thursday."],
