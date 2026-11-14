@@ -129,11 +129,18 @@ struct EntryDrawnModelTests {
         #expect(offline.deleteNote == .offline)
         #expect(asked == 0)
 
-        let dropped = EntryDrawnModel(claims: [], delete: { .failed(Flows.Failure(.network)) }, onDelete: {})
+        let dropped = EntryDrawnModel(claims: [], delete: { .failed(Flows.Failure(.network)) }, isOffline: { true }, onDelete: {})
         dropped.askDelete()
         await dropped.confirmDelete()
         #expect(dropped.deleteNote == .offline)
         #expect(!dropped.hasDeleted)
+
+        // a timeout while online (the door waits for the brain's forget) is "couldn't delete", not "offline"
+        let slow = EntryDrawnModel(claims: [], delete: { .failed(Flows.Failure(.network)) }, isOffline: { false }, onDelete: {})
+        slow.askDelete()
+        await slow.confirmDelete()
+        #expect(slow.deleteNote == .failed)
+        #expect(!slow.hasDeleted)
     }
 
     @Test("every delete note counts once more, even the same one again, so VoiceOver reads it each time")

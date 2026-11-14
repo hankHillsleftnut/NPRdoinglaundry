@@ -224,7 +224,8 @@ final class EntryDrawnModel {
             hasDeleted = true
             onDelete()
         case let .failed(failure):
-            deleteNote = failure.kind == .network ? .offline : .failed
+            // "offline" only when the phone is: a long forget can time out while online, and a retry then succeeds
+            deleteNote = failure.kind == .network && isOffline() ? .offline : .failed
         }
     }
 }
