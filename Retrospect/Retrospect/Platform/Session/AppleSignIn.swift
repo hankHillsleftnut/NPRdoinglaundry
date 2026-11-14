@@ -91,6 +91,8 @@ extension Session {
         private let log: any Platform.LogSink
         private let makeNonce: @Sendable () throws -> Nonce
         private let keeper: (any FirstAuthorizationKeeping)?
+        private let wake: ServerWake?
+        private let pause: @Sendable (Duration) async throws -> Void
         private var pending: Nonce?
 
         init(
@@ -98,19 +100,30 @@ extension Session {
             installer: any Installing,
             log: any Platform.LogSink,
             keeper: (any FirstAuthorizationKeeping)? = nil,
+            wake: ServerWake? = nil,
+            pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
             makeNonce: @escaping @Sendable () throws -> Nonce = { try Nonce.make() }
         ) {
             self.keeper = keeper
+            self.wake = wake
+            self.pause = pause
             self.client = client
             self.installer = installer
             self.log = log
             self.makeNonce = makeNonce
         }
 
-        /// Before Apple's sheet: asks for the name and email (given once) and
+        /// The sign-in page is up: one wake call, nothing else (no nonce, nothing about the person).
+        func warm() {
+            wake?.start()
+        }
+
+        /// Before Apple's sheet: wakes the server, asks for the name and email (given once) and
         /// binds the request to a new nonce. If no nonce can be made, the
         /// request goes out unbound and `complete` refuses to send its token.
         func prepare(_ request: ASAuthorizationAppleIDRequest) {
+            // the sheet is opening: wake the server now, so it is up by the time Apple answers (B.signin-retry)
+            wake?.start()
             request.requestedScopes = [.fullName, .email]
             do {
                 let nonce = try makeNonce()
@@ -133,7 +146,10 @@ extension Session {
                 return try await complete(credential: authorization.credential)
             case let .failure(error):
                 pending = nil
-                throw Self.signInError(for: error)
+                let ended = Self.signInError(for: error)
+                // every way the sheet ends without a credential is logged with Apple's code (1001 is "dismissed")
+                log.record(.appleSheetEnded(code: (error as NSError).code, dismissed: ended == .cancelled))
+                throw ended
             }
         }
 
@@ -162,7 +178,9 @@ extension Session {
                 rawNonce: nonce.raw,
                 firstAuthorization: first.map { .init(givenName: $0.givenName, familyName: $0.familyName, email: $0.email) }
             )
-            let response = try await client.send(Backend.Endpoints.AppleSignIn(body))
+            // waits for the wake, and sends once more if the first send got no real answer (`SignInSend`)
+            let sender = SignInSend(client: client, provider: .apple, wake: wake, log: log, pause: pause)
+            let response = try await sender.send(Backend.Endpoints.AppleSignIn(body))
             try await installer.install(Credentials(
                 accessToken: response.accessToken,
                 accessTokenExpiresAt: response.accessTokenExpiresAt,
