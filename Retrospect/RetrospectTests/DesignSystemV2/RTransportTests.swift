@@ -69,8 +69,14 @@ struct RTransportTests {
         #expect(ended.line == nil)
 
         let failed = RTransport.look(for: .failed(Flows.Failure(.network)))
-        #expect(failed.line == .failed)
+        #expect(failed.line == .failed(.brief))
         #expect(failed.line?.text == "couldn't load this brief")
+        // P.load-audio: an episode is called an episode; a brief stays a brief
+        let episode = RTransport.look(for: .failed(Flows.Failure(.network)), kind: .episode)
+        #expect(episode.line == .failed(.episode))
+        #expect(episode.line?.text == "couldn't load this episode")
+        #expect(episode.line?.spoken == "couldn't load this episode")
+        #expect(RTransport.look(for: .offline, kind: .episode).line == .offline)
         #expect(!failed.backEnabled && !failed.forwardEnabled)
 
         let offline = RTransport.look(for: .offline)

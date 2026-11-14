@@ -182,6 +182,8 @@ extension Platform.Log {
             case .sessionActivate: logger.error("player: the audio session could not be activated")
             case .itemFailed: logger.error("player: the audio could not be played")
             case .couldNotLoad: logger.error("player: the audio could not be loaded")
+            // P.load-audio: why there was no audio; fixed words per cause, so they are safe to show in the log
+            default: logger.error("player: no audio, \(trouble.noAudioWords, privacy: .public)")
             }
         }
 

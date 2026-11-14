@@ -13,7 +13,9 @@ extension Backend.Podcasts.Episode {
             kind: .episode,
             title: title,
             parts: chapters.map { .init(id: $0.index, title: $0.title, text: "", startSeconds: $0.startSeconds) },
-            durationSeconds: durationSeconds
+            durationSeconds: durationSeconds,
+            // the link this answer carried goes with the item: the player never asks for the episode again to get it
+            audio: audio
         )
     }
 

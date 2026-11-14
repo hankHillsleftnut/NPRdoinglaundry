@@ -54,6 +54,21 @@ extension Platform.Media {
     /// Why audio could not be played, for the log (a count, never a title or an address).
     enum Trouble: Equatable, Sendable, CaseIterable {
         case sessionPrepare, sessionActivate, itemFailed, couldNotLoad
+        /// P.load-audio (F113): why there was no audio to play, one case per cause, so "couldn't load" can be told apart
+        /// The server's answer carried no audio link (no file for this item, or it could not sign one).
+        case noAudioLink
+        /// The item's own request failed (not offline, not signed out), so there was no answer to take a link from.
+        case notFetched
+        /// The link was about to run out and a new one could not be had.
+        case linkNotRenewed
+        /// The audio's address refused the download (a 4xx: the link ran out, or the file is not there).
+        case downloadRefused
+        /// The download failed some other way (the connection dropped, a 5xx, a cancelled transfer).
+        case downloadFailed
+        /// The download came back empty, or after sign-out: nothing was kept.
+        case downloadEmpty
+        /// The item is not one this player has audio for (not the brief on the phone, an unknown kind).
+        case notPlayable
     }
 
     /// Posted by the journal's recorder when recording starts, so the player pauses first.
@@ -170,7 +185,12 @@ extension Platform.Media {
                 if let failure = error as? Platform.Media.Source.Failure, failure == .offline {
                     state = .offline
                 } else {
-                    log.record(.playbackTrouble(.couldNotLoad))
+                    // the reason when the source knows it (never a title, an id or an address), else the bare fact
+                    if case let .unavailable(reason)? = error as? Platform.Media.Source.Failure {
+                        log.record(.playbackTrouble(reason))
+                    } else {
+                        log.record(.playbackTrouble(.couldNotLoad))
+                    }
                     state = .failed(Flows.Failure(.unknown))
                 }
             }
@@ -462,6 +482,23 @@ extension Platform.Media {
                 }
             }
             return found.map { parts[$0].id }
+        }
+    }
+}
+
+extension Platform.Media.Trouble {
+    /// Why there was no audio to play (P.load-audio), for the log: a fixed phrase per cause, never an id, a title or
+    /// an address. Empty for the troubles that are not about missing audio.
+    var noAudioWords: String {
+        switch self {
+        case .noAudioLink: "the answer carried no audio link"
+        case .notFetched: "the item's request failed"
+        case .linkNotRenewed: "the link was running out and could not be renewed"
+        case .downloadRefused: "the download was refused (the link ran out or the file is missing)"
+        case .downloadFailed: "the download failed"
+        case .downloadEmpty: "the download was empty or arrived after sign-out"
+        case .notPlayable: "this item is not one the player can fetch"
+        case .sessionPrepare, .sessionActivate, .itemFailed, .couldNotLoad: ""
         }
     }
 }

@@ -172,7 +172,7 @@ struct MediaSourceTests {
             Brief.self, from: Data(#"{"id":"b2","date":"2026-10-21","kind":"quiet","parts":[],"createdAt":"2026-10-21T07:58:00.000Z"}"#.utf8)
         )
 
-        await #expect(throws: Platform.Media.Source.Failure.unavailable) { try await source.playableFile(for: silent, rate: 1) }
+        await #expect(throws: Platform.Media.Source.Failure.unavailable(.noAudioLink)) { try await source.playableFile(for: silent, rate: 1) }
     }
 
     // MARK: Episodes by id (FR.b5.tease)

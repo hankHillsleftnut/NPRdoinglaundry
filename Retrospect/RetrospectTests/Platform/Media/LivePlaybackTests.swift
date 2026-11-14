@@ -295,11 +295,22 @@ struct LivePlaybackTests {
 
     @Test("a brief that can't be fetched fails with a logged trouble, not a hang")
     func unavailable() async {
-        let p = player(resolve: { _, _ in throw Platform.Media.Source.Failure.unavailable })
+        struct Unknown: Error {}
+        let p = player(resolve: { _, _ in throw Unknown() })
         await p.load(item())
 
         #expect(p.state == .failed(Flows.Failure(.unknown)))
         #expect(log.events == [.playbackTrouble(.couldNotLoad)])
+    }
+
+    @Test("P.load-audio: audio that is unavailable is logged with its reason, one per cause")
+    func unavailableSaysWhy() async {
+        for reason in [Platform.Media.Trouble.noAudioLink, .notFetched, .linkNotRenewed, .downloadRefused, .downloadFailed, .downloadEmpty, .notPlayable] {
+            let p = player(resolve: { _, _ in throw Platform.Media.Source.Failure.unavailable(reason) })
+            await p.load(item())
+            #expect(p.state == .failed(Flows.Failure(.unknown)))
+            #expect(log.events.last == .playbackTrouble(reason))
+        }
     }
 
     @Test("loading another item replaces the first for good: a slow earlier load never lands")
