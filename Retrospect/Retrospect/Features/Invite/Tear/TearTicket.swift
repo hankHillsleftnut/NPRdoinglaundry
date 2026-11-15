@@ -30,7 +30,6 @@ struct TearTicket: View {
         let stub = frame.stub
         let padded = geometry.height + Self.room
         let anchor = UnitPoint(x: stub.anchor.x / width, y: stub.anchor.y / padded)
-        let hinge = UnitPoint(x: stub.anchor.x / width, y: geometry.perforationY / padded)
         let apart = frame.apart
         return ZStack(alignment: .topLeading) {
             RTicketStubPiece(
@@ -46,18 +45,15 @@ struct TearTicket: View {
             )
             // the soft shade under the torn edge while it hangs (TicketStage's, at 60%), fading as it falls
             .shadow(color: RColor.depthShadowCast.opacity(stub.shadow * 0.6 * (1 - apart)), radius: 3, y: 3) // literal-ok: torn-edge shade
-            .rotation3DEffect(.degrees(stub.tilt), axis: (x: 1, y: 0, z: 0), anchor: hinge, perspective: TicketStage.perspective)
-            .scaleEffect(stub.lift, anchor: anchor)
+            // change 41 · F208: in plane only. No 3D tilt and no lift scale: nothing recedes or shrinks
             .rotationEffect(.degrees(stub.angle), anchor: anchor)
             .rTicketShadow(amount: apart)
             .offset(stub.offset)
+            // change 41 · F207/F208: the top piece holds still while the stub tears (no recoil, no lean)
             RTicketBody(geometry: geometry, face: face, hiddenHoles: frame.hiddenHoles)
-                .rotationEffect(.degrees(frame.body.angle), anchor: .top)
-                .offset(y: frame.body.y)
                 .rTicketShadow(amount: apart)
         }
         .frame(width: width, height: geometry.height, alignment: .topLeading)
-        .offset(x: frame.lean)
         .compositingGroup()
         .rTicketShadow(amount: 1 - apart)
         // the poses are the simulation's, frame by frame: a frame's change is never animated (the
