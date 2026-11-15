@@ -26,6 +26,8 @@ export interface EntryDoorDeps {
   entries: EntryStore;
   /** Starts the brain's read of one stored row, after the response; never throws into the door. */
   startIngest: (userId: string, rawContentId: string) => void;
+  /** Starts the entry's short title (J.titles), after the response; never throws into the door. Absent: no titles are written. */
+  startTitle?: (userId: string, entryId: string, text: string) => void;
 }
 
 /**
@@ -70,6 +72,8 @@ export const CLOCK_SKEW_MS = 5 * 60_000;
 export const TODAY_LIMIT = 200;
 /** The drawer's page: default and ceiling (contract pass §1.5). */
 export const LIST_LIMIT = { default: 50, max: 100 } as const;
+/** A title is at most this long (the title writer keeps to 32; a rename may use more). */
+export const MAX_TITLE_UNITS = 80;
 /** A search is 1–100 characters. */
 export const MAX_QUERY_UNITS = 100;
 
@@ -114,6 +118,8 @@ export const Entry = z.object({
   day: z.string().regex(DAY),
   reading: z.enum(['waiting', 'reading', 'read', 'failed']),
   clientEntryId: z.string().regex(UUID).optional(),
+  /** The short title, once written (J.titles). Absent: the app shows the first words, cut at a whole word. */
+  title: z.string().min(1).max(MAX_TITLE_UNITS).optional(),
   matches: z.array(z.object({ start: z.number().int().min(0), length: z.number().int().positive() }).strict()).optional(),
 }).strict();
 export type Entry = z.infer<typeof Entry>;
@@ -179,6 +185,8 @@ export function toEntry(e: StoredEntry): Entry {
     day: e.day,
     reading: readingOf(e.processingStatus),
     ...(e.clientEntryId !== null ? { clientEntryId: e.clientEntryId } : {}),
+    // Left out when it could not be shown as it is (too long for the contract): the app falls back to the first words.
+    ...(typeof e.title === 'string' && e.title.length >= 1 && e.title.length <= MAX_TITLE_UNITS ? { title: e.title } : {}),
   };
 }
 
@@ -324,7 +332,11 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
       if (result.outcome === 'mismatch' || result.outcome === 'no_user') {
         throw new DoorError(result.outcome === 'mismatch' ? 'idempotency_mismatch' : 'unauthenticated');
       }
-      if (result.outcome === 'created') deps.startIngest(ctx.userId, result.entry.id);
+      if (result.outcome === 'created') {
+        deps.startIngest(ctx.userId, result.entry.id);
+        // Only a new entry is named: a replay never pays for a second title.
+        deps.startTitle?.(ctx.userId, result.entry.id, body.text);
+      }
       return { created: result.outcome === 'created', entry: result.entry, skewed };
     },
     map: (r) => ({ entry: toEntry(r.entry) }),

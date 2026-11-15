@@ -75,6 +75,7 @@ export async function startHarness(opts: {
   briefs?: AppDeps['briefs']; signAudio?: AppDeps['signAudio']; guesses?: AppDeps['guesses'];
   access?: AppDeps['access']; invites?: AppDeps['invites']; entries?: AppDeps['entries'];
   startIngest?: AppDeps['startIngest'];
+  startTitle?: AppDeps['startTitle'];
   versions?: AppDeps['versions'];
   build?: AppDeps['build'];
   brain?: AppDeps['brain'];
@@ -145,6 +146,7 @@ export async function startHarness(opts: {
     entries: opts.entries ?? notConfigured('entries'),
     shares: opts.shares ?? notConfigured<NonNullable<AppDeps['shares']>>('shares'),
     ...(opts.startIngest ? { startIngest: opts.startIngest } : {}),
+    ...(opts.startTitle ? { startTitle: opts.startTitle } : {}),
     ...(opts.versions ? { versions: opts.versions } : {}),
     ...(opts.build ? { build: opts.build } : {}),
     ...(opts.brain ? { brain: opts.brain } : {}),

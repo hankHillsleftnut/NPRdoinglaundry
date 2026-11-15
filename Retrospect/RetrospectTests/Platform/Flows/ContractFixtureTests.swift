@@ -86,6 +86,7 @@ struct ContractFixtureTests {
         "entry.delete": decodes(Deleted.self),
         "entries.list": decodes(EntryPage.self),
         "entries.list.last": decodes(EntryPage.self),
+        "entries.list.titled": decodes(EntryPage.self),
         "entries.search": decodes(EntryPage.self),
         "entries.search.empty": decodes(EntryPage.self),
         "entries.search.astral": decodes(EntryPage.self),

@@ -80,11 +80,14 @@ extension Flows.Journal {
         let reading: Reading
         /// Present only on search results.
         let matches: [Match]?
+        /// The short title the server wrote for it (J.titles), once there is one. Lists show
+        /// `EntryWords.title(of:)`, which falls back to the first words.
+        let title: String?
         var delivery: Delivery = .sent
 
         enum CodingKeys: String, CodingKey {
             case serverId = "id"
-            case clientEntryId, kind, text, createdAt, day, reading, matches
+            case clientEntryId, kind, text, createdAt, day, reading, matches, title
         }
 
         /// An entry from the server.
@@ -101,7 +104,8 @@ extension Flows.Journal {
                 day: container.decode(String.self, forKey: .day),
                 reading: container.decode(Reading.self, forKey: .reading),
                 matches: container.decodeIfPresent([Match].self, forKey: .matches),
-                delivery: .sent
+                delivery: .sent,
+                title: container.decodeIfPresent(String.self, forKey: .title)
             )
         }
 
@@ -138,7 +142,8 @@ extension Flows.Journal {
             day: String,
             reading: Reading,
             matches: [Match]?,
-            delivery: Delivery
+            delivery: Delivery,
+            title: String? = nil
         ) {
             id = clientEntryId ?? serverId ?? ""
             self.serverId = serverId
@@ -149,6 +154,7 @@ extension Flows.Journal {
             self.day = day
             self.reading = reading
             self.matches = matches
+            self.title = title
             self.delivery = delivery
         }
     }
