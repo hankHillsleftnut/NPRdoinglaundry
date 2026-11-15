@@ -32,6 +32,7 @@ struct RLabPage: Identifiable {
         RLabPage("firstepisode") { FirstEpisodeLab() },
         RLabPage("foundation") { RFoundationGallery() },
         RLabPage("guess") { RGuessCardGallery() },
+        RLabPage("ink") { RInkLab() },
         RLabPage("journal") { JournalLabPage() },
         RLabPage("journaldata") { SampleJournalGallery() },
         RLabPage("longtext") { RLongTextGallery() },
