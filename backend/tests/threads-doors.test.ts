@@ -453,6 +453,21 @@ test('H2: a fact the reply cites is deleted by the brain\'s forget while the rep
   }
 });
 
+test('M6: a brain reply citing a kind the app can\'t map (goal), or whose used isn\'t a list, is stored silent; nothing of it is served', () => withDoors(async (h) => {
+  await citedEntryLives();
+  for (const [n, used] of [[1, [{ kind: 'goal', id: 'g1' }, { kind: 'item', id: '00000000-0000-4000-8000-000000000101' }]], [2, { kind: 'goal', id: 'g1' }], [3, undefined]] as const) {
+    await journal(h, n, `M${n}`, `2026-11-14T09:0${n}:00.000Z`);
+    h.setAgent({ 'POST /conversation': () => ({ status: 200, body: { intent: 'chat', reply: 'Your goal to run a marathon.', ...(used === undefined ? {} : { used }) } }) });
+    const r = await ask(h, id(1), id(n));
+    assert.equal(r.status, 200);
+    assert.equal(ReplyResponse.parse(data(r)).reply, null, `case ${n}: silent`);
+  }
+  assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE role = 'retro'`)).rows.length, 0);
+  const g = GetResponse.parse(data(await h.request('GET', `/v2/threads/${id(1)}`, undefined, auth(h))));
+  assert.ok(!JSON.stringify(g).includes('marathon'));
+  assert.deepEqual(g.messages.map((m) => m.replyState), ['silent', 'silent', 'silent']);
+}));
+
 test('recovery after a lost answer finds the reply by entry id, not by text: two identical messages get their own replies', () => withDoors(async (h) => {
   await citedEntryLives();
   await journal(h, 1, 'same words', '2026-11-14T09:00:00.000Z');

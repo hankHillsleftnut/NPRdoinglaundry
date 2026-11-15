@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SOURCE_KINDS } from '../src/conversation/doors.js';
+import { SOURCE_KINDS, sourceKindOf, storableUsed } from '../src/conversation/doors.js';
 
 const sql = readFileSync(join(__dirname, '..', '..', 'supabase', 'migrations', '041_journal_threads.sql'), 'utf8');
 const start = sql.indexOf('CREATE OR REPLACE FUNCTION thread_reply_finish(');
@@ -32,4 +32,23 @@ test('every kind the backend can store is either checked against its table or re
     assert.ok(checked, `${kind} is checked against ${TABLE[kind]}`);
   }
   for (const kind of allowed) assert.ok(TABLE[kind], `allow-listed ${kind} is checked`);
+});
+
+test('review 5 M6: every kind the brain can cite (the shared contract fixture) maps to a kind the finish checks or refuses', () => {
+  const fixture = JSON.parse(readFileSync(join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '02', 'citation-kinds.json'), 'utf8')) as { kinds: string[] };
+  assert.ok(fixture.kinds.length > 0);
+  for (const kind of fixture.kinds) {
+    const mapped = sourceKindOf(kind);
+    assert.ok(mapped, `the brain's ${kind} maps to an app kind (add it to sourceKindOf, and a check to 041)`);
+    assert.ok((SOURCE_KINDS as readonly string[]).includes(mapped));
+    assert.deepEqual(storableUsed([{ kind, id: 'x1' }]), [{ kind: mapped, id: 'x1' }]);
+  }
+});
+
+test('review 5 M6: a reply whose used has an unknown kind, no id, or isn\'t a list can\'t be stored as is', () => {
+  for (const bad of [[{ kind: 'goal', id: 'g1' }], [{ kind: 'fact', id: 'f1' }, { kind: 'goal', id: 'g1' }], [{ kind: 'fact' }], [{ id: 'f1' }], [null], {}, 'x', null, undefined]) {
+    assert.equal(storableUsed(bad), null, JSON.stringify(bad));
+  }
+  assert.deepEqual(storableUsed([]), []);
+  assert.deepEqual(storableUsed([{ kind: 'raw_content', id: 'r1' }, { kind: 'item', id: 'r1' }]), [{ kind: 'entry', id: 'r1' }], 'raw_content and item are entries');
 });

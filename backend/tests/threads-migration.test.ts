@@ -290,6 +290,20 @@ test('L14: journal_replies_forget takes forget_entry\'s per-person lock first', 
   assert.ok(lock > 0 && lock < body.indexOf('DELETE FROM journal_messages'), 'the lock comes before the sweep');
 });
 
+test('review 5: a used that isn\'t a list is stored silent; thread_delete_finish takes the forget lock before the thread lock', async () => {
+  const max = await insertUser(db);
+  const T = '15000000-0000-4000-8000-000000000001';
+  const X = (n: number) => `25000000-0000-4000-8000-00000000000${n}`;
+  await sendWithBreak(max, T, X(1), 'M1', 1, { reason: 'first' });
+  await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [max, T, X(1), NOW]);
+  const r = await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [max, T, X(1), JSON.stringify({ text: 'Something.', intent: 'chat', used: { kind: 'fact', id: 'f' } }), NOW]);
+  assert.equal(r.reply, null);
+  const body = migration.slice(migration.indexOf('CREATE OR REPLACE FUNCTION thread_delete_finish('));
+  const forgetLock = body.indexOf(`hashtextextended('forget_entry:' || p_user::text, 0)`);
+  const threadLock = body.indexOf(`hashtext('journal_thread')`);
+  assert.ok(forgetLock > 0 && forgetLock < threadLock && threadLock < body.indexOf('DELETE FROM journal_messages'), 'forget lock, then thread lock, then the sweep');
+});
+
 test('L9: journal_replies_forget returns how many replies it deleted', async () => {
   const ida = await insertUser(db);
   const T = '12000000-0000-4000-8000-000000000001';

@@ -410,7 +410,12 @@ BEGIN
         SELECT * INTO v_reply FROM journal_messages WHERE reply_to = p_message;
         RETURN jsonb_build_object('outcome', 'done', 'reply', CASE WHEN FOUND THEN thread_message_json(v_reply, v_zone) END);
     END IF;
-    v_used := CASE WHEN jsonb_typeof(p_reply->'used') = 'array' THEN p_reply->'used' ELSE '[]'::jsonb END;
+    v_used := COALESCE(p_reply->'used', '[]'::jsonb);
+    -- A `used` that isn't a list can't be checked: silent (review 5 nit, fail closed).
+    IF jsonb_typeof(v_used) <> 'array' THEN
+        UPDATE journal_messages SET reply_state = 'silent' WHERE id = p_message;
+        RETURN jsonb_build_object('outcome', 'done', 'reply', NULL);
+    END IF;
     -- A cited claim the brain's forget deleted (the brain's tables; skipped where one is absent).
     FOR v_kind, v_table IN SELECT k, t FROM (VALUES ('fact', 'assertions'), ('answer', 'question_answers'), ('pattern', 'behavior_patterns'), ('saved', 'reference_items')) x(k, t) LOOP
         EXIT WHEN v_claim_gone;
@@ -655,6 +660,9 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+    -- forget_entry's lock first, then the thread's (review 5 L18): the same order as
+    -- thread_reply_finish, so this sweep and a forget's never meet the same rows in a different order.
+    PERFORM pg_advisory_xact_lock(hashtextextended('forget_entry:' || p_user::text, 0));
     PERFORM pg_advisory_xact_lock(hashtext('journal_thread'), hashtext(p_thread::text));
     IF NOT EXISTS (SELECT 1 FROM journal_threads WHERE id = p_thread AND user_id = p_user AND state IN ('deleting', 'deleted')) THEN
         RETURN FALSE;

@@ -2,7 +2,7 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory, DoorContext } from '../doors/door.js';
 import { AgentCallError, DoorError, SPEND_RETRY_FALLBACK_SECONDS } from '../doors/errors.js';
-import { mapUsed, IN_FLIGHT_SECONDS } from '../conversation/doors.js';
+import { mapUsed, storableReply, IN_FLIGHT_SECONDS } from '../conversation/doors.js';
 import { CLOCK_SKEW_MS, MAX_ENTRY_UNITS, SENT_TYPES, decodeCursor, encodeCursor, kindOf, readingOf, LIST_LIMIT } from '../entries/doors.js';
 import { requestHash } from '../services/content-insert.js';
 import { checkShareUrl } from '../shares/url.js';
@@ -359,7 +359,7 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
       if (began.outcome === 'stale' && began.startedAtIso) {
         // An earlier attempt may have landed: look by the entry's id (never by text) before calling again.
         const found = await threads.findLanded({ userId: ctx.userId, entryId: began.entryId, sinceIso: new Date(Date.parse(began.startedAtIso) - CLOCK_SLACK_MS).toISOString(), nowIso });
-        if (found.state === 'replied') return save({ text: found.companion.text, intent: 'chat', used: mapUsed(found.companion.used) });
+        if (found.state === 'replied') return save(storableReply<ReplyIn>({ text: found.companion.text, intent: 'chat', used: found.companion.used }));
         // Silent only once the brain can no longer be writing (review M1): a turn with no reply yet is still running.
         if (found.state === 'silent') return save({ text: '', intent: 'fyi', used: [] });
         if (found.state === 'running') {
@@ -391,7 +391,8 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
         throw err;
       }
       const intent = (INTENTS as readonly unknown[]).includes(brain?.intent) ? (brain.intent as ReplyIn['intent']) : 'chat';
-      return save({ text: typeof brain?.reply === 'string' ? brain.reply : '', intent, used: mapUsed(brain?.used) });
+      // An unmappable citation or a `used` that isn't a list: stored silent (review 5 M6).
+      return save(storableReply<ReplyIn>({ text: typeof brain?.reply === 'string' ? brain.reply : '', intent, used: brain?.used }));
     },
     map: (reply): z.infer<typeof ReplyResponse> => ({ reply: reply ? toMessage(reply) : null }),
   }));
