@@ -8,34 +8,31 @@ struct LiveSettingsRoot: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            SettingsHubV0Page(
-                account: platform.person?.accountData.state.account, open: { path.append($0) },
-                openInvite: { inviting = true }, back: leave
-            )
-            .navigationDestination(for: SettingsRoute.self) { page in
-                if page == .dailyBrief, let data = platform.person?.accountData {
-                    DailyBriefV0Page(data: data) { _ = path.popLast() }
-                        .id(ObjectIdentifier(data))
-                        .shellMiniPlayerRoom()
-                } else if page == .account {
-                    LiveAccountPage { _ = path.popLast() }
-                } else if let sources = platform.person?.sources {
-                    SettingsDestinations.view(
-                        for: page,
-                        in: .init(
-                            sources: sources, open: { path.append($0) }, back: { _ = path.popLast() },
-                            close: { route in
-                                if path.last == route {
-                                    _ = path.popLast()
+            LiveSettingsHub(open: { path.append($0) }, openInvite: { inviting = true }, back: leave)
+                .navigationDestination(for: SettingsRoute.self) { page in
+                    if page == .dailyBrief, let data = platform.person?.accountData {
+                        DailyBriefV0Page(data: data) { _ = path.popLast() }
+                            .id(ObjectIdentifier(data))
+                            .shellMiniPlayerRoom()
+                    } else if page == .account {
+                        LiveAccountPage { _ = path.popLast() }
+                    } else if let sources = platform.person?.sources {
+                        SettingsDestinations.view(
+                            for: page,
+                            in: .init(
+                                sources: sources, open: { path.append($0) }, back: { _ = path.popLast() },
+                                close: { route in
+                                    if path.last == route {
+                                        _ = path.popLast()
+                                    }
                                 }
-                            }
+                            )
                         )
-                    )
+                    }
                 }
-            }
-            .navigationDestination(isPresented: $inviting) {
-                LiveInvitePage { inviting = false }
-            }
+                .navigationDestination(isPresented: $inviting) {
+                    LiveInvitePage { inviting = false }
+                }
         }
         .environment(\.rSheetHostAbove, false)
         .task(id: platform.person.map(ObjectIdentifier.init)) {

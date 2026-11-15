@@ -323,6 +323,13 @@
   },
   {
     "group": "settings",
+    "id": "ST-0",
+    "states": [
+      "rest"
+    ]
+  },
+  {
+    "group": "settings",
     "id": "ST.invite",
     "states": [
       "loading",

@@ -48,9 +48,11 @@ struct SignOutPathTests {
         #expect(Self.sites(matching: #"\bLiveAccountPage\s*[({]"#, in: two) == ["A.swift", "A.swift"])
     }
 
-    @Test("LiveSignOutFlow.make is built by LiveAccountPage only")
+    /// G.settings-order (change 25, F92): sign out moved from the account page to the settings page, so the one
+    /// live flow is built there now, and the account page builds none.
+    @Test("LiveSignOutFlow.make is built by the settings page only")
     func oneFlowBuilder() {
-        #expect(Self.sites(matching: #"LiveSignOutFlow\.make\("#, outsideSandbox: false) == ["Features/Account/LiveAccountPage.swift"])
+        #expect(Self.sites(matching: #"LiveSignOutFlow\.make\("#, outsideSandbox: false) == ["Features/Settings/Live/LiveSettingsHub.swift"])
     }
 
     @Test("logOut(confirmed:) callers are the sign-out flow and the paused page, once each")

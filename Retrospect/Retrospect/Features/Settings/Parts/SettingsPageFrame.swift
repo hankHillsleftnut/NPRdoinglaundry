@@ -15,10 +15,14 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
     var topPadding = RDimension.space4
     /// Paper: 32 between groups (ST-4: 24).
     var groupSpacing = RDimension.spaceSection
+    /// G.settings-order (change 25, F92): the danger block is pinned at the foot of the screen, always in reach,
+    /// and the list scrolls under a soft bottom edge (the tab edge's blur) above it, never into a hard line.
+    var pinsDanger = false
     let back: () -> Void
     @ViewBuilder let content: Content
     @ViewBuilder let danger: Danger
     @Environment(\.rCompactHeight) private var compact
+    @State private var overflows = false
 
     /// The padding the frame puts around its column inside the scroll view, for a centred empty state
     /// (`rEmptyPage(around:)`, change 27): the 16 under the bar and the 40 at the foot.
@@ -29,27 +33,43 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .settings(title: title, back: back))
-            GeometryReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: RDimension.space0) {
-                        VStack(alignment: .leading, spacing: spacing) {
-                            content
-                        }
-                        // the gap above the danger block only when there is one (else Paper's 40 at the foot)
-                        if Danger.self != EmptyView.self {
-                            Spacer(minLength: spacing)
-                            danger
-                        }
-                    }
-                    .padding(.top, topPadding)
-                    .padding(.bottom, RDimension.space10)
-                    .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
-                }
-                .scrollBounceBehavior(.basedOnSize)
+            if pinsDanger {
+                list
+                    .rProgressiveBlur(.tabEdge, active: overflows)
+                danger
+                    .padding(.bottom, RDimension.space4)
+            } else {
+                list
             }
         }
         .background(RColor.backgroundCanvas)
         .settingsPageChrome()
+    }
+
+    private var list: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: RDimension.space0) {
+                    VStack(alignment: .leading, spacing: spacing) {
+                        content
+                    }
+                    // the gap above the danger block only when there is one (else Paper's 40 at the foot)
+                    if Danger.self != EmptyView.self, !pinsDanger {
+                        Spacer(minLength: spacing)
+                        danger
+                    }
+                }
+                .padding(.top, topPadding)
+                .padding(.bottom, pinsDanger ? RDimension.space6 : RDimension.space10)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height > geometry.containerSize.height
+            } action: { _, now in
+                overflows = now
+            }
+        }
     }
 
     /// Short screens (SE) tighten the rhythm instead of shrinking anything.

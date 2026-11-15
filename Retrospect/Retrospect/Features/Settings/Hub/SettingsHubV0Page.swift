@@ -1,12 +1,22 @@
 import SwiftUI
 
 /// Only settings backed by the person's live account are offered in V0.
+/// G.settings-order (changes 25 and 26, F92 F88; Paper "6 · Settings", frame 1): right under the back arrow, send a
+/// report and shake to send a report, then delete account; then Appearance (light, dark, auto); then the pages; and a
+/// big sign out at the foot of the page, with a lot of space above it and its line of reassurance over it.
 struct SettingsHubV0Page: View {
     struct Row: Equatable {
         let title: String
         let symbol: String
         let identifier: String
     }
+
+    /// The page, top to bottom (F92). Sign out is not a part: it sits at the foot, under all of them.
+    enum Part: Equatable {
+        case report, delete, appearance, pages
+    }
+
+    static let order: [Part] = [.report, .delete, .appearance, .pages]
 
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
@@ -15,23 +25,140 @@ struct SettingsHubV0Page: View {
     let open: (SettingsRoute) -> Void
     /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route.
     var openInvite: () -> Void = {}
+    /// The sign-out sheet's flow; nil (no button yet) while it is being made.
+    var signOut: (any SignOutFlowing)?
+    /// "apple", "google": named in the line over the button and in the sheet.
+    var provider: String?
+    /// Deleting the account; nil leaves the row out (the live page doesn't offer it yet: a protected bite wires it).
+    var delete: (() async throws -> Void)?
     let back: () -> Void
 
+    @Environment(\.reportSender) private var reportSender
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
+    @State private var signingOut = false
+    @State private var deleting = false
+    @State private var deleteStatus = RDialog.Status.rest
+
     var body: some View {
-        SettingsPageFrame(title: "settings", topPadding: RDimension.space2, back: back) {
-            SettingsLabelledGroup {
-                RSettingsGroup(inset: .afterIcon) {
-                    ForEach(Self.rows, id: \.self) { page in
-                        if let row = Self.row(for: page) {
-                            RSettingsRow(title: row.title, symbol: row.symbol, trailing: Self.trailing(for: page, account: account)) { open(page) }
-                                .accessibilityIdentifier(row.identifier)
-                        }
+        RSheetHost {
+            SettingsPageFrame(title: "settings", topPadding: RDimension.space2, pinsDanger: true, back: back) {
+                ForEach(Self.parts(report: reportSender != nil, delete: delete != nil), id: \.self) { part in
+                    section(part)
+                }
+            } danger: {
+                if signOut != nil {
+                    signOutBlock
+                }
+            }
+            .sendReport(bottomInset: RDimension.spaceScreenMargin)
+            .background {
+                Color.clear.rSheet(isPresented: $signingOut, detent: SignOutSheet.detent(for: typeSize)) {
+                    if let signOut {
+                        SignOutSheet(flow: signOut, provider: provider) { signingOut = false }
                     }
-                    RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
-                        .accessibilityIdentifier("settings.row.invite")
+                }
+            }
+            .rDialog(isPresented: $deleting) {
+                RDialog(
+                    title: "delete your account?",
+                    line: "this removes your entries, episodes and everything retro knows. it can't be undone.",
+                    confirmTitle: "delete account",
+                    status: deleteStatus
+                ) {
+                    Task { await confirmDelete() }
+                } cancel: {
+                    deleting = false
                 }
             }
         }
+        .onChange(of: appearance) { _, picked in
+            AppearancePreference.apply(picked)
+        }
+        .accessibilityIdentifier("screen.settings.hub")
+    }
+
+    /// The parts the page shows, in `order`, leaving out the ones with nothing behind them.
+    static func parts(report: Bool, delete: Bool) -> [Part] {
+        order.filter { part in
+            switch part {
+            case .report: report
+            case .delete: delete
+            case .appearance, .pages: true
+            }
+        }
+    }
+
+    @ViewBuilder private func section(_ part: Part) -> some View {
+        switch part {
+        case .report:
+            DiagnosticsSettingsGroup()
+        case .delete:
+            RSettingsGroup {
+                RSettingsRow(
+                    title: "delete account…",
+                    subline: "your entries, episodes and everything retro knows",
+                    symbol: "exclamationmark.circle",
+                    trailing: .none,
+                    danger: true
+                ) {
+                    deleteStatus = .rest
+                    deleting = true
+                }
+                .accessibilityIdentifier("settings.delete")
+            }
+        case .appearance:
+            SettingsLabelledGroup(label: "appearance") {
+                RSegmented(
+                    label: "appearance",
+                    options: AppearancePreference.allCases.map { (value: $0, title: $0.rawValue) },
+                    selection: $appearance
+                )
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .padding(.top, RDimension.space1)
+                .accessibilityIdentifier("settings.appearance")
+            }
+        case .pages:
+            RSettingsGroup(inset: .afterIcon) {
+                ForEach(Self.rows, id: \.self) { page in
+                    if let row = Self.row(for: page) {
+                        RSettingsRow(title: row.title, symbol: row.symbol, trailing: Self.trailing(for: page, account: account)) { open(page) }
+                            .accessibilityIdentifier(row.identifier)
+                    }
+                }
+                RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
+                    .accessibilityIdentifier("settings.row.invite")
+            }
+        }
+    }
+
+    /// Paper 6 · frame 1: the reassurance over a full-width ink pill, inside the margin, at the foot of the page.
+    private var signOutBlock: some View {
+        VStack(spacing: RDimension.space3) {
+            Text(Self.signOutLine(provider: provider))
+                .rText(.signOutCaption)
+                .foregroundStyle(RColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { signingOut = true } label: {
+                Text("sign out")
+                    .rText(.buttonLabel)
+                    .foregroundStyle(RColor.textInverse)
+                    .frame(maxWidth: .infinity, minHeight: RDimension.sizeControlHero)
+                    .background(RColor.inkDefault, in: RShape.pill)
+                    .contentShape(RShape.pill)
+            }
+            .rPress()
+            .accessibilityIdentifier("settings.signout")
+        }
+        .padding(.top, RDimension.space4)
+        .padding(.horizontal, RDimension.spaceScreenMargin)
+    }
+
+    /// The line over the button: the words the account page used (founder-approved), naming the provider.
+    static func signOutLine(provider: String?) -> String {
+        let providerClause = provider.map { "signed in with \($0). " } ?? ""
+        return providerClause + "your entries stay; sign back in any time."
     }
 
     static func row(for page: SettingsRoute) -> Row? {
@@ -53,6 +180,18 @@ struct SettingsHubV0Page: View {
         case true?: "on"
         case false?: "off"
         case nil: ""
+        }
+    }
+
+    private func confirmDelete() async {
+        guard let delete, deleteStatus != .pending else { return }
+        deleteStatus = .pending
+        do {
+            try await delete()
+            deleteStatus = .rest
+            deleting = false
+        } catch {
+            deleteStatus = .error(message: "retro couldn't be reached. try again.")
         }
     }
 }
