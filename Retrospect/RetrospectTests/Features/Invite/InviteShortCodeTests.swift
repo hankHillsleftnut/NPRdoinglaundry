@@ -29,6 +29,7 @@ final class HeldInviteSource: InviteSource, SignInCoordinating {
     func beginTear() {}
     func tear() async -> Session.TearOutcome { .failed }
     func pendingCode() async -> String? { nil }
+    func keepForSignIn(code _: String) async {}
     func joinWaitlist(reason _: String?) async -> Bool { true }
     func begin() {}
 }
