@@ -191,6 +191,21 @@ struct TeaseModelTests {
         #expect(ends.count == 1)
     }
 
+    @Test("item 10 · F274: first home's whole episode keeps playing when its sheet goes down (it docks into the mini player)")
+    func noLimitCollapseKeepsPlaying() async throws {
+        let playback = FakePlayback()
+        let ends = Ends()
+        let tease = try make(ScriptedPodcasts(fixture: "episode.timed"), id: timedID, playback: playback, limit: nil, ends: ends)
+        await tease.load()
+        tease.sheet?.collapse()
+        await settle { ends.count == 1 }
+        #expect(ends.count == 1)
+        #expect(playback.state == .playing)
+        #expect(playback.pauses == 0)
+        #expect(TeaseModel.pausesAtEnd(limit: TeaseModel.teaseLength))
+        #expect(!TeaseModel.pausesAtEnd(limit: nil))
+    }
+
     @Test("leaving the page pauses without reporting an end")
     func pageLeftPauses() async throws {
         let playback = FakePlayback()

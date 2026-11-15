@@ -6,7 +6,7 @@
 //  at the end of the audio; collapse ends it too. `onEnded` fires exactly once, and the sound is paused
 //  before it. A fetch that fails still makes the sheet (title only, no lines): the transport shows its
 //  failed or offline look with retry, and collapse still moves on. `limit: nil` plays to the end (first
-//  home replays it that way). Nothing here logs: the title and the lines are the person's.
+//  home replays it that way, and its collapse leaves the episode playing in the mini player). Nothing here logs: the title and the lines are the person's.
 //
 import Foundation
 import Observation
@@ -77,13 +77,21 @@ final class TeaseModel {
 
     // MARK: Private
 
-    /// Ends the tease: pause first, then tell the host, once.
+    /// Ends the tease: pause first, then tell the host, once. With no limit (first home plays the whole
+    /// episode), the collapse leaves it playing: it docks into the one mini player at the bottom (F274).
     private func end() {
         guard !hasEnded else { return }
         hasEnded = true
         isWatching = false
-        playback.pause()
+        if Self.pausesAtEnd(limit: limit) {
+            playback.pause()
+        }
         onEnded()
+    }
+
+    /// The first-run tease stops at its end; first home's whole episode keeps playing past its sheet.
+    static func pausesAtEnd(limit: Double?) -> Bool {
+        limit != nil
     }
 
     private func check() {

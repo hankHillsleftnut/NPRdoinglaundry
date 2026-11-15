@@ -95,6 +95,9 @@ struct MiniPlayerContent: Equatable {
 struct LiveMiniPlayer: View {
     /// The shell that presents the episode sheet (over the bar).
     let shell: ShellModel
+    /// What the body opens instead of the route's sheet: the sample shells' first home raises its own sheet again,
+    /// having no episode route behind it. Nil: the episode or brief route.
+    var reopen: (() -> Void)?
     @Environment(\.playback) private var playback
 
     var body: some View {
@@ -118,6 +121,9 @@ struct LiveMiniPlayer: View {
 
     /// Re-presents the episode or the brief (JR-2) on the loaded item; nil where nothing can present (the body is then plain).
     private func opener(for item: Flows.PlaybackItem) -> (() -> Void)? {
+        if let reopen {
+            return reopen
+        }
         let sheet = item.kind == .brief ? AppSheet.brief(id: item.id) : AppSheet.episode(id: item.id)
         guard AppRoutes.isBuilt(sheet) else { return nil }
         return { [shell] in shell.present(sheet) }

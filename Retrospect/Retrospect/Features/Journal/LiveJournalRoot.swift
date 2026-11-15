@@ -5,7 +5,7 @@
 //  when the page shows its empty canvas) and the person's local day, read again whenever the app comes back
 //  or the clock changes, which builds a new page and a new load so yesterday never stays up as "today".
 //  Coming back on the same day refreshes the live journal in place instead (P09.live, `LiveJournalData.refresh`).
-//  The drawer button opens the drawer (JR-3) on the person's real entries (`JournalRootModel`); its foot opens
+//  The drawer button opens the drawer (JR-3) on the person's real entries (`JournalRootModel`), first home's too; its foot opens
 //  settings, whose account page is the one place to sign out. A drawer row, or the thread's "open this entry", pushes
 //  JR-4 over the drawer (JR.live.entry).
 //
@@ -20,6 +20,8 @@ struct LiveJournalRoot: View {
     /// The flags have been read for this person: until then the shell keeps what it assumed about first home (F274).
     @State private var doneDayRead = false
     @State private var tease: TeaseModel?
+    /// First home's sheet went down with the episode playing: the shell's bottom mini player shows it (item 10, F274).
+    @State private var docked = false
     /// The account's first name (Apple or Google sign-in), read before first home shows; nil when the account has none.
     @State private var accountName: String?
     /// What Retro learned, for first home's card (read from the You understanding).
@@ -33,15 +35,18 @@ struct LiveJournalRoot: View {
     var body: some View {
         @Bindable var account = account
         Group {
-            if let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, accountName: accountName) {
-                FirstHomePage(
-                    recap: recap, celebrate: celebrate, today: today,
-                    canPlay: canPlay, openDrawer: { [account] in account.show() },
-                    learned: learned, openYou: { [selectTab] in selectTab(.you) },
-                    makePlayer: makePlayer, isShown: !account.isShown && shellTab.isShown
-                )
+            if let journal = platform.journalData {
+                // a new person (a new journal object) is a new model: never the last person's drawer. First home sits in
+                // the same stack, so its drawer button and the edge swipe open the drawer, and settings is under its
+                // foot (post-alpha item 7: first home had no drawer, and its button only opened the account page)
+                LiveJournalMount(journal: journal, today: today, firstHome: firstHome)
+                    .id(ObjectIdentifier(journal))
+            } else if let firstHome {
+                // the moment between sign-in and the store opening: no drawer yet, so the button opens settings
+                firstHome { [account] in account.show() }
             } else {
-                content
+                // the moment between sign-in and the store opening: the page's empty canvas
+                JournalPageContainer(today: today, openDrawer: { [account] in account.show() })
             }
         }
         .environment(\.openAccount) { [account] in account.show() }
@@ -59,6 +64,7 @@ struct LiveJournalRoot: View {
         .task(id: platform.personFlags.map { ObjectIdentifier($0) }) {
             doneDay = nil
             doneDayRead = false
+            docked = false
             let day = await platform.personFlags?.firstRunDoneDay()
             guard !Task.isCancelled else { return }
             if day == today {
@@ -107,14 +113,19 @@ struct LiveJournalRoot: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
-        if let journal = platform.journalData {
-            // a new person (a new journal object) is a new model: never the last person's drawer
-            LiveJournalMount(journal: journal, today: today)
-                .id(ObjectIdentifier(journal))
-        } else {
-            // the moment between sign-in and the store opening: the page's empty canvas
-            JournalPageContainer(today: today, openDrawer: { [account] in account.show() })
+    /// First home (ON-13) on today's recap, given what its drawer button opens; nil on any day but the first.
+    private var firstHome: ((_ openDrawer: @escaping () -> Void) -> FirstHomePage)? {
+        guard let recap = Self.firstHomeRecap(doneDay: doneDay, today: today, accountName: accountName) else { return nil }
+        return { openDrawer in
+            FirstHomePage(
+                recap: recap, celebrate: celebrate, today: today,
+                canPlay: canPlay, openDrawer: openDrawer,
+                learned: learned, openYou: { selectTab(.you) },
+                makePlayer: makePlayer,
+                // F274: the sheet went down playing: the bottom mini player is the one player now
+                onDocked: { docked = true },
+                isShown: !account.isShown && shellTab.isShown
+            )
         }
     }
 
@@ -124,7 +135,12 @@ struct LiveJournalRoot: View {
 
     /// What the journal tells the shell about first home: nil until the flags are read.
     private var firstHomeReport: Bool? {
-        doneDayRead ? firstHomeUp : nil
+        Self.firstHomeReport(read: doneDayRead, up: firstHomeUp, docked: docked)
+    }
+
+    /// First home holds the bottom mini player back until its own sheet has gone down into it (F274: one player).
+    static func firstHomeReport(read: Bool, up: Bool, docked: Bool) -> Bool? {
+        read ? up && !docked : nil
     }
 
     /// First home is up: the account finished first run today.
@@ -184,10 +200,13 @@ private struct LiveJournalMount: View {
     @State private var model: JournalRootModel
     let journal: LiveJournalData
     let today: String
+    /// First home in the journal's place (the first day), given the drawer's opener; nil: JR-1.
+    let firstHome: ((_ openDrawer: @escaping () -> Void) -> FirstHomePage)?
 
-    init(journal: LiveJournalData, today: String) {
+    init(journal: LiveJournalData, today: String, firstHome: ((_ openDrawer: @escaping () -> Void) -> FirstHomePage)? = nil) {
         self.journal = journal
         self.today = today
+        self.firstHome = firstHome
         _model = State(initialValue: JournalRootModel(journal: journal))
     }
 
@@ -196,11 +215,17 @@ private struct LiveJournalMount: View {
         JournalDrawerStack(path: $model.path, isOpen: $model.isDrawerOpen) { onHomeIndicator in
             DrawerPage(model: model.drawer, onHomeIndicator: onHomeIndicator, openAccount: openAccount)
         } journal: {
-            JournalPageContainer(
-                today: today,
-                openDrawer: { [model] in model.openDrawer() },
-                openEntry: { [model] in model.open(id: $0.id) }
-            )
+            Group {
+                if let firstHome {
+                    firstHome { [model] in model.openDrawer() }
+                } else {
+                    JournalPageContainer(
+                        today: today,
+                        openDrawer: { [model] in model.openDrawer() },
+                        openEntry: { [model] in model.open(id: $0.id) }
+                    )
+                }
+            }
             .environment(\.journalData, journal)
             // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
             .environment(\.playback, platform.playback)
