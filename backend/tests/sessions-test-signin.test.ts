@@ -59,13 +59,68 @@ test('with no secret configured the door does not exist: it answers like any unk
   try {
     const res = await signIn(h, { secret: SECRET, key: 'agent' });
     const unknown = await h.request('POST', '/v2/auth/nothing-here', { secret: SECRET, key: 'agent' });
-    assert.equal(res.status, 401);
-    assert.equal(code(res.body), 'unauthenticated');
+    assert.equal(res.status, 404);
     assert.deepEqual(res.body, unknown.body, 'no different from a path that was never built');
     assert.deepEqual(subjects, []);
   } finally {
     await h.close();
   }
+});
+
+test('production and unrecognized deployments never mount test sign-in, even with injected settings and a valid secret', async () => {
+  const { config } = await import('../src/utils/config.js');
+  // These are fabricated settings, assigned before any app is built; no shell values are read.
+  const server = config.server as { nodeEnv: string };
+  const app = config.app as { retrospectEnv: string | undefined };
+  const settings = config.testSignIn as { secret: string | null };
+  let accountCalls = 0;
+  let sessionCalls = 0;
+  const sessions = new Proxy({} as SessionStore, { get: () => async () => { sessionCalls += 1; throw new Error('session work must not run'); } });
+  try {
+    settings.secret = SECRET;
+    for (const [nodeEnv, retrospectEnv] of [
+      ['production', undefined], ['production', 'staging'], ['production', 'local'],
+      ['test', 'production'], ['test', 'preview'], ['development', undefined],
+    ]) {
+      server.nodeEnv = nodeEnv!;
+      app.retrospectEnv = retrospectEnv;
+      for (const injected of [false, true]) {
+        const h = await startHarness({
+          sessions,
+          ...(injected ? { testSignIn: { secret: SECRET, keys: ['agent'] } } : {}),
+          // An injected version label cannot override the deployment's production boundary.
+          versions: { minVersion: '1.0 (1)', latestVersion: '1.0 (1)', requireVersion: false, environment: 'local' },
+          accounts: { async findOrCreateApple() { accountCalls += 1; return { userId: 'unused', isNew: true }; } },
+        });
+        try {
+          assert.equal((await signIn(h, { secret: SECRET, key: 'agent' })).status, 404);
+          assert.equal((await h.request('POST', '/v2/auth/test', { secret: SECRET, key: 'agent' }, {
+            Authorization: `Bearer ${h.asUser('11111111-1111-4111-8111-111111111111')}`,
+          })).status, 404, 'the route stays absent with a signed-in caller too');
+          assert.equal(accountCalls, 0);
+          assert.equal(sessionCalls, 0);
+        } finally { await h.close(); }
+      }
+    }
+  } finally {
+    server.nodeEnv = 'test';
+    app.retrospectEnv = 'test';
+    settings.secret = null;
+  }
+});
+
+test('only explicitly allowlisted local/test/staging deployments may mount test sign-in', async () => {
+  const { config } = await import('../src/utils/config.js');
+  const app = config.app as { retrospectEnv: string | undefined };
+  try {
+    for (const environment of ['local', 'test', 'staging']) {
+      app.retrospectEnv = environment;
+      const h = await startHarness({ testSignIn: { secret: SECRET, keys: ['agent'] } });
+      try {
+        assert.equal((await signIn(h, {})).status, 400, 'a mounted door validates its body');
+      } finally { await h.close(); }
+    }
+  } finally { app.retrospectEnv = 'test'; }
 });
 
 test('the route is mounted only with a secret (the route list says so)', async () => {
@@ -224,5 +279,7 @@ test('TEST_SIGNIN_SECRET is off unless it is 32 characters or more', async () =>
   assert.equal(testSignInSecret(''), null);
   assert.equal(testSignInSecret('x'.repeat(31)), null);
   assert.equal(testSignInSecret(SECRET), SECRET);
-  assert.equal(config.testSignIn.secret, null, 'the test environment, like every default environment, leaves it off');
+  assert.equal(config.testSignIn.secret === null, true, 'the test environment leaves it off');
+  assert.deepEqual(config.testSignIn.keys, ['agent', 'fresh', 'day-one', 'month', 'new-user']);
+  assert.equal(config.journal.titlesEnabled, false);
 });

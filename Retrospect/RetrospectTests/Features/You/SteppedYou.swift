@@ -8,6 +8,7 @@ final class SteppedYou: YouData {
 
     private(set) var questions: [String] = []
     private(set) var cancelled = 0
+    var isStopped = false
     var calls: Int {
         pending.count
     }
@@ -15,13 +16,18 @@ final class SteppedYou: YouData {
     /// The fast list: the test hands it back with `find`, or leaves it out for good.
     private var finding: [CheckedContinuation<[Flows.SourceResult]?, Never>?] = []
     private(set) var foundQuestions: [String] = []
+    private(set) var foundCancelled = 0
     /// False: this seam has no fast list (answers nil at once).
     var hasFastList = false
 
     func found(_ question: String) async -> [Flows.SourceResult]? {
         foundQuestions.append(question)
         guard hasFastList else { return nil }
-        return await withCheckedContinuation { finding.append($0) }
+        let result = await withCheckedContinuation { finding.append($0) }
+        if Task.isCancelled {
+            foundCancelled += 1
+        }
+        return result
     }
 
     func waitForFinding(_ count: Int) async {

@@ -246,8 +246,11 @@ export function createApp(deps: AppDeps): express.Express {
     settings: config.apple,
     db: supabaseAdmin as unknown as AppleTokenDb,
   });
-  // B.test-signin: null unless TEST_SIGNIN_SECRET is set; then /v2/auth/test exists, for test accounts only.
-  const testSignIn = deps.testSignIn !== undefined ? deps.testSignIn
+  // B.test-signin: only explicitly named local/test/staging deployments, even with injected settings.
+  // Either production setting wins; an unknown name never enables this door.
+  const allowsTestSignIn = config.server.nodeEnv !== 'production' && config.app.retrospectEnv !== 'production'
+    && ['local', 'test', 'staging'].includes(config.app.retrospectEnv || config.server.nodeEnv);
+  const testSignIn = !allowsTestSignIn ? null : deps.testSignIn !== undefined ? deps.testSignIn
     : config.testSignIn.secret ? { secret: config.testSignIn.secret, keys: config.testSignIn.keys } : null;
   // Sign-in and sessions: public (refresh) or checked inside (signout), so before the /v2 auth.
   app.use('/v2/auth', createSessionRouter({
@@ -269,7 +272,10 @@ export function createApp(deps: AppDeps): express.Express {
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
     ...(testSignIn ? { testSignIn } : {}),
-  }));
+  }), function authNotFound(_req, res) {
+    // An absent public auth door must not fall through to the signed-in /v2 middleware.
+    res.status(404).json({ success: false, error: 'Endpoint not found' });
+  });
   const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
     setImmediate(() => {

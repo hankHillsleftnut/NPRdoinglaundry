@@ -233,10 +233,7 @@ struct YouPage: View {
                 // found so far, then the answer's: the list settles as a whole when the answer lands (rows
                 // changing places one by one cross over each other and print double for a few frames)
                 SourceList(label: model.search == nil ? "sources" : "sources so far", sources: model.rows) { destination in
-                    switch destination {
-                    case let .entry(id): navigator.push(.app(.entry(id: id)))
-                    case let .source(kind, id): navigator.push(.source(kind + ":" + id))
-                    }
+                    Task { await openSource(destination) }
                 }
                 .id(model.search == nil)
                 .transition(.rBlurReplace(reduceMotion: reduceMotion))
@@ -245,6 +242,14 @@ struct YouPage: View {
                 OnlyCertainRow(isOn: $model.onlyCertain)
                     .padding(.top, RDimension.space2) // Paper 1G91-0: 8 more than the 32
             }
+        }
+    }
+
+    func openSource(_ destination: Flows.SourceOpen) async {
+        switch destination {
+        case let .entry(id): navigator.push(.app(.entry(id: id)))
+        case let .source(kind, id): navigator.push(.source(kind + ":" + id))
+        case let .node(ref): await model.openNode(ref: ref)
         }
     }
 }

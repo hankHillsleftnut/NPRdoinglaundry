@@ -216,14 +216,16 @@ struct RBlurStepsTests {
         #expect(RBlurStepView.material(for: .light) == .systemUltraThinMaterialLight)
         #expect(RBlurStepView.material(for: .unspecified) == .systemUltraThinMaterialLight)
         #expect(RBlurStepView.material(for: .dark) == .dark)
-        // the dark blur comes with a colour plate; the plain blur view clears it
+        // the dark blur's plate is cleared only when its saturation input is supported
         let view = RPlainBlurView(effect: UIBlurEffect(style: .dark))
         view.frame = CGRect(origin: .zero, size: Self.band)
         view.layoutIfNeeded()
-        #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+        if view.saturation != nil {
+            #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+        }
     }
 
-    @Test("both materials only blur: no plate, no saturation boost, so the content keeps its colour (F241)")
+    @Test("supported materials only blur: no plate or saturation boost (F241, F286)")
     func neutralColour() {
         let window = UIWindow(frame: CGRect(origin: .zero, size: Self.band))
         for style in [UIUserInterfaceStyle.light, .dark] {
@@ -237,22 +239,92 @@ struct RBlurStepsTests {
             let names = backdrop.map(RPlainBlurView.filterNames) ?? []
             #expect(names.contains { $0.lowercased().contains("blur") }, "the material still blurs (\(style.rawValue): \(names))")
             #expect(view.saturation == nil || view.saturation == 1, "no saturation boost (\(style.rawValue): \(names))")
-            #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+            if view.saturation != nil {
+                #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+            }
             // a new effect brings the boost back; it is taken out again
             view.effect = UIBlurEffect(style: .dark)
             view.layoutIfNeeded()
             #expect(view.saturation == nil || view.saturation == 1)
             view.removeFromSuperview()
         }
-        // the legacy dark blur is known to boost: if its filter is there, it must now read 1
+        // the legacy dark blur boosts saturation; F286 permits an unsupported input to fall back
         let dark = RPlainBlurView(effect: UIBlurEffect(style: .dark))
         window.addSubview(dark)
         dark.frame = window.bounds
         dark.layoutIfNeeded()
         let names = dark.subviews.first.map { RPlainBlurView.filterNames($0.layer) } ?? []
         print("RPlainBlurView dark backdrop filters:", names, "saturation:", dark.saturation as Any)
-        #expect(names.contains(RPlainBlurView.saturateFilter), "the dark blur's saturation filter is found (\(names))")
-        #expect(dark.saturation == 1)
+        #expect(dark.saturation == nil || dark.saturation == 1, "a supported saturation input reads 1 (\(names))")
+    }
+
+    enum UnsupportedSaturation: CaseIterable, Sendable {
+        case missingFilter, missingInputKeys, missingInput, unexpectedValue, nonFiniteValue, duplicateFilter
+    }
+
+    @Test("an unsupported saturation input leaves the material untouched (F286)", arguments: UnsupportedSaturation.allCases)
+    func saturationFallback(reason: UnsupportedSaturation) throws {
+        let view = RPlainBlurView(effect: UIBlurEffect(style: .dark))
+        let effect = view.effect
+        view.subviews.forEach { $0.removeFromSuperview() }
+        let backdrop = BlurTestBackdrop()
+        let layer = try #require(backdrop.layer as? BlurTestLayer)
+        switch reason {
+        case .missingFilter:
+            layer.filters = []
+        case .missingInputKeys:
+            layer.filters = [BlurTestNamedFilter()]
+        case .missingInput:
+            layer.filters = [BlurTestFilter()]
+        case .unexpectedValue:
+            layer.filters = [BlurTestUnexpectedFilter()]
+        case .nonFiniteValue:
+            let filter = BlurTestSaturationFilter()
+            filter.inputAmount = NSNumber(value: Double.nan)
+            layer.filters = [filter]
+        case .duplicateFilter:
+            layer.filters = [BlurTestSaturationFilter(), BlurTestSaturationFilter()]
+        }
+        let filters = (layer.filters ?? []).compactMap { $0 as? BlurTestNamedFilter }
+        let numericFilters = filters.compactMap { $0 as? BlurTestSaturationFilter }
+        let writes = numericFilters.map(\.writes)
+        view.addSubview(backdrop)
+        let plate = UIView()
+        view.addSubview(plate)
+        plate.backgroundColor = .red
+
+        view.neutralise()
+
+        #expect(view.saturation == nil)
+        #expect(view.effect === effect)
+        #expect(plate.backgroundColor == .red)
+        #expect(layer.unvalidatedAccesses == 0, "no layer key path is read or written before validating the input")
+        #expect(filters.allSatisfy { $0.unvalidatedAccesses == 0 }, "an absent input must never reach KVC")
+        #expect(numericFilters.map(\.writes) == writes, "unexpected inputs must never be written")
+    }
+
+    @Test("an exposed numeric saturation input is still set to 1, only once (F286)")
+    func guardedSaturation() throws {
+        let view = RPlainBlurView(effect: nil)
+        view.subviews.forEach { $0.removeFromSuperview() }
+        let backdrop = BlurTestBackdrop()
+        let layer = try #require(backdrop.layer as? BlurTestLayer)
+        let filter = BlurTestSaturationFilter()
+        layer.filters = [filter]
+        view.addSubview(backdrop)
+        let plate = UIView()
+        view.addSubview(plate)
+        plate.backgroundColor = .red
+
+        view.neutralise()
+        view.neutralise()
+
+        #expect(view.saturation == 1)
+        #expect(filter.inputAmount == 1)
+        #expect(filter.writes == 1)
+        #expect(plate.backgroundColor == .clear)
+        #expect(layer.unvalidatedAccesses == 0)
+        #expect(filter.unvalidatedAccesses == 0)
     }
 
     @Test("every page and sheet edge has the same ramp and strength on its own surface (F244)")
@@ -279,5 +351,76 @@ struct RBlurStepsTests {
     @Test("the app asks for 120 Hz on iPhone")
     func highRefresh() {
         #expect(Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool == true)
+    }
+}
+
+private final class BlurTestBackdrop: UIView {
+    override class var layerClass: AnyClass {
+        BlurTestLayer.self
+    }
+}
+
+/// Keep test filters away from the compositor and record key paths that reach an unsupported input.
+private final class BlurTestLayer: CALayer {
+    private var testFilters: [Any]?
+    var unvalidatedAccesses = 0
+
+    override var filters: [Any]? {
+        get { testFilters }
+        set { testFilters = newValue }
+    }
+
+    override func value(forKeyPath keyPath: String) -> Any? {
+        guard keyPath.hasPrefix("filters.") else { return super.value(forKeyPath: keyPath) }
+        unvalidatedAccesses += 1
+        return nil
+    }
+
+    override func setValue(_ value: Any?, forKeyPath keyPath: String) {
+        guard keyPath.hasPrefix("filters.") else {
+            super.setValue(value, forKeyPath: keyPath)
+            return
+        }
+        guard keyPath == "filters.colorSaturate.inputAmount",
+              let filter = testFilters?.first as? BlurTestSaturationFilter else {
+            unvalidatedAccesses += 1
+            return
+        }
+        filter.setValue(value, forKey: "inputAmount")
+    }
+}
+
+private class BlurTestNamedFilter: NSObject {
+    @objc let name = "colorSaturate"
+    private(set) var unvalidatedAccesses = 0
+
+    override func value(forUndefinedKey _: String) -> Any? {
+        unvalidatedAccesses += 1
+        return nil
+    }
+}
+
+private class BlurTestFilter: BlurTestNamedFilter {
+    @objc var inputKeys: [String] {
+        []
+    }
+}
+
+private final class BlurTestUnexpectedFilter: BlurTestFilter {
+    override var inputKeys: [String] {
+        ["inputAmount"]
+    }
+
+    @objc let inputAmount = "unexpected"
+}
+
+private final class BlurTestSaturationFilter: BlurTestFilter {
+    override var inputKeys: [String] {
+        ["inputAmount"]
+    }
+
+    private(set) var writes = 0
+    @objc dynamic var inputAmount: NSNumber = 1.8 {
+        didSet { writes += 1 }
     }
 }

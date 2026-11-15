@@ -184,10 +184,14 @@ final class YouModel {
         } onCancel: {
             task.cancel()
         }
-        guard mine == submission, !task.isCancelled, !Task.isCancelled, !data.isStopped else { return }
+        guard mine == submission else { return }
         searchTask = nil
         inFlightQuestion = nil
         stopFollowing()
+        guard !task.isCancelled, !Task.isCancelled, !data.isStopped else {
+            phase = previous.map(Phase.answered) ?? .rest
+            return
+        }
         switch result {
         case let .success(answer): phase = .answered(answer)
         case let .failure(failure):
