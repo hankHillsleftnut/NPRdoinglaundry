@@ -1,0 +1,11 @@
+{
+  "_readme": "Contract: every citation kind the brain can put in a reply's `used` (retrospect-agent src/conversation/reply.ts CITATION_KINDS; its copy is tests/fixtures/citation-kinds.json, identical). The backend's tests/threads-citation-kinds.test.ts fails unless each kind maps (conversation/doors.ts sourceKindOf) to a kind that 041's thread_reply_finish checks or refuses. Change both copies together. A kind the backend can't map is stored silent at run time (storableUsed).",
+  "kinds": [
+    "entry",
+    "item",
+    "fact",
+    "answer",
+    "pattern",
+    "saved"
+  ]
+}

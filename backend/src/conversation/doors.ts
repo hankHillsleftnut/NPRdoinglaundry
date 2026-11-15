@@ -38,7 +38,7 @@ export const ConversationBody = z.object({
 }).strict();
 export type ConversationBody = z.infer<typeof ConversationBody>;
 
-const SOURCE_KINDS = ['entry', 'fact', 'answer', 'pattern', 'saved', 'turn'] as const;
+export const SOURCE_KINDS = ['entry', 'fact', 'answer', 'pattern', 'saved', 'turn'] as const;
 type SourceKind = (typeof SOURCE_KINDS)[number];
 const INTENTS = ['fyi', 'question', 'correction', 'chat'] as const;
 
@@ -58,13 +58,35 @@ const BRAIN_TIMEOUT_MS = 60_000;
 /** The brain stamps its turns with its own clock; this much slack keeps a skewed clock from hiding the person's words. */
 const CLOCK_SLACK_MS = 2_000;
 
-const sourceKindOf = (kind: unknown): SourceKind | null => {
-  if (kind === 'item') return 'entry';
+/** The brain's citation kind as the app's (contract fixture docs/team/contracts/fixtures/02/citation-kinds.json); null when it has none. */
+export const sourceKindOf = (kind: unknown): SourceKind | null => {
+  if (kind === 'item' || kind === 'raw_content') return 'entry';
   if (kind === 'said_today') return 'turn';
   return (SOURCE_KINDS as readonly unknown[]).includes(kind) ? (kind as SourceKind) : null;
 };
 
-/** The brain's `used` through contract 02 §1's SourceRef rules: its kinds renamed, unknown kinds dropped, never passed raw. */
+/**
+ * The brain's `used` for STORING a reply (review 5 M6): its kinds renamed, or null when any
+ * citation can't be mapped (an unknown kind, no id) or `used` isn't a list. A reply that can't
+ * say exactly what it rests on is stored silent: dropping the citation and keeping the text would
+ * keep words no forget can ever find (the f217/f226/f234/f241 class).
+ */
+export function storableUsed(raw: unknown): ConversationReply['used'] | null {
+  if (!Array.isArray(raw)) return null;
+  for (const u of raw) {
+    const ref = (u && typeof u === 'object' ? u : {}) as { kind?: unknown; id?: unknown };
+    if (!sourceKindOf(ref.kind) || typeof ref.id !== 'string' || ref.id.length === 0) return null;
+  }
+  return mapUsed(raw);
+}
+
+/** A reply as it may be stored: unchanged, or silent when its `used` can't be stored exactly. */
+export function storableReply<T extends { text: string }>(reply: Omit<T, 'used'> & { used: unknown }): T {
+  const used = storableUsed(reply.used);
+  return (used ? { ...reply, used } : { ...reply, text: '', used: [] }) as unknown as T;
+}
+
+/** The brain's `used` through contract 02 §1's SourceRef rules, for SHOWING a stored reply: its kinds renamed, unknown kinds dropped, never passed raw. */
 export function mapUsed(raw: unknown): ConversationReply['used'] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();

@@ -50,6 +50,41 @@ Errors: `invalid_request`, `idempotency_mismatch`, `spend_limited`, `rate_limite
 
 *Deferred to v2:* `POST /v2/conversation/stream` (streamed reply). Streaming tokens would show sentences the guard later removes, so it waits for a brain change that streams only the sentences that passed.
 
+## 2b. Threads: the journal as message threads (changes 6 and 36, F120 and F137; migration 041)
+
+**Founder, 14 Nov (F137):** the main screen is one endless thread; the server cuts it into topics. Your words stay in your bank once (an entry); Retro's replies are stored as Retro's messages in the thread, never as entries, so they are never read back as facts about you. Order is the server's: each thread hands out positions 1, 2, 3; a stored thread never reshuffles. Times are shown, never sorted on.
+
+**Message** (one bubble or reply):
+```json
+{ "id": "<uuid>", "threadId": "<uuid>", "position": 3, "role": "person" | "retro",
+  "kind": "typed" | "voice" | "link" | "conversation" | "imported" | "shared",   // person only
+  "text": "…", "url": "https://…",                                               // url: link kind only
+  "createdAt": "2026-11-14T09:01:00.000Z", "day": "2026-11-14",
+  "reading": "waiting" | "reading" | "read" | "failed",                          // person only
+  "replyState": "none" | "pending" | "done" | "silent",                          // person only
+  "clientSeq": 2,                                                                // person, when sent
+  "replyTo": "<uuid>", "intent": "fyi" | "question" | "correction" | "chat", "used": SourceRef[] }   // retro only
+```
+**Thread break** (how a thread began): `{ "reason": "first" | "gap" | "topic" | "manual" | "share" | "legacy", "at": ISO | null }`. The app draws a quiet divider with a short label before the first message of a thread that began by `gap` or `topic`.
+
+**Sending.** Body (strict; no `userId`): `{ "clientMessageId": "<uuid>", "kind": "typed" | "voice" | "link", "text": "…", "url": "https://…", "createdAt": ISO-Z, "clientSeq": 1 }`. Typed and voice carry `text` (a voice note's transcript), 1–20,000 UTF-16 units after trimming, and no `url`. A link carries `url` (http or https, ≤ 2,048) and an optional `text` note; it is a placeholder (stored, nothing fetched yet). `Idempotency-Key` is required and equal to `clientMessageId`. `createdAt` more than 5 minutes ahead is stored as the server's now. Bucket `write`.
+- `POST /v2/journal/messages`: the endless journal. The server puts the message in your latest thread, or starts a new thread when it breaks: a gap of 6 hours or more since that thread's last message (by the moments people wrote them), or a clear change of topic (an embedding gate, then one small-model check; never on a message under 4 words, never on a link). A new thread made by a break takes the message's id as its id, so a retry can never make two.
+- `POST /v2/threads/:id/messages`: into a named thread: the side list's "new thread" (the phone makes the id; the first message creates it, `reason: manual`) or an older thread. Never breaks. Another person's thread id is `404`.
+
+→ `201 { "message": Message, "thread": { "id", "startsThread": bool, "break": ThreadBreak } }`; the same id again → `200` with the same message, thread and position (break detection is not asked twice); the same id with other words, or the same id into another thread → `409 idempotency_mismatch`; a deleted message or thread → `404 not_found` (drop the send).
+
+**Reading.**
+- `GET /v2/threads?cursor&limit` → `{ "threads": [{ "id", "title"?, "preview"?, "lastActivityAt", "messageCount", "origin": "journal" | "share" | "legacy", "legacy": bool, "break": ThreadBreak }], "nextCursor": string | null }`. Newest activity first; 50 a page (max 100). Entries sent before threads appear as one-message threads under their own id (`legacy: true`).
+- `GET /v2/threads/:id?before&limit` → `{ "thread": ThreadSummary, "messages": Message[] }`: the newest `limit` (default and max 100) before position `before`, oldest first. Another person's, a deleted or a missing id → `404 not_found`.
+
+**Retro's reply.** `POST /v2/threads/:id/messages/:mid/reply`, no body (`Idempotency-Key`, when sent, must equal `:mid`). Bucket `expensive`. The server reads your stored words and asks the brain once, telling it the entry (so it saves no second copy) and the thread (it reads the thread's earlier turns, each marked as yours or Retro's). → `200 { "reply": Message | null }` (`null`: Retro chose to say nothing). The reply takes the next position in the thread. The same ask again returns the stored reply with no second call; while one is in flight (under 75 s) → `504 upstream_timeout` with `retryAfterSeconds`; after a lost answer the server first looks for the reply by the entry's id; the spend cap → `429 spend_limited` (asking again later calls again). Ask after a send confirms with `replyState: none`, and again when the thread is opened.
+
+A reply's `used` names an earlier message of yours by its entry (`{ "kind": "entry", "id": <the entry id> }`). Deleting that entry (`DELETE /v2/entries/:id`) removes every reply that quoted it, not only the one that answered it. A reply is never marked silent while Retro may still be writing it: until then the ask answers `upstream_timeout` with `retryAfterSeconds`.
+
+Before the server's database has threads (migration 041 not yet applied), every thread door answers `502 upstream_unavailable`: keep the send queued and fall back to `POST /v2/entries`.
+
+Errors: `invalid_request`, `idempotency_mismatch`, `not_found`, `spend_limited`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal` (plus `unauthenticated`, `invite_required`, `suspended`). Old builds keep `POST /v2/entries` and `POST /v2/conversation`; an entry sent the old way appears as a one-message thread.
+
 ## 3. Today's brief
 
 ```ts

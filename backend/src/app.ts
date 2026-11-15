@@ -59,6 +59,12 @@ import { supabaseCorrectionStore, type CorrectionStore } from './corrections/sto
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
 import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
+import { supabaseThreadStore, type ThreadDbClient, type ThreadStore } from './threads/store.js';
+import { BREAK_RULES, type BreakModels } from './threads/breaks.js';
+import { supabaseSpendGate, type LedgerDbClient, type SpendGate } from './threads/spend.js';
+import { providerBreakModels } from './threads/break-models.js';
+import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -142,6 +148,12 @@ export interface AppDeps {
   you?: YouStore;
   /** Writing to Retro, once per clientTurnId (BE.conversation; migration 031): the shared database by default; tests pass PGlite. */
   conversation?: ConversationStore;
+  /** Journal threads (changes 6 and 36; migration 041): the shared database by default; tests pass PGlite. */
+  threads?: ThreadStore;
+  /** Topic-break models; null turns topic breaks off. Default: config.journal.topicBreaksEnabled. */
+  breakModels?: BreakModels | null;
+  /** The topic check's spend cap and ledger (the brain's spend_ledger by default); tests pass a fake. */
+  threadSpend?: SpendGate;
 }
 
 /**
@@ -337,6 +349,16 @@ export function createApp(deps: AppDeps): express.Express {
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
     conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient) },
+    threads: {
+      threads: deps.threads ?? supabaseThreadStore(supabaseAdmin as unknown as ThreadDbClient),
+      startIngest,
+      breakModels: deps.breakModels !== undefined ? deps.breakModels : config.journal.topicBreaksEnabled
+        ? providerBreakModels({ openai: new OpenAI({ apiKey: config.openai.apiKey }), anthropic: new Anthropic({ apiKey: config.anthropic.apiKey }) })
+        : null,
+      spend: deps.threadSpend ?? supabaseSpendGate(supabaseAdmin as unknown as LedgerDbClient, config.journal.spendCapUsd, (line) => console.warn(line)),
+      breakRules: { ...BREAK_RULES, gate: Number.isFinite(config.journal.topicBreakGate) ? config.journal.topicBreakGate : BREAK_RULES.gate },
+      log: (line) => console.warn(line),
+    },
   }));
   app.use('/v2', v2ErrorHandler);
 

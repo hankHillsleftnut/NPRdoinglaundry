@@ -266,7 +266,11 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
         const wrote = await deps.entries.tombstone({ userId: ctx.userId, id, types: SENT_TYPES, nowIso: new Date(ctx.now).toISOString() });
         // No row left: only the row's absence after a tombstone gets here (owns), so an earlier delete finished.
         if (!wrote) {
-          if (await deps.entries.tombstoned({ userId: ctx.userId, id })) return { deleted: true as const };
+          if (await deps.entries.tombstoned({ userId: ctx.userId, id })) {
+            // An earlier delete forgot the entry; finish its replies sweep too if that step never ran.
+            await deps.entries.forgetReplies?.({ userId: ctx.userId, id });
+            return { deleted: true as const };
+          }
           throw new DoorError('not_found');
         }
         // 200 whether it forgot or the entry was already gone (deleted between the check and here). A 5xx
@@ -279,6 +283,9 @@ export function mountEntryDoors(router: Router, door: DoorFactory, deps: EntryDo
           if (err instanceof AgentCallError && err.failure.kind === 'http' && err.failure.status === 404) throw new DoorError('upstream_unavailable');
           throw err;
         }
+        // The entry is forgotten: Retro's thread replies that quoted it go too (K7; review H1). The reply that
+        // answered it already went with it (041's cascade). A failure here is a 5xx, and the retry runs this again.
+        await deps.entries.forgetReplies?.({ userId: ctx.userId, id });
       } finally {
         // What Retro believes about the person may have changed, even on a timeout (the brain keeps going):
         // the next portrait read asks the brain again.
