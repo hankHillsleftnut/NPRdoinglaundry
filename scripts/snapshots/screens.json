@@ -198,7 +198,8 @@
       "tease",
       "tease-still",
       "tease-paused",
-      "tease-ended"
+      "tease-ended",
+      "lyrics"
     ]
   },
   {
