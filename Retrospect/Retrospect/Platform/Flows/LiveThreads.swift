@@ -36,6 +36,8 @@ final class LiveThreads {
     /// The placed messages that open a thread begun by a long gap or a change of topic: the quiet divider goes before them.
     private(set) var opens: Set<String> = []
     @ObservationIgnored private var threadOf: [String: String] = [:]
+    /// The entries each shown reply rests on (by the message it answers), so a delete silences a citing reply at once.
+    @ObservationIgnored private var cites: [String: Set<String>] = [:]
     @ObservationIgnored private var asking: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private(set) var stopped = false
     @ObservationIgnored let client: any Backend.Sending
@@ -93,14 +95,21 @@ final class LiveThreads {
         return true
     }
 
-    /// The entry was deleted: nothing of its thread state stays (its replies are swept by the server).
+    /// The entry was deleted: nothing of its thread state stays (its replies are swept by the server), and a reply to
+    /// another message that cited it says nothing from now on, before the next look confirms the sweep (review M2, L2).
     func forget(_ entry: Journal.Entry) {
-        for key in Self.keys(entry) {
+        let gone = Set(Self.keys(entry))
+        for (key, cited) in cites where !cited.isDisjoint(with: gone) {
+            replies[key] = .silent
+            cites[key] = nil
+        }
+        for key in gone {
             asking.removeValue(forKey: key)?.cancel()
             replies[key] = nil
             placed.remove(key)
             opens.remove(key)
             threadOf[key] = nil
+            cites[key] = nil
             ledger.forget(key)
         }
     }
@@ -116,7 +125,8 @@ final class LiveThreads {
         let listed: Backend.Endpoints.ThreadsList.Listed
         do {
             listed = try await client.send(Backend.Endpoints.ThreadsList(limit: Self.threadsRead))
-        } catch let failure as Backend.Failure where failure.kind == .upstreamUnavailable {
+        } catch let failure as Backend.Failure where failure.kind == .upstreamUnavailable && failure.fromServer {
+            // the door's own answer: no threads yet (041). A gateway's bare 502 only keeps what is known (review M1)
             guard !stopped else { return }
             available = false
             ledger.markUnavailable()
@@ -161,7 +171,7 @@ final class LiveThreads {
             place(key, thread: found.thread.id, divider: message.position == 1 && found.thread.break.drawsDivider)
             if let answer = answers[key] {
                 stopAsking(key)
-                replies[key] = Self.reply(from: answer)
+                note(answer, for: key)
                 continue
             }
             switch message.replyState {
@@ -170,10 +180,12 @@ final class LiveThreads {
                 stopAsking(key)
                 replies[key] = .silent
             case .pending?:
-                replies[key] = .thinking
+                // still being written: the dots, while the door is asked (never when the old door already was)
                 ask(key)
             case .notAsked?:
-                if wanted.contains(key) {
+                // only a message this phone sent to the thread door this session (review M1, L3): never one the old
+                // door was asked about, nor one sent from another device
+                if wanted.contains(key), ledger.landing(for: key) != nil {
                     ask(key)
                 }
             case .unknown?, nil:
@@ -198,7 +210,9 @@ final class LiveThreads {
     /// Asks for Retro's reply to one message, once at a time. The door answers once per message whatever the key,
     /// so asking again (a retry, another look, another launch) never makes a second reply.
     private func ask(_ key: String) {
-        guard !stopped, asking[key] == nil, let thread = threadOf[key], let id = UUID(uuidString: key) else { return }
+        guard !stopped, asking[key] == nil, let thread = threadOf[key], let id = UUID(uuidString: key),
+              ledger.claimAsk(key, via: .threadDoor)
+        else { return }
         switch replies[key] {
         case .said?, .silent?: return
         case .thinking?, nil: replies[key] = .thinking
@@ -224,7 +238,7 @@ final class LiveThreads {
             do {
                 let answer = try await client.send(Backend.Endpoints.ThreadReply(threadID: thread, messageID: message))
                 guard !Task.isCancelled, !stopped else { return }
-                replies[key] = Self.reply(from: answer.reply)
+                note(answer.reply, for: key)
                 return
             } catch let failure as Backend.Failure {
                 guard !Task.isCancelled, !stopped else { return }
@@ -240,6 +254,12 @@ final class LiveThreads {
                 return
             }
         }
+    }
+
+    /// Retro's stored reply to one message, and what it rests on.
+    private func note(_ answer: Backend.Threads.Message?, for key: String) {
+        replies[key] = Self.reply(from: answer)
+        cites[key] = Set((answer?.used ?? []).filter { $0.kind == .entry }.map { $0.id.lowercased() })
     }
 
     /// Retro may still be writing (the door's `upstream_timeout`), or the line dropped: ask again later.

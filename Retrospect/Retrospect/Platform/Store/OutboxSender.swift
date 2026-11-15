@@ -98,14 +98,16 @@ extension Store {
 
         /// 24b: the entry into the endless journal (`POST /v2/journal/messages`, the same key as the entry). The server
         /// keeps it once as an entry and places it in a thread; the ledger notes where. Nil when the server has no
-        /// threads yet (`upstream_unavailable`): the caller sends it the old way with the same key, so it is never
+        /// threads yet (the door's own `upstream_unavailable` body): the caller sends it the old way with the same key, so it is never
         /// kept twice. The row's server id stays unset here (the message id is the phone's own; today's list brings
         /// the entry's).
         private func sendToThread(key: UUID, body: Backend.Endpoints.CreateEntry.Body, threads: ThreadLedger) async throws -> OutboxSendResult? {
             let sent: Backend.Endpoints.JournalSend.Sent
             do {
                 sent = try await client.send(Backend.Endpoints.JournalSend(messageID: key, entry: body))
-            } catch let failure as Backend.Failure where failure.kind == .upstreamUnavailable {
+            } catch let failure as Backend.Failure where failure.kind == .upstreamUnavailable && failure.fromServer {
+                // the threads door's own answer (041 not applied). A gateway's bare 502/503 is thrown on: the outbox
+                // retries the same send to the same door, and threads stay on (review M1)
                 threads.markUnavailable()
                 return nil
             }

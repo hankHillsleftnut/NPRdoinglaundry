@@ -76,6 +76,8 @@ struct LiveRetroReplyTests {
         #expect(sent.first?.idempotencyKey?.uuidString.lowercased() == id)
         #expect(sent.first?.content.clientTurnId == id)
         #expect(sent.first?.content.text == "dentist went fine")
+        // 1P review H1: the entry's server id goes with it, so deleting the entry deletes the reply and what came of it
+        #expect(sent.first?.content.entryId == "server-\(id)".lowercased())
     }
 
     @Test("the thread line is the real reply once it came")

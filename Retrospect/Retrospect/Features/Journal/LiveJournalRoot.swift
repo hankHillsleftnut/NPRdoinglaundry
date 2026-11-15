@@ -195,17 +195,12 @@ private struct LiveJournalMount: View {
             // 24b: "delete entry" deletes it on the server (the entry, what was taken from it, Retro's replies that quoted it)
             EntryScreen(
                 id: id, data: model.entries, capabilities: EntryCapabilities(delete: true),
-                onDelete: { [model, journal] in
-                    Task {
-                        _ = await journal.delete(id: id)
-                        await model.reloadDrawer()
-                    }
-                    model.back()
-                },
+                onDelete: { [model] in model.delete(id: id) },
                 back: model.back
             )
         }
         .environment(\.entriesData, model.entries)
+        .rToast($model.deleteNotice, bottomInset: RDimension.space4)
         .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
     }
 }

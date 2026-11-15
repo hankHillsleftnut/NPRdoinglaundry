@@ -18,9 +18,15 @@ extension Store {
             let drawsDivider: Bool
         }
 
+        /// Which door asked Retro about a message: the thread's reply door, or the old `/v2/conversation`.
+        enum ReplyDoor: Sendable {
+            case threadDoor, oldDoor
+        }
+
         private let lock = NSLock()
         private var unavailable = false
         private var landings: [String: Landing] = [:]
+        private var asked: [String: ReplyDoor] = [:]
 
         init() {}
 
@@ -46,6 +52,20 @@ extension Store {
         /// Where the message with this id landed, when it was sent to the threads door from this phone.
         func landing(for messageID: String) -> Landing? {
             lock.withLock { landings[messageID.lowercased()] }
+        }
+
+        /// Claims Retro's ask about one message for one door (review M1): false when the other door already asked,
+        /// so a message is never answered twice (two turns in the brain, two stored replies). The same door may ask
+        /// again (its own retries are idempotent on the server).
+        func claimAsk(_ messageID: String, via door: ReplyDoor) -> Bool {
+            lock.withLock {
+                let key = messageID.lowercased()
+                if let earlier = asked[key] {
+                    return earlier == door
+                }
+                asked[key] = door
+                return true
+            }
         }
 
         func forget(_ messageID: String) {

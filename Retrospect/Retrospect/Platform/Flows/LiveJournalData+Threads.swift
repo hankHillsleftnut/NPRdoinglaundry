@@ -27,7 +27,10 @@ extension LiveJournalData {
         }
         guard !stopped else { return .done }
         await repository.dropSent(localID: entry.clientEntryId, serverID: serverID)
+        // what quoted it leaves the page now, not on the next look (review M2): the thread's replies and the old door's
+        let gone = Set([serverID, entry.clientEntryId].compactMap { $0?.lowercased() })
         threads?.forget(entry)
+        silenceReplies(citing: gone)
         server = server?.filter { $0.id != entry.id && $0.serverId != serverID }
         publish()
         await lookAgainAfterDelete()

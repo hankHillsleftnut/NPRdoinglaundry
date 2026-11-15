@@ -50,6 +50,8 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var awaitingReply: Set<String> = []
     /// Retro's replies by entry, kept in memory ("" is a silent reply). Observed: the thread redraws when one lands.
     private var replies: [String: String] = [:]
+    /// The entries each of those replies rests on, so a delete can silence a reply that cited one at once (review M2).
+    @ObservationIgnored private var replyCites: [String: Set<String>] = [:]
     @ObservationIgnored private var replyTasks: [Task<Void, Never>] = []
     /// How many times a reply that timed out is asked for again, and the wait between.
     static let replyRetries = 2
@@ -428,12 +430,15 @@ final class LiveJournalData: Flows.JournalData {
         guard conversation != nil || threads != nil, !stopped, !awaitingReply.isEmpty else { return }
         for row in rows where row.syncState == .sent && awaitingReply.contains(row.localID) {
             awaitingReply.remove(row.localID)
-            // 24b: a message that landed in a thread is answered there; one sent the old way keeps the old door
+            // 24b: a message that landed in a thread is answered there; one sent the old way keeps the old door. Each
+            // message is asked one way only (review M1): the ledger refuses the old door for one the thread door asked.
             if threads?.adopt(row.localID) == true {
                 continue
             }
-            guard conversation != nil, let id = UUID(uuidString: row.localID),
-                  let request = Backend.Endpoints.Conversation(turnID: id, text: row.text, createdAt: row.createdAt)
+            guard conversation != nil, threads?.ledger.claimAsk(row.localID, via: .oldDoor) ?? true,
+                  let id = UUID(uuidString: row.localID),
+                  // the entry's server id goes with it, so deleting the entry deletes the reply and what came of it (H1)
+                  let request = Backend.Endpoints.Conversation(turnID: id, text: row.text, createdAt: row.createdAt, entryID: row.serverID)
             else { continue }
             replyTasks.append(Task { [weak self] in await self?.fetchReply(request, entry: row.localID) })
         }
@@ -447,6 +452,7 @@ final class LiveJournalData: Flows.JournalData {
                 let answer = try await conversation.send(request)
                 guard !stopped else { return }
                 replies[entry] = answer.reply.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                replyCites[entry] = Set((answer.reply.used ?? []).filter { $0.kind == .entry }.map { $0.id.lowercased() })
                 return
             } catch let failure as Backend.Failure {
                 // a timeout or a bad moment on the line: the same key again (the server answers once); anything else
@@ -464,6 +470,13 @@ final class LiveJournalData: Flows.JournalData {
         switch failure.kind {
         case .upstreamTimeout, .upstreamUnavailable, .timedOut, .transport, .offline: true
         default: false
+        }
+    }
+
+    /// After a delete (24b review M2): a reply that rested on the deleted entry says nothing from now on.
+    func silenceReplies(citing ids: Set<String>) {
+        for (entry, cites) in replyCites where !cites.isDisjoint(with: ids) {
+            replies[entry] = ""
         }
     }
 

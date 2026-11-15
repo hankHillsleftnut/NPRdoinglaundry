@@ -32,6 +32,9 @@ extension Backend {
             let replyState: ReplyState?
             /// Retro's only: the person's message it answers.
             let replyTo: String?
+            /// Retro's only: what the reply rests on. Read only so a delete can silence a reply that cited the deleted
+            /// entry at once (24b review M2); never shown, never stored.
+            var used: [Flows.Journal.SourceRef]?
         }
 
         /// How a thread began. The app draws its quiet divider only for `gap` and `topic`.
@@ -229,5 +232,29 @@ extension Backend.Endpoints {
         var timeout: Duration {
             .seconds(40)
         }
+    }
+}
+
+extension Backend.Threads.Message {
+    private enum CodingKeys: String, CodingKey {
+        case id, threadId, position, role, text, createdAt, day, reading, replyState, replyTo, used
+    }
+
+    /// `used` is read leniently: a citation this build can't read never costs the message.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            id: container.decode(String.self, forKey: .id),
+            threadId: container.decode(String.self, forKey: .threadId),
+            position: container.decode(Int.self, forKey: .position),
+            role: container.decode(Role.self, forKey: .role),
+            text: container.decode(String.self, forKey: .text),
+            createdAt: container.decode(Date.self, forKey: .createdAt),
+            day: container.decode(String.self, forKey: .day),
+            reading: container.decodeIfPresent(Flows.Journal.Entry.Reading.self, forKey: .reading),
+            replyState: container.decodeIfPresent(ReplyState.self, forKey: .replyState),
+            replyTo: container.decodeIfPresent(String.self, forKey: .replyTo)
+        )
+        used = try? container.decodeIfPresent([Flows.Journal.SourceRef].self, forKey: .used)
     }
 }

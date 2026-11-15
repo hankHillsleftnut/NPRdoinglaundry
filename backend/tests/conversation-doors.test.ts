@@ -105,6 +105,18 @@ test('(a) the same key twice is one brain call and the same body', () => withDoo
   assert.equal(brainCalls(h).length, 1);
 }));
 
+test('(a) H1: a journal entry\'s words name the entry, so the brain saves no copy and stamps the turns with it', () => withDoor(async (h) => {
+  h.setAgent({ 'POST /conversation': brainReply });
+  const first = await send(h, USER, { ...request, entryId: ENTRY.toUpperCase() });
+  assert.equal(first.status, 200);
+  assert.deepEqual(brainCalls(h)[0]!.body, { userId: USER, text: request.text, rawContentId: ENTRY }, 'the entry id goes through, lowercased');
+  // Not part of the fingerprint: the same send again (with or without the id) is the stored reply, no second call.
+  assert.deepEqual((await send(h, USER, request)).body, first.body);
+  assert.equal(brainCalls(h).length, 1);
+  const bad = await send(h, USER, { ...request, clientTurnId: '00000000-0000-4000-8000-0000000000aa', entryId: 'not-a-uuid' }, '00000000-0000-4000-8000-0000000000aa');
+  assert.equal(code(bad.body), 'invalid_request');
+}));
+
 test('(a) a silent reply is a reply: empty text, stored, replayed', () => withDoor(async (h) => {
   h.setAgent({ 'POST /conversation': () => ({ status: 200, body: { intent: 'fyi', reply: '', cut: [], used: [] } }) });
   const first = await send(h);

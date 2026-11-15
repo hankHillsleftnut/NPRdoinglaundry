@@ -53,12 +53,16 @@ struct LiveThreadsTests {
         )
     }
 
-    private func retro(_ text: String, to id: String, thread: String, position: Int) -> Message {
+    private func retro(_ text: String, to id: String, thread: String, position: Int, cites: [String] = []) -> Message {
         Message(
             id: UUID().uuidString.lowercased(), threadId: thread, position: position, role: .retro, text: text, createdAt: now,
-            day: "2026-10-21", reading: nil, replyState: nil, replyTo: id
+            day: "2026-10-21", reading: nil, replyState: nil, replyTo: id,
+            used: cites.map { Flows.Journal.SourceRef(kind: .entry, id: $0, label: nil) }
         )
     }
+
+    /// The threads door's own answer before 041: the contract's error body, from our server.
+    private let noThreadsYet = Backend.Failure(.upstreamUnavailable, message: "try again soon", fromServer: true)
 
     /// The door's answer to a send, for whatever id the outbox gave the message.
     private func landed(thread: String? = nil, starts: Bool = false, reason: Backend.Threads.Break.Reason = .first) -> (String) -> Sent {
@@ -197,7 +201,7 @@ struct LiveThreadsTests {
     @Test("no threads yet (041 not applied): the send goes the old way with the same key, the old reply door answers, no error")
     func fallsBackWhenUnavailable() async throws {
         let id = try await write("before threads")
-        scripted.script(Backend.Endpoints.JournalSend.self, [.failure(Backend.Failure(.upstreamUnavailable))])
+        scripted.script(Backend.Endpoints.JournalSend.self, [.failure(noThreadsYet)])
         let created = try Backend.Coding.decoder.decode(
             Envelope<Backend.Endpoints.CreateEntry.Created>.self,
             from: Fixtures.data("02", "entry.create.response")
@@ -213,11 +217,68 @@ struct LiveThreadsTests {
         #expect(try source.retroWords(for: entry(id)) == "an old-door reply.")
         #expect(scripted.sent(Backend.Endpoints.ThreadReply.self).isEmpty)
         #expect(data.today.value != nil)
+        // M2 (#391's entryId): the old door names the entry, so the brain reuses it and a delete leaves nothing behind
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).first?.content.entryId == created.data.entry.id.lowercased())
+    }
+
+    @Test("a gateway's bare 502 on the threads door is a retry of the same send, never a switch to the old path (review M1)")
+    func gatewayBlipIsARetry() async throws {
+        let id = try await write("through a blip")
+        scripted.script(Backend.Endpoints.JournalSend.self, [.failure(Backend.Failure(.upstreamUnavailable))])
+        await outbox.drain(reason: .manual)
+
+        #expect(ledger.usesThreads, "threads stay on")
+        #expect(scripted.sent(Backend.Endpoints.CreateEntry.self).isEmpty, "never sent the old way")
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).isEmpty)
+        #expect(try entry(id).delivery != .sent)
+        // and a look at the threads that meets the same blip keeps what is known
+        scripted.script(Backend.Endpoints.ThreadsList.self, [.failure(Backend.Failure(.upstreamUnavailable))])
+        let waiting = try entry(id)
+        await threads.refresh(covering: [waiting])
+        #expect(threads.available != false && ledger.usesThreads)
+    }
+
+    @Test("041 appears mid-session: the old-path message keeps its old-door reply; the next send is threaded; nothing is asked twice")
+    func threadsAppearMidSession() async throws {
+        // before 041: the old way, the old door asked once
+        let first = try await write("before the switch")
+        scripted.script(Backend.Endpoints.JournalSend.self, [.failure(noThreadsYet)])
+        let created = try Backend.Coding.decoder.decode(
+            Envelope<Backend.Endpoints.CreateEntry.Created>.self,
+            from: Fixtures.data("02", "entry.create.response")
+        )
+        scripted.script(Backend.Endpoints.CreateEntry.self, [.success(created.data)])
+        scripted.script(Backend.Endpoints.Conversation.self, [.success(.init(reply: .init(text: "old-door words.")))])
+        await outbox.drain(reason: .manual)
+        try await waitUntil { data.reply(for: first) != nil }
+        #expect(!ledger.usesThreads)
+
+        // 041 is applied: a look finds threads, and shows the first message placed with no thread reply asked
+        let thread = "00000000-0000-4000-8000-0000000009b1"
+        let summary = Backend.Threads.Summary(
+            id: thread, title: nil, lastActivityAt: .distantFuture, messageCount: 1, legacy: false, break: .init(reason: .first, at: now)
+        )
+        scripted.script(Backend.Endpoints.ThreadsList.self, [.success(.init(threads: [summary], nextCursor: nil))])
+        scripted.script(Backend.Endpoints.ThreadByID.self, [
+            .success(.init(thread: summary, messages: [person(first, thread: thread, position: 1, state: .notAsked)])),
+        ])
+        let sentOldWay = try entry(first)
+        await threads.refresh(covering: [sentOldWay])
+        #expect(ledger.usesThreads, "threads are back on")
+        #expect(scripted.sent(Backend.Endpoints.ThreadReply.self).isEmpty, "never the thread door for a message the old door answered")
+
+        // the next send goes to the thread door, and only it is asked there
+        scripted.script(Backend.Endpoints.ThreadReply.self, [.success(.init(reply: nil))])
+        let second = try await sendAndDeliver("after the switch", answer: landed())
+        try await waitUntil { replyOf(second) == .silent }
+        #expect(scripted.sent(Backend.Endpoints.ThreadReply.self).map { $0.messageID.uuidString.lowercased() } == [second])
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).count == 1)
+        #expect(!ledger.claimAsk(first, via: .threadDoor) && !ledger.claimAsk(second, via: .oldDoor))
     }
 
     @Test("no threads yet: a look at the threads turns them off quietly and breaks fall back to the gap rule")
     func unavailableKeepsTheStopgap() async {
-        scripted.script(Backend.Endpoints.ThreadsList.self, [.failure(Backend.Failure(.upstreamUnavailable))])
+        scripted.script(Backend.Endpoints.ThreadsList.self, [.failure(noThreadsYet)])
         let early = Flows.Journal.Entry(local: "a", kind: .typed, text: "a", createdAt: now, day: "2026-10-21", delivery: .sent)
         let late = Flows.Journal.Entry(
             local: "b", kind: .typed, text: "b", createdAt: now.addingTimeInterval(4 * 3600), day: "2026-10-21", delivery: .sent
@@ -299,10 +360,11 @@ struct LiveThreadsTests {
         scripted.script(Backend.Endpoints.ThreadByID.self, [
             .success(.init(thread: summary, messages: [
                 person(gone, thread: thread, position: 1, state: .done), retro("about that.", to: gone, thread: thread, position: 2),
-                person(keep, thread: thread, position: 3, state: .done), retro("as you said before.", to: keep, thread: thread, position: 4),
+                person(keep, thread: thread, position: 3, state: .done),
+                retro("as you said before.", to: keep, thread: thread, position: 4, cites: ["srv-\(gone)"]),
             ])),
-            // after the delete the server swept the reply that quoted the deleted entry
-            .success(.init(thread: summary, messages: [person(keep, thread: thread, position: 3, state: .done)])),
+            // after the delete the read of the thread fails (L2): the citing reply must already be gone
+            .failure(Backend.Failure(.internal)),
         ])
         scripted.script(Backend.Endpoints.DeleteEntry.self, [.success(.init(deleted: true))])
         await data.load()
@@ -311,7 +373,7 @@ struct LiveThreadsTests {
         #expect(await data.delete(id: gone) == .done)
         #expect(scripted.sent(Backend.Endpoints.DeleteEntry.self).map(\.id) == ["srv-\(gone)"])
         #expect(data.today.value?.contains { $0.clientEntryId == gone } == false)
-        #expect(try threads.reply(for: entry(keep)) == .silent)
+        #expect(try threads.reply(for: entry(keep)) == .silent, "silenced at once from what it cited (M2), not by the failed read")
         #expect(try source.retroWords(for: entry(keep)) == "", "the citing reply is gone; nothing shows, never a tombstone")
     }
 

@@ -19,6 +19,10 @@ final class JournalRootModel {
     @ObservationIgnored let drawer: DrawerModel
 
     var isDrawerOpen = false
+    /// 24b review L1: a delete the server refused says so, calmly, over the stack (the entry stays where it was).
+    var deleteNotice: RToastItem?
+
+    static let deleteFailedLine = "couldn't delete that. it's still here."
     /// The entry pages pushed over the drawer (JR-4), by entry id. The stack's own back swipe edits it too, so
     /// the drawer's "here" mark follows the path rather than `back()`.
     var path: [String] = [] {
@@ -48,6 +52,17 @@ final class JournalRootModel {
     /// The journal's drawer button.
     func openDrawer() {
         isDrawerOpen = true
+    }
+
+    /// JR-4's "delete it": the page goes back at once; the delete runs, and a refusal says so.
+    func delete(id: String) {
+        back()
+        Task { [journal] in
+            if case .failed = await journal.delete(id: id) {
+                deleteNotice = RToastItem(message: Self.deleteFailedLine, symbol: "exclamationmark.circle")
+            }
+            await reloadDrawer()
+        }
     }
 
     func reloadDrawer() async {
