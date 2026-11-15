@@ -87,17 +87,30 @@ final class ShellSwipeArbiter {
     /// The owner of the touch that started at `value.startLocation` (global space): decided by the first
     /// gesture to ask, then the same for every other.
     func owner(of value: DragGesture.Value) -> ShellSwipeOwner {
-        defer { seen = value.time }
-        if start == value.startLocation, value.time.timeIntervalSince(seen) < Self.touchGap {
+        owner(start: value.startLocation, translation: value.translation, time: value.time)
+    }
+
+    /// The same, from the drag's parts (so it is tested without touches).
+    func owner(start point: CGPoint, translation: CGSize, time: Date) -> ShellSwipeOwner {
+        defer { seen = time }
+        if start == point, time.timeIntervalSince(seen) < Self.touchGap {
             return decided
         }
-        start = value.startLocation
-        let onCard = cards.values.contains { $0.contains(value.startLocation) }
+        start = point
+        let onCard = cards.values.contains { $0.contains(point) }
         decided = ShellSwipeRule.owner(.init(
-            tab: tab, across: value.translation.width, down: value.translation.height, onCard: onCard,
+            tab: tab, across: translation.width, down: translation.height, onCard: onCard,
             drawerOpen: drawerOpen, entryPushed: entryPushed, keyboardUp: keyboardUp
         ))
         return decided
+    }
+
+    /// f240: true while the touch now lifting moved as a drag (the drawer, the pages, a card's swipe or a scroll
+    /// that reached the shell). Its lift is not a tap: a button whose tap writes the person's data checks this
+    /// first. The drawer and the pages move under the finger 1:1, so a drag that starts on a button keeps the
+    /// finger on it and the button would otherwise fire on the lift.
+    func claimsTap(at now: Date = .now) -> Bool {
+        now.timeIntervalSince(seen) < Self.touchGap
     }
 }
 

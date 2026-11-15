@@ -43,6 +43,8 @@ struct RGuessCard: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var once = RAnswerOnce()
+    /// f240: in the shell, a touch the drawer, the pages or a scroll took is never an answer.
+    @Environment(\.shellSwipe) private var arbiter
 
     private var isConfirmed: Bool {
         phase == .confirmed || phase == .savedOnPhone(.yes)
@@ -183,9 +185,9 @@ struct RGuessCard: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RDimension.space2))
             : AnyLayout(HStackLayout(spacing: RDimension.space2))
         return layout {
-            RPill(title: "that's right", symbol: "checkmark", size: .medium, pending: phase == .pending(.yes)) { choose(.yes) }
+            RPill(title: "that's right", symbol: "checkmark", size: .medium, pending: phase == .pending(.yes)) { tapped(.yes) }
                 .disabled(isPending)
-            RPill(title: "not quite", size: .medium, pending: phase == .pending(.no)) { choose(.no) }
+            RPill(title: "not quite", size: .medium, pending: phase == .pending(.no)) { tapped(.no) }
                 .disabled(isPending)
         }
     }
@@ -195,6 +197,17 @@ struct RGuessCard: View {
             return true
         }
         return false
+    }
+
+    /// A finger's tap on a pill: the lift of a drag (the drawer, the pages, a scroll) answers nothing (f240).
+    private func tapped(_ verdict: Verdict) {
+        guard Self.answersTap(arbiter: arbiter) else { return }
+        choose(verdict)
+    }
+
+    /// Whether a pill's tap may answer now: outside the shell always; in it, only when no drag owns the touch.
+    static func answersTap(arbiter: ShellSwipeArbiter?, at now: Date = .now) -> Bool {
+        !(arbiter?.claimsTap(at: now) ?? false)
     }
 
     private func choose(_ verdict: Verdict) {
