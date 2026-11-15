@@ -3,7 +3,8 @@ import type { CostLine } from './breaks.js';
 /**
  * Topic-break model calls under the person's daily spend cap (review M2). The cap and the
  * ledger are the brain's (retrospect-agent 153_spend_ledger, spend-guard's 24-hour window and
- * USER_DAILY_SPEND_CAP_USD): the backend reads the same rows and writes its own lines as kind
+ * USER_DAILY_SPEND_CAP_USD): the backend sums the same three sources the brain's guard reads,
+ * in the database (041's thread_spend_since; review L8), and writes its own lines as kind
  * 'thread_break', so one person's journal sends can never spend past the cap the brain enforces.
  */
 export interface SpendGate {
@@ -14,12 +15,10 @@ export interface SpendGate {
 }
 
 type DbResult = { data: unknown; error: { code?: string } | null };
-interface LedgerQuery extends PromiseLike<DbResult> {
-  eq(column: string, value: unknown): LedgerQuery;
-  gte(column: string, value: unknown): LedgerQuery;
-}
 export interface LedgerDbClient {
-  from(table: 'spend_ledger'): { select(columns: string): LedgerQuery; insert(rows: Record<string, unknown>[]): PromiseLike<DbResult> };
+  /** thread_spend_since (migration 041): the sum is taken in the database, so no row limit applies (review L8). */
+  rpc(fn: 'thread_spend_since', args: { p_user: string; p_since: string }): PromiseLike<DbResult>;
+  from(table: 'spend_ledger'): { insert(rows: Record<string, unknown>[]): PromiseLike<DbResult> };
 }
 
 export const THREAD_BREAK_SPEND_KIND = 'thread_break';
@@ -30,10 +29,11 @@ export function supabaseSpendGate(db: LedgerDbClient, capUsd: number, log: (line
       if (!(capUsd > 0)) return true;
       const since = new Date(Date.parse(nowIso) - 24 * 3600e3).toISOString();
       try {
-        const r = await db.from('spend_ledger').select('usd').eq('user_id', userId).gte('at', since);
-        if (r.error || !Array.isArray(r.data)) return false;
-        const spent = r.data.reduce((sum: number, row) => sum + Number((row as { usd?: unknown }).usd ?? 0), 0);
-        return spent < capUsd;
+        // The brain's three sources (spend_ledger, pipeline_run_traces, question_research_log), summed in SQL.
+        const r = await db.rpc('thread_spend_since', { p_user: userId, p_since: since });
+        if (r.error || r.data === null || r.data === undefined) return false;
+        const spent = Number(r.data);
+        return Number.isFinite(spent) && spent < capUsd;
       } catch {
         return false;
       }

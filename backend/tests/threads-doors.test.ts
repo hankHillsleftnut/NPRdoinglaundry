@@ -251,10 +251,13 @@ test('named thread: the side list\'s new thread is manual; another person\'s thr
 // ── The reply ───────────────────────────────────────────────────────────────
 
 const brainOk = (reply = 'Was it the late coffee again?') => () => ({ status: 200, body: { intent: 'question', reply, used: [{ kind: 'item', id: '00000000-0000-4000-8000-000000000101' }], cut: [{ sentence: 'secret cut', reason: 'x' }] } });
+/** The entry brainOk cites, as a live row of the person: a reply citing a gone entry is stored as silent (review H1b). */
+const citedEntryLives = () => db.query(`INSERT INTO raw_content (id, user_id, content_type, content) VALUES ('00000000-0000-4000-8000-000000000101', $1, 'journal_entry', 'an earlier entry') ON CONFLICT (id) DO NOTHING`, [USER]);
 const ask = (h: Harness, thread: string, message: string, user = USER) =>
   h.request('POST', `/v2/threads/${thread}/messages/${message}/reply`, {}, { ...auth(h, user), 'Idempotency-Key': message });
 
 test('the reply is stored as a Retro message, never in raw_content; the brain gets the entry and the thread; N asks are one call', () => withDoors(async (h) => {
+  await citedEntryLives();
   h.setAgent({ 'POST /conversation': brainOk() });
   await journal(h, 1, 'I slept badly again.', '2026-11-14T09:00:00.000Z');
   await journal(h, 2, 'Neighbours had a party.', '2026-11-14T09:01:00.000Z');
@@ -309,6 +312,37 @@ test('H1: deleting M1 removes Retro\'s later reply R2 that quoted it, also from 
   assert.ok(!JSON.stringify(g).includes('Sam'));
   // A repeat of the delete (the phone never heard) still answers 200 and sweeps again harmlessly.
   assert.equal((await h.request('DELETE', `/v2/entries/${e1}`, undefined, auth(h))).status, 200);
+}));
+
+test('H1b: M1 deleted while the reply to M2 is in flight: R2 (citing M1) is never stored or served; M2 reads as silent', () => withDoors(async (h) => {
+  await journal(h, 1, 'M1: I shouldn\'t have written that about Sam.', '2026-11-14T09:00:00.000Z');
+  await journal(h, 2, 'M2: anyway, long day.', '2026-11-14T09:01:00.000Z');
+  const e1 = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
+  let deleted = 0;
+  h.setAgent({
+    // The brain is still writing R2 (it read M1 through thread_context) when the person deletes M1.
+    'POST /conversation': async () => {
+      const del = await h.request('DELETE', `/v2/entries/${e1}`, undefined, auth(h));
+      deleted = del.status;
+      return { status: 200, body: { intent: 'chat', reply: 'You said you shouldn\'t have written that about Sam.', used: [{ kind: 'entry', id: e1 }] } };
+    },
+    [`POST /users/${USER}/entries/${e1}/forget`]: async () => { await db.query(`DELETE FROM raw_content WHERE id = $1`, [e1]); return { status: 200, body: { forgotten: true } }; },
+  });
+  const r = await ask(h, id(1), id(2));
+  assert.equal(deleted, 200, 'the delete landed while the reply was in flight');
+  assert.equal(r.status, 200);
+  assert.equal(ReplyResponse.parse(data(r)).reply, null, 'the reply comes back silent');
+  assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE role = 'retro'`)).rows.length, 0, 'R2 is not stored');
+  assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE text LIKE '%Sam%' OR used::text LIKE $1`, [`%${e1}%`])).rows.length, 0, 'nothing in journal_messages quotes M1');
+  const g = GetResponse.parse(data(await h.request('GET', `/v2/threads/${id(1)}`, undefined, auth(h))));
+  assert.deepEqual(g.messages.map((m) => [m.id, m.role, m.replyState ?? null]), [[id(2), 'person', 'silent']]);
+  assert.ok(!JSON.stringify(g).includes('Sam'));
+  // A repeat ask is answered from the stored state, with no second brain call.
+  assert.equal(ReplyResponse.parse(data(await ask(h, id(1), id(2)))).reply, null);
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, 1);
+  // The brain's side (its conversation_turns copy) is refused by the brain itself: retrospect-agent
+  // tests/conversation-thread.test.ts "H1b". Nothing in this database's turns quotes M1 either.
+  assert.equal((await db.query(`SELECT 1 FROM conversation_turns WHERE text LIKE '%Sam%'`)).rows.length, 0);
 }));
 
 test('M1: a reply still being written is never saved as silent; after the brain\'s longest run it is', () => withDoors(async (h) => {
@@ -371,6 +405,7 @@ test('a silent reply is null and stores nothing; a spend 429 resets so the next 
 }));
 
 test('recovery after a lost answer finds the reply by entry id, not by text: two identical messages get their own replies', () => withDoors(async (h) => {
+  await citedEntryLives();
   await journal(h, 1, 'same words', '2026-11-14T09:00:00.000Z');
   await journal(h, 2, 'same words', '2026-11-14T09:01:00.000Z');
   const entry = async (n: number) => (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(n)])).rows[0]!.id;

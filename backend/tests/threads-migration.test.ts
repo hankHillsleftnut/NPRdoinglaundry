@@ -9,6 +9,9 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 import { asServiceRole, freshDatabase, insertUser, type PGlite } from './support/database.js';
+import { createAgentSpendLedger } from './support/agent-tables.js';
+import { pgliteRpc } from './support/pglite-rpc.js';
+import { supabaseSpendGate, type LedgerDbClient } from '../src/threads/spend.js';
 
 let db: PGlite; let alice: string; let bob: string;
 const TYPES = ['journal_entry', 'voice_journal', 'conversation', 'shared_link'];
@@ -194,12 +197,87 @@ test('H1: forgetting an entry removes a later reply that cited it by entry id', 
   assert.deepEqual(g.messages.map((m: any) => [m.role, m.reply_state ?? null]), [['person', 'silent']], 'R2 is gone and M2 reads as answered with silence');
 });
 
+test('H1b: a reply citing an entry forgotten (or tombstoned) while it was written is stored as silent; a turn citation too; a live one is stored', async () => {
+  const hal = await insertUser(db);
+  const T = '11000000-0000-4000-8000-000000000001';
+  const H = (n: number) => `21000000-0000-4000-8000-00000000000${n}`;
+  await sendWithBreak(hal, T, H(1), 'M1: I shouldn\'t have written that', 1, { reason: 'first' });
+  for (let n = 2; n <= 6; n++) await sendWithBreak(hal, T, H(n), `M${n}`, n, null);
+  const entry = async (n: number) => (await db.query<{ raw_content_id: string }>(`SELECT raw_content_id FROM journal_messages WHERE id = $1`, [H(n)])).rows[0]!.raw_content_id;
+  const e1 = await entry(1), e3 = await entry(3);
+  const finish = async (n: number, used: unknown[]) => {
+    await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [hal, T, H(n), NOW]);
+    return q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [hal, T, H(n), JSON.stringify({ text: 'You said M1.', intent: 'chat', used }), NOW]);
+  };
+  // M3's entry is tombstoned (the door's first step) but the brain hasn't deleted the row yet.
+  await db.query(`INSERT INTO entry_tombstones (user_id, entry_id) VALUES ($1, $2)`, [hal, e3]);
+  assert.equal((await finish(4, [{ kind: 'entry', id: e3 }])).reply, null, 'tombstoned: silent');
+  // M1 deleted while the reply to M2 was being written (journal_replies_forget already found nothing).
+  await db.query(`DELETE FROM raw_content WHERE id = $1`, [e1]);
+  assert.equal(await q(`SELECT journal_replies_forget($1,$2) AS r`, [hal, e1]), 0);
+  assert.equal((await finish(2, [{ kind: 'entry', id: e1.toUpperCase() }])).reply, null, 'deleted: silent');
+  assert.equal((await finish(5, [{ kind: 'turn', id: '2026-11-14T09:00:00.000Z' }])).reply, null, 'a turn citation no forget can match: silent');
+  const kept = await finish(6, [{ kind: 'entry', id: await entry(5) }, { kind: 'fact', id: 'f1' }]);
+  assert.equal(kept.reply.text, 'You said M1.', 'a live citation is stored');
+  const g = await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [hal, T, TYPES]);
+  assert.equal(g.messages.filter((m: any) => m.role === 'retro').length, 1);
+  assert.deepEqual(g.messages.filter((m: any) => [H(2), H(4), H(5)].includes(m.id)).map((m: any) => m.reply_state), ['silent', 'silent', 'silent']);
+  // Someone else's live entry is not mine to cite.
+  const theirs = (await db.query<{ id: string }>(`INSERT INTO raw_content (user_id, content_type, content) VALUES ($1, 'journal_entry', 'bob words') RETURNING id`, [bob])).rows[0]!.id;
+  await sendWithBreak(hal, T, H(7), 'M7', 7, null);
+  await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [hal, T, H(7), NOW]);
+  assert.equal((await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [hal, T, H(7), JSON.stringify({ text: 'x', intent: 'chat', used: [{ kind: 'entry', id: theirs }] }), NOW])).reply, null);
+});
+
+test('L9: journal_replies_forget returns how many replies it deleted', async () => {
+  const ida = await insertUser(db);
+  const T = '12000000-0000-4000-8000-000000000001';
+  const I = (n: number) => `22000000-0000-4000-8000-00000000000${n}`;
+  await sendWithBreak(ida, T, I(1), 'M1', 1, { reason: 'first' });
+  await sendWithBreak(ida, T, I(2), 'M2', 2, null);
+  await sendWithBreak(ida, T, I(3), 'M3', 3, null);
+  const e1 = (await db.query<{ raw_content_id: string }>(`SELECT raw_content_id FROM journal_messages WHERE id = $1`, [I(1)])).rows[0]!.raw_content_id;
+  for (const n of [2, 3]) {
+    await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [ida, T, I(n), NOW]);
+    await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [ida, T, I(n), JSON.stringify({ text: `R${n}`, intent: 'chat', used: [{ kind: 'entry', id: e1 }] }), NOW]);
+  }
+  await db.query(`DELETE FROM raw_content WHERE id = $1`, [e1]);
+  assert.equal(await q(`SELECT journal_replies_forget($1,$2) AS r`, [ida, e1]), 2);
+  assert.equal(await q(`SELECT journal_replies_forget($1,$2) AS r`, [ida, e1]), 0, 'a repeat deletes nothing');
+});
+
+test('L8: thread_spend_since sums the brain\'s three sources in the database, past any row limit; a missing table counts 0', async () => {
+  const jo = await insertUser(db);
+  const since = '2026-11-13T10:00:00.000Z';
+  assert.equal(Number(await q(`SELECT thread_spend_since($1,$2) AS r`, [jo, since])), 0, 'none of the brain\'s tables here yet');
+  await createAgentSpendLedger(db);
+  await db.exec(`CREATE TABLE IF NOT EXISTS pipeline_run_traces (id SERIAL PRIMARY KEY, user_id UUID, kind TEXT, started_at TIMESTAMPTZ, cost_breakdown JSONB);
+                 CREATE TABLE IF NOT EXISTS question_research_log (id SERIAL PRIMARY KEY, user_id UUID, researched_at TIMESTAMPTZ, cost_usd NUMERIC)`);
+  await db.query(`INSERT INTO spend_ledger (user_id, at, kind, usd) SELECT $1, '2026-11-14T09:00:00Z', 'thread_break', 0.01 FROM generate_series(1, 1500)`, [jo]);
+  await db.query(`INSERT INTO spend_ledger (user_id, at, kind, usd) VALUES ($1, '2026-11-12T09:00:00Z', 'conversation', 100), ($2, '2026-11-14T09:00:00Z', 'conversation', 100)`, [jo, bob]);
+  await db.query(`INSERT INTO pipeline_run_traces (user_id, kind, started_at, cost_breakdown) VALUES ($1, 'ingest', '2026-11-14T09:00:00Z', '{"est_usd": 2.5}'), ($1, 'ingest', '2026-11-14T09:00:00Z', '{"est_usd": "words"}'), ($1, 'ingest', '2026-11-14T09:00:00Z', NULL)`, [jo]);
+  await db.query(`INSERT INTO question_research_log (user_id, researched_at, cost_usd) VALUES ($1, '2026-11-14T09:00:00Z', 0.5)`, [jo]);
+  assert.equal(Number(await q(`SELECT thread_spend_since($1,$2) AS r`, [jo, since])), 18, '1500 x 0.01 + 2.5 + 0.5; the old line and another person\'s are not counted');
+  // The gate reads that sum: under the cap yes, at or over it no, a failed read no.
+  const rpc = pgliteRpc(db);
+  const client = { rpc: (fn: string, args: Record<string, unknown>) => asServiceRole(db, async () => rpc.rpc(fn, args)), from: () => ({ insert: async () => ({ data: null, error: null }) }) } as unknown as LedgerDbClient;
+  const nowIso = '2026-11-14T10:00:00.000Z';
+  assert.equal(await supabaseSpendGate(client, 20).allowed(jo, nowIso), true);
+  assert.equal(await supabaseSpendGate(client, 18).allowed(jo, nowIso), false);
+  const broken = { rpc: async () => ({ data: null, error: { code: '42883' } }), from: client.from } as unknown as LedgerDbClient;
+  assert.equal(await supabaseSpendGate(broken, 20).allowed(jo, nowIso), false, 'fails closed');
+});
+
 test('the new functions are closed to anon and authenticated', async () => {
   for (const role of ['anon', 'authenticated']) {
     await db.exec(`SET ROLE ${role}`);
     try {
       await assert.rejects(db.query(`SELECT journal_tail($1,$2,3)`, [bob, M(1)]), /permission denied/);
       await assert.rejects(db.query(`SELECT thread_context($1,$2,NULL,5)`, [bob, T1]), /permission denied/);
+      await assert.rejects(db.query(`SELECT thread_break_detail($1::jsonb)`, ['{"gapSeconds":1}']), /permission denied/);
+      await assert.rejects(db.query(`SELECT thread_spend_since($1,$2)`, [bob, NOW]), /permission denied/);
+      await assert.rejects(db.query(`SELECT journal_replies_forget($1,$2)`, [bob, M(1)]), /permission denied/);
+      await assert.rejects(db.query(`SELECT thread_reply_finish($1,$2,$3,'{}'::jsonb,$4)`, [bob, T1, M(1), NOW]), /permission denied/);
     } finally {
       await db.exec('RESET ROLE');
     }

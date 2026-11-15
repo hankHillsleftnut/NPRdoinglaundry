@@ -29,6 +29,8 @@
 --   thread_delete_begin / thread_delete_finish   delete a thread in two steps,
 --                          with the brain's forget run for each entry between
 --   journal_replies_forget drop replies that cited a forgotten entry
+--   thread_spend_since     a person's spending in a window, summed in the database (the topic
+--                          check's cap; the brain's three spend sources)
 --   journal_tail           the endless journal's last thread, for break detection
 --                          (change 36: a new thread starts after a long gap or a
 --                          clear change of topic; the backend decides, this
@@ -59,7 +61,7 @@
 -- lock_timeout makes the migration give up instead of queueing inserts behind it.
 --
 -- Rollback (nothing else depends on these objects; no existing object is changed):
---   DROP FUNCTION IF EXISTS thread_context(UUID, UUID, BIGINT, INT), journal_tail(UUID, UUID, INT),
+--   DROP FUNCTION IF EXISTS thread_spend_since(UUID, TIMESTAMPTZ), thread_context(UUID, UUID, BIGINT, INT), journal_tail(UUID, UUID, INT),
 --     journal_replies_forget(UUID, UUID), thread_delete_finish(UUID, UUID),
 --     thread_delete_begin(UUID, UUID, TEXT[], TIMESTAMPTZ), thread_rename(UUID, UUID, TEXT[], TEXT, TEXT, TIMESTAMPTZ),
 --     thread_get(UUID, UUID, TEXT[], TEXT, INT, BIGINT), threads_list(UUID, TEXT[], TEXT, INT, BIGINT, UUID),
@@ -362,7 +364,12 @@ $$;
 
 -- Saving the reply as a message in the thread, once. An empty text is a silent reply: no row, the
 -- message is marked 'silent'. A message that was forgotten while the brain was thinking is not_found
--- and the reply is not kept anywhere.
+-- and the reply is not kept anywhere. A reply that cites an entry forgotten while it was being
+-- written (no longer a live raw_content row of the person, or tombstoned by 034: the door writes the
+-- tombstone before the brain's forget) is stored as silent: it would repeat words the person took
+-- back, and journal_replies_forget has already run (review H1b). So is a reply citing a 'turn' (an
+-- id no forget can ever match; review M3). The thread lock is held, so a forget's sweep that runs
+-- after this commits finds the stored reply by its `used`.
 --   { outcome: 'done', reply }  |  { outcome: 'not_found' }
 CREATE OR REPLACE FUNCTION thread_reply_finish(p_user UUID, p_thread UUID, p_message UUID, p_reply JSONB, p_now TIMESTAMPTZ)
 RETURNS JSONB
@@ -390,7 +397,12 @@ BEGIN
         RETURN jsonb_build_object('outcome', 'done', 'reply', CASE WHEN FOUND THEN thread_message_json(v_reply, v_zone) END);
     END IF;
     v_text := btrim(COALESCE(p_reply->>'text', ''));
-    IF v_text = '' THEN
+    IF v_text = '' OR (jsonb_typeof(p_reply->'used') = 'array' AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(p_reply->'used') u
+             WHERE u->>'kind' = 'turn'
+                OR (u->>'kind' = 'entry' AND (
+                       NOT EXISTS (SELECT 1 FROM raw_content r WHERE r.user_id = p_user AND r.id::text = lower(u->>'id'))
+                       OR EXISTS (SELECT 1 FROM entry_tombstones x WHERE x.user_id = p_user AND x.entry_id::text = lower(u->>'id')))))) THEN
         UPDATE journal_messages SET reply_state = 'silent' WHERE id = p_message;
         RETURN jsonb_build_object('outcome', 'done', 'reply', NULL);
     END IF;
@@ -634,7 +646,7 @@ $$;
 -- (the same rule brain 158 applies to conversation_turns.used). The reply that answered the entry
 -- has already gone by the reply_to cascade. Replies that cited a FACT deleted with the entry are
 -- swept inside the brain's forget_entry (its next migration; see the design note), which knows the ids.
--- Returns how many replies went.
+-- Returns how many replies it deleted (counted from the DELETE itself; review L9).
 CREATE OR REPLACE FUNCTION journal_replies_forget(p_user UUID, p_raw UUID)
 RETURNS INTEGER
 LANGUAGE plpgsql
@@ -649,10 +661,44 @@ BEGIN
          WHERE t.user_id = p_user AND t.role = 'retro' AND jsonb_typeof(t.used) = 'array'
            AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.used) u WHERE lower(u->>'id') = lower(p_raw::text))
         RETURNING t.reply_to
+    ), answered AS (
+        UPDATE journal_messages m SET reply_state = 'silent' FROM gone g WHERE m.id = g.reply_to
+        RETURNING m.id
     )
-    UPDATE journal_messages m SET reply_state = 'silent' FROM gone g WHERE m.id = g.reply_to;
-    GET DIAGNOSTICS v_n = ROW_COUNT;
+    SELECT count(*) INTO v_n FROM gone;
     RETURN v_n;
+END;
+$$;
+
+-- A person's spending in the window, summed in the database (review L8): the same three sources
+-- the brain's spend guard reads (spend-guard.ts): pipeline_run_traces' cost_breakdown.est_usd,
+-- question_research_log.cost_usd and spend_ledger.usd. Those tables are the brain's; one that is
+-- not on this database counts 0. No row limit applies to a sum.
+CREATE OR REPLACE FUNCTION thread_spend_since(p_user UUID, p_since TIMESTAMPTZ)
+RETURNS NUMERIC
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_total NUMERIC := 0;
+    v_n NUMERIC;
+BEGIN
+    IF to_regclass('public.spend_ledger') IS NOT NULL THEN
+        EXECUTE 'SELECT COALESCE(sum(usd), 0) FROM spend_ledger WHERE user_id = $1 AND at >= $2' INTO v_n USING p_user, p_since;
+        v_total := v_total + v_n;
+    END IF;
+    IF to_regclass('public.pipeline_run_traces') IS NOT NULL THEN
+        EXECUTE $q$SELECT COALESCE(sum(CASE WHEN jsonb_typeof(cost_breakdown->'est_usd') = 'number' THEN (cost_breakdown->>'est_usd')::numeric ELSE 0 END), 0)
+                     FROM pipeline_run_traces WHERE user_id = $1 AND started_at >= $2$q$ INTO v_n USING p_user, p_since;
+        v_total := v_total + v_n;
+    END IF;
+    IF to_regclass('public.question_research_log') IS NOT NULL THEN
+        EXECUTE 'SELECT COALESCE(sum(cost_usd), 0) FROM question_research_log WHERE user_id = $1 AND researched_at >= $2' INTO v_n USING p_user, p_since;
+        v_total := v_total + v_n;
+    END IF;
+    RETURN v_total;
 END;
 $$;
 
@@ -747,6 +793,7 @@ REVOKE ALL ON FUNCTION thread_delete_finish(UUID, UUID) FROM PUBLIC, anon, authe
 REVOKE ALL ON FUNCTION journal_replies_forget(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION journal_tail(UUID, UUID, INT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_context(UUID, UUID, BIGINT, INT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION thread_spend_since(UUID, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION thread_message_json(journal_messages, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_break_detail(JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_adopt_legacy(UUID, UUID, TEXT[], TIMESTAMPTZ) TO service_role;
@@ -762,5 +809,6 @@ GRANT EXECUTE ON FUNCTION thread_delete_finish(UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION journal_replies_forget(UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION journal_tail(UUID, UUID, INT) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_context(UUID, UUID, BIGINT, INT) TO service_role;
+GRANT EXECUTE ON FUNCTION thread_spend_since(UUID, TIMESTAMPTZ) TO service_role;
 
 RESET lock_timeout;
