@@ -200,6 +200,8 @@ struct ShellPage: View {
     @State private var pull: CGFloat = 0
     @State private var pageWidth: CGFloat = 0
     @State private var veil: Double = 1
+    /// The tab a tap is fading to; a second tap while the old page fades out only changes where it lands.
+    @State private var fadingTo: RTab?
     @State private var landings = 0
     @State private var paging = false
     @State private var arbiter = ShellSwipeArbiter()
@@ -327,14 +329,22 @@ struct ShellPage: View {
             model.select(tab)
             return
         }
+        // change 3: one fade at a time, so a quick second tap never swaps a page in at full strength
+        guard fadingTo == nil else {
+            fadingTo = tab
+            return
+        }
+        fadingTo = tab
         withAnimation(RMotion.exit(RNumber.motionDurationFast), completionCriteria: .logicallyComplete) {
             veil = 0
         } completion: {
+            let target = fadingTo ?? tab
+            fadingTo = nil
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) {
                 pull = 0
-                model.select(tab)
+                model.select(target)
             }
             withAnimation(RMotion.standard(RNumber.motionDurationFast)) { veil = 1 }
         }
