@@ -215,6 +215,8 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
     var body: some View {
         NavigationStack(path: $path) {
             DrawerHost(isOpen: $isOpen, drawer: drawer, journal: journal)
+                // f281: the box's shadow falls past the stack's foot into the bar's room, never cut square
+                .shellStackUnclipped()
                 .shellMiniPlayerRoom()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: String.self) { id in

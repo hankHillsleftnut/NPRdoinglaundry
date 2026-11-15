@@ -274,6 +274,11 @@ struct ShellPage: View {
                 ridingBar(bottomInset: bottomInset)
             }
         }
+        // F259's feet sit UNDER the pages (f281): a page's overflow, the journal box's shadow, falls over
+        // them and fades into the bar's room. Drawn over the pages, they cut that shadow with a flat band.
+        .background(alignment: .bottom) {
+            pageFeet(bottomInset: bottomInset)
+        }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true
@@ -320,14 +325,23 @@ struct ShellPage: View {
             // F259: the bar rides the conversation page aside as the drawer opens, never over the drawer
             .scaleEffect(drawerFoot?.depth ?? 1)
             .offset(x: (drawerFoot?.offset ?? 0) * (drawerFoot?.depth ?? 1))
-            .background(alignment: .top) {
-                if let drawerFoot {
+    }
+
+    /// The pages' feet in the bar's room (F259), beneath the pages and the bar: from the bar's top to the
+    /// screen's foot, so whatever a page lets fall past its end (the box's shadow) lies over them.
+    @ViewBuilder
+    private func pageFeet(bottomInset: CGFloat) -> some View {
+        if !keyboardUp, model.selection == .journal, let drawerFoot {
+            Color.clear
+                .frame(height: barHeight)
+                .background(alignment: .top) {
                     GeometryReader { proxy in
                         ShellDrawerFootLayer(foot: drawerFoot, screenWidth: proxy.size.width)
                     }
                     .padding(.bottom, -bottomInset)
                 }
-            }
+                .allowsHitTesting(false)
+        }
     }
 
     /// The bar on the bottom safe area (Paper: the dock 32 above the screen edge), on the shell's
