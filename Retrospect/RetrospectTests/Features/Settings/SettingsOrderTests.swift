@@ -40,6 +40,58 @@ struct SettingsOrderTests {
         #expect(!root.contains("SettingsHubV0Page("))
     }
 
+    @Test("the hub dialog asks and cancels the same protected deletion model")
+    func deletionDialogUsesModel() {
+        let model = AccountDeletionModel.sample()
+        let hub = SettingsHubV0Page(open: { _ in }, deletion: model, back: {})
+        #expect(hub.deletion === model)
+        #expect(!hub.dialogShown.wrappedValue)
+        hub.dialogShown.wrappedValue = true
+        #expect(model.state == .asking)
+        hub.dialogShown.wrappedValue = false
+        #expect(model.state == .idle)
+        let unavailable = SettingsHubV0Page(open: { _ in }, back: {})
+        unavailable.dialogShown.wrappedValue = true
+        #expect(!unavailable.dialogShown.wrappedValue)
+    }
+
+    @Test("the hub keeps a refusal open for retry and closes only for the protected goodbye")
+    func deletionRefusalAndGoodbye() async {
+        let fake = DeletionPorts([.offline, .deleted])
+        let model = AccountDeletionModel(ports: fake.ports)
+        let hub = SettingsHubV0Page(open: { _ in }, deletion: model, back: {})
+        hub.dialogShown.wrappedValue = true
+        model.confirm()
+        await model.finished()
+        #expect(model.state == .problem(.offline))
+        #expect(hub.dialogShown.wrappedValue)
+        #expect(fake.finishCalls == 0)
+        model.confirm()
+        await observedUntil { model.state == .goodbye }
+        #expect(!hub.dialogShown.wrappedValue)
+        #expect(fake.finishCalls == 0, "the existing goodbye dwell still precedes session finishing")
+        #expect(fake.deleteCalls == 2)
+        fake.clock.open()
+        await model.finished()
+        #expect(fake.finishCalls == 1)
+    }
+
+    @Test("the hub Apple line follows server metadata, then the actual stored sign-in provider")
+    func deletionAppleLine() {
+        for (provider, asks) in [(Backend.Account.SignedInWith.apple, true), (.google, false), (.unknown, true)] {
+            let unloaded = SettingsHubV0Page(open: { _ in }, signedInWith: provider, back: {})
+            #expect(unloaded.deleteAsksApple == asks)
+            for needsApple in [false, true] {
+                let account = Flows.Account(Backend.Account(
+                    signedInWith: provider, plan: nil, deletion: .init(needsAppleConfirmation: needsApple),
+                    memberSince: nil, briefEnabled: nil
+                ))
+                let loaded = SettingsHubV0Page(account: account, open: { _ in }, signedInWith: provider, back: {})
+                #expect(loaded.deleteAsksApple == needsApple)
+            }
+        }
+    }
+
     @Test("appearance: light, dark or auto, saved on the phone; auto follows the phone")
     func appearance() throws {
         #expect(AppearancePreference.allCases.map(\.rawValue) == ["light", "dark", "auto"])

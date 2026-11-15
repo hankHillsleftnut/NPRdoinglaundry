@@ -79,7 +79,7 @@ struct SourcePageLaunch: View {
 /// ST-0: the live settings page on the sample: the report rows (a sample sender), delete, appearance, the pages,
 /// and the big sign out on a sample flow.
 struct SettingsHubLaunch: View {
-    @State private var data = SampleSettings()
+    @State private var deletion = AccountDeletionModel.sample()
     @State private var sender = SampleReportSender(scenario: .online)
     @State private var flow = SampleSignOutFlow(unsent: 0)
 
@@ -87,7 +87,7 @@ struct SettingsHubLaunch: View {
         NavigationStack {
             SettingsHubV0Page(
                 open: { _ in }, signOut: flow, provider: "apple",
-                delete: { try await data.deleteAccount() }, back: {}
+                signedInWith: .apple, deletion: deletion, back: {}
             )
             .environment(\.reportSender, sender)
         }

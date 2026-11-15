@@ -102,9 +102,12 @@ struct TookRow: View {
 struct DestructiveRow: View {
     let title: String
     let action: () -> Void
+    #if DEBUG
+    @Environment(\.destructiveRowFrame) private var reportFrame
+    #endif
 
     var body: some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Text(title)
                 .rText(.destructiveRow)
                 .foregroundStyle(RColor.statusDangerText)
@@ -113,8 +116,24 @@ struct DestructiveRow: View {
         }
         .rPress(small: true)
         .accessibilityIdentifier("entry.delete")
+        #if DEBUG
+        if let reportFrame {
+            button.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportFrame($0) }
+        } else {
+            button
+        }
+        #else
+        button
+        #endif
     }
 }
+
+#if DEBUG
+extension EnvironmentValues {
+    /// Observes the whole button before occlusion; nil outside layout tests. No input or action is replaced.
+    @Entry var destructiveRowFrame: ((CGRect) -> Void)?
+}
+#endif
 
 extension RTextStyle {
     /// "noted" (N59-0: Geist md regular, snug).

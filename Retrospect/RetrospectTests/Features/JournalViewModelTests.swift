@@ -15,7 +15,7 @@ struct JournalViewModelTests {
         return model
     }
 
-    @Test("full: every entry as a journal, nothing answering them, and the guess after the last acknowledged one")
+    @Test("full: every entry as a message, Retro's words after the ones it answered, and the guess after the last acknowledged one")
     func full() async {
         let model = await model(.full)
         let items = model.thread
@@ -27,7 +27,24 @@ struct JournalViewModelTests {
             }
         }.count
         #expect(mine == SampleJournalContent.todayEntries.count)
-        #expect(items.count == mine + 1, "only your entries and the one guess: no reply, no day label")
+        let breaks = items.filter {
+            if case .topicBreak = $0 {
+                return true
+            } else {
+                return false
+            }
+        }.count
+        // the sample's day has one quiet gap over three hours (13:02 → 18:40): one "new topic" line (change 36)
+        #expect(breaks == 1)
+        let replies = items.filter {
+            if case .retro = $0 {
+                return true
+            } else {
+                return false
+            }
+        }.count
+        // change 5: Retro's words follow the messages it has answered; nothing else is in the thread
+        #expect(items.count == mine + breaks + replies + 1, "your messages, Retro's words, the topic line and the one guess: no day label")
         if case .guess = items.last {} else {
             Issue.record("the guess sits after the last acknowledged entry")
         }
@@ -101,7 +118,9 @@ struct JournalViewModelTests {
         let model = await model(.full)
         #expect(model.arrival == nil)
         await model.send("the end of today")
-        guard case let .mine(entry) = model.thread.last else {
+        // change 5: Retro's words may follow it; the message you sent is the last of yours, below the guess
+        let lastMine = model.thread.last { if case .mine = $0 { true } else { false } }
+        guard case let .mine(entry) = lastMine, model.thread.last?.id == entry.id || model.thread.last?.id == "retro-\(entry.id)" else {
             Issue.record("the journal you completed ends the thread, below the guess")
             return
         }

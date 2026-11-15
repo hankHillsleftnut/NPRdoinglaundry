@@ -88,6 +88,12 @@ final class SampleEntriesData: EntriesData {
         setDelivery(isOffline ? .waiting : .sent, of: clientEntryId)
     }
 
+    func delete(id: String) async -> Flows.Journal.WriteOutcome {
+        kept.removeAll { $0.id == id || $0.serverId == id }
+        pages.removeAll { $0.id == id || $0.serverId == id }
+        return .done
+    }
+
     private func setDelivery(_ delivery: Entry.Delivery, of clientEntryId: String) {
         if let index = kept.firstIndex(where: { $0.clientEntryId == clientEntryId }) {
             kept[index].delivery = delivery

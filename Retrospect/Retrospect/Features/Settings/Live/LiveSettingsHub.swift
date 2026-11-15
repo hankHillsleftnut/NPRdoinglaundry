@@ -17,6 +17,8 @@ struct LiveSettingsHub: View {
     @State private var flow: LiveSignOutFlow?
     @State private var reportSender: Platform.Diagnostics.LiveReportSender?
     @State private var storedProvider: Session.Provider = .unknown
+    @State private var deletion: AccountDeletionModel?
+    @Environment(\.accountGoodbye) private var goodbye
 
     private var provider: Session.Provider {
         if let signedInWith = platform.person?.accountData.state.account?.signedInWith,
@@ -30,22 +32,34 @@ struct LiveSettingsHub: View {
         SettingsHubV0Page(
             account: platform.person?.accountData.state.account, open: open, openInvite: openInvite,
             signOut: flow, provider: AccountSettingsPage.provider(for: Backend.Account.SignedInWith(rawValue: provider.rawValue) ?? .unknown),
-            back: back
+            signedInWith: Backend.Account.SignedInWith(rawValue: provider.rawValue) ?? .unknown,
+            deletion: deletion, back: back
         )
         .environment(\.reportSender, reportSender)
+        .onChange(of: deletion?.state == .goodbye) { _, shown in goodbye.wrappedValue = shown }
         .onChange(of: reportKey, initial: true) {
             reportSender = LiveReportMount.sender(for: platform, provider: provider)
         }
         .task(id: platform.person.map(ObjectIdentifier.init)) {
+            // A successful deletion erases the local person before its model says goodbye.
+            // Keep that in-flight model and its observer through the expected erase transition.
+            if platform.person == nil, deletion?.state == .deleting || deletion?.state == .goodbye {
+                return
+            }
             flow = nil
+            deletion = nil
             storedProvider = .unknown
-            let person = platform.person
+            guard let person = platform.person else { return }
             let credentials = await platform.session.signedInCredentials
+            guard !Task.isCancelled, platform.person === person else { return }
+            // The delete dialog names the provider before account metadata arrives. Publish that
+            // provider before the row becomes available, independently of the outbox's sign-out read.
+            storedProvider = credentials?.provider ?? .unknown
+            deletion = AccountDeletionModel.make(platform: platform)
             let made = await LiveSignOutFlow.make(platform: platform)
             guard !Task.isCancelled, platform.person === person else { return }
-            storedProvider = credentials?.provider ?? .unknown
             flow = made
-            await person?.accountData.load()
+            await person.accountData.load()
         }
     }
 

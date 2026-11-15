@@ -80,7 +80,7 @@ extension Store.Outbox {
 }
 
 extension Store.Outbox {
-    /// Entries not yet sent: pending, in flight or refused. Guess answers, reports, episode feedback and the first run's
+    /// Entries not yet sent: pending, in flight or refused. Guess answers, reports, episode feedback, belief verdicts and the first run's
     /// `complete` aren't the person's words, so they aren't counted; first-run answers are. Feeds
     /// sign-out's "not sent yet" question.
     func unsentCount() throws -> Int {
@@ -89,7 +89,7 @@ extension Store.Outbox {
                 .filter([Store.OutboxStatus.pending, .inFlight, .dead].map(\.rawValue).contains(Column(Store.OutboxRow.CodingKeys.status)))
                 // only the person's own words: a refused guess answer, a report or `complete` is not an unsent entry
                 .filter(
-                    ![Store.OutboxOperation.diagnosticsSend, .guessAnswer, .onboardingComplete, .episodeFeedback].map(\.rawValue)
+                    ![Store.OutboxOperation.diagnosticsSend, .guessAnswer, .onboardingComplete, .episodeFeedback, .youVerdict].map(\.rawValue)
                         .contains(Column(Store.OutboxRow.CodingKeys.operation))
                 )
                 .fetchCount(db)

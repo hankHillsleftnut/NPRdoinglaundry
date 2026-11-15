@@ -24,11 +24,25 @@ final class JournalViewModel {
         case mine(Journal.Entry)
         /// A guess, after your last acknowledged entry (founder question 1's lean).
         case guess(Journal.Guess)
+        /// B.topic-break (change 36): the "new topic" line before the entry with this id.
+        case topicBreak(before: String)
+        /// Change 5: Retro's words after your message with this id, plain on the page.
+        case retro(after: String, text: String)
+
+        var isTopicBreak: Bool {
+            if case .topicBreak = self {
+                true
+            } else {
+                false
+            }
+        }
 
         var id: String {
             switch self {
             case let .mine(entry): entry.id
             case let .guess(guess): "guess-\(guess.id)"
+            case let .topicBreak(before): "topic-\(before)"
+            case let .retro(after, _): "retro-\(after)"
             }
         }
     }
@@ -48,6 +62,9 @@ final class JournalViewModel {
     let today: String
 
     var draft = ""
+    /// Where the thread turns to a new topic (change 36): a stopgap rule until the server's detector feeds it.
+    @ObservationIgnored var topicBreaks: any Flows.TopicBreakSource = Flows.GapTopicBreaks()
+    @ObservationIgnored var threadSource: (any Flows.JournalThreadSource)? // change 5: Retro's words; the threads API later
     var composerMode: RVoiceComposer.Mode = .muted
     /// The writing page is open (J2): a tap on "new journal" opens it; only done or discard closes it.
     var pageOpen = false
@@ -63,6 +80,7 @@ final class JournalViewModel {
     var collapsed = false
     /// The whole thread fits on the page with room to spare: the brief card stays compact.
     var threadFits = false
+    var composing = false // change 55: the keyboard is up for the box, so the brief stays docked
     /// How far the thread sits above its bottom, in 8pt steps, for the top edge's blur band.
     var scrollSteps = 0
     /// The brief's sheet is up (JR-2): the card's body, and the play when there is no sound to play.
@@ -83,9 +101,7 @@ final class JournalViewModel {
     /// when one of these turns `.sent` in the data, whenever that happens, so it works the same
     /// for a send that returns at once (the outbox) and one that waits (the sample).
     @ObservationIgnored private var watching: Set<String> = []
-    /// Sends that saved but whose row hasn't shown up yet: the live store delivers the row after
-    /// `send` returns (its observation is asynchronous), so the row is claimed when it arrives:
-    /// an id that wasn't in the thread when the send began, with the words that were sent.
+    /// Outgoing sends waiting for a new row with their words, whether it arrives before or after `send` returns.
     @ObservationIgnored private var awaiting: [Awaited] = []
     /// Every row ever claimed for a send, so one row is never claimed twice.
     @ObservationIgnored private var claimed: Set<String> = []
@@ -152,7 +168,10 @@ final class JournalViewModel {
     /// The thread, oldest first; empty while loading or failed.
     var thread: [Item] {
         guard case let .loaded(entries) = data.today else { return [] }
-        return Self.items(entries: entries, acknowledgement: data.retroLine(for:), guess: data.guesses.first, newest: arrival)
+        return Self.items(
+            entries: entries, acknowledgement: retroWords(in: entries), guess: data.guesses.first, newest: arrival,
+            opensTopic: topicBreaks.opensTopic(entries), showsReplies: true
+        )
     }
 
     var briefCard: BriefCard? {
@@ -213,8 +232,10 @@ final class JournalViewModel {
         // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
         pageOpen = false
         writeDraft("", after: nil)
-        let before = Set((data.today.value ?? []).map(\.id))
+        let pending = Awaited(words: words, before: Set((data.today.value ?? []).map(\.id)))
+        awaiting.append(pending)
         if case let .failed(failure) = await data.send(text: words) {
+            awaiting.removeAll { $0.id == pending.id }
             // nothing was saved: the words go back in the composer, ahead of anything typed
             // since, and the person is told
             draft = Self.restored(failed: text, typed: draft)
@@ -224,7 +245,6 @@ final class JournalViewModel {
             return
         }
         sendFailure = nil
-        awaiting.append(Awaited(words: words, before: before))
         noteDeliveries()
     }
 
@@ -239,6 +259,11 @@ final class JournalViewModel {
     /// on its change.
     var deliveries: [String] {
         (data.today.value ?? []).map { "\($0.id):\($0.delivery)" }
+    }
+
+    /// Only this outgoing row takes A/B, before and after delivery bookkeeping claims its stable id (5b).
+    func sendArriving(_ entry: Journal.Entry) -> Bool {
+        claimed.contains(entry.id) || awaiting.contains { $0.words == entry.text && !$0.before.contains(entry.id) }
     }
 
     /// Sets `landed` for a watched entry that is now sent, once (it stops being watched).
@@ -437,37 +462,6 @@ final class JournalViewModel {
         return Flows.PlaybackItem(id: brief.id, kind: .brief, title: "today's brief", parts: parts, durationSeconds: audio.durationSeconds)
     }
 
-    /// A send waiting for its row.
-    private struct Awaited {
-        let words: String
-        let before: Set<String>
-    }
-
-    /// The thread from today's entries: your journals, each carrying its own date and time, and
-    /// the one guess after your last acknowledged entry, but never after `newest`, the journal you
-    /// just completed, which stays last so you see it land. Nothing answers an entry in the thread:
-    /// the acknowledgement stays in the data, and only places the guess.
-    static func items(
-        entries: [Journal.Entry],
-        acknowledgement: (String) -> String?,
-        guess: Journal.Guess?,
-        newest: String? = nil
-    ) -> [Item] {
-        var items: [Item] = []
-        var lastAcknowledged: Int?
-        for entry in entries {
-            items.append(.mine(entry))
-            if entry.delivery == .sent, let id = entry.clientEntryId, acknowledgement(id) != nil {
-                lastAcknowledged = entry.id == newest ? items.count - 1 : items.count
-            }
-        }
-        // A declined guess stays for the session, dimmed (C28); an expired or unknown one is gone.
-        if let guess, guess.status == .offered || guess.status == .confirmed || guess.status == .declined, let at = lastAcknowledged {
-            items.insert(.guess(guess), at: at)
-        }
-        return items
-    }
-
     /// The guess card's source line: "from 3 things", "from 1 thing".
     static func sourceLine(count: Int) -> String {
         switch count {
@@ -596,4 +590,11 @@ extension Flows.JournalData {
         guard let reply = reply(for: clientEntryId) else { return acknowledgement(for: clientEntryId) }
         return reply.isEmpty ? nil : reply
     }
+}
+
+/// A send waiting for its row.
+private struct Awaited {
+    let id = UUID()
+    let words: String
+    let before: Set<String>
 }

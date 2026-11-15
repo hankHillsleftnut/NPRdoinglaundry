@@ -458,7 +458,9 @@
       "blendPlayer",
       "journalMini",
       "journalBriefMini",
-      "everyPlayer"
+      "everyPlayer",
+      "batchB",
+      "journalEntryMini"
     ]
   }
 ]

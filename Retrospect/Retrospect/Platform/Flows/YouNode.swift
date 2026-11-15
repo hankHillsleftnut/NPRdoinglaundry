@@ -46,15 +46,25 @@ extension Flows {
         let restsOn: [Evidence]
         let linked: [String]
 
+        /// The same belief with the person's word on it: "still true" keeps it (`confirmed`).
+        var confirming: Node {
+            Node(
+                id: id, ref: ref, confirmed: true, canConfirm: canConfirm, kind: kind, name: name, belief: belief, meta: meta,
+                restsOn: restsOn, linked: linked
+            )
+        }
+
         /// The sheet's header, "person · priya".
         var header: String {
             "\(kind) · \(name)"
         }
     }
 
-    /// Your answer to the sheet's pills ("not right" is not drawn yet).
+    /// Your answer to the sheet's pills.
     enum NodeAnswer: Hashable, Sendable {
         /// "still true"
         case stillTrue
+        /// "not right": the belief is wrong (no words are sent from here).
+        case notRight
     }
 }

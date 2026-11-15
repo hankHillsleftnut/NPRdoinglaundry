@@ -135,11 +135,15 @@ struct KnownIssuesTests {
         let plan = try JSONSerialization.jsonObject(with: Data(contentsOf: planURL)) as? [String: Any]
         let targets = plan?["testTargets"] as? [[String: Any]] ?? []
         #expect(!targets.isEmpty)
+        let unitTargets = targets.filter { ($0["target"] as? [String: Any])?["name"] as? String == "RetrospectTests" }
+        #expect(unitTargets.count == 1, "the plan must include exactly one RetrospectTests target")
         func names(_ suite: String, _ id: String) -> Bool {
             id == suite || id.hasPrefix(suite + "/") || id.hasSuffix("/" + suite) || id.contains("/" + suite + "/")
         }
         for target in targets {
             #expect(target["enabled"] as? Bool != false, "a test target is disabled in the plan")
+            // These suites come from RetrospectTests; another target's filters cannot select or skip them.
+            guard (target["target"] as? [String: Any])?["name"] as? String == "RetrospectTests" else { continue }
             let skipped = target["skippedTests"] as? [String] ?? []
             for suite in suites {
                 #expect(!skipped.contains { names(suite, $0) }, "\(suite) is skipped in the plan")

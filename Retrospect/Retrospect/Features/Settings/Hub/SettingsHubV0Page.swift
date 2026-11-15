@@ -29,21 +29,21 @@ struct SettingsHubV0Page: View {
     var signOut: (any SignOutFlowing)?
     /// "apple", "google": named in the line over the button and in the sheet.
     var provider: String?
-    /// Deleting the account; nil leaves the row out (the live page doesn't offer it yet: a protected bite wires it).
-    var delete: (() async throws -> Void)?
+    /// The stored sign-in provider, used only until the server's deletion metadata is loaded.
+    var signedInWith: Backend.Account.SignedInWith = .unknown
+    /// The protected deletion flow; nil leaves the row out while it is being made.
+    var deletion: AccountDeletionModel?
     let back: () -> Void
 
     @Environment(\.reportSender) private var reportSender
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
     @State private var signingOut = false
-    @State private var deleting = false
-    @State private var deleteStatus = RDialog.Status.rest
 
     var body: some View {
         RSheetHost {
             SettingsPageFrame(title: "settings", topPadding: RDimension.space2, pinsDanger: true, back: back) {
-                ForEach(Self.parts(report: reportSender != nil, delete: delete != nil), id: \.self) { part in
+                ForEach(Self.parts(report: reportSender != nil, delete: deletion != nil), id: \.self) { part in
                     section(part)
                 }
             } danger: {
@@ -59,16 +59,16 @@ struct SettingsHubV0Page: View {
                     }
                 }
             }
-            .rDialog(isPresented: $deleting) {
+            .rDialog(isPresented: dialogShown) {
                 RDialog(
                     title: "delete your account?",
-                    line: "this removes your entries, episodes and everything retro knows. it can't be undone.",
+                    line: AccountSettingsPage.deleteLine(asksApple: deleteAsksApple),
                     confirmTitle: "delete account",
-                    status: deleteStatus
+                    status: AccountSettingsPage.deleteStatus(deletion?.state ?? .idle)
                 ) {
-                    Task { await confirmDelete() }
+                    deletion?.confirm()
                 } cancel: {
-                    deleting = false
+                    deletion?.cancel()
                 }
             }
         }
@@ -102,8 +102,7 @@ struct SettingsHubV0Page: View {
                     trailing: .none,
                     danger: true
                 ) {
-                    deleteStatus = .rest
-                    deleting = true
+                    deletion?.ask()
                 }
                 .accessibilityIdentifier("settings.delete")
             }
@@ -183,15 +182,23 @@ struct SettingsHubV0Page: View {
         }
     }
 
-    private func confirmDelete() async {
-        guard let delete, deleteStatus != .pending else { return }
-        deleteStatus = .pending
-        do {
-            try await delete()
-            deleteStatus = .rest
-            deleting = false
-        } catch {
-            deleteStatus = .error(message: "retro couldn't be reached. try again.")
-        }
+    var deleteAsksApple: Bool {
+        let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
+        return Session.AccountDeletion.asksApple(
+            needsAppleConfirmation: account?.needsAppleConfirmation, signedInWith: knownProvider ?? signedInWith
+        )
+    }
+
+    var dialogShown: Binding<Bool> {
+        Binding(
+            get: { deletion?.showsDialog ?? false },
+            set: { shown in
+                if shown {
+                    deletion?.ask()
+                } else {
+                    deletion?.cancel()
+                }
+            }
+        )
     }
 }

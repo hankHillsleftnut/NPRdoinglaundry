@@ -9,6 +9,10 @@ import SwiftUI
 struct DiagnosticsSettingsGroup: View {
     @Environment(\.openSendReport) private var open
     @AppStorage(ShakePreference.key) private var shakeOn = ShakePreference.defaultValue
+    #if DEBUG
+    /// B.chat-motion (F129): DEBUG only, so the founder can compare the two send motions on his phone.
+    @AppStorage(JournalSendMotion.debugKey) private var sendMotionB = false
+    #endif
 
     var body: some View {
         RSettingsGroup {
@@ -22,6 +26,13 @@ struct DiagnosticsSettingsGroup: View {
                 trailing: .toggle($shakeOn)
             )
             .accessibilityIdentifier("settings.shakeToReport")
+            #if DEBUG
+            RSettingsRow(
+                title: "send motion: develop in place", subline: sendMotionB ? "B · develop in place" : "A · lift and place",
+                symbol: "sparkles", trailing: .toggle($sendMotionB)
+            )
+            .accessibilityIdentifier("settings.debug.sendMotion")
+            #endif
         }
     }
 }

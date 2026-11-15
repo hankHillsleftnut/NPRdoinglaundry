@@ -22,3 +22,21 @@ struct LiveAccountPage: View {
         }
     }
 }
+
+@MainActor
+extension AccountDeletionModel {
+    /// The live ports: Apple's sheet, the platform's deletion, and the platform's finish. This file is the one place
+    /// that names them (`SignOutPathTests` (v)); the arguments exist so tests fake Apple and the goodbye's clock.
+    static func make(
+        platform: Platform.AppEnvironment,
+        apple: (() -> any Session.AppleReauthorizing)? = nil,
+        sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) -> AccountDeletionModel {
+        AccountDeletionModel(ports: .init(
+            delete: { await platform.deleteAccount(apple: $0) },
+            finish: { await platform.finishAccountDeletion() },
+            apple: apple ?? { Session.SystemAppleReauthorizer() },
+            sleep: sleep
+        ))
+    }
+}
