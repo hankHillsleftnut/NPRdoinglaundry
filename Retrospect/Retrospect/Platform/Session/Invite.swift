@@ -110,7 +110,7 @@ extension Session {
         private(set) var hasPendingCode = false
 
         private let store: Store
-        private let client: Backend.Client
+        private let client: any Backend.Sending
         private let session: Manager
         private let log: any Platform.LogSink
         private let makeKey: @Sendable () -> UUID
@@ -118,11 +118,21 @@ extension Session {
         private var tearing: Task<TearOutcome, Never>?
         private var checking: Task<Void, Never>?
         private var watching: Task<Void, Never>?
+        private let generation = InviteGeneration()
+        private var observedSession: State?
+        private var checkAgain = false
+        private var checkingGeneration: Int?
+
+        private struct Operation {
+            let generation: Int
+            let session: State
+        }
+
         /// Counts writes to the slot, so a read that started before a write
         /// can't put back the value the write replaced.
         private var slotWrites = 0
 
-        init(store: Store, client: Backend.Client, session: Manager, log: any Platform.LogSink, makeKey: @escaping @Sendable () -> UUID = UUID.init) {
+        init(store: Store, client: any Backend.Sending, session: Manager, log: any Platform.LogSink, makeKey: @escaping @Sendable () -> UUID = UUID.init) {
             self.store = store
             self.client = client
             self.session = session
@@ -163,18 +173,20 @@ extension Session {
         /// code at all → refused without a request; already signed in →
         /// checked now.
         func received(code raw: String) async {
+            guard let operation = await beginOperation() else { return }
             guard let code = InviteCode.normalise(raw) else {
                 ticket = .refused(nil, .invalid)
                 return
             }
-            await noteCode(code)
-            await setPending(code)
+            guard await noteCode(code, operation: operation), await setPending(code, operation: operation) else { return }
             log.record(.inviteReceived)
-            if case .signedIn = await session.state {
+            if case .signedIn = operation.session {
                 previewFace = nil
                 await afterSignIn()
             } else {
-                previewFace = await preview(code: code)
+                let face = await preview(code: code)
+                guard await isCurrent(operation) else { return }
+                previewFace = face
             }
         }
 
@@ -195,46 +207,52 @@ extension Session {
         /// wrong). The person chose "sign in to check it": the code is kept as the pending code, unchecked, so
         /// the signed-in check (per account, §2.2) decides after sign-in. Nothing is spent or let in here.
         func keepPending(code raw: String) async {
-            guard let code = InviteCode.normalise(raw) else { return }
-            await setPending(code)
+            guard let operation = await beginOperation(), let code = InviteCode.normalise(raw), await noteCode(code, operation: operation) else { return }
+            _ = await setPending(code, operation: operation)
+        }
+
+        /// An edit owns the intent immediately, even while its check is queued behind an older one.
+        func invalidateTypedCheck() {
+            generation.advance()
         }
 
         func type(code raw: String) async {
+            guard let operation = await beginOperation() else { return }
             guard let code = InviteCode.normalise(raw) else {
                 ticket = .refused(nil, .invalid)
                 return
             }
-            guard case .signedIn = await session.state else {
-                await typeSignedOut(code)
+            guard case .signedIn = operation.session else {
+                await typeSignedOut(code, operation: operation)
                 return
             }
             let outcome = await check(code)
+            guard await isCurrent(operation) else { return }
             if case .printing = outcome {
-                await noteCode(code)
-                await setPending(code)
+                guard await noteCode(code, operation: operation), await setPending(code, operation: operation) else { return }
             }
+            guard await isCurrent(operation) else { return }
             ticket = outcome
         }
 
-        /// `GET /public/invites/:code` for a typed code, nobody signed in. Live: kept as the pending code, with its
-        /// face for the promise. Not live (unknown, used, expired or revoked: the door never says which): not a
-        /// code. Anything else waits, and nothing is kept. No token is sent and nothing is spent or let in: the
-        /// signed-in check and the tear still decide.
-        private func typeSignedOut(_ code: String) async {
+        /// `GET /public/invites/:code` for a typed code, nobody signed in. A live code waits for sign-in; an
+        /// unconfirmed one stays on the tiles. Only this operation may keep or publish its answer.
+        private func typeSignedOut(_ code: String, operation: Operation) async {
             do {
                 let answer = try await client.send(Backend.Endpoints.InvitePreview(code: code))
+                guard await isCurrent(operation) else { return }
                 guard answer.live else {
                     ticket = .refused(nil, .invalid)
                     return
                 }
-                await noteCode(code)
-                await setPending(code)
+                guard await noteCode(code, operation: operation), await setPending(code, operation: operation) else { return }
                 previewFace = answer.face
                 ticket = .promised(answer.face)
             } catch let failure as Backend.Failure {
-                // the public door has one error of its own (too many tries); a refusal it can't give still reads as "not a code"
+                guard await isCurrent(operation) else { return }
                 ticket = Self.ticket(for: failure).0
             } catch {
+                guard await isCurrent(operation) else { return }
                 ticket = .waiting(.failed)
             }
         }
@@ -244,13 +262,23 @@ extension Session {
         /// is already in (then the leftover code is dropped) or already redeemed it.
         func afterSignIn() async {
             if let checking {
+                // A newer link may finish its slot write while the old check is still returning.
+                if checkingGeneration != generation.current {
+                    checkAgain = true
+                }
                 await checking.value
                 return
             }
-            let task = Task { await checkPending() }
+            let task = Task {
+                repeat {
+                    checkAgain = false
+                    await checkPending()
+                } while checkAgain && !Task.isCancelled
+                checking = nil
+                checkingGeneration = nil
+            }
             checking = task
             await task.value
-            checking = nil
         }
 
         /// On the next active scene or connection: only a waiting ticket checks again.
@@ -301,7 +329,44 @@ extension Session {
 
         // MARK: Inside
 
+        private func beginOperation() async -> Operation? {
+            let started = generation.advance()
+            let state = await session.state
+            guard generation.isCurrent(started), !Task.isCancelled else { return nil }
+            apply(state)
+            return Operation(generation: generation.current, session: state)
+        }
+
+        private func beginSignedInOperation() async -> Operation? {
+            guard let operation = await beginOperation(), case .signedIn = operation.session else { return nil }
+            return operation
+        }
+
+        private func isCurrent(_ operation: Operation) async -> Bool {
+            guard generation.isCurrent(operation.generation), !Task.isCancelled else { return false }
+            let state = await session.state
+            guard generation.isCurrent(operation.generation), !Task.isCancelled else { return false }
+            guard Self.sameSession(state, operation.session) else {
+                apply(state)
+                return false
+            }
+            return true
+        }
+
+        /// Access may change during a successful tear; a different person or signed-out state ends the work.
+        private static func sameSession(_ left: State, _ right: State) -> Bool {
+            switch (left, right) {
+            case let (.signedIn(left, _), .signedIn(right, _)): left == right
+            default: left == right
+            }
+        }
+
         private func apply(_ state: State) {
+            if let observedSession, !Self.sameSession(state, observedSession) {
+                generation.advance()
+                previewFace = nil
+            }
+            observedSession = state
             switch state {
             case let .signedIn(_, access):
                 self.access = access
@@ -315,44 +380,41 @@ extension Session {
         }
 
         private func checkPending() async {
-            await sync()
             while true {
-                let pending: String?
-                do {
-                    pending = try await readPending()
-                } catch {
-                    log.record(.keychainWriteFailed(.pendingInvite, status: Self.status(of: error)))
-                    return
-                }
+                guard let operation = await beginSignedInOperation() else { return }
+                checkingGeneration = operation.generation
+                checkAgain = false
+                guard case let .success(pending) = await readPendingOrReport(), await isCurrent(operation) else { return }
                 guard let pending else {
                     if case .waiting = ticket {
                         ticket = .none
                     }
                     return
                 }
-                // Every pending code is checked, whatever the access state: the server
-                // decides (and answers "yours" before "already in", so a relaunch after
-                // the tear whose clear failed still shows you're in). An unknown or
-                // suspended state fails closed: the code is kept and checked like a
-                // waitlisted person's.
+                // Every pending code is checked, whatever the access state: the server decides.
                 let outcome = await check(pending)
-                // A newer code arrived while this one was being checked: the answer is
-                // about a code nobody holds any more. It must neither show nor clear
-                // anything; the newer code is checked instead.
-                if let latest = try? await readPending(), latest != pending {
+                guard case let .success(latest) = await readPendingOrReport() else { return }
+                // A different code (including a cleared slot) owns the next check. An edit or session change
+                // with the same slot still invalidates this result; it cannot publish or clear anything.
+                if latest != pending {
                     continue
                 }
-                ticket = outcome
-                switch ticket {
-                case .refused, .none:
-                    await clearPending()
-                case let .youreIn(youreIn) where !youreIn.animate:
-                    await clearPending()
-                default:
-                    break
-                }
+                await publish(outcome, operation: operation)
                 return
             }
+        }
+
+        private func publish(_ outcome: Ticket, operation: Operation) async {
+            switch outcome {
+            case .refused, .none:
+                guard await clearPending(operation: operation) else { return }
+            case let .youreIn(youreIn) where !youreIn.animate:
+                guard await clearPending(operation: operation) else { return }
+            default:
+                break
+            }
+            guard await isCurrent(operation) else { return }
+            ticket = outcome
         }
 
         /// `POST /v2/invites/check`, mapped to what the screen shows.
@@ -396,52 +458,55 @@ extension Session {
         }
 
         private func redeemPending() async -> TearOutcome {
-            let pending: String?
-            do {
-                pending = try await readPending()
-            } catch {
-                log.record(.keychainWriteFailed(.pendingInvite, status: Self.status(of: error)))
-                return .failed
-            }
+            guard let operation = await beginSignedInOperation() else { return .nothingToRedeem }
+            guard case let .success(pending) = await readPendingOrReport(), await isCurrent(operation) else { return .failed }
             guard let pending else { return .nothingToRedeem }
             beginTear()
             guard let key = tearKey else { return .failed }
             do {
                 let answer = try await client.send(Backend.Endpoints.InviteRedeem(code: pending, key: key))
-                await clearPending()
-                tearKey = nil
-                await session.setAccess(answer.access.state)
-                access = answer.access.state
-                let youreIn = YoureIn(
-                    invitedBy: answer.invitedBy, serial: answer.invite?.serial, redeemedOn: answer.invite?.redeemedOn, animate: true
-                )
-                ticket = .youreIn(youreIn)
-                log.record(.inviteTorn(.yours))
-                return .yours(youreIn)
+                return await redeemed(answer, operation: operation)
             } catch let failure as Backend.Failure {
-                return await torn(failure)
+                guard await isCurrent(operation) else { return .failed }
+                return await torn(failure, operation: operation)
             } catch {
+                guard await isCurrent(operation) else { return .failed }
                 log.record(.inviteTorn(.failed))
                 return .failed
             }
         }
 
-        private func torn(_ failure: Backend.Failure) async -> TearOutcome {
+        private func redeemed(_ answer: Redeemed, operation: Operation) async -> TearOutcome {
+            guard await clearPending(operation: operation) else { return .failed }
+            tearKey = nil
+            guard case let .signedIn(userID, _) = operation.session else { return .failed }
+            await session.setAccess(answer.access.state, for: userID)
+            guard await isCurrent(operation) else { return .failed }
+            access = answer.access.state
+            let youreIn = YoureIn(
+                invitedBy: answer.invitedBy, serial: answer.invite?.serial, redeemedOn: answer.invite?.redeemedOn, animate: true
+            )
+            ticket = .youreIn(youreIn)
+            log.record(.inviteTorn(.yours))
+            return .yours(youreIn)
+        }
+
+        private func torn(_ failure: Backend.Failure, operation: Operation) async -> TearOutcome {
             switch failure.kind {
             case .inviteUsed:
-                await clearPending()
+                guard await clearPending(operation: operation) else { return .failed }
                 tearKey = nil
                 ticket = .refused(nil, .used)
                 log.record(.inviteTorn(.used))
                 return .used
             case .inviteExpired:
-                await clearPending()
+                guard await clearPending(operation: operation) else { return .failed }
                 tearKey = nil
                 ticket = .refused(nil, .expired)
                 log.record(.inviteTorn(.refused))
                 return .refused(.expired)
             case .inviteInvalid:
-                await clearPending()
+                guard await clearPending(operation: operation) else { return .failed }
                 tearKey = nil
                 ticket = .refused(nil, .invalid)
                 log.record(.inviteTorn(.refused))
@@ -463,27 +528,32 @@ extension Session {
 
         /// A different code is a different tear: the key made for the old one must
         /// not travel with the new one (the server would answer a mismatch).
-        private func noteCode(_ code: String) async {
+        private func noteCode(_ code: String, operation: Operation) async -> Bool {
             let previous = try? await readPending()
+            guard await isCurrent(operation) else { return false }
             if previous != code {
                 tearKey = nil
             }
+            return true
         }
 
-        private func clearPending() async {
-            await setPending(nil)
+        private func clearPending(operation: Operation) async -> Bool {
+            await setPending(nil, operation: operation)
         }
 
-        /// The one write to the pending slot. `hasPendingCode` follows only a
-        /// write that landed: a failed one leaves the slot, and the flag, as they were.
-        private func setPending(_ code: String?) async {
+        /// Ownership is checked in the store at the synchronous Keychain write too: an obsolete operation
+        /// queued on its actor cannot replace a newer code. A failed write keeps the slot and mirror as they were.
+        private func setPending(_ code: String?, operation: Operation) async -> Bool {
+            guard await isCurrent(operation) else { return false }
             slotWrites += 1
             do {
-                try await store.setPendingInviteCode(code)
+                let written = try await store.setPendingInviteCode(code, generation: generation, matching: operation.generation)
+                guard written, await isCurrent(operation) else { return false }
                 hasPendingCode = code != nil
             } catch {
                 log.record(.keychainWriteFailed(.pendingInvite, status: Self.status(of: error)))
             }
+            return await isCurrent(operation)
         }
 
         /// Reads the pending slot and mirrors it in `hasPendingCode`, unless a
@@ -491,11 +561,21 @@ extension Session {
         /// A failed read changes nothing.
         private func readPending() async throws -> String? {
             let writes = slotWrites
+            let started = generation.current
             let code = try await store.pendingInviteCode()
-            if writes == slotWrites {
+            if writes == slotWrites, generation.isCurrent(started) {
                 hasPendingCode = code != nil
             }
             return code
+        }
+
+        private func readPendingOrReport() async -> Result<String?, any Error> {
+            do {
+                return try await .success(readPending())
+            } catch {
+                log.record(.keychainWriteFailed(.pendingInvite, status: Self.status(of: error)))
+                return .failure(error)
+            }
         }
 
         private static func status(of error: any Error) -> OSStatus {

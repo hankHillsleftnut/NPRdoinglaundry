@@ -17,6 +17,8 @@ struct InviteTypingState {
     var typedChecks: Task<Void, Never>?
     var typedPending: (code: String, task: Task<Void, Never>)?
     var typedTickets = 0
+    /// An answer belongs to one edit, even if the person later types the same characters again.
+    var edits = 0
 }
 
 // MARK: A typed code
@@ -44,6 +46,7 @@ extension InviteModel {
         guard phase == .typed, !codeLocked, !clearing else { return }
         let next = TicketCode.tiles(from: raw)
         guard next != tiles else { return }
+        invalidateTypedCheck()
         typing.pastedWhole = next.count - tiles.count > 1 && TicketCode.isWhole(next)
         tiles = next
         if notice == .wrongCode || notice == .typeFailed || notice == .typeOffline || notice == .unconfirmed {
@@ -92,9 +95,10 @@ extension InviteModel {
 
     private func restThenCheck(_ code: String) {
         let rest = slowKeys ? Self.settleSlowKeys : Self.settle
+        let edit = typing.edits
         typing.settling = Task { [weak self, sleep] in
             await sleep(rest)
-            guard !Task.isCancelled, let self, phase == .typed, tiles == code else { return }
+            guard !Task.isCancelled, let self, typing.edits == edit, phase == .typed, tiles == code else { return }
             typing.settling = nil
             enqueueCheck(code, quiet: true)
         }
@@ -105,11 +109,12 @@ extension InviteModel {
     @discardableResult
     private func enqueueCheck(_ code: String, quiet: Bool) -> Task<Void, Never> {
         let before = typing.typedChecks
+        let edit = typing.edits
         typing.typedTickets += 1
         let ticket = typing.typedTickets
         let task = Task { [weak self] in
             await before?.value
-            await self?.runCheck(code, quiet: quiet)
+            await self?.runCheck(code, quiet: quiet, edit: edit)
             guard let self, typing.typedTickets == ticket else { return }
             typing.typedPending = nil
             typing.typedChecks = nil
@@ -119,16 +124,16 @@ extension InviteModel {
         return task
     }
 
-    private func runCheck(_ code: String, quiet: Bool) async {
-        // the person typed on while this waited its turn: nothing is sent
-        guard phase == .typed, tiles == code, !clearing else { return }
+    private func runCheck(_ code: String, quiet: Bool, edit: Int) async {
+        // Enqueued work belongs to the edit that scheduled it, including while it waits behind a check.
+        guard !Task.isCancelled, typing.edits == edit, phase == .typed, tiles == code, !clearing else { return }
         if quiet, typing.refusedShort == code {
             refuseQuietly(code)
             return
         }
         let ticket = await source.type(code: code)
-        // the person typed on while the server thought: the answer is for something they no longer have
-        guard phase == .typed, tiles == code else { return }
+        // The person typed on or left entry while the server thought; matching characters alone are not ownership.
+        guard !Task.isCancelled, typing.edits == edit, phase == .typed, tiles == code else { return }
         if quiet, case .refused(_, .invalid) = ticket {
             refuseQuietly(code)
             return
@@ -149,6 +154,15 @@ extension InviteModel {
             notice = .wrongCode
             quietRefusals += 1
         }
+    }
+
+    func invalidateTypedCheck() {
+        typing.edits += 1
+        typing.settling?.cancel()
+        typing.settling = nil
+        typing.typedChecks?.cancel()
+        typing.typedPending = nil
+        source.invalidateTypedCheck()
     }
 
     /// How many tiles the row shows: 8, or 13 once a ninth character is typed (an older code).

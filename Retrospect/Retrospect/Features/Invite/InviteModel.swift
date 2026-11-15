@@ -243,6 +243,7 @@ final class InviteModel {
     /// "already a member? sign in" (F178): the signed-out ticket hands to the sign-in page.
     func memberSignIn() {
         guard offersMemberSignIn else { return }
+        invalidateTypedCheck()
         onSignIn(.member)
     }
 
@@ -505,6 +506,7 @@ final class InviteModel {
     /// gate opens the sheet once the person is back, signed in.
     func openWaitlist() {
         guard !signedOut else {
+            invalidateTypedCheck()
             onSignIn(.waitlist)
             return
         }

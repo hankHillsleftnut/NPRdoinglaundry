@@ -32,6 +32,10 @@ final class LiveInviteSource: InviteSource {
         return center.ticket
     }
 
+    func invalidateTypedCheck() {
+        center.invalidateTypedCheck()
+    }
+
     func beginTear() {
         center.beginTear()
     }
