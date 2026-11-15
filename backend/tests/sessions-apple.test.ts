@@ -141,6 +141,34 @@ test('a nonce can be used once', async () => {
   }
 });
 
+// B.signin-retry (change 24): the app sends the sign-in once more after a timeout, with the same body. This is
+// why that is safe without an idempotency key: the nonce lets exactly one of the two through.
+test('the same body sent twice, at once or one after the other, is processed once: one account, one code exchange, one session', async () => {
+  let exchanges = 0;
+  const { h, profiles } = await harness({ keepAppleToken: async () => { exchanges += 1; return true; } });
+  try {
+    const raw = rawNonce();
+    const body = { identityToken: tokenFor('sub-retry', raw), authorizationCode: 'c', rawNonce: raw, fullName: { givenName: 'Sam', familyName: null } };
+    // The first send is still being answered when the retry arrives.
+    const both = await Promise.all([signIn(h, body), signIn(h, body)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 401]);
+    const loser = both.find((r) => r.status === 401)!;
+    assert.equal(code(loser.body), 'invalid_credentials', 'refused before any account or Apple work');
+    assert.equal(exchanges, 1, "Apple's one-time code is exchanged once");
+    assert.equal(profiles.size, 1, 'one account');
+    // A late third copy changes nothing either.
+    const late = await signIn(h, body);
+    assert.equal(late.status, 401);
+    assert.equal(exchanges, 1);
+    assert.equal(profiles.size, 1);
+    // The winner's session is a working one.
+    const winner = data(both.find((r) => r.status === 200)!.body);
+    assert.equal((await h.request('POST', '/v2/auth/refresh', { refreshToken: winner.refreshToken })).status, 200);
+  } finally {
+    await h.close();
+  }
+});
+
 test('a bad Apple token is invalid_credentials; failing to reach Apple is internal', async () => {
   const { h } = await harness();
   try {

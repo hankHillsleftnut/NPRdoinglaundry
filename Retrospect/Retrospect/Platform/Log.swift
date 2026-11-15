@@ -46,6 +46,14 @@ extension Platform.Log {
         case unknownErrorCode(path: Backend.PathTemplate)
         /// Someone signed in (PL1.4): which provider, and whether the account is new.
         case signedIn(provider: Session.Provider, isNew: Bool)
+        /// The wake call sent as a sign-in sheet opens answered (B.signin-retry): its status (0 when nothing came back) and time.
+        case serverWoken(status: Int, ms: Int)
+        /// A sign-in call got no real answer and was sent once more (B.signin-retry): which door, and why.
+        case signInRetried(provider: Session.Provider, code: Store.FailureCode)
+        /// Apple's sheet ended without a credential (B.signin-retry): Apple's error code, and whether it means "dismissed".
+        case appleSheetEnded(code: Int, dismissed: Bool)
+        /// A sign-in ended with nothing shown (B.signin-retry): which door, and why.
+        case signInEndedQuietly(provider: Session.Provider, reason: Session.QuietEnd)
         /// The system couldn't make random bytes for a sign-in nonce (PL1.4), so
         /// the sign-in was not sent; `status` is what `SecRandomCopyBytes` returned.
         case nonceUnavailable(status: OSStatus)
@@ -127,6 +135,8 @@ extension Platform.Log {
             case .refreshRetried, .refreshFailed, .sessionRevoked, .signedOut, .requestReplayed, .keychainWriteFailed, .signedIn,
                  .nonceUnavailable:
                 recordSession(event)
+            case .serverWoken, .signInRetried, .appleSheetEnded, .signInEndedQuietly:
+                recordSignIn(event)
             case .installChecked, .installCheckFailed, .installCheckErrored, .sessionLocked, .sessionNotConnected, .appleCredentialRevoked,
                  .legacyRefresh, .stagingResolvedToLocal, .diagnosticsWriteFailed:
                 recordDevice(event)

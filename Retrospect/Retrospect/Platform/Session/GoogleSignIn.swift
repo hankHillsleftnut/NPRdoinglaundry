@@ -181,21 +181,32 @@ extension Session {
         private let client: Backend.Client
         private let installer: any Installing
         private let authorization: any GoogleAuthorizing
+        private let log: any Platform.LogSink
+        private let wake: ServerWake?
+        private let pause: @Sendable (Duration) async throws -> Void
         private let makeNonce: @Sendable () throws -> Nonce
 
         init(
             client: Backend.Client,
             installer: any Installing,
             authorization: any GoogleAuthorizing,
+            log: any Platform.LogSink = Platform.Log.Recorder(),
+            wake: ServerWake? = nil,
+            pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
             makeNonce: @escaping @Sendable () throws -> Nonce = { try Nonce.make() }
         ) {
             self.client = client
             self.installer = installer
             self.authorization = authorization
+            self.log = log
+            self.wake = wake
+            self.pause = pause
             self.makeNonce = makeNonce
         }
 
         func run() async throws -> SignInOutcome {
+            // the sheet is opening: wake the server now, as Apple's door does (B.signin-retry)
+            wake?.start()
             let nonce = try makeNonce()
             let idToken: String
             switch await authorization.run(nonceHash: nonce.hashed) {
@@ -204,7 +215,8 @@ extension Session {
             case .failed: throw GoogleOAuthError.invalidResponse
             }
             try Task.checkCancellation()
-            let response = try await client.send(Backend.Endpoints.GoogleSignIn(Backend.GoogleSignInBody(idToken: idToken, rawNonce: nonce.raw)))
+            let sender = SignInSend(client: client, provider: .google, wake: wake, log: log, pause: pause)
+            let response = try await sender.send(Backend.Endpoints.GoogleSignIn(Backend.GoogleSignInBody(idToken: idToken, rawNonce: nonce.raw)))
             try await installer.install(Credentials(
                 accessToken: response.accessToken, accessTokenExpiresAt: response.accessTokenExpiresAt,
                 refreshToken: response.refreshToken, userID: response.user.id, access: response.access.state,
