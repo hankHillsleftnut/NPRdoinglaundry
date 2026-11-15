@@ -34,7 +34,6 @@
   "PC-2": {
     "empty": "PC.live.player: an episode with no words has no state yet",
     "error": "PC.live.player: a failed episode load has no state yet (the transport shows failed)",
-    "loading": "PC.live.player: the wait for an episode has no state yet",
     "offline": "PC.live.player: playing offline has no state yet"
   },
   "PC-3": {

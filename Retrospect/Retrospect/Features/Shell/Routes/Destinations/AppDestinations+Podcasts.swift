@@ -44,33 +44,26 @@ private struct EpisodeRouteSheet: View {
     @State private var model: EpisodeSheetModel?
 
     var body: some View {
-        Group {
-            if let sheet = model?.sheet {
-                PlayerSheet(model: sheet, partLabel: .counted, onTapLine: nil)
-                    .playerPageTop()
-            } else {
-                // the page's own surface while the episode loads: nothing reaches under the Dynamic Island (F57)
-                RColor.backgroundCanvas.ignoresSafeArea(edges: .bottom)
-            }
-        }
-        .task {
-            guard model == nil else { return }
-            guard let podcasts, let playback else {
-                context.back()
-                return
-            }
-            let made = EpisodeSheetModel(
-                episodeID: id, title: Self.title(of: id, in: podcasts.state.library),
-                podcasts: podcasts, playback: playback, onCollapse: context.back,
-                feedback: { [platform, id] verdict in
-                    // signed out: no person, nothing to send (and the shell is gone)
-                    guard let outbox = platform?.person?.outbox else { return }
-                    Task { _ = try? await outbox.enqueueEpisodeFeedback(episodeID: id, verdict: verdict) }
+        // the player from the first frame, on the sheet's own surface; the words arrive into it (P.load-box)
+        EpisodeOpenSheet(model: model, title: podcasts.flatMap { Self.title(of: id, in: $0.state.library) }, onCollapse: context.back)
+            .task {
+                guard model == nil else { return }
+                guard let podcasts, let playback else {
+                    context.back()
+                    return
                 }
-            )
-            model = made
-            await made.load()
-        }
+                let made = EpisodeSheetModel(
+                    episodeID: id, title: Self.title(of: id, in: podcasts.state.library),
+                    podcasts: podcasts, playback: playback, onCollapse: context.back,
+                    feedback: { [platform, id] verdict in
+                        // signed out: no person, nothing to send (and the shell is gone)
+                        guard let outbox = platform?.person?.outbox else { return }
+                        Task { _ = try? await outbox.enqueueEpisodeFeedback(episodeID: id, verdict: verdict) }
+                    }
+                )
+                model = made
+                await made.load()
+            }
     }
 
     /// The shown library's title for `id`, so a failed open still has a name.
