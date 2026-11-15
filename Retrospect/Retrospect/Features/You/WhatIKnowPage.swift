@@ -15,6 +15,8 @@ struct WhatIKnowPage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .settings(title: "what i know about you", back: back))
+                // F244: rows pass under the bar to the status bar, where the page's top edge softens them
+                .zIndex(1)
             ScrollView {
                 switch model.state {
                 case .loading: REmptyLine(line: "loading…")
@@ -32,6 +34,7 @@ struct WhatIKnowPage: View {
                     }
                 }
             }
+            .rPageEdges()
         }
         .background(RColor.backgroundCanvas)
         .task { await model.load() }

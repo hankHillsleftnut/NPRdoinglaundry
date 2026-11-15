@@ -7,6 +7,8 @@ struct GoalsReadPage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(title: GoalReadWords.title, trailing: .none))
+                // F244: rows pass under the title to the status bar, where the page's top edge softens them
+                .zIndex(1)
             ScrollView {
                 VStack(alignment: .leading, spacing: RDimension.space4) {
                     switch data.state {
@@ -38,6 +40,7 @@ struct GoalsReadPage: View {
                 .padding(.bottom, RDimension.space8)
             }
             .scrollIndicators(.hidden)
+            .rPageEdges()
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .accessibilityIdentifier("goals.read")

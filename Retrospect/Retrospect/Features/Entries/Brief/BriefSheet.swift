@@ -83,6 +83,8 @@ struct BriefSheet: View {
             .padding(.horizontal, -RDimension.space4)
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
+            // F244: the sheet's own soft edges, on its surface
+            .rInsetEdges()
         }
     }
 

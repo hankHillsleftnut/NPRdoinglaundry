@@ -271,7 +271,8 @@ final class RBlurStepView: UIView {
     /// Which of Apple's materials a step is made of. Light: the thinnest system material, the one
     /// picked on the phone. Dark: that material lifts dark colours towards grey (17 became 41 on
     /// the canvas: a clear grey stripe above the mini-player), and nothing public switches that off,
-    /// so dark uses the older dark blur, which only blurs and deepens colour once its plate is cleared.
+    /// so dark uses the older dark blur, which only blurs once its plate is cleared and its
+    /// saturation boost set to 1 (RPlainBlurView, F241). Both materials are drawn neutral.
     static func material(for style: UIUserInterfaceStyle) -> UIBlurEffect.Style {
         style == .dark ? .dark : .systemUltraThinMaterialLight
     }
@@ -282,16 +283,27 @@ final class RBlurStepView: UIView {
     }
 }
 
-/// A material that only blurs. Its colour plates sit above its backdrop and would turn the edge
-/// grey (a clear grey stripe in dark), so they are cleared; the material puts them back whenever
-/// it rebuilds itself (a new effect, light to dark), so they are cleared again each time it does.
+/// A material that only blurs: what passes under it keeps its hue and saturation, only softened
+/// (F241). Two things in a material change colour, and both are taken out:
+/// - its colour plates sit above its backdrop and would turn the edge grey (a clear grey stripe in
+///   dark), so they are cleared;
+/// - its backdrop boosts saturation (about 1.8 times). Five steps stack, each boosting what the one
+///   below already boosted, so warm artwork turned red-brown and orange under the edge. The boost is
+///   set to 1: no change.
+/// The material puts both back whenever it rebuilds itself (a new effect, light to dark), so they
+/// are taken out again each time it does. If a future iOS names its filters differently, nothing
+/// here matches and the material is drawn as Apple ships it: tinted, never broken.
 final class RPlainBlurView: UIVisualEffectView {
+    /// The backdrop filter that boosts saturation, and its strength; 1 changes nothing.
+    static let saturateFilter = "colorSaturate" // literal-ok: the system filter's name
+    static let saturateAmount = "inputAmount" // literal-ok: the system filter's key
+
     override init(effect: UIVisualEffect?) {
         super.init(effect: effect)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RPlainBlurView, _: UITraitCollection) in
-            view.clearPlates()
+            view.neutralise()
             // the material restyles itself after this call returns: clear once more behind it
-            DispatchQueue.main.async { [weak view] in view?.clearPlates() }
+            DispatchQueue.main.async { [weak view] in view?.neutralise() }
         }
     }
 
@@ -301,23 +313,46 @@ final class RPlainBlurView: UIVisualEffectView {
     }
 
     override var effect: UIVisualEffect? {
-        didSet { clearPlates() }
+        didSet { neutralise() }
     }
 
     override func didAddSubview(_ subview: UIView) {
         super.didAddSubview(subview)
-        clearPlates()
+        neutralise()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        clearPlates()
+        neutralise()
     }
 
-    private func clearPlates() {
+    /// Plates cleared and saturation at 1: the material only blurs.
+    func neutralise() {
         for subview in subviews.dropFirst() where subview.backgroundColor != .clear {
             subview.backgroundColor = .clear
         }
+        guard let backdrop = subviews.first?.layer else { return }
+        let path = "filters.\(Self.saturateFilter).\(Self.saturateAmount)"
+        if Self.filterNames(backdrop).contains(Self.saturateFilter),
+           (backdrop.value(forKeyPath: path) as? NSNumber)?.doubleValue != 1 {
+            backdrop.setValue(1.0, forKeyPath: path)
+        }
+    }
+
+    /// The names of a backdrop's filters, read only where a filter has one.
+    static func filterNames(_ layer: CALayer) -> [String] {
+        let name = NSSelectorFromString("name")
+        return (layer.filters ?? []).compactMap { filter in
+            guard let filter = filter as? NSObject, filter.responds(to: name) else { return nil }
+            return filter.value(forKey: "name") as? String // literal-ok: the filter's key
+        }
+    }
+
+    /// The saturation the backdrop applies now: 1 changes nothing; nil when it has no such filter.
+    var saturation: Double? {
+        guard let backdrop = subviews.first?.layer,
+              Self.filterNames(backdrop).contains(Self.saturateFilter) else { return nil }
+        return (backdrop.value(forKeyPath: "filters.\(Self.saturateFilter).\(Self.saturateAmount)") as? NSNumber)?.doubleValue
     }
 }
 

@@ -18,6 +18,8 @@ struct EntryPage: View {
         GeometryReader { proxy in
             VStack(spacing: RDimension.space0) {
                 RTopBar(variant: .entry(barVariant))
+                    // F244: rows pass under the bar to the status bar, where the page's top edge softens them
+                    .zIndex(1)
                 ScrollView {
                     content
                         .padding(.top, RDimension.space4)
@@ -25,6 +27,7 @@ struct EntryPage: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
+                .rPageEdges()
                 deleteRow(bottomInset: proxy.safeAreaInsets.bottom)
             }
         }
