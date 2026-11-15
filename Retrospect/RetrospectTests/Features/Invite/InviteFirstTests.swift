@@ -124,7 +124,12 @@ struct InviteFirstTests {
         let source = ScriptedInviteSource()
         let model = gate(source)
         #expect(!model.shortCodesMinted)
-        model.setCode(String(SampleInvite.code.prefix(8)))
+        // typed key by key (a whole 8 in one edit is a paste, which is checked at once by design)
+        var typed = ""
+        for character in SampleInvite.code.prefix(8) {
+            typed.append(character)
+            model.setCode(typed)
+        }
         for _ in 0 ..< 50 {
             await Task.yield()
         }
@@ -278,7 +283,8 @@ struct InviteFirstTests {
             let model = InviteModel.sample(scenario)
             #expect(model.phase == .typed)
             #expect(model.signedOut)
-            #expect(model.offersMemberSignIn)
+            // "already a member? sign in" steps aside while "sign in to check it" shows (second review, finding 9)
+            #expect(model.offersMemberSignIn == (scenario != .typedSignedOutUnconfirmed))
             #expect(InviteScenario.pi1.contains(scenario))
         }
         #expect(!InviteModel.sample(.typed).signedOut, "the signed-in typed ticket is unchanged")

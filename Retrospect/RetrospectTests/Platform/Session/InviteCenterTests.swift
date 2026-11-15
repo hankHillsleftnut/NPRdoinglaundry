@@ -110,7 +110,9 @@ struct InviteCenterTests {
         return (h, center)
     }
 
-    @Test("typed signed out, a live code is asked of the public door with no token, kept as the waiting code, and promised with its face; the signed-in check is never called")
+    @Test(
+        "typed signed out, a live code is asked of the public door with no token, kept as the waiting code, and promised with its face; the signed-in check is never called"
+    )
     func typedSignedOutLive() async throws {
         let (h, center) = try signedOutHarness()
         let live = try fixture("01", "invite.preview.live")
@@ -141,9 +143,10 @@ struct InviteCenterTests {
         #expect(pending(h) == nil)
         #expect(center.previewFace == nil)
 
-        await center.type(code: "nonsense")
+        // (merge with change 51: "nonsense" is 8 Crockford characters, N0NSENSE, so it now *is* a code's shape)
+        await center.type(code: "not a code!")
         #expect(center.ticket == .refused(nil, .invalid))
-        #expect(h.requests(to: "/public/invites/nonsense").isEmpty)
+        #expect(h.requests(to: "/public/invites/not a code!").isEmpty)
         #expect(h.requests(to: "/v2/invites/check").isEmpty)
     }
 
