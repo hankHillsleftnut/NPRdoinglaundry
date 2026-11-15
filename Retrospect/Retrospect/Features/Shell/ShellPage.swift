@@ -141,6 +141,12 @@ extension EnvironmentValues {
     @Entry var shellTab = ShellTabContext(isShown: true, reselects: 0)
     /// The room the mini-player takes above the bar right now; 0 outside the shell or while it isn't showing.
     @Entry var shellMiniPlayerRoom: CGFloat = 0
+    /// B.drawer-b3: how far the screen runs on below a page, under the tab bar (the bar and the home
+    /// indicator), so a page drawn to the screen's foot (the journal's turning pages) reaches it. 0 outside
+    /// the shell and while the keyboard is up (the bar steps aside).
+    @Entry var shellBarRoom: CGFloat = 0
+    /// The screen's height, so a page that draws to the screen's edges can measure the room under it; 0 outside the shell.
+    @Entry var shellScreenHeight: CGFloat = 0
     /// A page's word to the shell: show this tab (first home's learned card opens You). Outside the shell: nothing.
     @Entry var shellSelectTab: (RTab) -> Void = { _ in }
     /// The journal says whether first home is up: its own episode row is then the one mini-player (F58), so the
@@ -176,6 +182,8 @@ struct ShellPage: View {
     @State private var keyboardUp = false
     /// The mini-player's height, so the pages end above it.
     @State private var miniPlayerHeight: CGFloat = 0
+    /// The bar's height with its padding, so a page can draw on to the screen's foot under it.
+    @State private var barHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -184,6 +192,7 @@ struct ShellPage: View {
             // the screen's bottom inset: the home indicator's, 0 on a phone with a home button (iPhone SE)
             GeometryReader { proxy in
                 shell(bottomInset: proxy.safeAreaInsets.bottom)
+                    .environment(\.shellScreenHeight, proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
             }
             // the shell's own request sits BESIDE the pages, not on them: a preference set on a view
             // replaces the ones its subtree sent, so on the pages it would hide every page's sheet
@@ -208,6 +217,7 @@ struct ShellPage: View {
                 .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.selection)
                 // the pages end above the mini-player: it never covers their content (mini-player.md rule)
                 .environment(\.shellMiniPlayerRoom, miniPlayerRoom)
+                .environment(\.shellBarRoom, keyboardUp ? RDimension.space0 : barHeight + bottomInset)
                 .environment(\.shellSelectTab) { model.select($0) }
                 .environment(\.shellFirstHome) { model.setFirstHome($0) }
                 .safeAreaPadding(.bottom, miniPlayerRoom)
@@ -225,6 +235,7 @@ struct ShellPage: View {
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
             if !keyboardUp {
                 bar(bottomInset: bottomInset)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             }
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
