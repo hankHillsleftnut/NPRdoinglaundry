@@ -4,6 +4,7 @@
 //
 import Foundation
 @testable import Retrospect
+import SwiftUI
 import Testing
 
 struct GoalRingTests {
@@ -39,6 +40,47 @@ struct GoalRingTests {
         #expect(ring.next == nil)
         #expect(ring.details.isEmpty)
         #expect(GoalRing(read([("couldAchieve", "You could run 10k.", true)])) == nil)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func partialReadsKeepTheirWholeTextWithoutAnExpansionRoute(includeNext: Bool) throws {
+        let title = "You want to make enough room in your week to build your own company while staying present for your family, "
+            + "keeping time for your closest friends, and protecting the quiet mornings that help you decide what matters before the day fills up."
+        let next = "You could protect one quiet morning each week to work through the first customer interviews, write down what you learn, "
+            + "and choose a small experiment you can finish before adding anything else to the plan."
+        var lines = [("wants", title, false)]
+        if includeNext {
+            lines.append(("couldAchieve", next, true))
+        }
+        let ring = try #require(GoalRing(read(lines)))
+        #expect(ring.title == title)
+        #expect(ring.next == (includeNext ? next : nil))
+        #expect(ring.details.isEmpty, "these valid partial reads have no expansion route")
+
+        let limits = GoalRingCard.lineLimits(for: ring, open: false, typeSize: .large)
+
+        #expect(limits.title == nil, "a disabled card must show the whole goal")
+        #expect(limits.next == nil, "the next step must also remain fully available without a tap")
+    }
+
+    @MainActor
+    @Test func expandableCardsKeepTheirCompactLimitsUntilOpenedOrAccessibilityNeedsFullText() throws {
+        let ring = try #require(GoalRing(read([
+            ("wants", "You want to help people grow.", false),
+            ("shootingToward", "You are heading toward your own company.", false),
+            ("couldAchieve", "You could find an investor partner.", true),
+        ])))
+        #expect(!ring.details.isEmpty)
+        let compact = GoalRingCard.lineLimits(for: ring, open: false, typeSize: .large)
+        #expect(compact.title == 3)
+        #expect(compact.next == 2)
+
+        for (open, typeSize) in [(true, DynamicTypeSize.large), (false, .accessibility3)] {
+            let limits = GoalRingCard.lineLimits(for: ring, open: open, typeSize: typeSize)
+            #expect(limits.title == nil)
+            #expect(limits.next == nil)
+        }
     }
 
     @Test func theRingIsARoughGuessNeverEmptyOrDone() throws {

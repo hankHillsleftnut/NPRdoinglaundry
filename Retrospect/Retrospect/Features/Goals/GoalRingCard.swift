@@ -59,6 +59,14 @@ struct GoalRingCard: View {
         #endif
     }
 
+    /// Capped text needs a tap that can reveal the rest; partial reads have nothing to expand.
+    static func lineLimits(for ring: GoalRing, open: Bool, typeSize: DynamicTypeSize) -> (title: Int?, next: Int?) {
+        if open || ring.details.isEmpty || typeSize.isAccessibilitySize {
+            return (nil, nil)
+        }
+        return (3, 2)
+    }
+
     private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space4) {
             HStack(alignment: .center, spacing: RDimension.space3) {
@@ -67,12 +75,12 @@ struct GoalRingCard: View {
                     Text(ring.title)
                         .rText(.goalRingTitle)
                         .foregroundStyle(RColor.textPrimary)
-                        .lineLimit(open || typeSize.isAccessibilitySize ? nil : 3)
+                        .lineLimit(Self.lineLimits(for: ring, open: open, typeSize: typeSize).title)
                     if let next = ring.next {
                         Text(GoalReadWords.next(next))
                             .rText(.goalRingLine)
                             .foregroundStyle(RColor.textSecondary)
-                            .lineLimit(open || typeSize.isAccessibilitySize ? nil : 2)
+                            .lineLimit(Self.lineLimits(for: ring, open: open, typeSize: typeSize).next)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
