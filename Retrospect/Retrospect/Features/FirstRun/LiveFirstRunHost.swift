@@ -76,10 +76,14 @@ struct LiveFirstRunHost: View {
         Step.next(after: step)
     }
 
+    /// Change 49: the tease's sheet and the paywall's mini player are one object.
+    @Namespace private var handOver
+
     var body: some View {
         content
             // behind the keyboard and the home indicator too: the keyboard's rounded corners would show the window's white (F48)
             .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
+            .environment(\.firstEpisodeHandOver, reduceMotion ? nil : handOver)
             // a haptic as the run moves to its next page (F51); not for the first page appearing
             .sensoryFeedback(trigger: step) { old, new in
                 old != nil && new != nil ? RHaptic.select : nil
@@ -124,7 +128,9 @@ struct LiveFirstRunHost: View {
                     // there is lost when the sheet rises
                     gettingReady(seam: seam)
                 case .paywall:
+                    // change 49 (F223): pulled up behind the collapsing sheet
                     LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                 }
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -158,6 +164,7 @@ struct LiveFirstRunHost: View {
             .overlay {
                 if let tease, let sheet = tease.sheet {
                     PlayerSheetScreen { PlayerSheet(model: sheet) }
+                        .firstEpisodeHandOver(reduceMotion ? nil : handOver)
                         .accessibilityElement(children: .contain)
                         .accessibilityAddTraits(.isModal)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
@@ -193,7 +200,8 @@ struct LiveFirstRunHost: View {
         Task {
             _ = await flags?.markTeaseHeard()
             step = .tease
-            advance()
+            // change 49: one move, the sheet into the mini player with the paywall behind it
+            withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : FirstEpisodeHandOver.collapse) { advance() }
         }
     }
 
