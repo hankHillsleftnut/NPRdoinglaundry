@@ -155,6 +155,45 @@ test('BR1: thread_context gives the brain each turn with whose words it is, befo
   assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1 AND content = 'Was it the late coffee?'`, [erin])).rows.length, 0);
 });
 
+test('review fixes: break_detail keeps numbers and known words only; a new thread can\'t take an entry\'s id; thread_context names the entry', async () => {
+  const fay = await insertUser(db);
+  const T = '10000000-0000-4000-8000-0000000000f1';
+  await sendWithBreak(fay, T, '20000000-0000-4000-8000-0000000000f1', 'first words', 1,
+    { reason: 'topic', detail: { gapSeconds: 60, distance: 0.7, judge: 'new', rule: 'judge', text: 'leaked words', distanceText: '0.7', judgeNote: 'x' } });
+  const d = (await db.query<{ break_detail: unknown }>(`SELECT break_detail FROM journal_threads WHERE id = $1`, [T])).rows[0]!.break_detail;
+  assert.deepEqual(d, { gapSeconds: 60, distance: 0.7, judge: 'new', rule: 'judge' });
+  const bad = '10000000-0000-4000-8000-0000000000f2';
+  await sendWithBreak(fay, bad, '20000000-0000-4000-8000-0000000000f2', 'x', 1, { reason: 'topic', detail: { gapSeconds: 'sixty', judge: 'maybe', rule: 'made-up' } });
+  assert.deepEqual((await db.query<{ break_detail: unknown }>(`SELECT break_detail FROM journal_threads WHERE id = $1`, [bad])).rows[0]!.break_detail, {});
+  // Someone else's older entry id can't become my thread (L6), and nothing is stored for me.
+  const theirs = (await db.query<{ id: string }>(`INSERT INTO raw_content (user_id, content_type, content) VALUES ($1, 'journal_entry', 'bob old') RETURNING id`, [bob])).rows[0]!.id;
+  const before = (await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [fay])).rows.length;
+  assert.equal((await sendWithBreak(fay, theirs, '20000000-0000-4000-8000-0000000000f3', 'squat', 1, null)).outcome, 'not_found');
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [fay])).rows.length, before);
+  assert.equal((await db.query(`SELECT 1 FROM journal_threads WHERE id = $1`, [theirs])).rows.length, 0);
+  // thread_context: a person's turn carries its entry id (H1).
+  const c = await q(`SELECT thread_context($1,$2,NULL,10) AS r`, [fay, T]);
+  const entry = (await db.query<{ raw_content_id: string }>(`SELECT raw_content_id FROM journal_messages WHERE id = '20000000-0000-4000-8000-0000000000f1'`)).rows[0]!.raw_content_id;
+  assert.equal(c.turns[0].entry_id, entry);
+  // A plain user_id index for the users cascade (L4).
+  assert.equal((await db.query(`SELECT 1 FROM pg_indexes WHERE indexname = 'idx_journal_threads_user'`)).rows.length, 1);
+});
+
+test('H1: forgetting an entry removes a later reply that cited it by entry id', async () => {
+  const gus = await insertUser(db);
+  const T = '10000000-0000-4000-8000-0000000000a7';
+  const G = (n: number) => `20000000-0000-4000-8000-0000000000a${n}`;
+  await sendWithBreak(gus, T, G(1), 'M1: the thing I regret', 1, { reason: 'first' });
+  await sendWithBreak(gus, T, G(2), 'M2: anyway', 2, null);
+  const e1 = (await db.query<{ raw_content_id: string }>(`SELECT raw_content_id FROM journal_messages WHERE id = $1`, [G(1)])).rows[0]!.raw_content_id;
+  await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [gus, T, G(2), NOW]);
+  await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [gus, T, G(2), JSON.stringify({ text: 'You said you regret the thing.', intent: 'chat', used: [{ kind: 'entry', id: e1 }] }), NOW]);
+  await db.query(`DELETE FROM raw_content WHERE id = $1`, [e1]); // the brain's forget
+  assert.equal(await q(`SELECT journal_replies_forget($1,$2) AS r`, [gus, e1]), 1);
+  const g = await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [gus, T, TYPES]);
+  assert.deepEqual(g.messages.map((m: any) => [m.role, m.reply_state ?? null]), [['person', 'silent']], 'R2 is gone and M2 reads as answered with silence');
+});
+
 test('the new functions are closed to anon and authenticated', async () => {
   for (const role of ['anon', 'authenticated']) {
     await db.exec(`SET ROLE ${role}`);

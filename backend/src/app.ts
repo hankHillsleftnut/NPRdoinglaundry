@@ -61,6 +61,7 @@ import { supabaseYouStore, type YouStore } from './you/store.js';
 import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
 import { supabaseThreadStore, type ThreadDbClient, type ThreadStore } from './threads/store.js';
 import { BREAK_RULES, type BreakModels } from './threads/breaks.js';
+import { supabaseSpendGate, type LedgerDbClient, type SpendGate } from './threads/spend.js';
 import { providerBreakModels } from './threads/break-models.js';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
@@ -151,6 +152,8 @@ export interface AppDeps {
   threads?: ThreadStore;
   /** Topic-break models; null turns topic breaks off. Default: config.journal.topicBreaksEnabled. */
   breakModels?: BreakModels | null;
+  /** The topic check's spend cap and ledger (the brain's spend_ledger by default); tests pass a fake. */
+  threadSpend?: SpendGate;
 }
 
 /**
@@ -352,6 +355,7 @@ export function createApp(deps: AppDeps): express.Express {
       breakModels: deps.breakModels !== undefined ? deps.breakModels : config.journal.topicBreaksEnabled
         ? providerBreakModels({ openai: new OpenAI({ apiKey: config.openai.apiKey }), anthropic: new Anthropic({ apiKey: config.anthropic.apiKey }) })
         : null,
+      spend: deps.threadSpend ?? supabaseSpendGate(supabaseAdmin as unknown as LedgerDbClient, config.journal.spendCapUsd, (line) => console.warn(line)),
       breakRules: { ...BREAK_RULES, gate: Number.isFinite(config.journal.topicBreakGate) ? config.journal.topicBreakGate : BREAK_RULES.gate },
       log: (line) => console.warn(line),
     },

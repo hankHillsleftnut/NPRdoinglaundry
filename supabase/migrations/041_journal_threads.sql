@@ -53,7 +53,24 @@
 -- through the functions only (022 and 031's pattern). Account deletion removes
 -- a person's rows by the users cascade.
 -- Files only: never applied to production by an agent. Founder step.
+--
+-- Applying (review L4): run outside peak hours. Creating the two tables takes a
+-- brief SHARE ROW EXCLUSIVE lock on raw_content and users (their foreign keys);
+-- lock_timeout makes the migration give up instead of queueing inserts behind it.
+--
+-- Rollback (nothing else depends on these objects; no existing object is changed):
+--   DROP FUNCTION IF EXISTS thread_context(UUID, UUID, BIGINT, INT), journal_tail(UUID, UUID, INT),
+--     journal_replies_forget(UUID, UUID), thread_delete_finish(UUID, UUID),
+--     thread_delete_begin(UUID, UUID, TEXT[], TIMESTAMPTZ), thread_rename(UUID, UUID, TEXT[], TEXT, TEXT, TIMESTAMPTZ),
+--     thread_get(UUID, UUID, TEXT[], TEXT, INT, BIGINT), threads_list(UUID, TEXT[], TEXT, INT, BIGINT, UUID),
+--     thread_reply_forget_attempt(UUID, UUID), thread_reply_finish(UUID, UUID, UUID, JSONB, TIMESTAMPTZ),
+--     thread_reply_begin(UUID, UUID, UUID, INTEGER, TIMESTAMPTZ),
+--     thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB),
+--     thread_adopt_legacy(UUID, UUID, TEXT[], TIMESTAMPTZ), thread_break_detail(JSONB), thread_message_json(journal_messages, TEXT);
+--   DROP TABLE IF EXISTS journal_messages, journal_threads;
 -- ============================================================================
+
+SET lock_timeout = '3s';
 
 CREATE TABLE IF NOT EXISTS journal_threads (
     id               UUID PRIMARY KEY,
@@ -77,6 +94,8 @@ CREATE TABLE IF NOT EXISTS journal_threads (
     break_detail     JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(break_detail) = 'object'),
     CHECK ((title IS NULL) = (title_source IS NULL))
 );
+-- Account deletion's users cascade (the list index below is partial).
+CREATE INDEX IF NOT EXISTS idx_journal_threads_user ON journal_threads (user_id);
 CREATE INDEX IF NOT EXISTS idx_journal_threads_list
     ON journal_threads (user_id, last_activity_at DESC, id DESC) WHERE state = 'active';
 
@@ -146,6 +165,21 @@ AS $$
       FROM (SELECT 1) one LEFT JOIN raw_content r ON r.id = m.raw_content_id;
 $$;
 
+-- How a break was decided, rebuilt from known keys only (review L2): gapSeconds and distance as
+-- numbers, judge and rule from fixed sets. Anything else (words, ids) is dropped.
+CREATE OR REPLACE FUNCTION thread_break_detail(p_detail JSONB)
+RETURNS JSONB
+LANGUAGE sql
+IMMUTABLE
+AS $$
+    SELECT CASE WHEN jsonb_typeof(p_detail) <> 'object' OR p_detail IS NULL THEN '{}'::jsonb ELSE jsonb_strip_nulls(jsonb_build_object(
+        'gapSeconds', CASE WHEN jsonb_typeof(p_detail->'gapSeconds') = 'number' THEN p_detail->'gapSeconds' END,
+        'distance',   CASE WHEN jsonb_typeof(p_detail->'distance') = 'number' THEN p_detail->'distance' END,
+        'judge',      CASE WHEN p_detail->>'judge' IN ('same', 'new', 'failed') THEN p_detail->'judge' END,
+        'rule',       CASE WHEN p_detail->>'rule' IN ('first', 'gap', 'short', 'gate', 'judge', 'fallback', 'no_embedding', 'topic_off', 'spend_capped')
+                           THEN p_detail->'rule' END)) END;
+$$;
+
 -- An older entry (sent before threads) shown as a one-message thread carries its own id as the thread
 -- id. The first time anything is written to that thread, it becomes a real one, with the entry as message 1.
 -- Returns true when a thread row now exists for this person under p_thread. Caller holds the thread lock.
@@ -153,7 +187,7 @@ CREATE OR REPLACE FUNCTION thread_adopt_legacy(p_user UUID, p_thread UUID, p_typ
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_row raw_content%ROWTYPE;
@@ -195,7 +229,7 @@ CREATE OR REPLACE FUNCTION thread_send(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_zone TEXT;
@@ -223,6 +257,10 @@ BEGIN
         IF v_thread.state <> 'active' THEN
             RETURN jsonb_build_object('outcome', 'deleted');
         END IF;
+    ELSIF EXISTS (SELECT 1 FROM raw_content WHERE id = p_thread) THEN
+        -- A new thread can't take an entry's id: that id names someone's (or an already-threaded)
+        -- older entry, which only its owner's adoption may turn into a thread (review L6).
+        RETURN jsonb_build_object('outcome', 'not_found');
     END IF;
 
     -- A message id is the row's key: one that is already someone else's message is refused before anything is stored.
@@ -257,7 +295,7 @@ BEGIN
                 CASE WHEN p_break->>'reason' IN ('first', 'gap', 'topic', 'manual', 'share') THEN p_break->>'reason'
                      WHEN p_origin = 'share' THEN 'share' ELSE 'manual' END,
                 (v_result->'entry'->>'at')::timestamptz,
-                CASE WHEN jsonb_typeof(p_break->'detail') = 'object' THEN p_break->'detail' ELSE '{}'::jsonb END);
+                thread_break_detail(p_break->'detail'));
     END IF;
     UPDATE journal_threads
        SET next_position = next_position + 1, last_activity_at = GREATEST(last_activity_at, p_now)
@@ -287,7 +325,7 @@ CREATE OR REPLACE FUNCTION thread_reply_begin(p_user UUID, p_thread UUID, p_mess
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_zone TEXT;
@@ -330,7 +368,7 @@ CREATE OR REPLACE FUNCTION thread_reply_finish(p_user UUID, p_thread UUID, p_mes
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_zone TEXT;
@@ -376,7 +414,7 @@ CREATE OR REPLACE FUNCTION thread_reply_forget_attempt(p_user UUID, p_message UU
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_changed INTEGER;
@@ -398,7 +436,7 @@ CREATE OR REPLACE FUNCTION threads_list(p_user UUID, p_types TEXT[], p_zone TEXT
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_zone TEXT;
@@ -408,14 +446,18 @@ BEGIN
     IF v_zone IS NULL THEN
         RETURN jsonb_build_object('outcome', 'no_user');
     END IF;
+    -- Each branch applies the cursor and the page size itself (review L5), so a page reads at most
+    -- p_limit threads and p_limit older entries, never the person's whole history; counts and
+    -- previews are computed for the page only.
     WITH real AS (
         SELECT t.id, t.title, t.title_source, t.origin, FALSE AS legacy, t.last_activity_at AS at,
-               t.break_reason, t.broke_at,
-               (SELECT count(*) FROM journal_messages m WHERE m.thread_id = t.id) AS messages,
-               (SELECT left(r.content, 160) FROM journal_messages m JOIN raw_content r ON r.id = m.raw_content_id
-                 WHERE m.thread_id = t.id AND m.role = 'person' ORDER BY m.position LIMIT 1) AS preview
+               t.break_reason, t.broke_at, NULL::bigint AS messages, NULL::text AS preview
           FROM journal_threads t
          WHERE t.user_id = p_user AND t.state = 'active'
+           AND EXISTS (SELECT 1 FROM journal_messages m WHERE m.thread_id = t.id)
+           AND (p_before_us IS NULL OR ((EXTRACT(EPOCH FROM t.last_activity_at) * 1000000)::bigint, t.id) < (p_before_us, p_before_id))
+         ORDER BY t.last_activity_at DESC, t.id DESC
+         LIMIT p_limit
     ), legacy AS (
         SELECT r.id, NULL::text AS title, NULL::text AS title_source, 'legacy'::text AS origin, TRUE AS legacy,
                COALESCE(r.content_date, r.created_at) AS at,
@@ -423,18 +465,26 @@ BEGIN
                1::bigint AS messages, left(r.content, 160) AS preview
           FROM raw_content r
          WHERE r.user_id = p_user AND r.content_type = ANY(p_types)
+           AND (p_before_us IS NULL OR ((EXTRACT(EPOCH FROM COALESCE(r.content_date, r.created_at)) * 1000000)::bigint, r.id) < (p_before_us, p_before_id))
            AND NOT EXISTS (SELECT 1 FROM journal_messages m WHERE m.raw_content_id = r.id)
            AND NOT (r.content_type = 'conversation' AND r.metadata->>'client_entry_id' IS NULL AND EXISTS (
                    SELECT 1 FROM raw_content k
                     WHERE k.user_id = p_user AND k.id <> r.id AND k.metadata->>'client_entry_id' IS NOT NULL
                       AND k.content = r.content
                       AND k.created_at BETWEEN r.created_at - INTERVAL '10 minutes' AND r.created_at + INTERVAL '10 minutes'))
-    ), page AS (
-        SELECT x.*, (EXTRACT(EPOCH FROM x.at) * 1000000)::bigint AS at_us
-          FROM (SELECT * FROM real WHERE messages > 0 UNION ALL SELECT * FROM legacy) x
-         WHERE p_before_us IS NULL OR ((EXTRACT(EPOCH FROM x.at) * 1000000)::bigint, x.id) < (p_before_us, p_before_id)
+         ORDER BY COALESCE(r.content_date, r.created_at) DESC, r.id DESC
+         LIMIT p_limit
+    ), top AS (
+        SELECT x.* FROM (SELECT * FROM real UNION ALL SELECT * FROM legacy) x
          ORDER BY x.at DESC, x.id DESC
          LIMIT p_limit
+    ), page AS (
+        SELECT x.id, x.title, x.title_source, x.origin, x.legacy, x.at, x.break_reason, x.broke_at,
+               CASE WHEN x.legacy THEN x.messages ELSE (SELECT count(*) FROM journal_messages m WHERE m.thread_id = x.id) END AS messages,
+               CASE WHEN x.legacy THEN x.preview ELSE (SELECT left(r.content, 160) FROM journal_messages m JOIN raw_content r ON r.id = m.raw_content_id
+                                                        WHERE m.thread_id = x.id AND m.role = 'person' ORDER BY m.position LIMIT 1) END AS preview,
+               (EXTRACT(EPOCH FROM x.at) * 1000000)::bigint AS at_us
+          FROM top x
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
                'id', p.id, 'title', p.title, 'title_source', p.title_source, 'origin', p.origin, 'legacy', p.legacy,
@@ -453,7 +503,7 @@ CREATE OR REPLACE FUNCTION thread_get(p_user UUID, p_thread UUID, p_types TEXT[]
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_zone TEXT;
@@ -507,7 +557,7 @@ CREATE OR REPLACE FUNCTION thread_rename(p_user UUID, p_thread UUID, p_types TEX
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_changed INTEGER;
@@ -535,7 +585,7 @@ CREATE OR REPLACE FUNCTION thread_delete_begin(p_user UUID, p_thread UUID, p_typ
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_thread journal_threads%ROWTYPE;
@@ -564,7 +614,7 @@ CREATE OR REPLACE FUNCTION thread_delete_finish(p_user UUID, p_thread UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('journal_thread'), hashtext(p_thread::text));
@@ -589,7 +639,7 @@ CREATE OR REPLACE FUNCTION journal_replies_forget(p_user UUID, p_raw UUID)
 RETURNS INTEGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_n INTEGER;
@@ -620,7 +670,7 @@ RETURNS JSONB
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_existing JSONB;
@@ -654,13 +704,15 @@ $$;
 -- Each turn says whose words it is: 'person' turns read their words from raw_content; 'retro'
 -- turns are Retro's own replies. The brain may show Retro's turns as history but must never treat
 -- them as evidence about the person (brain 150's hard line).
---   { turns: [{ id, position, role, text, at }] } | { outcome: 'not_found' }
+-- A person's turn carries entry_id (its raw_content id): the brain cites it by that id, so forgetting
+-- the entry finds every reply that quoted it (review H1; journal_replies_forget, brain 160).
+--   { turns: [{ id, position, role, text, at, entry_id? }] } | { outcome: 'not_found' }
 CREATE OR REPLACE FUNCTION thread_context(p_user UUID, p_thread UUID, p_before_position BIGINT, p_limit INT)
 RETURNS JSONB
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_turns JSONB;
@@ -668,9 +720,10 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM journal_threads WHERE id = p_thread AND user_id = p_user AND state = 'active') THEN
         RETURN jsonb_build_object('outcome', 'not_found');
     END IF;
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('id', x.id, 'position', x.position, 'role', x.role, 'text', x.text, 'at', x.created_at)
+    SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', x.id, 'position', x.position, 'role', x.role, 'text', x.text,
+                                                                   'at', x.created_at, 'entry_id', x.raw_content_id))
                               ORDER BY x.position), '[]'::jsonb) INTO v_turns
-      FROM (SELECT m.id, m.position, m.role, COALESCE(r.content, m.text) AS text, m.created_at
+      FROM (SELECT m.id, m.position, m.role, COALESCE(r.content, m.text) AS text, m.created_at, m.raw_content_id
               FROM journal_messages m LEFT JOIN raw_content r ON r.id = m.raw_content_id
              WHERE m.thread_id = p_thread AND m.user_id = p_user
                AND (p_before_position IS NULL OR m.position < p_before_position)
@@ -680,6 +733,7 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION thread_message_json(journal_messages, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION thread_break_detail(JSONB) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_adopt_legacy(UUID, UUID, TEXT[], TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_reply_begin(UUID, UUID, UUID, INTEGER, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
@@ -694,6 +748,7 @@ REVOKE ALL ON FUNCTION journal_replies_forget(UUID, UUID) FROM PUBLIC, anon, aut
 REVOKE ALL ON FUNCTION journal_tail(UUID, UUID, INT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_context(UUID, UUID, BIGINT, INT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION thread_message_json(journal_messages, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION thread_break_detail(JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_adopt_legacy(UUID, UUID, TEXT[], TIMESTAMPTZ) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_reply_begin(UUID, UUID, UUID, INTEGER, TIMESTAMPTZ) TO service_role;
@@ -707,3 +762,5 @@ GRANT EXECUTE ON FUNCTION thread_delete_finish(UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION journal_replies_forget(UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION journal_tail(UUID, UUID, INT) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_context(UUID, UUID, BIGINT, INT) TO service_role;
+
+RESET lock_timeout;

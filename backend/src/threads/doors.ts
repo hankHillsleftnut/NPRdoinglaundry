@@ -7,7 +7,9 @@ import { CLOCK_SKEW_MS, MAX_ENTRY_UNITS, SENT_TYPES, decodeCursor, encodeCursor,
 import { requestHash } from '../services/content-insert.js';
 import { checkShareUrl } from '../shares/url.js';
 import { BREAK_RULES, clockDecision, detectBreak, type BreakDecision, type BreakModels, type BreakRules } from './breaks.js';
-import type { ReplyIn, StoredMessage, StoredThread, ThreadHead, ThreadStore } from './store.js';
+import type { SpendGate } from './spend.js';
+import { MISSING_FUNCTION_CODES } from '../entries/store.js';
+import { BRAIN_MAX_RUN_SECONDS, type ReplyIn, type StoredMessage, type StoredThread, type ThreadHead, type ThreadStore } from './store.js';
 
 /**
  * The journal as message threads (changes 6 and 36; F120, F137). Design:
@@ -37,6 +39,11 @@ export interface ThreadDoorDeps {
   breakModels: BreakModels | null;
   /** The rule's numbers (the gate is model-specific); BREAK_RULES by default. */
   breakRules?: BreakRules;
+  /**
+   * The daily spend cap and ledger for the topic check's model calls (review M2). Without it the
+   * models are never called, even when given: no journal text reaches a provider outside the cap.
+   */
+  spend?: SpendGate;
   /** Counts only (never words): a send whose position order differs from its clientSeq order, a break taken. */
   log?: (line: string) => void;
 }
@@ -172,10 +179,29 @@ function checkKey(ctx: DoorContext, clientMessageId: string): string {
 const topicOff = (d: BreakDecision | null): BreakDecision =>
   d && d.breaks ? d : { breaks: false, reason: null, detail: { gapSeconds: d?.detail.gapSeconds ?? null, distance: null, judge: null, rule: 'topic_off' } };
 
-interface SendResult { created: boolean; skewed: boolean; message: StoredMessage; thread: ThreadHead; broke: BreakDecision | null }
+interface SendResult { created: boolean; skewed: boolean; message: StoredMessage; thread: ThreadHead; broke: BreakDecision | null; costUsd: number }
+
+/**
+ * Before migration 041 is applied every thread function is missing: answer a clean
+ * upstream_unavailable (the app shows "try again soon" and keeps its outbox), not internal (review L1).
+ */
+export function notReadyAware(store: ThreadStore): ThreadStore {
+  const notReady = (err: unknown) => {
+    const code = /\(([A-Z0-9]+)\)$/.exec(err instanceof Error ? err.message : '')?.[1];
+    return code !== undefined && (MISSING_FUNCTION_CODES.has(code) || code === '42P01');
+  };
+  return Object.fromEntries(Object.entries(store).map(([name, fn]) => [name, async (...args: unknown[]) => {
+    try {
+      return await (fn as (...a: unknown[]) => Promise<unknown>).apply(store, args);
+    } catch (err) {
+      if (notReady(err)) throw new DoorError('upstream_unavailable');
+      throw err;
+    }
+  }])) as unknown as ThreadStore;
+}
 
 export function mountThreadDoors(router: Router, door: DoorFactory, deps: ThreadDoorDeps): void {
-  const { threads } = deps;
+  const threads = notReadyAware(deps.threads);
 
   async function store(ctx: DoorContext, threadId: string, messageId: string, p: Prepared, body: MessageBody, breakInfo: BreakDecision | null) {
     return threads.send({
@@ -195,7 +221,7 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
     if (created && broke?.breaks) deps.log?.(`[threads] break ${broke.reason} (${broke.detail.rule})`);
     // A new row is read by the brain once; a replay (or an entry already stored the old way) is not read again.
     if (created && r.message.entryId) deps.startIngest(ctx.userId, r.message.entryId);
-    return { created, skewed: p.skewed, message: r.message, thread: r.thread, broke: created ? broke : null };
+    return { created, skewed: p.skewed, message: r.message, thread: r.thread, broke: created ? broke : null, costUsd: broke?.cost?.reduce((n, l) => n + l.usd, 0) ?? 0 };
   }
 
   const sendMap = (r: SendResult): z.infer<typeof SendResponse> => ({
@@ -220,9 +246,20 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
       if (t.existing) return finish(ctx, await store(ctx, t.existing.threadId, messageId, p, body, null), p, null);
 
       const tail = t.tail ? { threadId: t.tail.threadId, lastAtIso: t.tail.lastAtIso, recent: t.tail.recent } : null;
-      const decision: BreakDecision = p.breakText !== null && deps.breakModels
-        ? await detectBreak({ tail, nextText: p.breakText, nextAtIso: p.atIso }, deps.breakModels, deps.breakRules ?? BREAK_RULES)
-        : topicOff(clockDecision(tail, p.atIso, p.breakText ?? '', { ...(deps.breakRules ?? BREAK_RULES), minWords: Number.MAX_SAFE_INTEGER }));
+      const rules = deps.breakRules ?? BREAK_RULES;
+      const clockOnly = () => topicOff(clockDecision(tail, p.atIso, p.breakText ?? '', { ...rules, minWords: Number.MAX_SAFE_INTEGER }));
+      let decision: BreakDecision;
+      const nowIso = new Date(ctx.now).toISOString();
+      if (p.breakText === null || !deps.breakModels || !deps.spend) {
+        decision = clockOnly();
+      } else if (clockDecision(tail, p.atIso, p.breakText, rules) === null && !(await deps.spend.allowed(ctx.userId, nowIso))) {
+        // Over the daily cap: the message is stored as usual, the topic check is skipped and the record says why.
+        const d = clockOnly();
+        decision = { ...d, detail: { ...d.detail, rule: d.breaks ? d.detail.rule : 'spend_capped' } };
+      } else {
+        decision = await detectBreak({ tail, nextText: p.breakText, nextAtIso: p.atIso }, deps.breakModels, rules);
+        if (decision.cost?.length) await deps.spend.record(ctx.userId, decision.cost, nowIso);
+      }
       // A new thread made by a break takes the id of the message that starts it: a retry of the same
       // send makes the same thread, so a break can never make two.
       const threadId = decision.breaks || !tail ? messageId : tail.threadId;
@@ -239,6 +276,8 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
     map: sendMap,
     status: (r) => (r.created ? 201 : 200),
     logCounts: sendCounts,
+    // The topic check's model spend also counts against the door kit's per-person cap and shows in the log line.
+    cost: (r) => (r.costUsd > 0 ? r.costUsd : undefined),
   }));
 
   // A named thread: the side list's "new thread" (the phone makes its id) or an older thread. Never breaks.
@@ -319,9 +358,12 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
       };
       if (began.outcome === 'stale' && began.startedAtIso) {
         // An earlier attempt may have landed: look by the entry's id (never by text) before calling again.
-        const found = await threads.findLanded({ userId: ctx.userId, entryId: began.entryId, sinceIso: new Date(Date.parse(began.startedAtIso) - CLOCK_SLACK_MS).toISOString() });
-        if (found.landed) {
-          return save(found.companion ? { text: found.companion.text, intent: 'chat', used: mapUsed(found.companion.used) } : { text: '', intent: 'fyi', used: [] });
+        const found = await threads.findLanded({ userId: ctx.userId, entryId: began.entryId, sinceIso: new Date(Date.parse(began.startedAtIso) - CLOCK_SLACK_MS).toISOString(), nowIso });
+        if (found.state === 'replied') return save({ text: found.companion.text, intent: 'chat', used: mapUsed(found.companion.used) });
+        // Silent only once the brain can no longer be writing (review M1): a turn with no reply yet is still running.
+        if (found.state === 'silent') return save({ text: '', intent: 'fyi', used: [] });
+        if (found.state === 'running') {
+          throw new DoorError('upstream_timeout', { retryAfterSeconds: Math.max(1, Math.ceil(BRAIN_MAX_RUN_SECONDS - found.ageSeconds)) });
         }
       }
       let brain: { intent?: unknown; reply?: unknown; used?: unknown };
@@ -339,8 +381,9 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
         if (f?.kind === 'http' && f.status === 400) {
           await threads.replyForgetAttempt({ userId: ctx.userId, messageId });
         } else if (f?.kind === 'network') {
-          const landed = await threads.findLanded({ userId: ctx.userId, entryId: began.entryId, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString() });
-          if (!landed.landed) await threads.replyForgetAttempt({ userId: ctx.userId, messageId });
+          const landed = await threads.findLanded({ userId: ctx.userId, entryId: began.entryId, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString(), nowIso });
+          // Nothing reached the brain: the next ask calls again. Otherwise it stays pending and resolves from its turns.
+          if (landed.state === 'none') await threads.replyForgetAttempt({ userId: ctx.userId, messageId });
         }
         // Timeouts and 5xx stay pending: the brain may have written, so the retry resolves from the database first.
         throw err;

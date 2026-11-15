@@ -22,7 +22,9 @@ import { createAgentConversationTables, pgliteConversation } from './support/pgl
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { supabaseThreadStore, type ThreadDbClient } from '../src/threads/store.js';
 import { GetResponse, ListResponse, ReplyResponse, SendResponse } from '../src/threads/doors.js';
-import type { BreakModels } from '../src/threads/breaks.js';
+import type { BreakModels, CostLine } from '../src/threads/breaks.js';
+import type { SpendGate } from '../src/threads/spend.js';
+import { supabaseEntryStore } from '../src/entries/store.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -52,10 +54,16 @@ const reset = async () => { await db.exec(`DELETE FROM conversation_turns; DELET
 function fakeModels(distance: number, verdict: 'same' | 'new') {
   const calls = { embed: 0, judge: 0 };
   const models: BreakModels = {
-    async embed() { calls.embed += 1; const cos = 1 - distance; return [[1, 0], [cos, Math.sqrt(Math.max(0, 1 - cos * cos))]]; },
-    async judge() { calls.judge += 1; return verdict; },
+    async embed(_t, { onCost }) { calls.embed += 1; onCost?.({ model: 'text-embedding-3-small', usd: 0.000001 }); const cos = 1 - distance; return [[1, 0], [cos, Math.sqrt(Math.max(0, 1 - cos * cos))]]; },
+    async judge(_t, _n, { onCost }) { calls.judge += 1; onCost?.({ model: 'claude-haiku-5-5', usd: 0.00002 }); return verdict; },
   };
   return { models, calls };
+}
+/** A spend gate that allows (or not) and keeps what it was asked to record. */
+function fakeSpend(allowed = true) {
+  const recorded: CostLine[] = [];
+  const gate: SpendGate = { allowed: async () => allowed, record: async (_u, lines) => { recorded.push(...lines); } };
+  return { gate, recorded };
 }
 
 const quickTimer = (fire: () => void, ms: number) => { const t = setTimeout(fire, Math.min(ms, 1500)); return () => clearTimeout(t); };
@@ -63,10 +71,12 @@ const code = (body: unknown) => (body as { error?: { code?: string } }).error?.c
 const data = <T>(res: { body: unknown }) => (res.body as { data: T }).data;
 type Sent = { message: { id: string; threadId: string; position: number; kind?: string; url?: string; text: string; replyState?: string }; thread: { id: string; startsThread: boolean; break: { reason: string; at: string | null } } };
 
-async function withDoors(fn: (h: Harness, ingested: string[]) => Promise<void>, opts: { models?: BreakModels } = {}) {
+async function withDoors(fn: (h: Harness, ingested: string[]) => Promise<void>, opts: { models?: BreakModels; spend?: SpendGate | 'none' } = {}) {
   await reset();
   const ingested: string[] = [];
-  const h = await startHarness({ now: T0, threads: store(), startIngest: (_u, rid) => { ingested.push(rid); }, ...(opts.models ? { breakModels: opts.models } : {}), agentTimer: quickTimer });
+  const spend = opts.spend === 'none' ? {} : { threadSpend: opts.spend ?? fakeSpend().gate };
+  const entries = supabaseEntryStore({ rpc: (fn: string, args: Record<string, unknown>) => asServiceRole(db, async () => pgliteRpc(db).rpc(fn, args)) } as never);
+  const h = await startHarness({ now: T0, threads: store(), entries, startIngest: (_u, rid) => { ingested.push(rid); }, ...(opts.models ? { breakModels: opts.models } : {}), ...spend, agentTimer: quickTimer });
   try { await fn(h, ingested); } finally { await h.close(); }
 }
 const auth = (h: Harness, user = USER) => ({ Authorization: `Bearer ${h.asUser(user)}` });
@@ -132,6 +142,34 @@ test('topic break: past the gate the judge decides; the thread records why, with
     assert.deepEqual([ok.thread.id, ok.message.position], [id(2), 2]);
     assert.deepEqual(fake.calls, before);
   }, { models: fake.models });
+});
+
+test('M2: the topic check spends under the cap and is written to the ledger; over the cap it is skipped; no gate, no calls', async () => {
+  const fake = fakeModels(0.62, 'new');
+  const spend = fakeSpend(true);
+  await withDoors(async (h) => {
+    await journal(h, 1, 'Trying to get back into running, legs are dead.', '2026-11-14T09:00:00.000Z');
+    await journal(h, 2, 'Need to remember to renew the car insurance.', '2026-11-14T09:05:00.000Z');
+    assert.deepEqual(spend.recorded.map((l) => l.model), ['text-embedding-3-small', 'claude-haiku-5-5']);
+    assert.ok(h.logLines.some((l) => l.includes('"door":"journal.send"') && l.includes('costUsd')), 'the cost shows in the door log line');
+  }, { models: fake.models, spend: spend.gate });
+
+  const capped = fakeModels(0.9, 'new');
+  await withDoors(async (h) => {
+    await journal(h, 1, 'Trying to get back into running, legs are dead.', '2026-11-14T09:00:00.000Z');
+    const s = data<Sent>(await journal(h, 2, 'Need to remember to renew the car insurance.', '2026-11-14T09:05:00.000Z'));
+    assert.equal(s.thread.id, id(1), 'stored as usual, in the same thread');
+    assert.deepEqual(capped.calls, { embed: 0, judge: 0 }, 'no journal text sent to a provider over the cap');
+    const row = (await db.query<{ n: string }>(`SELECT count(*)::text n FROM journal_threads`)).rows[0]!;
+    assert.equal(row.n, '1');
+  }, { models: capped.models, spend: fakeSpend(false).gate });
+
+  const ungated = fakeModels(0.9, 'new');
+  await withDoors(async (h) => {
+    await journal(h, 1, 'Trying to get back into running, legs are dead.', '2026-11-14T09:00:00.000Z');
+    await journal(h, 2, 'Need to remember to renew the car insurance.', '2026-11-14T09:05:00.000Z');
+    assert.deepEqual(ungated.calls, { embed: 0, judge: 0 }, 'models without a working spend gate are never called');
+  }, { models: ungated.models, spend: 'none' });
 });
 
 test('the judge says same: the message stays, even far past the gate', async () => {
@@ -251,6 +289,74 @@ test('the reply\'s Idempotency-Key, when sent, must name the message', () => wit
   assert.deepEqual([r.status, code(r.body)], [400, 'invalid_request']);
   assert.equal(h.agentCalls.length, 0);
 }));
+
+test('H1: deleting M1 removes Retro\'s later reply R2 that quoted it, also from GET /v2/threads/:id', () => withDoors(async (h) => {
+  await journal(h, 1, 'M1: I regret how I spoke to Sam.', '2026-11-14T09:00:00.000Z');
+  await journal(h, 2, 'M2: anyway, long day.', '2026-11-14T09:01:00.000Z');
+  const e1 = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
+  // R2 answers M2 and cites M1 by its entry (the brain's thread citation, BR1 + review H1).
+  h.setAgent({
+    'POST /conversation': () => ({ status: 200, body: { intent: 'chat', reply: 'You said you regret how you spoke to Sam.', used: [{ kind: 'entry', id: e1 }] } }),
+    [`POST /users/${USER}/entries/${e1}/forget`]: async () => { await db.query(`DELETE FROM raw_content WHERE id = $1`, [e1]); return { status: 200, body: { forgotten: true } }; },
+  });
+  const r2 = ReplyResponse.parse(data(await ask(h, id(1), id(2)))).reply!;
+  assert.equal(r2.position, 3);
+  const del = await h.request('DELETE', `/v2/entries/${e1}`, undefined, auth(h));
+  assert.equal(del.status, 200);
+  assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE role = 'retro'`)).rows.length, 0, 'R2 is gone');
+  const g = GetResponse.parse(data(await h.request('GET', `/v2/threads/${id(1)}`, undefined, auth(h))));
+  assert.deepEqual(g.messages.map((m) => [m.id, m.role]), [[id(2), 'person']], 'only M2 is left; R2 no longer served');
+  assert.ok(!JSON.stringify(g).includes('Sam'));
+  // A repeat of the delete (the phone never heard) still answers 200 and sweeps again harmlessly.
+  assert.equal((await h.request('DELETE', `/v2/entries/${e1}`, undefined, auth(h))).status, 200);
+}));
+
+test('M1: a reply still being written is never saved as silent; after the brain\'s longest run it is', () => withDoors(async (h) => {
+  await journal(h, 1, 'Is this still running?', '2026-11-14T09:00:00.000Z');
+  const entry = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
+  // The brain got the words (its person turn is written first) and the answer was lost.
+  h.setAgent({ 'POST /conversation': async () => { await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'Is this still running?', $2, $3)`, [USER, entry, new Date(T0).toISOString()]); return { status: 503, body: {} }; } });
+  assert.equal((await ask(h, id(1), id(1))).status, 502);
+  const calls = () => h.agentCalls.filter((c) => c.path === '/conversation').length;
+  const before = calls();
+  // Past the 75 s claim but well inside the brain's run time: still running, not silent, no second call.
+  h.clock.now = T0 + 120_000;
+  const busy = await ask(h, id(1), id(1));
+  assert.deepEqual([busy.status, code(busy.body)], [504, 'upstream_timeout']);
+  assert.ok(((busy.body as { error: { retryAfterSeconds: number } }).error.retryAfterSeconds) > 0);
+  assert.equal(calls(), before);
+  const state = async () => (await db.query<{ reply_state: string }>(`SELECT reply_state FROM journal_messages WHERE id = $1`, [id(1)])).rows[0]!.reply_state;
+  assert.equal(await state(), 'pending', 'never marked silent while it may still be written');
+  // The reply lands, stamped with its entry (BR1): the next ask returns it, no call.
+  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'companion', 'Yes, it finished.', $2, $3)`, [USER, entry, new Date(T0 + 130_000).toISOString()]);
+  h.clock.now = T0 + 300_000;
+  const r = ReplyResponse.parse(data(await ask(h, id(1), id(1)))).reply!;
+  assert.equal(r.text, 'Yes, it finished.');
+  assert.equal(calls(), before);
+}));
+
+test('M1: a turn with no reply past the brain\'s longest run is silent', () => withDoors(async (h) => {
+  await journal(h, 1, 'Quiet one.', '2026-11-14T09:00:00.000Z');
+  const entry = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
+  h.setAgent({ 'POST /conversation': () => 'hang' });
+  await ask(h, id(1), id(1));
+  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'Quiet one.', $2, $3)`, [USER, entry, new Date(T0).toISOString()]);
+  h.clock.now = T0 + 400_000;
+  assert.deepEqual(data(await ask(h, id(1), id(1))), { reply: null });
+}));
+
+test('L1: before migration 041 the thread doors answer upstream_unavailable, not internal', async () => {
+  const missing = () => Promise.reject(new Error('thread_send failed (PGRST202)'));
+  const notReady = { send: missing, tail: () => Promise.reject(new Error('journal_tail failed (PGRST202)')), list: () => Promise.reject(new Error('threads_list failed (42883)')), get: missing, replyBegin: missing, replyFinish: missing, replyForgetAttempt: missing, findLanded: missing };
+  const h = await startHarness({ now: T0, threads: notReady as never, startIngest: () => undefined });
+  try {
+    const a = await journal(h, 1, 'hello there friend', '2026-11-14T09:00:00.000Z');
+    assert.deepEqual([a.status, code(a.body)], [502, 'upstream_unavailable']);
+    const l = await h.request('GET', '/v2/threads', undefined, auth(h));
+    assert.deepEqual([l.status, code(l.body)], [502, 'upstream_unavailable']);
+    assert.ok(!h.logLines.some((x) => x.includes('"code":"internal"')));
+  } finally { await h.close(); }
+});
 
 test('a silent reply is null and stores nothing; a spend 429 resets so the next ask calls again', () => withDoors(async (h) => {
   await journal(h, 1, 'Just sending this.', '2026-11-14T09:00:00.000Z');

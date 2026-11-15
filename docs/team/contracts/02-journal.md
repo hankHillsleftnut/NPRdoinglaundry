@@ -79,6 +79,10 @@ Errors: `invalid_request`, `idempotency_mismatch`, `spend_limited`, `rate_limite
 
 **Retro's reply.** `POST /v2/threads/:id/messages/:mid/reply`, no body (`Idempotency-Key`, when sent, must equal `:mid`). Bucket `expensive`. The server reads your stored words and asks the brain once, telling it the entry (so it saves no second copy) and the thread (it reads the thread's earlier turns, each marked as yours or Retro's). → `200 { "reply": Message | null }` (`null`: Retro chose to say nothing). The reply takes the next position in the thread. The same ask again returns the stored reply with no second call; while one is in flight (under 75 s) → `504 upstream_timeout` with `retryAfterSeconds`; after a lost answer the server first looks for the reply by the entry's id; the spend cap → `429 spend_limited` (asking again later calls again). Ask after a send confirms with `replyState: none`, and again when the thread is opened.
 
+A reply's `used` names an earlier message of yours by its entry (`{ "kind": "entry", "id": <the entry id> }`). Deleting that entry (`DELETE /v2/entries/:id`) removes every reply that quoted it, not only the one that answered it. A reply is never marked silent while Retro may still be writing it: until then the ask answers `upstream_timeout` with `retryAfterSeconds`.
+
+Before the server's database has threads (migration 041 not yet applied), every thread door answers `502 upstream_unavailable`: keep the send queued and fall back to `POST /v2/entries`.
+
 Errors: `invalid_request`, `idempotency_mismatch`, `not_found`, `spend_limited`, `rate_limited`, `upstream_timeout`, `upstream_unavailable`, `internal` (plus `unauthenticated`, `invite_required`, `suspended`). Old builds keep `POST /v2/entries` and `POST /v2/conversation`; an entry sent the old way appears as a one-message thread.
 
 ## 3. Today's brief

@@ -91,6 +91,7 @@ export async function startHarness(opts: {
   conversation?: AppDeps['conversation'];
   threads?: AppDeps['threads'];
   breakModels?: AppDeps['breakModels'];
+  threadSpend?: AppDeps['threadSpend'];
   sources?: AppDeps['sources'];
   oauthStates?: AppDeps['oauthStates'];
   goals?: AppDeps['goals'];
@@ -168,6 +169,7 @@ export async function startHarness(opts: {
     conversation: opts.conversation ?? notConfigured<NonNullable<AppDeps['conversation']>>('conversation'),
     threads: opts.threads ?? notConfigured<NonNullable<AppDeps['threads']>>('threads'),
     breakModels: opts.breakModels ?? null,
+    ...(opts.threadSpend ? { threadSpend: opts.threadSpend } : {}),
   });
   const appServer = createServer(app);
   const url = await listen(appServer);

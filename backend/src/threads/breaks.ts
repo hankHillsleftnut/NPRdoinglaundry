@@ -34,7 +34,7 @@ export interface BreakDetail {
   /** The small model's verdict, when it was asked. */
   judge: 'same' | 'new' | 'failed' | null;
   /** Which rule decided. */
-  rule: 'first' | 'gap' | 'short' | 'gate' | 'judge' | 'fallback' | 'no_embedding' | 'topic_off';
+  rule: 'first' | 'gap' | 'short' | 'gate' | 'judge' | 'fallback' | 'no_embedding' | 'topic_off' | 'spend_capped';
 }
 
 export interface BreakDecision {
@@ -42,7 +42,12 @@ export interface BreakDecision {
   breaks: boolean;
   reason: BreakReason | null;
   detail: BreakDetail;
+  /** What the model calls cost (for the spend cap and ledger); empty when none was made. */
+  cost?: CostLine[];
 }
+
+/** One model call's price, as the brain's spend ledger records it. */
+export interface CostLine { model: string; usd: number }
 
 /** The tail of the person's journal: the thread a message joins unless it breaks. */
 export interface JournalTail {
@@ -54,10 +59,10 @@ export interface JournalTail {
 }
 
 export interface BreakModels {
-  /** One vector per input, same order. */
-  embed(texts: string[], opts: { signal: AbortSignal }): Promise<number[][]>;
+  /** One vector per input, same order. `onCost` hears the call's price once it is known. */
+  embed(texts: string[], opts: { signal: AbortSignal; onCost?: (line: CostLine) => void }): Promise<number[][]>;
   /** Is `next` clearly about something other than `thread`? */
-  judge(thread: string[], next: string, opts: { signal: AbortSignal }): Promise<'same' | 'new'>;
+  judge(thread: string[], next: string, opts: { signal: AbortSignal; onCost?: (line: CostLine) => void }): Promise<'same' | 'new'>;
 }
 
 export const BREAK_RULES = {
@@ -123,13 +128,20 @@ async function withTimeout<T>(ms: number, work: (signal: AbortSignal) => Promise
 export async function detectBreak(input: { tail: JournalTail | null; nextText: string; nextAtIso: string }, models: BreakModels, rules: BreakRules = BREAK_RULES): Promise<BreakDecision> {
   const clock = clockDecision(input.tail, input.nextAtIso, input.nextText, rules);
   if (clock) return clock;
+  const cost: CostLine[] = [];
+  const onCost = (line: CostLine) => { cost.push(line); };
+  const decided = await topicDecision(input, models, rules, onCost);
+  return { ...decided, cost };
+}
+
+async function topicDecision(input: { tail: JournalTail | null; nextText: string; nextAtIso: string }, models: BreakModels, rules: BreakRules, onCost: (line: CostLine) => void): Promise<BreakDecision> {
   const tail = input.tail!;
   const gapSeconds = Math.max(0, Math.round((Date.parse(input.nextAtIso) - Date.parse(tail.lastAtIso)) / 1000));
   const thread = tail.recent.slice(-rules.contextMessages);
 
   let distance: number;
   try {
-    const [a, b] = await withTimeout(rules.embedTimeoutMs, (signal) => models.embed([thread.join('\n'), input.nextText], { signal }));
+    const [a, b] = await withTimeout(rules.embedTimeoutMs, (signal) => models.embed([thread.join('\n'), input.nextText], { signal, onCost }));
     if (!a || !b) throw new Error('embed: missing vector');
     distance = Math.round(cosineDistance(a, b) * 1000) / 1000;
   } catch {
@@ -138,7 +150,7 @@ export async function detectBreak(input: { tail: JournalTail | null; nextText: s
   if (distance < rules.gate) return { breaks: false, reason: null, detail: { gapSeconds, distance, judge: null, rule: 'gate' } };
 
   try {
-    const verdict = await withTimeout(rules.judgeTimeoutMs, (signal) => models.judge(thread, input.nextText, { signal }));
+    const verdict = await withTimeout(rules.judgeTimeoutMs, (signal) => models.judge(thread, input.nextText, { signal, onCost }));
     return { breaks: verdict === 'new', reason: verdict === 'new' ? 'topic' : null, detail: { gapSeconds, distance, judge: verdict, rule: 'judge' } };
   } catch {
     const breaks = distance >= rules.fallback;

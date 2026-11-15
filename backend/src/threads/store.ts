@@ -62,7 +62,21 @@ export type ReplyBegin =
 
 export interface ReplyIn { text: string; intent: 'fyi' | 'question' | 'correction' | 'chat'; used: Array<{ kind: string; id: string }> }
 
-export type Landed = { landed: false } | { landed: true; companion: { text: string; used: unknown } | null };
+/**
+ * What the brain's conversation_turns say about one entry (review M1):
+ *   none     its turn isn't there: the brain never started (or never got the words)
+ *   running  its turn is there and no reply yet, and it is younger than the brain can take: still being written
+ *   replied  the reply that answered it (matched by the entry id when the brain stamps it, else the next turn)
+ *   silent   its turn is there, older than the brain can take, and nothing followed: Retro said nothing
+ */
+export type Landed =
+  | { state: 'none' }
+  | { state: 'running'; ageSeconds: number }
+  | { state: 'replied'; companion: { text: string; used: unknown } }
+  | { state: 'silent' };
+
+/** Longer than the brain's slowest reply (two writer tries, the guard, a correction): a turn with no reply younger than this may still be running. */
+export const BRAIN_MAX_RUN_SECONDS = 300;
 
 export interface ThreadStore {
   send(input: {
@@ -78,7 +92,8 @@ export interface ThreadStore {
   replyFinish(input: { userId: string; threadId: string; messageId: string; reply: ReplyIn; nowIso: string }): Promise<{ outcome: 'done'; reply: StoredMessage | null } | { outcome: 'not_found' }>;
   replyForgetAttempt(input: { userId: string; messageId: string }): Promise<void>;
   /** Did the brain store a turn for this entry at or after `sinceIso`? (its conversation_turns, by entry id, never by text) */
-  findLanded(input: { userId: string; entryId: string; sinceIso: string }): Promise<Landed>;
+  /** `sinceIso` is kept for callers; the lookup is by entry id. */
+  findLanded(input: { userId: string; entryId: string; sinceIso: string; nowIso: string }): Promise<Landed>;
 }
 
 type DbResult = { data: unknown; error: { code?: string } | null };
@@ -203,14 +218,25 @@ export function supabaseThreadStore(db: ThreadDbClient): ThreadStore {
     async replyForgetAttempt({ userId, messageId }) {
       await call<unknown>('thread_reply_forget_attempt', { p_user: userId, p_message: messageId });
     },
-    async findLanded({ userId, entryId, sinceIso }) {
+    async findLanded({ userId, entryId, nowIso }) {
+      // By the entry id, with no time window: a turn from any earlier attempt counts (review M1).
       const rows = data<unknown>('conversation_turns lookup', await db.from('conversation_turns')
-        .select('role,text,used,raw_content_id,created_at').eq('user_id', userId).gte('created_at', sinceIso).order('created_at', { ascending: true }).limit(200));
+        .select('role,text,used,raw_content_id,created_at').eq('user_id', userId).eq('raw_content_id', entryId).order('created_at', { ascending: true }).limit(20));
       const turns = Array.isArray(rows) ? rows.filter(isObject) : [];
-      const at = turns.findIndex((t) => t.role === 'person' && typeof t.raw_content_id === 'string' && t.raw_content_id.toLowerCase() === entryId.toLowerCase());
-      if (at < 0) return { landed: false };
-      const next = turns[at + 1];
-      return { landed: true, companion: next && next.role === 'companion' && typeof next.text === 'string' ? { text: next.text, used: next.used } : null };
+      const person = turns.find((t) => t.role === 'person');
+      if (!person) return { state: 'none' };
+      // The brain (BR1) stamps its reply with the entry it answers; an older brain's reply is the turn right after.
+      let reply = turns.find((t) => t.role === 'companion');
+      if (!reply) {
+        const after = data<unknown>('conversation_turns lookup', await db.from('conversation_turns')
+          .select('role,text,used,raw_content_id,created_at').eq('user_id', userId).gte('created_at', new Date(person.created_at as string).toISOString()).order('created_at', { ascending: true }).limit(2));
+        const next = (Array.isArray(after) ? after.filter(isObject) : []).find((t) => t.role === 'companion' && (t.raw_content_id === null || t.raw_content_id === undefined));
+        reply = next;
+      }
+      if (reply && typeof reply.text === 'string') return { state: 'replied', companion: { text: reply.text, used: reply.used } };
+      const started = new Date(person.created_at as string).getTime();
+      const ageSeconds = Number.isFinite(started) ? Math.max(0, (Date.parse(nowIso) - started) / 1000) : Infinity;
+      return ageSeconds < BRAIN_MAX_RUN_SECONDS ? { state: 'running', ageSeconds } : { state: 'silent' };
     },
   };
 }
