@@ -1,8 +1,9 @@
 //
 //  InviteScreen.swift
 //  PI1, the invite gate. Signed out with a link: the promise ("priya kept a place for you.") and Sign
-//  in with Apple. Signed in with no code: the ticket takes a typed one, or the person joins the
-//  waitlist. A used or expired code prints with that on its stub, and nobody meets a dead end: every
+//  in with Apple. With no code, signed in or out (change 39: signed out, this is the first screen): the
+//  ticket takes a typed one, or the person joins the waitlist; signed out, a live code becomes the promise
+//  and "already a member? sign in" sits under the tiles. A used or expired code prints with that on its stub, and nobody meets a dead end: every
 //  refusal offers the waitlist. Layout from Paper round 2 (T1, T-alt; board `2HXA-0`), 24 margins, 20
 //  on SE. The page owns nothing but looks: `InviteModel` owns what is true.
 //
@@ -102,6 +103,10 @@ struct InviteScreen: View {
             }
             if new == .ready, old == .typed {
                 announce("code accepted. swipe along the line to tear, or use the tear action.")
+            }
+            if new == .promise, old == .typed {
+                // a code typed signed out is live (change 39): the page is new, and says who kept the place
+                announce("code accepted. \(model.promiseTitle) \(model.promiseLine)")
             }
             if new == .youreIn, old == .torn || old == .sealing {
                 announce("it's yours. you're in.")
@@ -354,6 +359,11 @@ struct InviteScreen: View {
                 RButton(title: InviteModel.waitlistAction, variant: .text) { model.openWaitlist() }
                     .accessibilityIdentifier("invite.waitlist")
             }
+            if model.offersMemberSignIn {
+                // F178: quiet, under the code boxes; the existing text link (as a refusal's waitlist link)
+                RButton(title: InviteModel.memberAction, variant: .text) { model.memberSignIn() }
+                    .accessibilityIdentifier("invite.member")
+            }
         }
     }
 
@@ -489,7 +499,7 @@ extension InviteScreen {
 
     /// Paper T5 draws nothing between the fallen stub and "you're in": an empty caption block takes no room.
     var hasCaption: Bool {
-        model.caption != nil || model.subcaption != nil || model.hint != nil || model.waitlistPlace == .link
+        model.caption != nil || model.subcaption != nil || model.hint != nil || model.waitlistPlace == .link || model.offersMemberSignIn
     }
 }
 

@@ -16,7 +16,8 @@ final class InviteModel {
         /// Signed out, a code waiting (T1).
         case promise
         case signingIn
-        /// Signed in, no code: the ticket takes a typed one (T-alt).
+        /// No code: the ticket takes a typed one (T-alt). Signed in, or signed out (`signedOut`, change 39:
+        /// the first thing a new person sees).
         case typed
         /// The check couldn't finish; the code is kept and checked again.
         case waiting(Session.Wait)
@@ -75,8 +76,14 @@ final class InviteModel {
     private(set) var preview: Session.TicketFace?
     /// The phone's connection: offline, sign-in and the waitlist rest disabled with the reason.
     private(set) var isOnline = true
+    /// Nobody is signed in on this page yet (change 39). On the typed ticket this is the invite-first screen: a
+    /// typed code is asked of the public door and a live one becomes the promise; "already a member? sign in"
+    /// shows; the waitlist asks for sign-in first. False from the moment a sign-in succeeds.
+    private(set) var signedOut: Bool
     /// Where the page hands on to ("begin", or a member who is already in).
     var onFinish: () -> Void = {}
+    /// Signed out, the person took one of the gate's doors to the sign-in page (F178, the waitlist).
+    var onSignIn: (FirstRunRoute.Door) -> Void = { _ in }
 
     @ObservationIgnored private let source: any InviteSource
     @ObservationIgnored private let signIn: any SignInCoordinating
@@ -93,8 +100,10 @@ final class InviteModel {
         face: Session.TicketFace? = nil,
         firstName: String? = nil,
         youreIn: Session.YoureIn? = nil,
+        signedOut: Bool = false,
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
+        self.signedOut = signedOut
         self.phase = phase
         self.source = source
         self.signIn = signIn
@@ -134,6 +143,7 @@ final class InviteModel {
             notice = .signInFailed
             warnings += 1
         case let .signedIn(name, access):
+            signedOut = false
             firstName = name
             preview = nil
             if access == .suspended {
@@ -186,6 +196,26 @@ final class InviteModel {
         }
     }
 
+    /// A code is waiting (a link opened while the signed-out ticket was up): the page is the promise, as a
+    /// link's always was. Only from the signed-out ticket: signed in, a waiting code is checked instead.
+    func linkArrived(_ face: Session.TicketFace?) {
+        guard signedOut, phase == .typed else { return }
+        promise(face)
+    }
+
+    /// The signed-out ticket becomes the promise: who kept the place (when known), and Sign in with Apple.
+    private func promise(_ face: Session.TicketFace?) {
+        preview = face
+        notice = nil
+        phase = .promise
+    }
+
+    /// "already a member? sign in" (F178): the signed-out ticket hands to the sign-in page.
+    func memberSignIn() {
+        guard offersMemberSignIn else { return }
+        onSignIn(.member)
+    }
+
     // MARK: A typed code
 
     /// Whatever the field holds now: normalised onto the tiles; the 13th character checks it.
@@ -222,6 +252,9 @@ final class InviteModel {
     // MARK: The ticket is known
 
     func receive(_ ticket: Session.Ticket, access: Session.AccessState, typed: Bool) async {
+        if await receivedSignedOut(ticket) {
+            return
+        }
         switch ticket {
         case let .printing(face):
             self.face = face
@@ -251,9 +284,31 @@ final class InviteModel {
             youreIn = stub
             phase = .youreIn
             beginVisible = true
-        case .none:
+        case .none, .promised: // `.promised` never gets here (`receivedSignedOut`)
             phase = Self.phase(forNoTicket: access, typed: typed)
             beginVisible = phase == .youreIn
+        }
+    }
+
+    /// The answers that belong to the signed-out ticket (change 39); true when the answer was dealt with here.
+    /// Signed out, only the public door answers, and it knows three things: live (the promise, and sign-in),
+    /// not a code, try later; the last two take the typed path's own words. Anything else is never shown as
+    /// known: nothing is printed, refused by name or let in. Signed in, the check answers, and never "promised".
+    private func receivedSignedOut(_ ticket: Session.Ticket) async -> Bool {
+        switch ticket {
+        case let .promised(face) where signedOut:
+            promise(face)
+            confirms += 1
+            return true
+        case .waiting where signedOut, .refused(nil, .invalid) where signedOut:
+            return false
+        case .promised:
+            await waiting(.failed, typed: true)
+            return true
+        default:
+            guard signedOut else { return false }
+            await waiting(.failed, typed: true)
+            return true
         }
     }
 
@@ -434,7 +489,13 @@ final class InviteModel {
 
     // MARK: The waitlist
 
+    /// The list is per account (`POST /v2/waitlist`): signed out, the button leads to sign-in first, and the
+    /// gate opens the sheet once the person is back, signed in.
     func openWaitlist() {
+        guard !signedOut else {
+            onSignIn(.waitlist)
+            return
+        }
         waitlist = .sheet
     }
 
@@ -472,6 +533,7 @@ extension InviteModel {
         keepGoing = setup.keepGoing
         printAnimates = setup.printAnimates
         printedCode = setup.hasCode ? SampleInvite.code : ""
+        signedOut = setup.signedOut
         beginVisible = setup.phase == .youreIn
     }
 }

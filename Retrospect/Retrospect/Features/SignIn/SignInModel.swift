@@ -36,6 +36,10 @@ final class SignInModel {
     /// second hand-off is ignored); a root that keeps the page mounted must make a new model.
     var onSignedIn: (_ firstName: String?, _ access: Session.AccessState) -> Void = { _, _ in }
 
+    /// Set when this page was opened from the invite gate (change 39): "new here? get started" hands back to the
+    /// gate, where a new person starts, instead of turning into the splash.
+    @ObservationIgnored var onNewHere: (() -> Void)?
+
     @ObservationIgnored private let coordinator: any SignInCoordinating
 
     init(look: Look, coordinator: any SignInCoordinating, phase: Phase = .rest, isOnline: Bool = true) {
@@ -84,6 +88,10 @@ final class SignInModel {
     /// The failure goes with the look (it belonged to the welcome-back try); the connection stays.
     func startFresh() {
         guard look == .returning, phase != .signingIn else { return }
+        if let onNewHere {
+            onNewHere()
+            return
+        }
         look = .splash
         phase = .rest
     }

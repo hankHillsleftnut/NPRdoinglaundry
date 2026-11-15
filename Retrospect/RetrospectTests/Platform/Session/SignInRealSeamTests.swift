@@ -176,7 +176,7 @@ struct SignInRealSeamTests {
     }
 
     @Test(
-        "the new root shows the sign-in screen when signed out, 'please sign in again' after the server ended it, nothing while locked or unread, the app when signed in"
+        "the new root shows the invite gate on a new phone and welcome back on one that signed in before, 'please sign in again' after the server ended it, nothing while locked or unread, the app when signed in"
     )
     func rootScreens() {
         func screen(_ state: Session.State?) -> NewAppRoot.Screen {
@@ -184,7 +184,7 @@ struct SignInRealSeamTests {
         }
         #expect(screen(nil) == .blank)
         #expect(screen(.locked) == .locked, "a locked phone says so in words")
-        #expect(screen(.signedOut(hasSignedInBefore: false, reason: .none)) == .signIn(returning: false, endedByServer: false))
+        #expect(screen(.signedOut(hasSignedInBefore: false, reason: .none)) == .inviteGate, "change 39: a new phone sees the code first")
         #expect(screen(.signedOut(hasSignedInBefore: true, reason: .signedOut)) == .signIn(returning: true, endedByServer: false))
         #expect(screen(.signedOut(hasSignedInBefore: true, reason: .revoked)) == .signIn(returning: true, endedByServer: true))
         #expect(screen(.signedIn(userID: "u", access: .waitlisted)) == .inviteGate, "not let in: the gate, never the journal")

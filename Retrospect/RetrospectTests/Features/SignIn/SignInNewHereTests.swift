@@ -27,6 +27,21 @@ struct SignInNewHereTests {
         #expect(screen.newHereAction == nil)
     }
 
+    @Test("opened from the invite gate (change 39), the link hands back to the gate and the page stays welcome back; never while signing in")
+    func linkLeadsBackToTheGate() {
+        let model = SignInModel.sample(.returning)
+        var back = 0
+        model.onNewHere = { back += 1 }
+        SignInScreen(model: model).newHereAction?()
+        #expect(back == 1)
+        #expect(model.look == .returning, "the root swaps the page; this one never turns into the splash")
+
+        let busy = SignInModel.sample(.restoring)
+        busy.onNewHere = { back += 1 }
+        busy.startFresh()
+        #expect(back == 1)
+    }
+
     @Test("after a failed welcome-back try, the link opens a clean splash: the failure goes, the buttons rest")
     func failureClears() {
         let model = SignInModel.sample(.restoreFailed)

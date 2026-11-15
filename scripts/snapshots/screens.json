@@ -42,7 +42,11 @@
       "rateLimited",
       "waitlistSheet",
       "waitlisted",
-      "suspended"
+      "suspended",
+      "typedSignedOut",
+      "typedSignedOutWrong",
+      "typedSignedOutOffline",
+      "typedSignedOutPlay"
     ]
   },
   {

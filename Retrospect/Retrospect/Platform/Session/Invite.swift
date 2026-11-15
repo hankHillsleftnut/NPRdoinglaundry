@@ -56,6 +56,10 @@ extension Session {
         /// Checked later: the code is kept.
         case waiting(Wait)
         case youreIn(YoureIn)
+        /// Typed while signed out (change 39): the public door says the code is live, so it is kept and waits for
+        /// sign-in, when it is checked like a link's. The face is who kept the place, when the door gave one.
+        /// A courtesy for the screen and nothing more: it lets nobody in.
+        case promised(TicketFace?)
     }
 
     /// What a tear came to.
@@ -178,10 +182,15 @@ extension Session {
         }
 
         /// Typed on the invite screen: checked, and kept as the pending code
-        /// only when it can be used.
+        /// only when it can be used. With nobody signed in (change 39: the code comes
+        /// first) the public door answers instead, and a live code is promised.
         func type(code raw: String) async {
             guard let code = InviteCode.normalise(raw) else {
                 ticket = .refused(nil, .invalid)
+                return
+            }
+            guard case .signedIn = await session.state else {
+                await typeSignedOut(code)
                 return
             }
             let outcome = await check(code)
@@ -190,6 +199,29 @@ extension Session {
                 await setPending(code)
             }
             ticket = outcome
+        }
+
+        /// `GET /public/invites/:code` for a typed code, nobody signed in. Live: kept as the pending code, with its
+        /// face for the promise. Not live (unknown, used, expired or revoked: the door never says which): not a
+        /// code. Anything else waits, and nothing is kept. No token is sent and nothing is spent or let in: the
+        /// signed-in check and the tear still decide.
+        private func typeSignedOut(_ code: String) async {
+            do {
+                let answer = try await client.send(Backend.Endpoints.InvitePreview(code: code))
+                guard answer.live else {
+                    ticket = .refused(nil, .invalid)
+                    return
+                }
+                await noteCode(code)
+                await setPending(code)
+                previewFace = answer.face
+                ticket = .promised(answer.face)
+            } catch let failure as Backend.Failure {
+                // the public door has one error of its own (too many tries); a refusal it can't give still reads as "not a code"
+                ticket = Self.ticket(for: failure).0
+            } catch {
+                ticket = .waiting(.failed)
+            }
         }
 
         /// After sign-in (and on every active scene while waiting): a pending

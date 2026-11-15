@@ -16,6 +16,7 @@ struct ScreenRegistryTests {
         "PI1": [
             "promise", "promiseNeutral", "signingIn", "signInFailed", "typed", "typedWrong", "typedFilled",
             "used", "expired", "offline", "rateLimited", "waitlistSheet", "waitlisted", "suspended",
+            "typedSignedOut", "typedSignedOutWrong", "typedSignedOutOffline", "typedSignedOutPlay",
         ],
         "PI2": [
             "printing", "ready", "tearing", "sealing", "tearOffline", "tearRefused", "torn", "youreIn",

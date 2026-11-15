@@ -136,6 +136,14 @@ extension InviteModel {
 
     static let waitlistAction = "no invitation? join the waitlist"
 
+    /// F178: how an existing member gets in on a new phone, a quiet link under the code boxes.
+    static let memberAction = "already a member? sign in"
+
+    /// Only on the signed-out ticket (change 39): signed in there is nobody to sign in, and the promise has its own button.
+    var offersMemberSignIn: Bool {
+        signedOut && phase == .typed
+    }
+
     var waitlistPlace: WaitlistPlace? {
         switch phase {
         case .typed: waitlist != .joined ? .foot : nil
