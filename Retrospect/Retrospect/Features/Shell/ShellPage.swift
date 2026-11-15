@@ -202,6 +202,8 @@ struct ShellPage: View {
     @State private var veil: Double = 1
     /// The tab a tap is fading to; a second tap while the old page fades out only changes where it lands.
     @State private var fadingTo: RTab?
+    /// F259: where the journal's pages are during the drawer's turn (nil flat and closed).
+    @State private var drawerFoot: ShellDrawerFoot?
     @State private var landings = 0
     @State private var paging = false
     @State private var arbiter = ShellSwipeArbiter()
@@ -247,6 +249,13 @@ struct ShellPage: View {
                 .environment(\.shellMiniPlayerRoom, miniPlayerRoom)
                 .environment(\.shellBarRoom, keyboardUp ? RDimension.space0 : barHeight + bottomInset)
                 .environment(\.shellSelectTab) { go(to: $0) }
+                .environment(\.shellDrawerFoot) { foot in
+                    // only the journal's drawer, and only while its tab is up
+                    let shown = model.selection == .journal ? foot : nil
+                    if shown != drawerFoot {
+                        drawerFoot = shown
+                    }
+                }
                 .environment(\.shellFirstHome) { model.setFirstHome($0) }
                 .safeAreaPadding(.bottom, miniPlayerRoom)
                 .overlay(alignment: .bottom) {
@@ -262,8 +271,7 @@ struct ShellPage: View {
                 }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
             if !keyboardUp {
-                bar(bottomInset: bottomInset)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                ridingBar(bottomInset: bottomInset)
             }
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
@@ -301,6 +309,25 @@ struct ShellPage: View {
                 }
             }
         }
+    }
+
+    /// The bar, riding the conversation page aside while the drawer turns (F259), on the pages' feet.
+    private func ridingBar(bottomInset: CGFloat) -> some View {
+        // only the journal's drawer moves the bar, and only while the journal is up
+        let drawerFoot = model.selection == .journal ? drawerFoot : nil
+        return bar(bottomInset: bottomInset)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            // F259: the bar rides the conversation page aside as the drawer opens, never over the drawer
+            .scaleEffect(drawerFoot?.depth ?? 1)
+            .offset(x: (drawerFoot?.offset ?? 0) * (drawerFoot?.depth ?? 1))
+            .background(alignment: .top) {
+                if let drawerFoot {
+                    GeometryReader { proxy in
+                        ShellDrawerFootLayer(foot: drawerFoot, screenWidth: proxy.size.width)
+                    }
+                    .padding(.bottom, -bottomInset)
+                }
+            }
     }
 
     /// The bar on the bottom safe area (Paper: the dock 32 above the screen edge), on the shell's

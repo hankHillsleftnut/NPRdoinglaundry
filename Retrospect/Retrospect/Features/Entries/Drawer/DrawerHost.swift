@@ -66,6 +66,11 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     @Environment(\.shellBarRoom) private var barRoom
     /// The screen's height in the shell (0 outside it), so the room under this view is measured, not summed.
     @Environment(\.shellScreenHeight) private var screenHeight
+    /// F259: tells the shell where the pages are, so it draws their feet under the bar and moves the bar with the page.
+    @Environment(\.shellDrawerFoot) private var reportFoot
+    /// The last turn's geometry, so a settle can tell the shell where the pages are going on the same spring.
+    @State private var turnTravel: CGFloat = 0
+    @State private var turnScreen: CGSize = .zero
     /// In the shell, the one owner per touch (B.tab-swipe, change 2): a swipe right on the journal, or any
     /// swipe with the drawer open, is the drawer's, from anywhere on the page; a swipe left turns the pages.
     @Environment(\.shellSwipe) private var arbiter
@@ -111,6 +116,15 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                 // about the screen's centre, which sits below this view's own when the tab bar's room is under it
                 .scaleEffect(depth, anchor: Self.centre(height: proxy.size.height, top: above, below: below))
             }
+            .onChange(
+                of: Self.foot(offset: reduceMotion ? (isOpen ? travel : 0) : offset, travel: travel, depth: depth, screen: screen),
+                initial: true
+            ) { _, foot in
+                reportFoot(foot)
+            }
+            .onDisappear { reportFoot(nil) }
+            .onChange(of: travel, initial: true) { _, now in turnTravel = now }
+            .onChange(of: screen, initial: true) { _, now in turnScreen = now }
             .onChange(of: isOpen, initial: true) { _, open in
                 arbiter?.drawerOpen = open
                 guard open != shownOpen else { return }
@@ -137,6 +151,12 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         let top: CGFloat
         let bottom: CGFloat
         let corner: CGFloat
+    }
+
+    /// What the shell needs to draw the pages' feet under the bar (F259), flat and closed included, so the
+    /// feet settle with the pages instead of vanishing as they come to rest.
+    static func foot(offset: CGFloat, travel: CGFloat, depth: CGFloat, screen: CGSize) -> ShellDrawerFoot {
+        ShellDrawerFoot(offset: offset, travel: travel, depth: depth, corner: RDisplayCorner.radius(forScreenSize: screen))
     }
 
     /// The screen's centre as a point of this view, for the depth's anchor.
@@ -246,6 +266,8 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         withAnimation(Self.motion(releasing: animation, reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
             drag = 0
             shownOpen = open
+            // the shell's feet and bar move on this same spring (F259)
+            reportFoot(Self.foot(offset: open ? turnTravel : 0, travel: turnTravel, depth: 1, screen: turnScreen))
         } completion: {
             guard shownOpen == open, drag == 0, DrawerTurn.ticks(landedOpen: open, restedOpen: restsOpen) else { return }
             restsOpen = open
