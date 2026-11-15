@@ -337,8 +337,13 @@ final class RPlainBlurView: UIVisualEffectView {
 
     /// Shared with fallback tests, which keep synthetic filters away from UIKit's compositor.
     static func neutralise(_ view: UIVisualEffectView, backdrop: CALayer) {
+        neutralise(plates: { Array(view.subviews.dropFirst()) }, backdrop: backdrop)
+    }
+
+    /// The production guard and clear loop, also checked with detached plates outside UIKit's compositor.
+    static func neutralise(plates: () -> [UIView], backdrop: CALayer) {
         guard neutraliseSaturation(backdrop) else { return }
-        for subview in view.subviews.dropFirst() where subview.backgroundColor != .clear {
+        for subview in plates() where subview.backgroundColor != .clear {
             subview.backgroundColor = .clear
         }
     }

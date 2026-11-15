@@ -308,6 +308,28 @@ struct RBlurStepsTests {
         #expect(filter.unvalidatedAccesses == 0)
     }
 
+    @Test("verified saturation clears a detached colour plate through the production guard")
+    func supportedSaturationClearsPlate() {
+        let layer = BlurTestLayer()
+        let filter = BlurTestSaturationFilter()
+        layer.filters = [filter]
+        let plate = UIView()
+        plate.backgroundColor = .systemPink
+        #expect(plate.backgroundColor != .clear)
+
+        var plateReads = 0
+        RPlainBlurView.neutralise(plates: {
+            plateReads += 1
+            return [plate]
+        }, backdrop: layer)
+
+        #expect(plateReads == 1, "plates are read only after verified neutral saturation")
+        #expect(plate.backgroundColor == .clear, "verified neutral saturation permits clearing")
+        #expect(plate.superview == nil, "the sentinel stays away from UIKit's compositor")
+        #expect(filter.inputAmount == 1)
+        #expect(filter.writes == 1)
+    }
+
     enum RaisingSaturation: CaseIterable, Sendable {
         case inputRead, inputWrite, layerWrite, layerReadBack
 
@@ -374,6 +396,21 @@ struct RBlurStepsTests {
     }
 
     private func assertMaterialSurvives(_ layer: CALayer) {
+        let plate = UIView()
+        let colour = UIColor.systemPink
+        plate.backgroundColor = colour
+        #expect(plate.backgroundColor != .clear)
+
+        var plateReads = 0
+        RPlainBlurView.neutralise(plates: {
+            plateReads += 1
+            return [plate]
+        }, backdrop: layer)
+
+        #expect(plateReads == 0, "failure returns before reading the material's plates")
+        #expect(plate.backgroundColor == colour, "failure must preserve a non-clear plate through the production guard")
+        #expect(plate.superview == nil, "the sentinel stays away from UIKit's compositor")
+
         for style in [UIBlurEffect.Style.systemUltraThinMaterialLight, .dark] {
             let effect = UIBlurEffect(style: style)
             let view = UIVisualEffectView(effect: effect)
