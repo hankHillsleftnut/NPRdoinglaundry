@@ -208,8 +208,7 @@ export function createApp(deps: AppDeps): express.Express {
     secret: config.admin.secret,
     publicDir,
     diagnostics,
-    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength,
-      invitesEach: deps.memberInvitesPerPerson ?? config.invites.perPerson },
+    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
   });
 
   // Auth routes (no auth middleware)
@@ -287,6 +286,8 @@ export function createApp(deps: AppDeps): express.Express {
     invites: {
       access: deps.access, invites: deps.invites, limiter, attempts: inviteAttempts, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl,
       codeLength: inviteCodeLength,
+      // F254: codes a person gets to pass on when let in (0 for now)
+      invitesEach: deps.memberInvitesPerPerson ?? config.invites.perPerson,
     },
     briefs: {
       briefs: deps.briefs ?? supabaseBriefStore(supabaseAdmin as unknown as BriefDbClient),
