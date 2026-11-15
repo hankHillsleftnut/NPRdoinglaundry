@@ -226,16 +226,20 @@ struct InviteScreen: View {
     }
 
     private func ticketColumn(page: GeometryProxy) -> some View {
-        VStack(spacing: RDimension.space0) {
+        let fallen = model.phase == .torn || model.phase == .youreIn
+        let underStub = TicketStage.wordsGap(geometry(page: page.size.width))
+        return VStack(spacing: RDimension.space0) {
             ticketStage(width: page.size.width)
                 // Paper T-alt/T5 `2ISE-0`/`2IN3-0`: the ticket's top is 104 from the screen's top edge
                 .padding(.top, compact ? RDimension.space8 : max(Self.ticketTop - page.safeAreaInsets.top, RDimension.space8))
             if hasCaption {
+                // under a fallen stub ("it's yours.") the words start where "you're in" will: clear of its low corner
                 captionBlock
-                    .padding(.top, RDimension.space6)
+                    .padding(.top, fallen ? underStub : RDimension.space6)
             }
-            if model.phase == .youreIn || model.phase == .torn {
+            if fallen {
                 youreInWords
+                    .padding(.top, underStub)
             }
         }
         .frame(maxWidth: .infinity)
@@ -374,7 +378,6 @@ struct InviteScreen: View {
                     .rAppear(index: 1)
             }
         }
-        .padding(.top, RDimension.space8)
         .padding(.bottom, RDimension.space6)
     }
 
