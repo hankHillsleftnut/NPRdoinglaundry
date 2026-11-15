@@ -54,6 +54,8 @@ struct RIcon: View {
     var weight: RIconWeight = .regular
     /// When this value changes, the icon plays its act once (the control was used).
     var act: AnyHashable?
+    /// A new tab contact replays selection independently of its resting weight.
+    var selectionAct: AnyHashable?
     /// Play the arrival once when the icon first appears (a status, an empty mark, the privacy lock).
     var arrives = false
     /// The listening mic's ambient motion, while true.
@@ -74,6 +76,7 @@ struct RIcon: View {
         tint: Color = RColor.iconDefault,
         weight: RIconWeight = .regular,
         act: AnyHashable? = nil,
+        selectionAct: AnyHashable? = nil,
         arrives: Bool = false,
         ambient: Bool = false,
         progress: Double? = nil,
@@ -84,6 +87,7 @@ struct RIcon: View {
         self.tint = tint
         self.weight = weight
         self.act = act
+        self.selectionAct = selectionAct
         self.arrives = arrives
         self.ambient = ambient
         self.progress = progress
@@ -95,6 +99,7 @@ struct RIcon: View {
             .frame(width: size, height: size)
             .accessibilityHidden(true)
             .onAppear {
+                player.settings(reduceMotion: reduceMotion, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
                 player.appear(glyph: glyph.rawValue, selected: weight == .selected)
                 if arrives {
                     player.arrive(glyph.rawValue, reduceMotion: reduceMotion)
@@ -108,13 +113,24 @@ struct RIcon: View {
                 player.change(from: old.rawValue, to: new.rawValue, reduceMotion: reduceMotion)
             }
             .onChange(of: weight) { _, new in
+                guard selectionAct == nil else { return }
                 player.select(glyph.rawValue, selected: new == .selected, reduceMotion: reduceMotion)
+            }
+            .onChange(of: selectionAct) { _, contact in
+                guard contact != nil else { return }
+                player.select(glyph.rawValue, selected: weight == .selected, reduceMotion: reduceMotion, replay: true)
             }
             .onChange(of: act) {
                 player.act(glyph.rawValue, reduceMotion: reduceMotion)
             }
             .onChange(of: ambient) { _, on in
                 player.ambient(glyph.rawValue, on: on, reduceMotion: reduceMotion)
+            }
+            .onChange(of: reduceMotion) { _, reduced in
+                player.settings(reduceMotion: reduced, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: RunLoop.main)) { _ in
+                player.settings(reduceMotion: reduceMotion, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
             }
     }
 
@@ -249,6 +265,7 @@ final class RInkPlayer {
 
     @ObservationIgnored private var run: Run?
     @ObservationIgnored private var ambientOn = false
+    @ObservationIgnored private var ambientGlyph: String?
 
     private enum Curve {
         /// The design system's spring, evaluated by hand (snappy: toggles, pairs).
@@ -273,6 +290,13 @@ final class RInkPlayer {
         /// The glyph and selection at rest when it ends.
         let rest: String?
         let selected: Bool?
+
+        var loops: Bool {
+            if case .loop = curve {
+                return true
+            }
+            return false
+        }
     }
 
     func appear(glyph: String, selected: Bool) {
@@ -301,8 +325,8 @@ final class RInkPlayer {
         }
     }
 
-    func select(_ glyph: String, selected: Bool, reduceMotion: Bool) {
-        guard selected != (run?.selected ?? restSelected ?? false) else { return }
+    func select(_ glyph: String, selected: Bool, reduceMotion: Bool, replay: Bool = false) {
+        guard replay || selected != (run?.selected ?? restSelected ?? false) else { return }
         let track = selected ? RInkStore.motion(glyph, .select) : RInkStore.deselect(glyph)
         guard let track, !reduceMotion else {
             begin(.fade(from: glyph, to: glyph, selected: selected), curve: .eased(0), rest: glyph, selected: selected)
@@ -328,17 +352,39 @@ final class RInkPlayer {
         }
     }
 
-    func ambient(_ glyph: String, on: Bool, reduceMotion: Bool) {
-        ambientOn = on && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
-        guard ambientOn, run == nil, let track = RInkStore.motion(glyph, .ambient) else { return }
+    func ambient(
+        _ glyph: String, on: Bool, reduceMotion: Bool,
+        lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
+    ) {
+        ambientGlyph = on ? glyph : nil
+        settings(reduceMotion: reduceMotion, lowPower: lowPower)
+    }
+
+    /// Policy changes apply to the running frame, not only the next interaction.
+    func settings(reduceMotion: Bool, lowPower: Bool) {
+        ambientOn = ambientGlyph != nil && !reduceMotion && !lowPower
+        if let run, reduceMotion || (lowPower && run.loops) {
+            begin(
+                .fade(from: rest, to: run.rest, selected: run.selected ?? restSelected ?? false),
+                curve: .eased(RNumber.motionDurationFast), rest: run.rest, selected: run.selected
+            )
+        } else {
+            resumeAmbient()
+        }
+    }
+
+    private func resumeAmbient() {
+        guard ambientOn, run == nil, let glyph = ambientGlyph, glyph == rest,
+              let track = RInkStore.motion(glyph, .ambient) else { return }
         begin(.track(track, from: 0, to: 1), curve: .loop(track.ms / 1000), rest: glyph, selected: restSelected)
     }
 
-    /// Off screen: settle at once.
+    /// Off screen: settle at once, and discard any ambient request waiting behind a foreground motion.
     func stop() {
         ambientOn = false
+        ambientGlyph = nil
         guard let run else { return }
-        finish(run)
+        finish(run, resuming: false)
     }
 
     private func begin(_ shape: Run.Shape, curve: Curve, rest: String?, selected: Bool?) {
@@ -396,7 +442,7 @@ final class RInkPlayer {
         }
         if done {
             finish(run)
-            return false
+            return self.run != nil
         }
         apply(run, value: value)
         return true
@@ -413,7 +459,7 @@ final class RInkPlayer {
         }
     }
 
-    private func finish(_ run: Run) {
+    private func finish(_ run: Run, resuming: Bool = true) {
         self.run = nil
         frame = nil
         fade = nil
@@ -422,6 +468,9 @@ final class RInkPlayer {
         }
         if let selected = run.selected {
             restSelected = selected
+        }
+        if resuming {
+            resumeAmbient()
         }
     }
 

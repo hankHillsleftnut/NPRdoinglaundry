@@ -41,7 +41,7 @@ struct RInkStep {
             if a[j] != b[j] || a[j + 1] != b[j + 1] || a[j + 3] != b[j + 3] {
                 return false
             }
-            if a[j] > 2.5, a[j + 4] != b[j + 4] || a[j + 5] != b[j + 5] {
+            if a[j] == 3, a[j + 4] != b[j + 4] || a[j + 5] != b[j + 5] {
                 return false
             }
             j += 12

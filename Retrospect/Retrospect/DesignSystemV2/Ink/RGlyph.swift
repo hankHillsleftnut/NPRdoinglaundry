@@ -59,15 +59,19 @@ extension DesignV2 {
     /// the founder's phone test of the batch. `-inkIcons NO` at launch (the `inkIcons` default) turns it off,
     /// so one build shows old and new.
     static let inkIcons: Bool = {
-        if let forced = UserDefaults.standard.object(forKey: "inkIcons") as? Bool {
-            return forced
-        }
         #if DEBUG
-        return true
+        return inkIconsEnabled(debug: true, testFlight: false, override: UserDefaults.standard.object(forKey: "inkIcons") as? Bool)
         #else
-        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        let testFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        let forced = testFlight ? UserDefaults.standard.object(forKey: "inkIcons") as? Bool : nil
+        return inkIconsEnabled(debug: false, testFlight: testFlight, override: forced)
         #endif
     }()
+
+    /// Launch overrides belong to Debug and TestFlight; App Store always follows its closed gate.
+    static func inkIconsEnabled(debug: Bool, testFlight: Bool, override: Bool?) -> Bool {
+        (debug || testFlight) && (override ?? true)
+    }
 }
 
 /// A status glyph on a line of text, sized and grown with the text (Dynamic Type) and sitting on its

@@ -1,3 +1,4 @@
+import QuartzCore
 @testable import Retrospect
 import SwiftUI
 import Testing
@@ -51,8 +52,12 @@ struct RInkTests {
             #expect(track.ms > 0 && track.ms <= 1500, "\(name)")
             #expect(!track.steps[0].prims.isEmpty || track.kind == .arrive, "\(name) starts empty")
             #expect(track.steps[0].prims.count % 12 == 0)
-            if let from = track.from { #expect(RGlyph(rawValue: from) != nil || from == "wifi", "\(name) from \(from)") }
-            if let to = track.to { #expect(RGlyph(rawValue: to) != nil, "\(name) to \(to)") }
+            if let from = track.from {
+                #expect(RGlyph(rawValue: from) != nil || from == "wifi", "\(name) from \(from)")
+            }
+            if let to = track.to {
+                #expect(RGlyph(rawValue: to) != nil, "\(name) to \(to)")
+            }
         }
     }
 
@@ -112,5 +117,143 @@ struct RInkTests {
             let image = try #require(ImageRenderer(content: view).uiImage)
             #expect(image.size.width == RDimension.sizeTabIcon)
         }
+    }
+
+    @Test("type-4 fillet sectors interpolate moving centres instead of treating them as polygon ranges")
+    func filletCentresBlend() {
+        let a = RInkStep(prims: [4, 0, 0, 0, 2, 3, 4, 1, 1, 0, 0, 1], edges: [], morph: 0, neck: 1)
+        let b = RInkStep(prims: [4, 0, 0, 0, 6, 7, 4, 1, 1, 0, 0, 1], edges: [], morph: 0, neck: 1)
+        let mid = RInkStep.blend(a, b, 0.5)
+        #expect(mid.prims[4] == 4)
+        #expect(mid.prims[5] == 5)
+        let polygon = RInkStep(prims: [3, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0], edges: [], morph: 0, neck: 1)
+        let changedRange = RInkStep(prims: [3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0], edges: [], morph: 0, neck: 1)
+        #expect(RInkStep.blend(polygon, changedRange, 0.25).prims == polygon.prims)
+    }
+
+    @Test("the actual listening data interpolates between baked samples on an ideal 120Hz schedule")
+    func listeningSamplesInterpolate() throws {
+        let track = try #require(RInkStore.motion("mic", .ambient))
+        let samples = (0 ..< 180).map { track.step(at: Double($0) / 180) }
+        let changes = zip(samples, samples.dropFirst()).filter { $0.prims != $1.prims || $0.edges != $1.edges }.count
+        #expect(changes > 150, "65 baked samples must interpolate; this is data stepping, not a phone frame-rate measurement")
+    }
+
+    @Test("the requested listening loop starts after the mic pair ends, and stops off screen")
+    func pendingAmbientResumes() {
+        let player = RInkPlayer()
+        defer { player.stop() }
+        player.appear(glyph: "mic-off", selected: false)
+        player.change(from: "mic-off", to: "mic", reduceMotion: false)
+        player.ambient("mic", on: true, reduceMotion: false, lowPower: false)
+        #expect(player.frame?.track.kind == .pair)
+        #expect(player.tick(CACurrentMediaTime() + 100), "a resumed loop keeps its clock registration")
+        #expect(player.frame?.track.kind == .ambient)
+        player.stop()
+        #expect(!player.tick(CACurrentMediaTime() + 100))
+        player.settings(reduceMotion: false, lowPower: false)
+        #expect(player.frame == nil, "off-screen stop clears the pending ambient request")
+    }
+
+    @Test("a pending listening request switched off during the pair never starts a loop")
+    func cancelledAmbientDoesNotResume() {
+        let player = RInkPlayer()
+        defer { player.stop() }
+        player.appear(glyph: "mic-off", selected: false)
+        player.change(from: "mic-off", to: "mic", reduceMotion: false)
+        player.ambient("mic", on: true, reduceMotion: false, lowPower: false)
+        player.ambient("mic", on: false, reduceMotion: false, lowPower: false)
+        #expect(!player.tick(CACurrentMediaTime() + 100))
+        #expect(player.frame == nil)
+    }
+
+    @Test("live Reduce Motion and Low Power stop the listening shader and resume only when permitted")
+    func liveMotionPolicy() {
+        let player = RInkPlayer()
+        defer { player.stop() }
+        player.appear(glyph: "mic", selected: false)
+        player.ambient("mic", on: true, reduceMotion: false, lowPower: false)
+        #expect(player.frame?.track.kind == .ambient)
+        player.settings(reduceMotion: true, lowPower: false)
+        #expect(player.frame == nil)
+        #expect(!player.tick(CACurrentMediaTime() + 100))
+        player.settings(reduceMotion: false, lowPower: true)
+        #expect(player.frame == nil)
+        player.settings(reduceMotion: false, lowPower: false)
+        #expect(player.frame?.track.kind == .ambient)
+        player.settings(reduceMotion: false, lowPower: true)
+        #expect(player.frame == nil)
+        #expect(!player.tick(CACurrentMediaTime() + 100))
+    }
+
+    @Test("enabling Reduce Motion during a glyph pair replaces its track with the short still cross-fade")
+    func reduceMotionInterruptsPair() {
+        let player = RInkPlayer()
+        defer { player.stop() }
+        player.appear(glyph: "play", selected: false)
+        player.change(from: "play", to: "pause", reduceMotion: false)
+        #expect(player.frame?.track.kind == .pair)
+        player.settings(reduceMotion: true, lowPower: false)
+        #expect(player.frame == nil)
+        #expect(player.fade?.from == "play")
+        #expect(player.fade?.to == "pause")
+        #expect(!player.tick(CACurrentMediaTime() + 100))
+        #expect(player.rest == "pause")
+    }
+
+    @Test("a fresh contact on an already-selected tab replays selection without changing its weight")
+    func selectedTabReplays() {
+        let player = RInkPlayer()
+        defer { player.stop() }
+        player.appear(glyph: "journal", selected: true)
+        player.select("journal", selected: true, reduceMotion: false, replay: true)
+        #expect(player.frame?.track.kind == .select)
+        #expect(!player.tick(CACurrentMediaTime() + 100))
+        #expect(player.restSelected == true)
+        player.select("journal", selected: true, reduceMotion: false, replay: true)
+        #expect(player.frame?.track.kind == .select)
+    }
+
+    @Test("one contact has one trigger, and GestureState cancellation permits a fresh same-tab trigger")
+    func contactCancellation() {
+        var contact: RTabTouch? = RTabTouch.contact(.journal, current: nil)
+        let first = contact
+        contact = RTabTouch.contact(.journal, current: contact)
+        #expect(contact == first, "movement within the touch does not retrigger selection")
+        var press = RTabPress()
+        if let contact {
+            press.began(contact)
+        }
+        // GestureState restores its nil initial value on cancellation as well as normal end.
+        contact = nil
+        if let first {
+            press.ended(first.id, current: contact)
+        }
+        #expect(press.held == nil, "cancellation releases the temporary selected picture")
+        contact = RTabTouch.contact(.journal, current: contact)
+        #expect(contact?.tab == .journal)
+        #expect(contact?.id != first?.id, "the next selected-tab contact gets its own motion")
+        if let contact {
+            press.began(contact)
+        }
+        if let first {
+            press.ended(first.id, current: nil)
+        }
+        #expect(press.held == contact, "an old deferred cleanup cannot clear the new touch")
+        if let contact {
+            press.ended(contact.id, current: contact)
+        }
+        #expect(press.held == contact, "a contact still down keeps its picture")
+    }
+
+    @Test("the ink override is honored only by Debug and TestFlight, never App Store Release")
+    func overrideIsolation() {
+        for forced in [nil, false, true] as [Bool?] {
+            #expect(!DesignV2.inkIconsEnabled(debug: false, testFlight: false, override: forced))
+        }
+        #expect(DesignV2.inkIconsEnabled(debug: true, testFlight: false, override: nil))
+        #expect(DesignV2.inkIconsEnabled(debug: false, testFlight: true, override: nil))
+        #expect(!DesignV2.inkIconsEnabled(debug: true, testFlight: false, override: false))
+        #expect(!DesignV2.inkIconsEnabled(debug: false, testFlight: true, override: false))
     }
 }
