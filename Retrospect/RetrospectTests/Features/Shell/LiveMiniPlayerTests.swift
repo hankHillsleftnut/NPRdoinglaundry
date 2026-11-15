@@ -96,12 +96,12 @@ struct LiveMiniPlayerTests {
         }
     }
 
-    @Test("the shell shows it for an episode that is loaded, not for a brief or nothing")
+    @Test("the shell shows it for what the one player holds, an episode or a brief (F274), never for nothing")
     func shellTag() throws {
         let episode = try #require(weekly().item)
         let brief = Flows.PlaybackItem(id: "b", kind: .brief, title: "", parts: [], durationSeconds: nil)
         #expect(LiveShellRoot.showsMiniPlayer(item: episode, state: .paused))
-        #expect(!LiveShellRoot.showsMiniPlayer(item: brief, state: .paused))
+        #expect(LiveShellRoot.showsMiniPlayer(item: brief, state: .paused))
         #expect(!LiveShellRoot.showsMiniPlayer(item: nil, state: .paused))
         #expect(!LiveShellRoot.showsMiniPlayer(item: episode, state: .idle))
     }
