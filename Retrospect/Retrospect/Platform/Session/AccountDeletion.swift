@@ -122,10 +122,23 @@ extension Session {
             return await request(appleCode: appleCode)
         }
 
+        /// What this try knows of an earlier try's flag, read before it sets its own.
+        private struct PriorFlag: Equatable {
+            /// A flag set (or unreadable): an earlier try may have reached the server, so this try never clears it.
+            let mayExist: Bool
+            /// A flag known to be set: only this lets a refused refresh read as that try's lock. An unreadable flag is
+            /// no evidence of an earlier DELETE (CodeRabbit on #391), so it takes the unsure path and erases nothing.
+            let known: Bool
+
+            init(_ read: Bool?) {
+                mayExist = read != false
+                known = read == true
+            }
+        }
+
         /// Flag, hold, token, DELETE, and what the answer means.
         private func request(appleCode: String?) async -> DeletionOutcome {
-            // a flag already set (or unreadable) means an earlier try may have reached the server: this try never clears it
-            let priorFlag = await ports.isPending() != false
+            let priorFlag = await PriorFlag(ports.isPending())
             guard await ports.markPending() else {
                 ports.log(.flagNotKept)
                 return .failed(.notNow)
@@ -142,7 +155,7 @@ extension Session {
                 return await underWay()
             } catch let failure as Backend.Failure {
                 if appleCode == nil, Self.refusal(failure.kind) == .appleConfirmationRequired {
-                    return await appleAfterAll()
+                    return await appleAfterAll(priorFlag: priorFlag)
                 }
                 return await answered(failure, priorFlag: priorFlag)
             } catch {
@@ -155,10 +168,11 @@ extension Session {
 
         /// 409 `apple_confirmation_required` to a DELETE sent with no code (contract 06: the server holds no Apple token,
         /// so nothing was locked): Apple's sheet after all, then the DELETE once more with its code. A 409 to a DELETE
-        /// that carried a code is a plain refusal (`answered`), so this runs at most once per try.
-        private func appleAfterAll() async -> DeletionOutcome {
+        /// that carried a code is a plain refusal (`answered`), so this runs at most once per try. The 409 comes before the
+        /// server's lock, so it says nothing of an earlier try that carried a code: that try's flag stays (CodeRabbit on #391).
+        private func appleAfterAll(priorFlag: PriorFlag) async -> DeletionOutcome {
             ports.log(.refused(.appleConfirmationRequired))
-            await ports.clearPending()
+            await clearOwnFlag(priorFlag)
             await ports.hold(.none)
             switch await confirmedWithApple() {
             case let .code(code): return await request(appleCode: code)
@@ -192,13 +206,14 @@ extension Session {
 
         /// No token could be made before the request. With an earlier try's flag that try may have locked the account, and
         /// a lock ends every refresh family: a refused refresh is that lock, anything else is no answer, and the flag stays.
+        /// An unreadable flag is no answer too: nothing is erased on a guess, and the flag waits for the next launch.
         /// With no earlier try the server was never asked: nothing is erased and no flag waits for a launch.
         /// With no earlier try and a refused refresh, the session is dead: it ends the normal way (back to sign-in, "please
         /// sign in again") instead of the hold keeping it alive for a retry that would be refused the same way.
-        private func prepareFailed(_ error: any Error, priorFlag: Bool) async -> DeletionOutcome {
+        private func prepareFailed(_ error: any Error, priorFlag: PriorFlag) async -> DeletionOutcome {
             let revoked = (error as? Backend.Failure)?.kind == .sessionRevoked
-            if priorFlag {
-                if revoked {
+            if priorFlag.mayExist {
+                if revoked, priorFlag.known {
                     return await underWay()
                 }
                 return await unsure()
@@ -218,12 +233,15 @@ extension Session {
         /// (its auth middleware says `unauthenticated`; `session_revoked` comes only from the refresh door); if one ever
         /// came, with no earlier try nothing is erased, and with an earlier try's flag it reads as that try's lock. A plain
         /// 401 is checked with one refresh. No answer, or a 5xx (which can come after the server locked the account,
-        /// checker m2 on #188), keeps the flag for the next launch's question.
-        private func answered(_ failure: Backend.Failure, priorFlag: Bool) async -> DeletionOutcome {
+        /// checker m2 on #188), keeps the flag for the next launch's question. A refusal clears only this try's own flag.
+        private func answered(_ failure: Backend.Failure, priorFlag: PriorFlag) async -> DeletionOutcome {
             switch failure.kind {
             case .sessionRevoked:
-                if priorFlag {
+                if priorFlag.known {
                     return await underWay()
+                }
+                if priorFlag.mayExist {
+                    return await unsure()
                 }
                 ports.log(.refused(.other))
                 await ports.clearPending()
@@ -236,7 +254,7 @@ extension Session {
             default:
                 let refusal = Self.refusal(failure.kind)
                 ports.log(.refused(refusal))
-                await ports.clearPending()
+                await clearOwnFlag(priorFlag)
                 await ports.hold(.none)
                 return .failed(refusal == .appleRefused ? .appleRefused : .notNow)
             }
@@ -255,6 +273,13 @@ extension Session {
                 return .failed(.notNow)
             case .keep:
                 return await unsure()
+            }
+        }
+
+        /// A refusal clears the flag only when this try set it: an earlier try's flag waits for the launch's question.
+        private func clearOwnFlag(_ priorFlag: PriorFlag) async {
+            if !priorFlag.mayExist {
+                await ports.clearPending()
             }
         }
 
