@@ -20,6 +20,12 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
     @ViewBuilder let danger: Danger
     @Environment(\.rCompactHeight) private var compact
 
+    /// The padding the frame puts around its column inside the scroll view, for a centred empty state
+    /// (`rEmptyPage(around:)`, change 27): the 16 under the bar and the 40 at the foot.
+    static var around: CGFloat {
+        RDimension.space4 + RDimension.space10
+    }
+
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .settings(title: title, back: back))

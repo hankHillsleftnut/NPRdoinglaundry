@@ -17,19 +17,25 @@ struct WhatIKnowPage: View {
             RTopBar(variant: .settings(title: "what i know about you", back: back))
             ScrollView {
                 switch model.state {
-                case .loading: REmptyLine(line: "loading…")
+                case .loading: REmptyLine(line: "loading…").rEmptyPage()
                 case let .content(known): content(known)
                 case let .offline(known):
-                    REmptyLine(line: "you're offline. try again when you're connected.")
-                    RTryAgainPill { Task { await model.load() } }
+                    VStack(spacing: RDimension.space0) {
+                        REmptyLine(line: "you're offline. try again when you're connected.")
+                        RTryAgainPill { Task { await model.load() } }
+                    }
+                    .rEmptyPage(when: known == nil)
                     if let known {
                         content(known)
                     }
                 case let .failed(failure):
-                    REmptyLine(line: "couldn't load this. try again.")
-                    if failure.isRetryable {
-                        RTryAgainPill { Task { await model.load() } }
+                    VStack(spacing: RDimension.space0) {
+                        REmptyLine(line: "couldn't load this. try again.")
+                        if failure.isRetryable {
+                            RTryAgainPill { Task { await model.load() } }
+                        }
                     }
+                    .rEmptyPage()
                 }
             }
         }

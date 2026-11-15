@@ -20,19 +20,22 @@ struct YouSourcePage: View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .entry(.back(back: back)))
             ScrollView {
-                switch model.state {
-                case .loading: REmptyLine(line: "loading…")
-                case .offline: REmptyLine(
-                        line: "you're offline. try again when you're connected.",
-                        action: .init(title: "try again") { Task { await model.load() } }
-                    )
-                case .gone: REmptyLine(line: "this isn't here any more")
-                case let .failed(failure): REmptyLine(
-                        line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
-                        action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
-                    )
-                case .content: EmptyView()
+                Group {
+                    switch model.state {
+                    case .loading: REmptyLine(line: "loading…")
+                    case .offline: REmptyLine(
+                            line: "you're offline. try again when you're connected.",
+                            action: .init(title: "try again") { Task { await model.load() } }
+                        )
+                    case .gone: REmptyLine(line: "this isn't here any more")
+                    case let .failed(failure): REmptyLine(
+                            line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
+                            action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
+                        )
+                    case .content: EmptyView()
+                    }
                 }
+                .rEmptyPage(when: model.entry == nil)
                 if let entry = model.entry {
                     content(entry)
                 }

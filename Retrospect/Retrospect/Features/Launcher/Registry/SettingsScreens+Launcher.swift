@@ -13,6 +13,10 @@ import SwiftUI
 enum SettingsScreens: ScreenGroup {
     static let name = "settings"
     static let screens: [LaunchableScreen] = [
+        // G.empty-centred (change 27): the invite page in each of its states
+        LaunchableScreen(id: "ST.invite", states: InviteSettingsScenario.allCases.map(\.rawValue)) { arguments in
+            AnyView(InviteSettingsLaunch(scenario: InviteSettingsScenario(rawValue: arguments.state) ?? .full))
+        },
         LaunchableScreen(id: "ST-1", states: ["rest"]) { _ in
             AnyView(SettingsLaunch(path: []))
         },
@@ -65,6 +69,37 @@ struct SourcePageLaunch: View {
     var body: some View {
         SettingsStack(data: data, path: [.sources, .source("calendar")])
             .environment(\.sourcePageLaunchQuestion, question)
+    }
+}
+
+/// ST.invite's states: the invite page as the door answers.
+enum InviteSettingsScenario: String, CaseIterable {
+    case loading, full, empty, offline, error
+}
+
+/// ST.invite: the invite page on a scripted answer (loading never answers).
+struct InviteSettingsLaunch: View {
+    let scenario: InviteSettingsScenario
+
+    var body: some View {
+        NavigationStack {
+            InviteSettingsPage(model: InviteListModel { [scenario] in try await Self.answer(scenario) }, back: {})
+        }
+    }
+
+    private static func answer(_ scenario: InviteSettingsScenario) async throws -> Session.InvitesMine {
+        switch scenario {
+        case .loading:
+            try await Task.sleep(for: .seconds(3600))
+            throw CancellationError()
+        case .full:
+            return Session.InvitesMine(invites: [
+                .init(id: "i1", link: URL(string: "https://retrospect.app/i/7KQ2-M4XD"), createdAt: .distantPast, state: .unused, usedBy: nil),
+            ])
+        case .empty: return Session.InvitesMine(invites: [])
+        case .offline: throw Backend.Failure(.offline)
+        case .error: throw Backend.Failure(.internal)
+        }
     }
 }
 
