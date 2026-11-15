@@ -82,7 +82,10 @@ BEGIN
     IF p_source IS NULL OR p_source NOT IN ('auto', 'person') OR char_length(v_title) < 1 OR char_length(v_title) > 80 THEN
         RETURN 'invalid';
     END IF;
-    SELECT COALESCE(metadata, '{}'::jsonb) INTO v_metadata
+    -- A row whose metadata is not a JSON object (SQL NULL, JSON null, a string, an
+    -- array: the old /content path stored what the client sent) is read as '{}'.
+    -- Merging onto a non-object would turn the column into an array.
+    SELECT CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END INTO v_metadata
       FROM raw_content
      WHERE id = p_id AND user_id = p_user AND content_type = ANY(p_types)
        FOR UPDATE;

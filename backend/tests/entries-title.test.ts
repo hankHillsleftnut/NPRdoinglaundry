@@ -137,6 +137,22 @@ test('the title writer never replaces the person\'s own title; another person\'s
   } finally { await h.close(); }
 });
 
+test('an old row whose metadata is not an object (JSON null, a string, an array, or no value) is named as an object, never turned into an array (review M1)', async () => {
+  const h = await startHarness({ entries, now: T0, startIngest: () => undefined });
+  try {
+    const sam = await person(h);
+    for (const metadata of ['null', '"legacy"', '[1, {"a": 2}]', null]) {
+      const id = (await db.query<{ id: string }>(`INSERT INTO raw_content (user_id, content_type, content, processing_status, metadata) VALUES ($1, $2, 'an old journal', 'pending', $3::jsonb) RETURNING id`, [sam, SENT_TYPES[0], metadata])).rows[0]!.id;
+      assert.equal(await entries.setTitle!({ userId: sam, id, types: SENT_TYPES, title: 'An old journal', source: 'auto' }), 'set');
+      const row = (await db.query<{ kind: string; metadata: Record<string, string> }>(`SELECT jsonb_typeof(metadata) AS kind, metadata FROM raw_content WHERE id = $1`, [id])).rows[0]!;
+      assert.equal(row.kind, 'object', `metadata ${metadata} stays an object`);
+      assert.deepEqual(row.metadata, { journal_title: 'An old journal', journal_title_source: 'auto' });
+      assert.equal(await entries.setTitle!({ userId: sam, id, types: SENT_TYPES, title: 'Mine', source: 'person' }), 'set');
+      assert.equal(await entries.setTitle!({ userId: sam, id, types: SENT_TYPES, title: 'An old journal', source: 'auto' }), 'kept');
+    }
+  } finally { await h.close(); }
+});
+
 test('a brain that fails, says nothing, or answers nonsense leaves the entry untitled and never throws; the log carries no words', async () => {
   const lines: string[] = [];
   const stored: string[] = [];
