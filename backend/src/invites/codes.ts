@@ -33,6 +33,16 @@ export function codeSpace(length: CodeLength): number {
  * says exactly "8". Unset, empty, "13" or anything unreadable is 13, so a typo
  * in the setting can never make codes shorter than the founder meant.
  */
+/**
+ * How many codes a person gets to pass on when they are let in (F254: the founder is the only one giving out
+ * codes for now). MEMBER_INVITES_PER_PERSON, a whole number 0–10; anything else (unset included) is 0. Set 3 to
+ * turn referrals back on; only new redeems get codes, nobody is given codes after the fact.
+ */
+export function memberInvitesPerPerson(setting: string | undefined): number {
+  const value = Number(setting?.trim());
+  return Number.isInteger(value) && value >= 0 && value <= 10 ? value : 0;
+}
+
 export function inviteCodeLength(setting: string | undefined): CodeLength {
   return setting?.trim() === '8' ? 8 : DEFAULT_MINT_LENGTH;
 }

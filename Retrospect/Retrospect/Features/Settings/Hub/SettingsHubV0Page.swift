@@ -13,8 +13,9 @@ struct SettingsHubV0Page: View {
     /// The kept account, for the value the brief row shows.
     var account: Flows.Account?
     let open: (SettingsRoute) -> Void
-    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route.
-    var openInvite: () -> Void = {}
+    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route. F254: nil while
+    /// the person has no codes to pass on (the founder is the only one giving out codes for now): no row at all.
+    var openInvite: (() -> Void)?
     let back: () -> Void
 
     var body: some View {
@@ -27,10 +28,20 @@ struct SettingsHubV0Page: View {
                                 .accessibilityIdentifier(row.identifier)
                         }
                     }
-                    RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
-                        .accessibilityIdentifier("settings.row.invite")
+                    if let openInvite {
+                        RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
+                            .accessibilityIdentifier("settings.row.invite")
+                    }
                 }
             }
+        }
+    }
+
+    /// F254: the invite row shows only when there is a code to send (an unused invite, with or without its link yet).
+    static func showsInvite(_ state: InviteListState) -> Bool {
+        switch state {
+        case .content, .notReady: true
+        case .loading, .noneYet, .noneLeft, .offline, .failed: false
         }
     }
 

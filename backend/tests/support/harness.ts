@@ -76,6 +76,7 @@ export async function startHarness(opts: {
   access?: AppDeps['access']; invites?: AppDeps['invites']; entries?: AppDeps['entries'];
   /** The count of wrong invite codes (a fresh one with the shipped limits by default) and the length of new codes (the config's by default). */
   inviteAttempts?: AppDeps['inviteAttempts']; inviteCodeLength?: AppDeps['inviteCodeLength'];
+  memberInvitesPerPerson?: AppDeps['memberInvitesPerPerson'];
   startIngest?: AppDeps['startIngest'];
   versions?: AppDeps['versions'];
   build?: AppDeps['build'];
@@ -141,6 +142,7 @@ export async function startHarness(opts: {
     invites: opts.invites ?? notConfigured('invites'),
     ...(opts.inviteAttempts ? { inviteAttempts: opts.inviteAttempts } : {}),
     ...(opts.inviteCodeLength ? { inviteCodeLength: opts.inviteCodeLength } : {}),
+    ...(opts.memberInvitesPerPerson !== undefined ? { memberInvitesPerPerson: opts.memberInvitesPerPerson } : {}),
     briefs: opts.briefs ?? notConfigured<NonNullable<AppDeps['briefs']>>('briefs'),
     ...(opts.signAudio ? { signAudio: opts.signAudio } : {}),
     guesses: opts.guesses ?? notConfigured<NonNullable<AppDeps['guesses']>>('guesses'),

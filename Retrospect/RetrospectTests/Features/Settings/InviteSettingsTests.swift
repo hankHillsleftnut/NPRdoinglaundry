@@ -150,4 +150,16 @@ struct InviteSettingsTests {
         let root = try #require(files.first { $0.path == "Features/Settings/Live/LiveSettingsRoot.swift" })
         #expect(root.text.contains("LiveInvitePage { inviting = false }"))
     }
+
+    @Test("F254: the invite row shows only while the person has a code to pass on")
+    func inviteRowOnlyWithCodes() throws {
+        let link = try #require(URL(string: "https://example.invalid/i/A"))
+        #expect(SettingsHubV0Page.showsInvite(.content([InviteOffer(id: "a", link: link)])))
+        #expect(SettingsHubV0Page.showsInvite(.notReady))
+        #expect(!SettingsHubV0Page.showsInvite(.noneYet), "no codes: no row, never an empty '0 invites'")
+        #expect(!SettingsHubV0Page.showsInvite(.noneLeft))
+        #expect(!SettingsHubV0Page.showsInvite(.loading))
+        #expect(!SettingsHubV0Page.showsInvite(.offline))
+        #expect(!SettingsHubV0Page.showsInvite(.failed(nil)))
+    }
 }

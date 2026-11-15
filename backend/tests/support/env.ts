@@ -16,6 +16,9 @@ const PLACEHOLDERS: Record<string, string> = {
   AGENT_SERVICE_URL: 'http://127.0.0.1:9',
   INTERNAL_API_SECRET: 'test-only-not-a-key',
   INVITE_CODE_KEY: 'test-only-not-a-key',
+  // F254: production's default is 0; the existing invite tests cover the referral path, so they run with 3
+  // (tests/invite-referrals-off.test.ts covers 0)
+  MEMBER_INVITES_PER_PERSON: '3',
   // Integration providers, so their contract tests see configured providers.
   GOOGLE_OAUTH_CLIENT_ID: 'test-google-client', GOOGLE_OAUTH_CLIENT_SECRET: 'test-google-secret',
   SPOTIFY_CLIENT_ID: 'test-spotify-client', SPOTIFY_CLIENT_SECRET: 'test-spotify-secret',

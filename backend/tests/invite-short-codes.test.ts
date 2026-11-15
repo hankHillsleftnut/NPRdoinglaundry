@@ -19,7 +19,7 @@ import { pgliteRpc } from './support/pglite-rpc.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { supabaseAccessStore, type AccessState, type AccessStore } from '../src/access/store.js';
 import { supabaseInviteStore, type InviteStore } from '../src/invites/store.js';
-import { type CodeLength, displayCode, hashCode, MINT_ATTEMPTS, newCode, normaliseCode, openCode, sealCode } from '../src/invites/codes.js';
+import { type CodeLength, displayCode, hashCode, memberInvitesPerPerson, MINT_ATTEMPTS, newCode, normaliseCode, openCode, sealCode } from '../src/invites/codes.js';
 import { MemoryInviteAttempts } from '../src/invites/attempts.js';
 import { DOOR_LIMITS } from '../src/doors/limits.js';
 
@@ -68,7 +68,7 @@ async function invite(opts: { code?: string; length?: CodeLength; owner?: string
 type Limits = ConstructorParameters<typeof MemoryInviteAttempts>[0];
 const SMALL = { windowMs: DAY, total: 6, perAccount: 4, perAccountPastTotal: 2, perAddress: 1000 };
 /** The app with a counting store, so "no lookup" can be proven; `limits` swaps in a small counter. */
-async function harness(opts: { limits?: Limits; mint?: CodeLength; store?: InviteStore } = {}) {
+async function harness(opts: { limits?: Limits; mint?: CodeLength; store?: InviteStore; memberInvites?: number } = {}) {
   const lookups = { face: 0, check: 0, redeem: 0, faceHashes: [] as string[] };
   const base = opts.store ?? invites;
   const counting: InviteStore = {
@@ -81,6 +81,7 @@ async function harness(opts: { limits?: Limits; mint?: CodeLength; store?: Invit
     access, invites: counting, now: T0,
     ...(opts.limits ? { inviteAttempts: new MemoryInviteAttempts(opts.limits) } : {}),
     ...(opts.mint ? { inviteCodeLength: opts.mint } : {}),
+    ...(opts.memberInvites !== undefined ? { memberInvitesPerPerson: opts.memberInvites } : {}),
   });
   return { h, lookups };
 }
@@ -536,4 +537,29 @@ test('no code and no hash reaches a log: not from a wrong guess, a lockout, the 
     Object.assign(console, real);
     await h.close();
   }
+});
+
+test('F254: with MEMBER_INVITES_PER_PERSON at 0 (the default), being let in gives the person no codes to pass on', async () => {
+  const { h } = await harness({ memberInvites: 0 });
+  try {
+    const code = await invite();
+    const sam = await person(h, 'waitlisted', 'sam');
+    assert.equal((await redeem(h, sam, code)).status, 200, 'still let in');
+    const owned = await db.query<{ n: number }>(`SELECT count(*)::int n FROM invites WHERE owner_user_id = $1`, [sam]);
+    assert.equal(owned.rows[0]!.n, 0, 'no codes minted for them');
+    const mine = await h.request('GET', '/v2/invites/mine', undefined, as(h, sam));
+    assert.deepEqual(data<{ invites: unknown[] }>(mine.body).invites, [], 'and "your invites" is empty');
+  } finally {
+    await h.close();
+  }
+});
+
+test('F254: the setting reads 0 unless it is a whole number from 0 to 10', () => {
+  assert.equal(memberInvitesPerPerson(undefined), 0);
+  assert.equal(memberInvitesPerPerson(''), 0);
+  assert.equal(memberInvitesPerPerson('3'), 3);
+  assert.equal(memberInvitesPerPerson(' 0 '), 0);
+  assert.equal(memberInvitesPerPerson('-1'), 0);
+  assert.equal(memberInvitesPerPerson('2.5'), 0);
+  assert.equal(memberInvitesPerPerson('99'), 0);
 });

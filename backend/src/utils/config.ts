@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-import { inviteCodeLength } from '../invites/codes.js';
+import { inviteCodeLength, memberInvitesPerPerson } from '../invites/codes.js';
 
 // DOTENV_CONFIG_PATH names the env file to read instead of `.env`. Local staging
 // sets it (in .env.staging), and that file then wins over the shell: a variable
@@ -95,6 +95,8 @@ export const config = {
      * type an 8-character code is on every tester's phone; setting it back to 13 is safe.
      */
     codeLength: inviteCodeLength(process.env.INVITE_CODE_LENGTH),
+    /** F254: codes minted for a person when they are let in; 0 (the default) until referrals are on. */
+    perPerson: memberInvitesPerPerson(process.env.MEMBER_INVITES_PER_PERSON),
   },
 
   // Briefs (BE1.3). DAILY_BRIEF_UTC_TIME ("HH:MM") is when the agent's daily

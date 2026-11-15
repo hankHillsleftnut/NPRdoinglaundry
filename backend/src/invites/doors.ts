@@ -37,6 +37,8 @@ export interface InviteDoorDeps {
   baseUrl: string;
   /** How long new codes are (INVITE_CODE_LENGTH); 13 when not given. */
   codeLength?: CodeLength;
+  /** F254: how many codes a person gets to pass on when let in (MEMBER_INVITES_PER_PERSON; 0 for now). */
+  invitesEach?: number;
 }
 
 /** Answers that mean the code was not a live one: these stay counted as wrong guesses. Every other answer gives the try back. */
@@ -196,11 +198,11 @@ export function mountInviteDoors(router: Router, door: DoorFactory, deps: Invite
       if (!code) throw new DoorError('invite_invalid');
       const codeKey = deps.codeKey;
       if (!codeKey) throw new Error('invites.redeem: INVITE_CODE_KEY is not set');
-      // The three new invites are minted first, so the redeem is one transaction;
-      // if one of them clashes with a code that exists, the whole redeem is tried
-      // again with three new ones (the refused try left nothing behind).
+      // The person's own invites (F254: none for now, MEMBER_INVITES_PER_PERSON) are minted first, so the redeem
+      // is one transaction; if one clashes with a code that exists, the whole redeem is tried again with new ones
+      // (the refused try left nothing behind).
       const result = await counted(ctx.userId, ctx.now, () => withFreshCodes(
-        () => mintCodes(INVITES_EACH, codeKey, undefined, deps.codeLength ?? DEFAULT_MINT_LENGTH),
+        () => mintCodes(deps.invitesEach ?? INVITES_EACH, codeKey, undefined, deps.codeLength ?? DEFAULT_MINT_LENGTH),
         (fresh) => deps.invites.redeem({
           userId: ctx.userId, codeHash: hashCode(code), nowIso: new Date(ctx.now).toISOString(), newHashes: fresh.hashes, newSealed: fresh.sealed,
           redeemKey: ctx.idempotencyKey === null ? null : ctx.idempotencyKey.toLowerCase(),

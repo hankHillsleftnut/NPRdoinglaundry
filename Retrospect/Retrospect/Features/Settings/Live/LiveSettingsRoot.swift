@@ -5,12 +5,14 @@ struct LiveSettingsRoot: View {
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var path: [SettingsRoute] = []
     @State private var inviting = false
+    /// F254: whether this person has a code to pass on; the invite row is hidden until then.
+    @State private var hasInvites = false
 
     var body: some View {
         NavigationStack(path: $path) {
             SettingsHubV0Page(
                 account: platform.person?.accountData.state.account, open: { path.append($0) },
-                openInvite: { inviting = true }, back: leave
+                openInvite: hasInvites ? { inviting = true } : nil, back: leave
             )
             .navigationDestination(for: SettingsRoute.self) { page in
                 if page == .dailyBrief, let data = platform.person?.accountData {
@@ -40,6 +42,12 @@ struct LiveSettingsRoot: View {
         .environment(\.rSheetHostAbove, false)
         .task(id: platform.person.map(ObjectIdentifier.init)) {
             await platform.person?.accountData.load()
+        }
+        .task(id: platform.person.map(ObjectIdentifier.init)) {
+            let client = platform.client
+            let list = InviteListModel { try await client.send(Backend.Endpoints.InvitesMine()) }
+            await list.load()
+            hasInvites = SettingsHubV0Page.showsInvite(list.state)
         }
     }
 }

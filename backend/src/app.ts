@@ -96,6 +96,8 @@ export interface AppDeps {
   invites: InviteStore;
   /** The one count of wrong invite codes every invite door shares (change 51); built here unless a test passes its own. */
   inviteAttempts?: InviteAttempts;
+  /** F254: codes a person gets to pass on when let in; MEMBER_INVITES_PER_PERSON by default (0 for now). */
+  memberInvitesPerPerson?: number;
   /** How long new invite codes are; INVITE_CODE_LENGTH by default (tests pass 8). */
   inviteCodeLength?: CodeLength;
   /** Briefs (BE1.3): the agent's daily_briefs and the switch, in the shared database by default; tests pass PGlite. */
@@ -206,7 +208,8 @@ export function createApp(deps: AppDeps): express.Express {
     secret: config.admin.secret,
     publicDir,
     diagnostics,
-    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
+    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength,
+      invitesEach: deps.memberInvitesPerPerson ?? config.invites.perPerson },
   });
 
   // Auth routes (no auth middleware)
