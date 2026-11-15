@@ -34,6 +34,9 @@ final class SampleJournalData: Flows.JournalData {
     /// survive a screen reappearing and calling `load()` again.
     @ObservationIgnored private var seeded = false
 
+    /// Gives the ready brief audio, so its play loads the injected player (the shell's `onePlayer` film state, F274).
+    @ObservationIgnored var briefAudio: Journal.Brief.Audio?
+
     /// How long the sample's pretend network takes to send (the card's one second).
     static let sendDelay: Duration = .seconds(1)
     /// The drawer's page size (contract 02 §5: 50).
@@ -66,6 +69,11 @@ final class SampleJournalData: Flows.JournalData {
             today = .loaded(sentEarly)
         }
         brief = Self.brief(for: scenario)
+        if let briefAudio, case let .loaded(.ready(ready)) = brief {
+            brief = .loaded(.ready(Journal.Brief(
+                id: ready.id, date: ready.date, kind: ready.kind, parts: ready.parts, audio: briefAudio, createdAt: ready.createdAt
+            )))
+        }
         guesses = Self.guesses(for: scenario)
         for entry in today.value ?? [] where entry.delivery == .sent {
             if let id = entry.clientEntryId {

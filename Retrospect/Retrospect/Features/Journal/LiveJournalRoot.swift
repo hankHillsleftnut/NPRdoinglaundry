@@ -17,6 +17,8 @@ struct LiveJournalRoot: View {
     @State private var today = Self.day()
     @State private var account = AccountPresenter()
     @State private var doneDay: String?
+    /// The flags have been read for this person: until then the shell keeps what it assumed about first home (F274).
+    @State private var doneDayRead = false
     @State private var tease: TeaseModel?
     /// The account's first name (Apple or Google sign-in), read before first home shows; nil when the account has none.
     @State private var accountName: String?
@@ -56,6 +58,7 @@ struct LiveJournalRoot: View {
         }
         .task(id: platform.personFlags.map { ObjectIdentifier($0) }) {
             doneDay = nil
+            doneDayRead = false
             let day = await platform.personFlags?.firstRunDoneDay()
             guard !Task.isCancelled else { return }
             if day == today {
@@ -64,9 +67,15 @@ struct LiveJournalRoot: View {
             }
             guard !Task.isCancelled else { return }
             doneDay = day
+            doneDayRead = true
         }
-        // first home is up: the shell's mini-player steps aside (the journal's episode row is the one player)
-        .onChange(of: firstHomeUp, initial: true) { _, showing in setFirstHome(showing) }
+        // first home is up: the shell's mini-player steps aside (the journal's episode row is the one player). Said only
+        // once read: an early "no" would raise the bottom mini player under the paywall's fading one (F274)
+        .onChange(of: firstHomeReport, initial: true) { _, showing in
+            if let showing {
+                setFirstHome(showing)
+            }
+        }
         .onDisappear { setFirstHome(false) }
         // what Retro learned, for the card: read when first home is up, and again when this tab
         // returns (You may have filled understanding meanwhile); unreadable leaves the card without it
@@ -111,6 +120,11 @@ struct LiveJournalRoot: View {
 
     static func firstHomeRecap(doneDay: String?, today: String, accountName: String?) -> SetupRecap? {
         doneDay == today ? SetupRecap.make(accountName: accountName) : nil
+    }
+
+    /// What the journal tells the shell about first home: nil until the flags are read.
+    private var firstHomeReport: Bool? {
+        doneDayRead ? firstHomeUp : nil
     }
 
     /// First home is up: the account finished first run today.

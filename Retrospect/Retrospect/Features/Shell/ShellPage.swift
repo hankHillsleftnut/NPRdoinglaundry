@@ -84,8 +84,10 @@ final class ShellModel {
     init(
         selection: RTab = .journal,
         available: Set<RTab> = Set(RTab.allCases),
-        sheetIsBuilt: ((AppSheet) -> Bool)? = nil
+        sheetIsBuilt: ((AppSheet) -> Bool)? = nil,
+        firstHomeShowing: Bool = false
     ) {
+        self.firstHomeShowing = firstHomeShowing
         // the default is formed here, on the main actor (a default argument isn't)
         self.sheetIsBuilt = sheetIsBuilt ?? { AppRoutes.isBuilt($0) }
         let start = available.contains(selection) ? selection : RTab.allCases.first(where: available.contains) ?? selection
@@ -448,9 +450,11 @@ struct ShellPage: View {
             }
     }
 
-    /// The mini-player while it may show: something is loaded and the keyboard is down.
+    /// The mini-player while it may show: something is loaded and the keyboard is down (F274, `NowPlayingSurface`).
     private var floatingMiniPlayer: AnyView? {
-        keyboardUp || !ShellModel.floatingMiniPlayerAllowed(selection: model.selection, firstHomeShowing: model.firstHomeShowing) ? nil : miniPlayer
+        NowPlayingSurface.bottomShows(
+            nowPlaying: miniPlayer != nil, keyboardUp: keyboardUp, selection: model.selection, firstHomeShowing: model.firstHomeShowing
+        ) ? miniPlayer : nil
     }
 
     /// What the mini-player takes from the bottom of the pages: nothing while it isn't showing.
