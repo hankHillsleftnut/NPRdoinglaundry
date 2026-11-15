@@ -44,7 +44,9 @@ struct RSeal: View {
     var body: some View {
         let shape = RSealShape()
         ZStack {
-            shape.fill(LinearGradient(colors: [RColor.glowPrimaryGradientTop, RColor.glowPrimaryGradientBottom], startPoint: .top, endPoint: .bottom))
+            shape.fill(LinearGradient(
+                colors: [RColor.glowPrimaryGradientTop, RColor.glowPrimaryGradientBottom], startPoint: .top, endPoint: .bottom
+            ))
             shape.inset(by: RDimension.space1)
                 .fill(RadialGradient(colors: [RColor.glowPrimaryBloomLit, .clear], center: UnitPoint(x: 0.5, y: 0.2), startRadius: 0, endRadius: RDimension.space6))
             shape.strokeBorder(RColor.glowPrimaryRim, lineWidth: RDimension.sizeBorderDefault)
