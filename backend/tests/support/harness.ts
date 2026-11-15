@@ -74,6 +74,8 @@ export async function startHarness(opts: {
   diagnostics?: AppDeps['diagnostics'];
   briefs?: AppDeps['briefs']; signAudio?: AppDeps['signAudio']; guesses?: AppDeps['guesses'];
   access?: AppDeps['access']; invites?: AppDeps['invites']; entries?: AppDeps['entries'];
+  /** The count of wrong invite codes (a fresh one with the shipped limits by default) and the length of new codes (the config's by default). */
+  inviteAttempts?: AppDeps['inviteAttempts']; inviteCodeLength?: AppDeps['inviteCodeLength'];
   startIngest?: AppDeps['startIngest'];
   versions?: AppDeps['versions'];
   build?: AppDeps['build'];
@@ -137,6 +139,8 @@ export async function startHarness(opts: {
     // Tests that use access or invites pass real stores (PGlite); anything else touching them fails loudly.
     access: opts.access ?? notConfigured('access'),
     invites: opts.invites ?? notConfigured('invites'),
+    ...(opts.inviteAttempts ? { inviteAttempts: opts.inviteAttempts } : {}),
+    ...(opts.inviteCodeLength ? { inviteCodeLength: opts.inviteCodeLength } : {}),
     briefs: opts.briefs ?? notConfigured<NonNullable<AppDeps['briefs']>>('briefs'),
     ...(opts.signAudio ? { signAudio: opts.signAudio } : {}),
     guesses: opts.guesses ?? notConfigured<NonNullable<AppDeps['guesses']>>('guesses'),

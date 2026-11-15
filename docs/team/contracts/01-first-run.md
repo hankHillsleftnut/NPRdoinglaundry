@@ -121,7 +121,8 @@ or, for a code that is unknown, used, revoked or expired, **the same 200 with no
 ```json
 { "success": true, "data": { "live": false, "face": null } }
 ```
-- The code is normalised as the redeem door does (case-insensitive, dashes and spaces ignored, Crockford `O→0`, `I/L→1`); a string that can't be 13 Crockford characters is `{ live: false }`, not `invalid_request`.
+- The code is normalised as the redeem door does (case-insensitive, dashes and spaces ignored, Crockford `O→0`, `I/L→1`); a string that can't be 8 or 13 Crockford characters (change 51: new codes are 8, shown `7KQ2-M9XD`; every 13-character code keeps working) is `{ live: false }`, not `invalid_request`.
+- **Wrong codes are counted over a rolling day** (change 51, `DOOR_LIMITS.inviteWrongCodes`): 5,000 in total across every invite door and caller, and 300 per address on the two public doors. Past either, the preview and the link page answer this same `{ live: false }` (the neutral page) **without looking the code up**, for a live code too, never an error. So `live: false` never means "used": the app shows the neutral line and applies the code after sign-in as always.
 - The app shows the name only when `live` is true ("priya kept a place for you."); otherwise the neutral line ("a place, kept for you."). It never tells a signed-out person that a code is used.
 - Same rule as the link page (`GET /i/:code`, BE0.12): the inviter's first name appears only for a live code. Errors: `rate_limited` only (bucket `invitePreview`, 30 a minute per address). `face.issuedOn` is the UTC date the invite was made until `users.time_zone` is written; `from` is null on founder and review invites until the founder's display name is configured (BE2.0a).
 

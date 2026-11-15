@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { DoorError, sendError } from '../doors/errors.js';
 import type { Limiter } from '../doors/limits.js';
 import type { DoorLogLine } from '../utils/log.js';
+import type { InviteAttempts } from './attempts.js';
 import { displayCode, hashCode, normaliseCode } from './codes.js';
 import { toFace, TicketFace } from './doors.js';
 import type { InviteStore } from './store.js';
@@ -19,10 +20,17 @@ import type { InviteStore } from './store.js';
  * only for a live code, otherwise the same neutral page, and the preview
  * answers the same { live: false } for a used, revoked, expired, unknown or
  * malformed code. No cookies. Never log an email, a code or a link.
+ *
+ * Wrong codes are counted over a day (change 51, attempts.ts). When the total
+ * for everyone is spent, or this address has spent its own, the link page and
+ * the preview answer exactly as for a code that isn't live, without looking
+ * it up: the same page, the same body, never an error.
  */
 export interface PublicInviteDeps {
   invites: InviteStore;
   limiter: Limiter;
+  /** Wrong codes over a day; the one counter the signed-in doors share (attempts.ts). */
+  attempts: InviteAttempts;
   now: () => number;
   log: { door(line: DoorLogLine): void };
   reportBug: (err: unknown, where: string) => void;
@@ -111,10 +119,20 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
       res.status(200).send(linkPage({ code, from: null, appUrl: deps.appUrl }));
       return;
     }
+    // A well-formed code is a guess until it turns out live. Over the day's
+    // wrong-code caps: the neutral page too, and no lookup.
+    const admit = code ? deps.attempts.address(`ip:${req.ip ?? 'unknown'}`, deps.now()) : null;
+    if (admit && !admit.ok) {
+      res.status(200).send(linkPage({ code, from: null, appUrl: deps.appUrl }));
+      return;
+    }
     void (async () => {
       const face = code ? await deps.invites.face(hashCode(code), new Date(deps.now()).toISOString()) : { live: false as const };
+      if (face.live && admit?.ok) admit.right();
       res.status(200).send(linkPage({ code, from: face.live ? face.face.from : null, appUrl: deps.appUrl }));
     })().catch((err: unknown) => {
+      // Our failure, not a wrong guess.
+      if (admit?.ok) admit.right();
       try { deps.reportBug(err, 'invites.page'); } catch { /* still answer */ }
       // A lookup failure looks like any other code: the neutral page.
       res.status(200).send(linkPage({ code, from: null, appUrl: deps.appUrl }));
@@ -125,6 +143,9 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
   // lookup always runs, even for a string that can't be a code (its hash is
   // looked up and never found), so a sweep learns nothing from timing; every
   // non-live case is the identical body. Over the limit is the one error.
+  // Over the day's wrong-code caps (everyone's total, or this address's own) a
+  // well-formed code gets that same body with no lookup: a person can't tell
+  // "too many wrong guesses today" from "not live", and a sweep learns nothing.
   router.get('/public/invites/:code', (req: Request, res: Response) => {
     const started = deps.now();
     const done = (status: number, code?: DoorLogLine['code']) =>
@@ -135,7 +156,21 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
       if (!taken.ok) throw new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds });
       const raw = String(req.params.code ?? '');
       const code = normaliseCode(raw);
-      const face = await deps.invites.face(hashCode(code ?? raw.slice(0, 64)), new Date(started).toISOString());
+      const admit = code ? deps.attempts.address(`ip:${req.ip ?? 'unknown'}`, started) : null;
+      if (admit && !admit.ok) {
+        res.status(200).json({ success: true, data: { live: false, face: null } satisfies PreviewResponse });
+        done(200);
+        return;
+      }
+      let face: Awaited<ReturnType<InviteStore['face']>>;
+      try {
+        face = await deps.invites.face(hashCode(code ?? raw.slice(0, 64)), new Date(started).toISOString());
+      } catch (err) {
+        // Our failure, not a wrong guess.
+        if (admit?.ok) admit.right();
+        throw err;
+      }
+      if (face.live && admit?.ok) admit.right();
       const data: PreviewResponse = face.live ? { live: true, face: toFace(face.face) } : { live: false, face: null };
       res.status(200).json({ success: true, data });
       done(200);

@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { inviteCodeLength } from '../invites/codes.js';
 
 // DOTENV_CONFIG_PATH names the env file to read instead of `.env`. Local staging
 // sets it (in .env.staging), and that file then wins over the shell: a variable
@@ -88,6 +89,12 @@ export const config = {
     baseUrl: optionalEnv('INVITE_BASE_URL', 'https://retrospect-api.onrender.com'),
     /** Where the link page's download button goes (TestFlight or the App Store); no button when unset. */
     appUrl: process.env.INVITE_APP_URL || null,
+    /**
+     * How long NEW codes are: 13, or 8 when INVITE_CODE_LENGTH is exactly "8" (change 51).
+     * Both lengths are always accepted. The founder sets 8 only after the app that can
+     * type an 8-character code is on every tester's phone; setting it back to 13 is safe.
+     */
+    codeLength: inviteCodeLength(process.env.INVITE_CODE_LENGTH),
   },
 
   // Briefs (BE1.3). DAILY_BRIEF_UTC_TIME ("HH:MM") is when the agent's daily

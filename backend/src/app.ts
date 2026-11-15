@@ -33,6 +33,8 @@ import { supabaseShareStore, type ShareStore, type ShareDbClient } from './share
 import type { EntryStore } from './entries/store.js';
 import { handOffToAgent } from './services/agent-handoff.js';
 import { createPublicInviteRouter } from './invites/public.js';
+import { MemoryInviteAttempts, type InviteAttempts } from './invites/attempts.js';
+import type { CodeLength } from './invites/codes.js';
 import { supabaseBriefStore, type BriefDbClient, type BriefStore } from './briefs/store.js';
 import { supabaseSignAudio, type SignAudio } from './briefs/audio.js';
 import { supabaseGuessStore, type GuessStore } from './guesses/store.js';
@@ -92,6 +94,10 @@ export interface AppDeps {
   access: AccessStore;
   /** Invites (BE0.12): as above. */
   invites: InviteStore;
+  /** The one count of wrong invite codes every invite door shares (change 51); built here unless a test passes its own. */
+  inviteAttempts?: InviteAttempts;
+  /** How long new invite codes are; INVITE_CODE_LENGTH by default (tests pass 8). */
+  inviteCodeLength?: CodeLength;
   /** Briefs (BE1.3): the agent's daily_briefs and the switch, in the shared database by default; tests pass PGlite. */
   briefs?: BriefStore;
   /** Signs a link to a brief's audio (BE1.3b); Supabase Storage by default, tests pass a fake. */
@@ -147,6 +153,8 @@ export function createApp(deps: AppDeps): express.Express {
   const app = express();
   const legacyAuth = makeAuthMiddleware(deps.users, { now: deps.now });
   const limiter = deps.limiter ?? new MemoryLimiter();
+  const inviteAttempts = deps.inviteAttempts ?? new MemoryInviteAttempts();
+  const inviteCodeLength = deps.inviteCodeLength ?? config.invites.codeLength;
   const { diagnostics } = deps;
   trustRenderProxy(app);
 
@@ -184,6 +192,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.use(createPublicInviteRouter({
     invites: deps.invites,
     limiter,
+    attempts: inviteAttempts,
     now: deps.now,
     log: deps.log ?? log,
     reportBug: (err, where) => captureException(err, { door: where }),
@@ -197,7 +206,7 @@ export function createApp(deps: AppDeps): express.Express {
     secret: config.admin.secret,
     publicDir,
     diagnostics,
-    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl },
+    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
   });
 
   // Auth routes (no auth middleware)
@@ -273,7 +282,8 @@ export function createApp(deps: AppDeps): express.Express {
   app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {
-      access: deps.access, invites: deps.invites, limiter, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl,
+      access: deps.access, invites: deps.invites, limiter, attempts: inviteAttempts, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl,
+      codeLength: inviteCodeLength,
     },
     briefs: {
       briefs: deps.briefs ?? supabaseBriefStore(supabaseAdmin as unknown as BriefDbClient),
