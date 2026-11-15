@@ -6,13 +6,13 @@
 //
 import CoreGraphics
 import Foundation
-import Testing
 @testable import Retrospect
+import Testing
 
 @MainActor
 struct ShellSwipeTapTests {
     private let pill = CGPoint(x: 60, y: 600)
-    private let t0 = Date(timeIntervalSinceReferenceDate: 1_000)
+    private let t0 = Date(timeIntervalSinceReferenceDate: 1000)
 
     @Test("a drawer drag that starts on the guess card's pill: its lift answers nothing")
     func drawerDragClaimsTheLift() {
