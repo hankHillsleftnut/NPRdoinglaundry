@@ -1,0 +1,60 @@
+//
+//  ShellSwipeRuleTests.swift
+//  B.tab-swipe (change 2 · F119 F125 F131, pick A "zones"): who gets a sideways swipe, where a release
+//  lands, and how the strip gives past its ends.
+//
+import CoreGraphics
+import Testing
+@testable import Retrospect
+
+struct ShellSwipeRuleTests {
+    typealias Touch = ShellSwipeRule.Touch
+
+    @Test("a swipe that starts on a card is the card's, on every tab")
+    func card() {
+        for tab in RTab.allCases {
+            #expect(ShellSwipeRule.owner(Touch(tab: tab, across: -30, down: 2, onCard: true)) == .card)
+        }
+    }
+
+    @Test("on the journal: right is the drawer, left turns the page; with the drawer open, both are the drawer's")
+    func journal() {
+        #expect(ShellSwipeRule.owner(Touch(tab: .journal, across: 30, down: 0)) == .drawer)
+        #expect(ShellSwipeRule.owner(Touch(tab: .journal, across: -30, down: 0)) == .pages)
+        #expect(ShellSwipeRule.owner(Touch(tab: .journal, across: -30, down: 0, drawerOpen: true)) == .drawer)
+        #expect(ShellSwipeRule.owner(Touch(tab: .journal, across: 30, down: 0, drawerOpen: true)) == .drawer)
+    }
+
+    @Test("everywhere else the app's background turns pages, both ways")
+    func otherTabs() {
+        for tab in [RTab.podcasts, .goals, .you] {
+            #expect(ShellSwipeRule.owner(Touch(tab: tab, across: 30, down: 0)) == .pages)
+            #expect(ShellSwipeRule.owner(Touch(tab: tab, across: -30, down: 0)) == .pages)
+        }
+    }
+
+    @Test("a mostly vertical touch scrolls; the keyboard up or an entry pushed takes no sideways swipe")
+    func nobody() {
+        #expect(ShellSwipeRule.owner(Touch(tab: .goals, across: 10, down: 30)) == .nobody)
+        #expect(ShellSwipeRule.owner(Touch(tab: .goals, across: 30, down: 0, keyboardUp: true)) == .nobody)
+        #expect(ShellSwipeRule.owner(Touch(tab: .journal, across: 30, down: 0, entryPushed: true)) == .nobody)
+    }
+
+    @Test("a release turns one page when its projected end passes a third of the width, never past the ends")
+    func landing() {
+        #expect(ShellSwipeRule.landing(from: 1, projected: -200, width: 402, count: 4) == 2)
+        #expect(ShellSwipeRule.landing(from: 1, projected: 200, width: 402, count: 4) == 0)
+        #expect(ShellSwipeRule.landing(from: 1, projected: -100, width: 402, count: 4) == 1)
+        #expect(ShellSwipeRule.landing(from: 3, projected: -900, width: 402, count: 4) == 3)
+        #expect(ShellSwipeRule.landing(from: 0, projected: 900, width: 402, count: 4) == 0)
+    }
+
+    @Test("the strip follows the finger 1:1 and stiffens past the first and last page")
+    func pull() {
+        #expect(ShellSwipeRule.pull(-80, index: 1, count: 4, width: 402) == -80)
+        let past = ShellSwipeRule.pull(-80, index: 3, count: 4, width: 402)
+        #expect(past < 0 && past > -80)
+        let before = ShellSwipeRule.pull(80, index: 0, count: 4, width: 402)
+        #expect(before > 0 && before < 80)
+    }
+}

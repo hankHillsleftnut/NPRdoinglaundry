@@ -66,6 +66,9 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     @Environment(\.shellBarRoom) private var barRoom
     /// The screen's height in the shell (0 outside it), so the room under this view is measured, not summed.
     @Environment(\.shellScreenHeight) private var screenHeight
+    /// In the shell, the one owner per touch (B.tab-swipe, change 2): a swipe right on the journal, or any
+    /// swipe with the drawer open, is the drawer's, from anywhere on the page; a swipe left turns the pages.
+    @Environment(\.shellSwipe) private var arbiter
 
     var body: some View {
         GeometryReader { proxy in
@@ -100,13 +103,16 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                     journalLayer(reach: reach, progress: progress)
                         .offset(x: reduceMotion ? (isOpen ? travel : 0) : offset)
                         // closed: a swipe that starts on the leading edge opens; taps still reach the journal
-                        .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: true), including: isOpen ? .subviews : .all)
+                        .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: true), including: arbiter == nil && !isOpen ? .all : .subviews)
                         .overlay(alignment: .leading) { closeStrip(offset: offset, travel: travel) }
                 }
+                // in the shell: a swipe anywhere on either page, when the shell's rule gives it to the drawer
+                .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: false), including: arbiter == nil ? .subviews : .all)
                 // about the screen's centre, which sits below this view's own when the tab bar's room is under it
                 .scaleEffect(depth, anchor: Self.centre(height: proxy.size.height, top: above, below: below))
             }
-            .onChange(of: isOpen) { _, open in
+            .onChange(of: isOpen, initial: true) { _, open in
+                arbiter?.drawerOpen = open
                 guard open != shownOpen else { return }
                 // the button, VoiceOver's escape, a route: the plain sheet spring
                 settle(open: open, animation: RMotion.sheet)
@@ -203,7 +209,8 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                 .contentShape(Rectangle())
                 .offset(x: offset)
                 .onTapGesture { isOpen = false }
-                .gesture(swipe(travel: travel, fromEdgeOnly: false))
+                // in the shell the drawer's own swipe already covers this edge
+                .gesture(swipe(travel: travel, fromEdgeOnly: false), including: arbiter == nil ? .all : .subviews)
                 .ignoresSafeArea()
                 .accessibilityElement()
                 .accessibilityLabel("back to the journal")
@@ -246,18 +253,28 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         }
     }
 
+    /// Whether this drag moves the drawer. In the shell, the shell's rule decides for the anywhere swipe
+    /// (`fromEdgeOnly` false) and the edge swipe stands aside; outside it, the edge swipe opens and the
+    /// open journal's edge closes.
+    private func owns(_ value: DragGesture.Value, fromEdgeOnly: Bool) -> Bool {
+        if let arbiter {
+            return !fromEdgeOnly && arbiter.owner(of: value) == .drawer
+        }
+        return !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth
+    }
+
     /// `fromEdgeOnly`: only a drag that starts within the leading edge counts (the open swipe).
     private func swipe(travel: CGFloat, fromEdgeOnly: Bool) -> some Gesture {
         DragGesture(minimumDistance: RDimension.space2, coordinateSpace: .global)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
-                guard !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth else { return }
+                guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) { drag = value.translation.width }
             }
             .onEnded { value in
-                guard !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth else { return }
+                guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
                 let from = Self.position(isOpen: shownOpen, drag: drag, travel: travel)
                 let opens = Self.opensAfterRelease(isOpen: shownOpen, projected: value.predictedEndTranslation.width, travel: travel)
                 // the finger's speed toward where the drawer will rest, capped so it settles inside the stop (F204)
