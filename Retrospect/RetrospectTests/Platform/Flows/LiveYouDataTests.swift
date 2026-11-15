@@ -761,6 +761,35 @@ extension LiveYouDataTests {
         #expect(failure.isSaidNotRight)
     }
 
+    @Test func aWordOnAnotherClaimNeverStalesAFreshRead() async throws {
+        let sender = ScriptedSender()
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: sender, log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let a = try await opened(data)
+        await data.answer(.notRight, node: a.id)
+        await outbox.drain(reason: .manual)
+        #expect(outbox.deliveredVerdicts() == [Self.claimKey: .notRight])
+        // B is open too (another claim)
+        try serve("node.person")
+        let b = try #require(await data.node(Flows.NodeRef(kind: "person", id: "b")).value)
+        // a fresh read of A, begun after the delivery, held on the wire while the person answers B
+        let gate = DispatchSemaphore(value: 0)
+        let bytes = try Fixtures.data("05", "node.answer.guess")
+        StubProtocol.register(on: session) { request in
+            gate.wait()
+            return (HTTPURLResponse.stub(request, status: 200), bytes)
+        }
+        let before = StubProtocol.requests(on: session).count
+        let reading = Task { await data.node(Flows.NodeRef(kind: "answer", id: "claim")) }
+        while StubProtocol.requests(on: session).count == before {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await data.answer(.stillTrue, node: b.id), "B's word was queued")
+        gate.signal()
+        let fresh = await reading.value
+        #expect(fresh.value != nil, "fresh server content for A stands; B's word says nothing about A's read: \(fresh)")
+    }
+
     @Test func aDeliveredStillTrueConfirmsAnOfflineCopy() async throws {
         let sender = ScriptedSender()
         let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: sender, log: Platform.Log.Recorder())

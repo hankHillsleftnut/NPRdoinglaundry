@@ -18,8 +18,9 @@ final class LiveYouData: YouData {
     /// Nodes whose kept state may predate the door hearing the person's word (a kept copy, a read begun before the word
     /// was delivered, or anything shown when the word was given): a delivered word is laid over them as a queued one is.
     @ObservationIgnored private var mayPredateVerdict: Set<Flows.NodeRef> = []
-    /// Moves on every word the person gives here, so a read on its way when one is given knows it may predate it.
-    @ObservationIgnored private var wordsGiven = 0
+    /// Moves on every word the person gives here, by claim, so a read of that claim on its way when one is given knows it
+    /// may predate it (a word on another claim says nothing about this read; CodeRabbit on #391).
+    @ObservationIgnored private var wordsGiven: [String: Int] = [:]
 
     @ObservationIgnored private let outbox: Store.Outbox
 
@@ -47,6 +48,7 @@ final class LiveYouData: YouData {
         nodes = [:]
         claims = [:]
         mayPredateVerdict = []
+        wordsGiven = [:]
         sources = [:]
         await repository.close()
     }
@@ -142,7 +144,7 @@ final class LiveYouData: YouData {
                 let shown = Flows.YouWords.node(value, now: now())
                 nodes[ref] = .content(shown)
                 let claim = Store.Outbox.claim(shown.ref)
-                let predates = givenAtStart != wordsGiven || queuedAtStart[claim] != nil
+                let predates = givenAtStart[claim] != wordsGiven[claim] || queuedAtStart[claim] != nil
                     || deliveredAtStart[claim] != outbox.deliveredVerdicts()[claim]
                 if predates {
                     mayPredateVerdict.insert(ref)
@@ -242,7 +244,7 @@ final class LiveYouData: YouData {
         guard !stopped, let ref = nodes.keys.first(where: { nodes[$0]?.value?.id == id }), let claim = nodes[ref]?.value?.ref else { return false }
         claims[ref] = claim
         // what is shown now, under any ref of this claim, predates the word; a read on its way learns it from `wordsGiven`
-        wordsGiven += 1
+        wordsGiven[Store.Outbox.claim(claim), default: 0] += 1
         for (shown, state) in nodes where state.value?.ref == claim {
             mayPredateVerdict.insert(shown)
         }

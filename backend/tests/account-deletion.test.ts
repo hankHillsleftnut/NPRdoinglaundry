@@ -559,6 +559,48 @@ test('P5: with Google grants still stored and the brain down, the users row (and
   }
 });
 
+test('P5: a row that recorded a failed sweep before the hold existed (in flight at deploy) is swept again and held while a grant may be live', async () => {
+  const b = scriptedBrain({ kind: 'retry', grantsFailed: 1, objectsSkipped: 0 });
+  const w = await world({ brain: { brain: b.brain, calls: b.calls }, grants: { live: async () => 1 } });
+  try {
+    const alice = await person();
+    await del(w, alice.auth);
+    const id = String((await row(alice.id))!.id);
+    // What the old code left: Apple and diagnostics done, sweep_before already written 'failed'.
+    await db.query(`UPDATE account_deletions SET sweep_before = 'failed', apple = 'skipped', diagnostics = 'ok' WHERE id = $1`, [id]);
+    assert.equal(await w.deletion.runNow(id), 'deferred');
+    assert.ok(await userRow(alice.id), 'the users row (and the stored grant) is kept');
+    assert.equal(b.calls.length, 3, 'the sweep ran again (three tries in the run)');
+    assert.ok(w.alerts.some((x) => x.includes('the users row is held')));
+    b.script.reply = { kind: 'ok', grantsFailed: 0, objectsSkipped: 0 };
+    w.clock.now += 7 * 60 * 60 * 1000;
+    assert.equal(await w.deletion.runNow(id), 'finished');
+    assert.equal(await userRow(alice.id), null);
+    assert.equal((await row(alice.id))!.sweep_before, 'ok');
+  } finally {
+    await w.close();
+  }
+});
+
+test('M2: a rotation refused because the deletion locked the family mid-refresh still says account_deleted', async () => {
+  const alice = await person();
+  const bob = await person();
+  const real = supabaseSessionStore(pgliteRpc(db));
+  const sessions = { ...real, rotate: async () => ({ outcome: 'revoked' as const }) };
+  const aliceSession = await startSession(real, { userId: alice.id, tokenVersion: 0 }, SECRET, NOW);
+  const bobSession = await startSession(real, { userId: bob.id, tokenVersion: 0 }, SECRET, NOW);
+  const h = await startHarness({
+    now: NOW, sessions, deletionLookup: { exists: async (id) => id === alice.id },
+    userLookup: userLookupWith(pgliteRpc(db) as unknown as UserRowsClient),
+  });
+  try {
+    assert.equal(code(await h.request('POST', '/v2/auth/refresh', { refreshToken: aliceSession.refreshToken })), 'account_deleted');
+    assert.equal(code(await h.request('POST', '/v2/auth/refresh', { refreshToken: bobSession.refreshToken })), 'session_revoked');
+  } finally {
+    await h.close();
+  }
+});
+
 test('P5: an ok sweep that still counts failed grants keeps the row too; no stored grant lets it go at MAX_RUNS', async () => {
   const b = scriptedBrain({ kind: 'retry', grantsFailed: 1, objectsSkipped: 0 });
   const w = await world({ brain: { brain: b.brain, calls: b.calls }, grants: { live: async () => 0 } });

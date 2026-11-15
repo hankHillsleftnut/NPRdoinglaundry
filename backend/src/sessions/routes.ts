@@ -283,7 +283,8 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       if (result.outcome === 'revoked') {
         // A refresh token used again after its grace window: someone else may hold a copy.
         reuse = result.reuse === true;
-        throw new DoorError('session_revoked');
+        // A deletion that locked the family after the version read above (CodeRabbit on #391) still says so.
+        throw new DoorError(await deleted(ownerId) ? 'account_deleted' : 'session_revoked');
       }
 
       // A retry inside the grace window gets the same successor refresh token;

@@ -397,6 +397,20 @@ export function createAccountDeletion(deps: AccountDeletionDeps): AccountDeletio
         }
         await note({ sweepBefore: done.result, ...counts });
         step('sweep_before', gaveUpGrants ? 'given_up' : done.result, counts);
+      } else if (row.sweepBefore === 'failed' && row.runs < GRANTS_GIVE_UP_RUNS && await grantsMayBeLive(row.userId)) {
+        // A row that recorded a failed sweep before the hold existed (a deletion in flight at deploy; CodeRabbit on
+        // #391): a grant may still be live, so it is swept again and held like any other until the brain revokes it.
+        const s = await sweepStep(row, 'sweep_before');
+        if (!('done' in s) || s.done.result !== 'ok' || s.done.grantsFailed > 0) {
+          alert('the users row is held: stored OAuth grants not yet revoked', 'account.delete.sweep_before');
+          step('sweep_before', 'retry');
+          step('user_row', 'deferred');
+          await store.defer(row.id, iso(deps.now() + afterRowBackoffMs(row.runs)));
+          step('run', 'deferred');
+          return 'deferred';
+        }
+        await note({ sweepBefore: 'ok', grantsFailed: 0, objectsSkipped: s.done.objectsSkipped });
+        step('sweep_before', 'ok', { grantsFailed: 0, objectsSkipped: s.done.objectsSkipped });
       }
 
       if (row.diagnostics === null) {
