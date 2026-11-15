@@ -26,6 +26,7 @@ struct ShellMiniPlayerLayoutTests {
     @MainActor
     final class Probes {
         var mini: CGRect?
+        var deleteRow: CGRect?
     }
 
     private actor Shapes: Flows.BriefShapeStore {
@@ -48,6 +49,7 @@ struct ShellMiniPlayerLayoutTests {
         let probes: Probes
         /// Opens JR-4 on a sample entry over the journal, with delete on.
         var opensEntry = false
+        var miniOffset: CGFloat = 0
         @State private var entries = SampleEntriesData(scenario: .rest)
         @State private var model = ShellModel(selection: .journal, available: [.journal])
         @State private var data = SampleJournalData(scenario: .full)
@@ -61,6 +63,7 @@ struct ShellMiniPlayerLayoutTests {
                 tab == .journal ? AnyView(page) : nil
             }
             .environment(\.rCompactHeight, screen == .small)
+            .environment(\.destructiveRowFrame) { probes.deleteRow = $0 }
             .onAppear {
                 guard !opened else { return }
                 opened = true
@@ -74,6 +77,7 @@ struct ShellMiniPlayerLayoutTests {
                 phase: .paused, progress: 0.3, open: {}, well: {}
             )
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probes.mini = $0 }
+            .offset(y: miniOffset)
         }
 
         private var journal: some View {
@@ -154,55 +158,61 @@ struct ShellMiniPlayerLayoutTests {
         return try Laid(window: window, probes: probes, field: #require(composerField(in: window)))
     }
 
-    /// Where red words show on screen, in window points: the box around every red pixel in a snapshot of the
-    /// window, leaving out `ignoring` (the mini-player, whose artwork is warm). Nil when none shows (covered, or
-    /// off screen). SwiftUI builds no accessibility tree in a unit test, so the delete row is found by what a
-    /// person would see: its danger-coloured words, the only red on the page.
-    private func visibleRed(in window: UIWindow, ignoring: CGRect) -> CGRect? {
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        guard let cgImage = image.cgImage, let data = cgImage.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
-        let (width, height, rowBytes) = (cgImage.width, cgImage.height, cgImage.bytesPerRow)
-        let perPixel = cgImage.bitsPerPixel / 8
-        let scale = CGFloat(width) / window.bounds.width
-        let bgra = cgImage.bitmapInfo.contains(.byteOrder32Little)
-        var box: CGRect?
-        for y in 0 ..< height {
-            for x in 0 ..< width {
-                let at = y * rowBytes + x * perPixel
-                let (r, g, b) = bgra ? (bytes[at + 2], bytes[at + 1], bytes[at]) : (bytes[at], bytes[at + 1], bytes[at + 2])
-                guard Int(r) - Int(max(g, b)) > 70, r > 90 else { continue }
-                let point = CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale, width: 1 / scale, height: 1 / scale)
-                guard !ignoring.intersects(point) else { continue }
-                box = box.map { $0.union(point) } ?? point
-            }
-        }
-        return box
-    }
-
-    @Test("with an episode loaded, an entry's delete row sits above the mini-player and takes the tap", arguments: Screen.allCases)
-    func deleteRowClearsTheMiniPlayer(_ screen: Screen) async throws {
+    private func layOutEntry(screen: Screen, miniOffset: CGFloat = 0) async throws -> (window: UIWindow, probes: Probes) {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         if screen == .small {
             window.frame = CGRect(x: 0, y: 0, width: 375, height: 667)
         }
-        defer { window.isHidden = true }
         let probes = Probes()
-        let harness = Harness(stacked: true, showsMini: true, screen: screen, brief: .card, probes: probes, opensEntry: true)
+        let harness = Harness(
+            stacked: true, showsMini: true, screen: screen, brief: .card, probes: probes,
+            opensEntry: true, miniOffset: miniOffset
+        )
         window.rootViewController = UIHostingController(rootView: harness)
         window.makeKeyAndVisible()
-        for _ in 0 ..< 200 where probes.mini == nil {
+        for _ in 0 ..< 200 where probes.mini == nil || probes.deleteRow == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         // the entry loads, the page pushes, and the mini-player's height comes back through the shell's state
         try await Task.sleep(for: .milliseconds(1500))
-        let mini = try #require(probes.mini)
-        let words = try #require(visibleRed(in: window, ignoring: mini), "the delete row's words show nowhere on screen")
-        #expect(words.maxY <= mini.minY, "the mini-player covers the delete row")
-        #expect(!words.intersects(mini))
-        #expect(!mini.contains(CGPoint(x: words.midX, y: words.midY)), "the mini-player would take the tap")
+        return (window, probes)
+    }
+
+    private func clearsMiniPlayer(_ row: CGRect, mini: CGRect) -> Bool {
+        row.maxY <= mini.minY && !row.intersects(mini)
+    }
+
+    @Test("with an episode loaded, an entry's whole delete row sits above the mini-player", arguments: Screen.allCases)
+    func deleteRowClearsTheMiniPlayer(_ screen: Screen) async throws {
+        let laid = try await layOutEntry(screen: screen)
+        defer { laid.window.isHidden = true }
+        let mini = try #require(laid.probes.mini)
+        let row = try #require(laid.probes.deleteRow, "the entry's delete row did not lay out")
+        #expect(row.height >= RDimension.sizeTouchTarget)
+        #expect(laid.window.bounds.contains(row), "part of the delete row is off screen")
+        #expect(clearsMiniPlayer(row, mini: mini), "the mini-player covers part of the delete row: \(row), mini-player: \(mini)")
+    }
+
+    @Test("the full-row check rejects a mini-player covering only the lower half of the delete row", arguments: Screen.allCases)
+    func partialOverlapIsRejected(_ screen: Screen) async throws {
+        let baseline = try await layOutEntry(screen: screen)
+        defer { baseline.window.isHidden = true }
+        let baselineMini = try #require(baseline.probes.mini)
+        let baselineRow = try #require(baseline.probes.deleteRow)
+        baseline.window.isHidden = true
+
+        // Moving only the test harness's mini-player leaves the real row's layout and action unchanged.
+        let covered = try await layOutEntry(screen: screen, miniOffset: baselineRow.midY - baselineMini.minY)
+        defer { covered.window.isHidden = true }
+        let mini = try #require(covered.probes.mini)
+        let row = try #require(covered.probes.deleteRow)
+        #expect(abs(row.minY - baselineRow.minY) < 1)
+        #expect(abs(row.height - baselineRow.height) < 1, "the probe must retain the row's covered portion")
+        #expect(row.minY < mini.minY, "the row must remain partly uncovered")
+        #expect(row.maxY > mini.minY, "the mini-player must cover the row's lower half")
+        #expect(row.intersects(mini))
+        #expect(!clearsMiniPlayer(row, mini: mini), "the same check must reject partial overlap")
     }
 
     @Test(
