@@ -145,7 +145,7 @@ struct LyricsColumnTests {
     }
 
     @MainActor @Observable
-    private final class MaskState {
+    fileprivate final class MaskState {
         var isCurrent = false
         var samples: [(current: Bool, identity: UUID)] = []
     }
