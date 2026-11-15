@@ -338,13 +338,13 @@ struct SplashComposition: Layout {
         subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let content = heights(subviews, width: width).reduce(0, +)
         return CGSize(width: width, height: max(height, content))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         let sizes = heights(subviews, width: bounds.width)
         let split = Self.split(free: bounds.height - sizes.reduce(0, +))
         var y = bounds.minY + split.top
