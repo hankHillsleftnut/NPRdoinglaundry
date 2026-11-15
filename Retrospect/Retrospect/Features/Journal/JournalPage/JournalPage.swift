@@ -19,6 +19,7 @@
 //  through `Flows.JournalData` (`\.journalData`), sample or live.
 //
 import SwiftUI
+import UIKit
 
 /// Reads the flow from the environment and builds the page on it.
 struct JournalPageContainer: View {
@@ -209,6 +210,9 @@ struct JournalPage: View {
             }
         }
         .onChange(of: model.playback?.position) { model.notePosition() }
+        // change 55: the brief stays docked while the keyboard is up for the box
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
         .accessibilityIdentifier("screen.JR-1")
     }
 
@@ -422,6 +426,10 @@ struct JournalPage: View {
         switch item {
         case .topicBreak:
             EmptyView()
+        case let .retro(_, text):
+            // change 5 (F85): Retro's words plain on the page, no bubble
+            RRetroLine(lines: [.init(id: item.id, text: text)])
+                .accessibilityIdentifier("journal.retro")
         case let .mine(entry):
             JournalEntryRow(entry: entry, model: model)
                 // 5b: what you just sent arrives with the send motion; anything else comes to rest as before (Set Down)
@@ -471,9 +479,7 @@ struct JournalPage: View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
-        .journalPage(margin: margin, heading: model.writingHeading, open: $model.pageOpen) {
-            model.askDiscard()
-        }
+        // change 5 (F85): a message box, not a writing page: what you type is sent into the thread
         // the overlay proposes the page height; the bar keeps its own until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)
         .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)
@@ -483,25 +489,19 @@ struct JournalPage: View {
     }
 }
 
-/// One of your journals in the thread: the page text with its stamp, its saving state, its retry,
-/// and its long-press menu (copy, and "open this entry ›" once the entry page is wired).
+/// One of your messages in the thread (change 5 · F82 F85): your words in a bubble on the trailing side, its
+/// saving state under it when there is something to say, its retry, and its long-press menu (copy, and
+/// "open this entry ›" once the entry page is wired).
 private struct JournalEntryRow: View {
     let entry: Flows.Journal.Entry
     let model: JournalViewModel
     @State private var menuOpen = false
 
     var body: some View {
-        RJournalEntry(
-            text: entry.text,
-            stamp: JournalViewModel.stamp(entry, today: model.today),
-            delivery: JournalViewModel.delivery(entry)
-        ) {
+        RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
             Task { await model.retry(entry) }
         }
-        // the lifted card needs room around the words; the page text keeps its margin
-        .padding(RDimension.space3)
         .rMessageMenu(isPresented: $menuOpen, rows: model.menu(for: entry))
-        .padding(-RDimension.space3)
         .accessibilityIdentifier("journal.entry.\(entry.id)")
     }
 }

@@ -26,6 +26,8 @@ final class JournalViewModel {
         case guess(Journal.Guess)
         /// B.topic-break (change 36): the "new topic" line before the entry with this id.
         case topicBreak(before: String)
+        /// Change 5: Retro's words after your message with this id, plain on the page.
+        case retro(after: String, text: String)
 
         var isTopicBreak: Bool {
             if case .topicBreak = self {
@@ -40,6 +42,7 @@ final class JournalViewModel {
             case let .mine(entry): entry.id
             case let .guess(guess): "guess-\(guess.id)"
             case let .topicBreak(before): "topic-\(before)"
+            case let .retro(after, _): "retro-\(after)"
             }
         }
     }
@@ -59,9 +62,9 @@ final class JournalViewModel {
     let today: String
 
     var draft = ""
-    /// Where the thread turns to a new topic (change 36): the phone's stopgap rule until the server's
-    /// break detector feeds this seam.
+    /// Where the thread turns to a new topic (change 36): a stopgap rule until the server's detector feeds it.
     @ObservationIgnored var topicBreaks: any Flows.TopicBreakSource = Flows.GapTopicBreaks()
+    @ObservationIgnored var threadSource: (any Flows.JournalThreadSource)? // change 5: Retro's words; the threads API later
     var composerMode: RVoiceComposer.Mode = .muted
     /// The writing page is open (J2): a tap on "new journal" opens it; only done or discard closes it.
     var pageOpen = false
@@ -77,6 +80,7 @@ final class JournalViewModel {
     var collapsed = false
     /// The whole thread fits on the page with room to spare: the brief card stays compact.
     var threadFits = false
+    var composing = false // change 55: the keyboard is up for the box, so the brief stays docked
     /// How far the thread sits above its bottom, in 8pt steps, for the top edge's blur band.
     var scrollSteps = 0
     /// The brief's sheet is up (JR-2): the card's body, and the play when there is no sound to play.
@@ -167,8 +171,8 @@ final class JournalViewModel {
     var thread: [Item] {
         guard case let .loaded(entries) = data.today else { return [] }
         return Self.items(
-            entries: entries, acknowledgement: data.retroLine(for:), guess: data.guesses.first, newest: arrival,
-            opensTopic: topicBreaks.opensTopic(entries)
+            entries: entries, acknowledgement: retroWords(in: entries), guess: data.guesses.first, newest: arrival,
+            opensTopic: topicBreaks.opensTopic(entries), showsReplies: true
         )
     }
 

@@ -31,14 +31,15 @@ extension JournalViewModel {
 
     /// The thread from today's entries: your journals, each carrying its own date and time, and
     /// the one guess after your last acknowledged entry, but never after `newest`, the journal you
-    /// just completed, which stays last so you see it land. Nothing answers an entry in the thread:
-    /// the acknowledgement stays in the data, and only places the guess.
+    /// just completed, which stays last so you see it land. With `showsReplies` (change 5, the thread
+    /// of messages) Retro's words follow each message they answer, and the guess comes after them.
     static func items(
         entries: [Journal.Entry],
         acknowledgement: (String) -> String?,
         guess: Journal.Guess?,
         newest: String? = nil,
-        opensTopic: Set<String> = []
+        opensTopic: Set<String> = [],
+        showsReplies: Bool = false
     ) -> [Item] {
         var items: [Item] = []
         var lastAcknowledged: Int?
@@ -48,14 +49,25 @@ extension JournalViewModel {
                 items.append(.topicBreak(before: entry.id))
             }
             items.append(.mine(entry))
-            if entry.delivery == .sent, let id = entry.clientEntryId, acknowledgement(id) != nil {
-                lastAcknowledged = entry.id == newest ? items.count - 1 : items.count
+            let mine = items.count - 1
+            guard entry.delivery == .sent, let id = entry.clientEntryId, let words = acknowledgement(id) else { continue }
+            // change 5: Retro's words follow the message they answer (a silent reply says nothing)
+            if showsReplies, !words.isEmpty {
+                items.append(.retro(after: entry.id, text: words))
             }
+            lastAcknowledged = entry.id == newest ? mine : items.count
         }
         // A declined guess stays for the session, dimmed (C28); an expired or unknown one is gone.
         if let guess, guess.status == .offered || guess.status == .confirmed || guess.status == .declined, let at = lastAcknowledged {
             items.insert(.guess(guess), at: at)
         }
         return items
+    }
+
+    /// Retro's words for a message, by its outbox key: through the thread source (change 5's seam), else the data's.
+    func retroWords(in entries: [Journal.Entry]) -> (String) -> String? {
+        let source = threadSource ?? Flows.EntriesThreadSource(data: data)
+        let byKey = Dictionary(entries.compactMap { entry in entry.clientEntryId.map { ($0, entry) } }, uniquingKeysWith: { first, _ in first })
+        return { key in byKey[key].flatMap(source.retroWords(for:)) }
     }
 }

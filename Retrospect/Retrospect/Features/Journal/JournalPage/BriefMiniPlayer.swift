@@ -105,9 +105,9 @@ extension JournalViewModel {
         shape == .compact || shape == .done || collapsed || threadFits || typing
     }
 
-    /// You are writing: the page is open or the box holds words.
+    /// You are writing: the page is open, the box holds words, or the keyboard is up for it.
     var typing: Bool {
-        isWriting || !draft.isEmpty
+        isWriting || !draft.isEmpty || composing
     }
 
     var briefMini: BriefMiniContent {

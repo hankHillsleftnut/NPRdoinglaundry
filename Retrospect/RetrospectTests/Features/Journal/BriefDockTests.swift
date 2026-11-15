@@ -45,4 +45,13 @@ struct BriefDockTests {
         model.collapsed = true
         #expect(model.briefCollapsed)
     }
+
+    @Test("the keyboard up for the box keeps it docked after a send empties the box")
+    func keyboardDocks() async {
+        let model = await loaded()
+        model.composing = true
+        #expect(model.briefCollapsed)
+        model.composing = false
+        #expect(!model.briefCollapsed)
+    }
 }
