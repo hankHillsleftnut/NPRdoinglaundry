@@ -3,7 +3,7 @@
 //  CN.connect, ON-6 (Paper p-J-0 2190-0, "approved · from approvals · ON-6"): the connect page's
 //  decisions, apart from the view so they can be tested. Retro asks to get to know you; each source
 //  you connect fills the knows-you meter a step (founder decision 5: the meter reflects what is
-//  connected). "continue" and "later" both go on to getting ready (decision 5); back returns to
+//  connected). "continue" and "later" both go on, to the rest of the questions (decision 5, change 44); back returns to
 //  privacy. The host hears `onDone` or `onBack` once, never both. Nothing here logs.
 //
 import Foundation
@@ -11,14 +11,14 @@ import Observation
 
 @MainActor @Observable
 final class ConnectModel {
-    /// ON-6's place in the flow: 55% in Paper (21CF-0), arriving from privacy's 48%.
-    static let progress = FlowProgress(from: PrivacyModel.progress.to, to: 0.55)
+    /// ON-6's place in the flow (change 44): 40%, arriving from privacy's 33%; the rest of the questions start there.
+    static let progress = FlowProgress(from: PrivacyModel.progress.to, to: QuestionsModel.restProgress.lowerBound)
 
     /// How full the knows-you meter must be before "continue" appears (founder, 26 Oct: 50%, i.e.
     /// 3 of 6: calendar plus two more). Below it only "later" moves on. Change it here only.
     static let continueAppearsAtMeter = 0.5
 
-    /// How the page was left. Both exits go to getting ready (founder decision 5); the host may
+    /// How the page was left. Both exits go on to the rest of the questions (founder decision 5, change 44); the host may
     /// still want to know which was pressed.
     enum Exit: Equatable {
         case continued
@@ -125,13 +125,13 @@ final class ConnectModel {
         }
     }
 
-    /// "continue": on to getting ready, only once it's showing.
+    /// "continue": on to the rest of the questions, only once it's showing.
     func continueOn() {
         guard showsContinue else { return }
         leave(.continued)
     }
 
-    /// "later": on to getting ready too (founder decision 5).
+    /// "later": on to the rest of the questions too (founder decision 5).
     func later() {
         leave(.later)
     }

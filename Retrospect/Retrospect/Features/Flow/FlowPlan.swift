@@ -18,12 +18,14 @@ enum FirstRunScreen: String, CaseIterable, Sendable {
     case inviteGate
     /// PI2 "you're in".
     case youreIn
-    /// ON-3–9 the questions.
+    /// ON-3–9 the questions, the first half.
     case questions
     /// ON-5 privacy.
     case privacy
     /// ON-6 connect.
     case connect
+    /// ON-3–9 the rest of the questions (change 44, F150: privacy and connect sit in the middle).
+    case questionsRest
     /// ON-10 getting ready.
     case gettingReady
     /// ON-11 the tease (the player sheet).
@@ -65,11 +67,13 @@ enum FlowPlan {
         PlannedEdge(.splash, "signedIn", .inviteGate, "row 7; decisions 6, 12"),
         PlannedEdge(.inviteGate, "ticketTorn", .youreIn, "row 12"),
         PlannedEdge(.youreIn, "begin", .questions, "row 13"),
-        PlannedEdge(.questions, "questionsDone", .privacy, "row 19"),
+        PlannedEdge(.questions, "questionsDone", .privacy, "row 19; change 44 (14 Nov): after the first half"),
         PlannedEdge(.privacy, "privacyDone", .connect, "row 20; decision 3"),
         PlannedEdge(.privacy, "back", .questions, "row 23"),
-        PlannedEdge(.connect, "connectDone", .gettingReady, "rows 29, 30; decision 5 (continue or later)"),
+        PlannedEdge(.connect, "connectDone", .questionsRest, "rows 29, 30; decision 5 (continue or later); change 44 (14 Nov)"),
         PlannedEdge(.connect, "connectBack", .privacy, "row 32"),
+        PlannedEdge(.questionsRest, "questionsDone", .gettingReady, "change 44 (14 Nov): the last answer"),
+        PlannedEdge(.questionsRest, "back", .connect, "change 44 (14 Nov): back on the first of the rest"),
         PlannedEdge(.gettingReady, "episodeReady", .tease, "row 34; decision 11"),
         PlannedEdge(.tease, "teaseEnded", .paywall, "row 38; decision 11 (the 10 s mark)"),
         PlannedEdge(.paywall, "subscribed", .firstHome, "row 41; decisions 7 + 26 Oct night (either price, no 'not now')"),

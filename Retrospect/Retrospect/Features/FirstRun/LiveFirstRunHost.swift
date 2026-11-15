@@ -2,7 +2,8 @@
 //  LiveFirstRunHost.swift
 //  FR.b1.root (founder go 28 Oct, pipeline/screens/DECISIONS.md): the first run on the live root, between
 //  "begin" and the journal. The questions (ON-3–9) use the live seam the stack built
-//  (`platform.firstRun`, FR.b1.data), then privacy (ON-5, which moves on only with its next button) and connect (ON-6).
+//  (`platform.firstRun`, FR.b1.data). Privacy (ON-5, which moves on only with its next button) and connect (ON-6) sit in
+//  the middle of them (change 44, F150): the first half of the questions, privacy, connect, the rest of the questions.
 //  Later bites add getting ready, the tease, the paywall
 //  and first home here, in the order `FlowPlan.edges` draws (a DEBUG test pins `Step` to that plan, so there
 //  is no second route table). The seam's kept words are the page's `kept` (resume shows them); when the
@@ -14,12 +15,14 @@ import SwiftUI
 struct LiveFirstRunHost: View {
     /// The first run's steps the live host has, in the app's order (the names are `FirstRunScreen`'s).
     enum Step: String, CaseIterable {
-        /// ON-3–9.
+        /// ON-3–9, the first half (`QuestionsModel.Part.first`).
         case questions
         /// ON-5.
         case privacy
         /// ON-6: the sources (F55: the live host had no row for it, so privacy went straight to getting ready).
         case connect
+        /// ON-3–9, the rest (`QuestionsModel.Part.rest`): its last answer finishes the seam's questions.
+        case questionsRest
         /// ON-10.
         case gettingReady
         /// ON-11.
@@ -31,7 +34,8 @@ struct LiveFirstRunHost: View {
             switch step {
             case .questions: .privacy
             case .privacy: .connect
-            case .connect: .gettingReady
+            case .connect: .questionsRest
+            case .questionsRest: .gettingReady
             case .gettingReady: .tease
             case .tease: .paywall
             case .paywall: nil
@@ -39,9 +43,21 @@ struct LiveFirstRunHost: View {
         }
 
         /// Where the host starts: a relaunch after the tease lands on the paywall and never replays the questions.
-        /// `true` is the person's tease-heard marker (FR.b5.tease); `false` and unreadable (nil) start at the questions.
-        static func startStep(teaseHeard: Bool?) -> Step {
-            teaseHeard == true ? .paywall : .questions
+        /// `true` is the person's tease-heard marker (FR.b5.tease); `false` and unreadable (nil) start among the
+        /// questions, worked out from the answers the seam already keeps (nothing else is stored): a first-half
+        /// question still open starts there; an answer to any later question means privacy and connect were
+        /// passed, so the rest of the questions open (and hand straight on when all are answered); otherwise
+        /// privacy, the page after the fourth answer.
+        @MainActor
+        static func startStep(teaseHeard: Bool?, questions: [Flows.FirstRunQuestion], answered: Set<Flows.QuestionKey>) -> Step {
+            if teaseHeard == true {
+                return .paywall
+            }
+            let parts = QuestionsModel.parts(of: questions)
+            if parts.first.contains(where: { !answered.contains($0.key) }) || parts.rest.isEmpty {
+                return .questions
+            }
+            return parts.rest.contains { answered.contains($0.key) } ? .questionsRest : .privacy
         }
     }
 
@@ -84,10 +100,16 @@ struct LiveFirstRunHost: View {
             .sensoryFeedback(trigger: step) { old, new in
                 old != nil && new != nil ? RHaptic.select : nil
             }
-            .task {
+            // again once the seam has read the kept answers: where a relaunch starts depends on them
+            .task(id: platform.firstRun?.isLoaded) {
                 guard step == nil else { return }
                 let heard = await platform.personFlags?.teaseHeard()
-                step = Step.startStep(teaseHeard: heard)
+                guard step == nil else { return }
+                if heard == true {
+                    step = .paywall
+                } else if let seam = platform.firstRun, seam.isLoaded {
+                    step = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys)
+                }
             }
     }
 
@@ -99,7 +121,8 @@ struct LiveFirstRunHost: View {
                 switch current {
                 case .questions:
                     QuestionsPageContainer(
-                        data: seam, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued, refused: seam.refused,
+                        data: seam, part: .first, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued,
+                        refused: seam.refused,
                         onDone: { advance() }
                     )
                     .accessibilityIdentifier("firstrun.questions")
@@ -119,6 +142,14 @@ struct LiveFirstRunHost: View {
                     } else {
                         StoreFailedView { platform.retryOpeningStore() }
                     }
+                case .questionsRest:
+                    // its own branch, so the page and its model are new; back on its first question returns to connect
+                    QuestionsPageContainer(
+                        data: seam, part: .rest, kept: seam.kept, seamFinished: seam.completeQueued, refused: seam.refused,
+                        onBack: { step = .connect },
+                        onDone: { advance() }
+                    )
+                    .accessibilityIdentifier("firstrun.questionsRest")
                 case .gettingReady, .tease:
                     // one identity for both steps: getting ready stays mounted under the tease, so nothing typed
                     // there is lost when the sheet rises

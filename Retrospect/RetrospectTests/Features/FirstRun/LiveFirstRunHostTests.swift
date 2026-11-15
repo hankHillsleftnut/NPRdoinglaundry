@@ -15,19 +15,21 @@ struct LiveFirstRunHostTests {
         try #require(condition(), "did not settle")
     }
 
-    @Test("a relaunch after the tease starts on the paywall; false and unreadable start at the questions")
+    @Test("a relaunch after the tease starts on the paywall; false and unreadable start at the questions (with nothing answered)")
     func startStep() {
-        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true) == .paywall)
-        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: false) == .questions)
-        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil) == .questions)
+        let core = Flows.FirstRunQuestion.core
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true, questions: core, answered: []) == .paywall)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: false, questions: core, answered: []) == .questions)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil, questions: core, answered: []) == .questions)
     }
 
-    @Test("a first-run person goes privacy, getting ready, tease, paywall; the paywall ends the run")
+    @Test("a first-run person goes questions, privacy, connect, the rest of the questions, getting ready, tease, paywall; the paywall ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .connect, .gettingReady, .tease, .paywall])
+        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .connect, .questionsRest, .gettingReady, .tease, .paywall])
         #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .connect, "F55: connect sits between privacy and getting ready")
-        #expect(LiveFirstRunHost.Step.next(after: .connect) == .gettingReady)
+        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .connect, "F55: connect follows privacy")
+        #expect(LiveFirstRunHost.Step.next(after: .connect) == .questionsRest, "change 44: the questions go on after connect")
+        #expect(LiveFirstRunHost.Step.next(after: .questionsRest) == .gettingReady)
         #expect(LiveFirstRunHost.Step.next(after: .gettingReady) == .tease)
         #expect(LiveFirstRunHost.Step.next(after: .tease) == .paywall)
         #expect(LiveFirstRunHost.Step.next(after: .paywall) == nil)
@@ -55,22 +57,34 @@ struct LiveFirstRunHostTests {
         #expect(await flags.teaseHeard() == true)
     }
 
-    @Test("the last live answer hands on to privacy before the run can finish")
+    @Test("the fourth live answer hands on to privacy with the seam still open; the last one finishes it and goes on to getting ready")
     func lastAnswerHandsOnToPrivacy() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
         let seam = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
         defer { seam.stop() }
         await seam.open()
-        for question in seam.questions.dropLast() {
+        let parts = QuestionsModel.parts(of: seam.questions)
+        for question in parts.first.dropLast() {
             #expect(await seam.answer(question.key, text: "a kept answer.", given: .typed) == .saved)
         }
-        let model = QuestionsModel(data: seam, kept: seam.kept)
+        let model = QuestionsModel(data: seam, part: .first, kept: seam.kept)
         var step: LiveFirstRunHost.Step? = .questions
         model.onDone = { step = LiveFirstRunHost.next(after: .questions) }
-        await model.send("the last answer.")
-        #expect(seam.completeQueued)
+        await model.send("the fourth answer.")
+        #expect(!seam.completeQueued, "more questions follow connect")
         #expect(step == .privacy)
+
+        // after connect: the rest, whose last answer queues the completion
+        for question in parts.rest.dropLast() {
+            #expect(await seam.answer(question.key, text: "a kept answer.", given: .typed) == .saved)
+        }
+        let rest = QuestionsModel(data: seam, part: .rest, kept: seam.kept)
+        var after: LiveFirstRunHost.Step? = .questionsRest
+        rest.onDone = { after = LiveFirstRunHost.next(after: .questionsRest) }
+        await rest.send("the last answer.")
+        #expect(seam.completeQueued)
+        #expect(after == .gettingReady)
 
         var done = 0
         let privacy = PrivacyModel(readAloud: TimedReadAloud(clock: TestClock()), onAdvance: {
@@ -85,7 +99,7 @@ struct LiveFirstRunHostTests {
         #expect(done == 0)
     }
 
-    @Test("kept answers reopen straight onto privacy; back opens the last question without handing on")
+    @Test("every answer kept reopens on the rest's page, which hands straight on to getting ready; back from privacy opens question four without handing on")
     func keptAnswersResumeAndBack() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
@@ -100,18 +114,21 @@ struct LiveFirstRunHostTests {
         let reopened = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
         defer { reopened.stop() }
         await reopened.open()
-        var step: LiveFirstRunHost.Step? = .questions
-        let resumed = QuestionsModel(data: reopened, kept: reopened.kept, seamFinished: reopened.completeQueued)
-        resumed.onDone = { step = LiveFirstRunHost.next(after: .questions) }
+        var step: LiveFirstRunHost.Step? = LiveFirstRunHost.Step.startStep(
+            teaseHeard: false, questions: reopened.questions, answered: reopened.answeredKeys
+        )
+        #expect(step == .questionsRest, "privacy and connect are never shown again once a later question is answered")
+        let resumed = QuestionsModel(data: reopened, part: .rest, kept: reopened.kept, seamFinished: reopened.completeQueued)
+        resumed.onDone = { step = LiveFirstRunHost.next(after: .questionsRest) }
         await resumed.appear()
-        #expect(step == .privacy)
+        #expect(step == .gettingReady)
         #expect(reopened.kept == seam.kept)
 
         var handedOn = false
-        let back = QuestionsModel(data: reopened, kept: reopened.kept, cameBack: true, seamFinished: reopened.completeQueued)
+        let back = QuestionsModel(data: reopened, part: .first, kept: reopened.kept, cameBack: true, seamFinished: reopened.completeQueued)
         back.onDone = { handedOn = true }
         await back.appear()
-        #expect(back.question?.key == reopened.questions.last?.key)
+        #expect(back.question?.key == QuestionsModel.parts(of: reopened.questions).first.last?.key)
         #expect(back.draft == "a kept answer.")
         #expect(!handedOn)
         back.disappear()

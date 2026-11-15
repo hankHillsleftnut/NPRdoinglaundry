@@ -34,6 +34,7 @@ struct SampleFlowHost: View {
             case .questions:
                 QuestionsPageContainer(
                     data: flow.firstRun,
+                    part: .first,
                     kept: flow.answers,
                     onAnswered: { key, words in flow.answered(key, words: words) },
                     cameBack: flow.cameBack,
@@ -47,6 +48,17 @@ struct SampleFlowHost: View {
                     data: flow.connect,
                     onDone: { _ in flow.send(.connectDone) },
                     onBack: { flow.send(.connectBack) }
+                )
+            case .questionsRest:
+                // its own branch: a new page and model; back on its first question returns to connect (change 44)
+                QuestionsPageContainer(
+                    data: flow.firstRun,
+                    part: .rest,
+                    kept: flow.answers,
+                    onAnswered: { key, words in flow.answered(key, words: words) },
+                    seamFinished: flow.questionsFinished,
+                    onBack: { flow.send(.back) },
+                    onDone: { flow.send(.questionsDone) }
                 )
             case .gettingReady, .tease:
                 // one identity for both steps: getting ready stays mounted under the tease, so nothing

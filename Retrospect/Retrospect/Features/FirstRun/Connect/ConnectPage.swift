@@ -1,10 +1,12 @@
 //
 //  ConnectPage.swift
 //  CN.connect, ON-6 (Paper p-J-0 2190-0, "approved · from approvals · ON-6"): Retro asks to get to
-//  know you. The progress line at 55%; a quiet back chevron and nothing on the right (no skip); the
+//  know you (after privacy, in the middle of the questions: change 44). The progress line at 40%; a quiet
+//  back chevron and nothing on the right (no skip); the
 //  inky title, one plain line and the knows-you meter; the sources in two groups, "on this iPhone"
 //  and "your other apps" (its "see all" hidden until its page is drawn: founder decision 5); the lit
-//  "continue" and the text "later" (gone once every source is connected: W17) in the thumb zone, both on to getting ready. On a short phone or
+//  "continue" and the text "later" (gone once every source is connected: W17) in the thumb zone, both on to
+//  the rest of the questions. On a short phone or
 //  at accessibility sizes the column scrolls under a progressive blur. Data and decisions come only
 //  through `ConnectModel`.
 //
