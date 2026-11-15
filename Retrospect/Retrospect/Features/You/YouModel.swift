@@ -96,8 +96,9 @@ final class YouModel {
         // a kept belief can still be called wrong, but "still true" is not sent twice
         guard let node, node.canConfirm, !(node.confirmed && answer == .stillTrue), sheetOpen else { return }
         sheetOpen = false
-        if await !data.answer(answer, node: node.id) {
-            // the word was not kept: the sheet stays, the belief unmarked
+        let mine = nodeRequest
+        if await !data.answer(answer, node: node.id), mine == nodeRequest {
+            // the word was not kept: the sheet comes back, the belief unmarked (unless another node opened meanwhile)
             sheetOpen = true
         }
     }

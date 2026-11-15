@@ -726,6 +726,55 @@ extension LiveYouDataTests {
         #expect(await data.node(node.ref) == .failed(.gone))
     }
 
+    @Test func aReadBegunBeforeADeliveredNotRightNeverBringsTheBeliefBack() async throws {
+        let sender = ScriptedSender()
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: sender, log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let node = try await opened(data)
+        // a read that saw the belief before the word: held on the wire until the word has been delivered
+        let gate = DispatchSemaphore(value: 0)
+        let bytes = try Fixtures.data("05", "node.answer.guess")
+        StubProtocol.register(on: session) { request in
+            gate.wait()
+            return (HTTPURLResponse.stub(request, status: 200), bytes)
+        }
+        let before = StubProtocol.requests(on: session).count
+        let reading = Task { await data.node(node.ref) }
+        while StubProtocol.requests(on: session).count == before {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await data.answer(.notRight, node: node.id)
+        await outbox.drain(reason: .manual)
+        #expect(outbox.deliveredVerdicts() == [Self.claimKey: .notRight])
+        gate.signal()
+        let late = await reading.value
+        #expect(late.value == nil, "the late read must not show the rejected belief: \(late)")
+        // and a read that fails after delivery keeps the person's word over what was shown before it
+        StubProtocol.register(on: session) { request in
+            (HTTPURLResponse.stub(request, status: 500), Data("unavailable".utf8))
+        }
+        let failing = await data.node(node.ref)
+        guard case let .failed(failure) = failing else {
+            Issue.record("expected the said-not-right line, got \(failing)")
+            return
+        }
+        #expect(failure.isSaidNotRight)
+    }
+
+    @Test func aDeliveredStillTrueConfirmsAnOfflineCopy() async throws {
+        let sender = ScriptedSender()
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: sender, log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let node = try await opened(data)
+        #expect(!node.confirmed)
+        await data.answer(.stillTrue, node: node.id)
+        await outbox.drain(reason: .manual)
+        #expect(outbox.queuedVerdicts().isEmpty, "the row is delivered")
+        network.set(online: false)
+        let offline = await data.node(node.ref)
+        #expect(offline.value?.confirmed == true, "the person's delivered word stays on the offline copy: \(offline)")
+    }
+
     @Test func aRefusedVerdictIsNotAnUnsentWord() async throws {
         let sender = ScriptedSender()
         let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: sender, log: Platform.Log.Recorder())
@@ -756,6 +805,8 @@ extension LiveYouDataTests {
         #expect(!saidNotRight(Repo.delivered(.failed(.gone), verdict: nil)))
         #expect(Repo.delivered(.failed(.server), verdict: .notRight) == .failed(.server))
         #expect(Repo.delivered(.failed(.gone), verdict: .stillTrue) == .failed(.gone))
+        #expect(Repo.delivered(.offline(node), verdict: .stillTrue).value?.confirmed == true, "an offline copy keeps a delivered still true")
+        #expect(Repo.delivered(.content(node), verdict: .stillTrue) == .content(node), "fresh server content stands")
         #expect(Repo.delivered(.failed(.gone), verdict: nil) == .failed(.gone))
     }
 }

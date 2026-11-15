@@ -15,6 +15,11 @@ final class LiveYouData: YouData {
     /// The claim a requested node stands for (the node's own `ref`): the verdict door and its queued rows are by claim.
     @ObservationIgnored private var claims: [Flows.NodeRef: Flows.NodeRef] = [:]
     @ObservationIgnored private var sources: [Flows.NodeRef: Flows.YouState<Flows.SourceEntry>] = [:]
+    /// Nodes whose kept state may predate the door hearing the person's word (a kept copy, a read begun before the word
+    /// was delivered, or anything shown when the word was given): a delivered word is laid over them as a queued one is.
+    @ObservationIgnored private var mayPredateVerdict: Set<Flows.NodeRef> = []
+    /// Moves on every word the person gives here, so a read on its way when one is given knows it may predate it.
+    @ObservationIgnored private var wordsGiven = 0
 
     @ObservationIgnored private let outbox: Store.Outbox
 
@@ -41,6 +46,7 @@ final class LiveYouData: YouData {
         understandingState = .loading
         nodes = [:]
         claims = [:]
+        mayPredateVerdict = []
         sources = [:]
         await repository.close()
     }
@@ -123,14 +129,26 @@ final class LiveYouData: YouData {
         guard !stopped else { return .loading }
         let key = "node:" + ref.kind + ":" + ref.id
         let mine = begin(key)
+        // what the person had said when this read began: the server may answer from before a word it hadn't heard yet
+        let (queuedAtStart, deliveredAtStart, givenAtStart) = (outbox.queuedVerdicts(), outbox.deliveredVerdicts(), wordsGiven)
         if nodes[ref] == nil, let kept = await repository.lastNode(ref), newest(mine, key) {
             nodes[ref] = .content(Flows.YouWords.node(kept, now: now()))
+            mayPredateVerdict.insert(ref)
         }
         guard newest(mine, key) else { return merged(nodes[ref] ?? .loading, ref) }
         do {
             let value = try await repository.node(ref)
             if newest(mine, key) {
-                nodes[ref] = .content(Flows.YouWords.node(value, now: now()))
+                let shown = Flows.YouWords.node(value, now: now())
+                nodes[ref] = .content(shown)
+                let claim = Store.Outbox.claim(shown.ref)
+                let predates = givenAtStart != wordsGiven || queuedAtStart[claim] != nil
+                    || deliveredAtStart[claim] != outbox.deliveredVerdicts()[claim]
+                if predates {
+                    mayPredateVerdict.insert(ref)
+                } else {
+                    mayPredateVerdict.remove(ref)
+                }
             }
         } catch is CancellationError {
             // Cancellation changes nothing.
@@ -152,7 +170,12 @@ final class LiveYouData: YouData {
         if let queued = outbox.queuedVerdicts()[claim] {
             return Platform.Repositories.You.merging(state, verdict: queued)
         }
-        return Platform.Repositories.You.delivered(state, verdict: outbox.deliveredVerdicts()[claim])
+        let delivered = outbox.deliveredVerdicts()[claim]
+        if delivered != nil, mayPredateVerdict.contains(ref) {
+            // read before the door heard the word: the word stands over it until a read begun after delivery
+            return Platform.Repositories.You.merging(state, verdict: delivered)
+        }
+        return Platform.Repositories.You.delivered(state, verdict: delivered)
     }
 
     func source(kind: String, id: String) async -> Flows.YouState<Flows.SourceEntry> {
@@ -218,6 +241,11 @@ final class LiveYouData: YouData {
     func answer(_ answer: Flows.NodeAnswer, node id: String) async -> Bool {
         guard !stopped, let ref = nodes.keys.first(where: { nodes[$0]?.value?.id == id }), let claim = nodes[ref]?.value?.ref else { return false }
         claims[ref] = claim
+        // what is shown now, under any ref of this claim, predates the word; a read on its way learns it from `wordsGiven`
+        wordsGiven += 1
+        for (shown, state) in nodes where state.value?.ref == claim {
+            mayPredateVerdict.insert(shown)
+        }
         do {
             try await outbox.enqueueVerdict(ref: claim, verdict: answer)
             return true

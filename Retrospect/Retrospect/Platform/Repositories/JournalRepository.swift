@@ -202,11 +202,10 @@ extension Platform.Repositories {
         /// or a late list never shows it. Throws when the write fails, so the caller doesn't call it deleted. Nothing is
         /// written once the store is closed. `localID` is the id the app sent it under, if the entry has one.
         func removeRow(serverID: String, localID: String?) throws {
-            forgotten.insert(serverID)
-            if let localID {
-                forgotten.insert(localID)
+            guard !closed else {
+                forget(serverID: serverID, localID: localID)
+                return
             }
-            guard !closed else { return }
             try database.writer.write { db in
                 try db.execute(
                     // every local copy of the server's entry, whatever its origin; by the app's own id only a sent row
@@ -227,6 +226,15 @@ extension Platform.Repositories {
                     changed.body = try Backend.Coding.encoder.encode(rest)
                     try changed.save(db)
                 }
+            }
+            // only once the write held: a failed one leaves the entry readable here (an offline drawer) for the retry
+            forget(serverID: serverID, localID: localID)
+        }
+
+        private func forget(serverID: String, localID: String?) {
+            forgotten.insert(serverID)
+            if let localID {
+                forgotten.insert(localID)
             }
         }
 

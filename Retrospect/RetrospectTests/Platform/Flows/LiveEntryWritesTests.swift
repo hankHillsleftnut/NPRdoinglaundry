@@ -31,6 +31,8 @@ struct LiveEntryWritesTests {
             case rawNotFound
             /// The delete works, but every list the server gives still has the entry (a list answered before it).
             case staleLists
+            /// The delete happens and its answer is lost, and the read that would check it is refused too.
+            case lostAfterDeletingReadsRefused
         }
 
         func behave(_ next: Mode) {
@@ -88,7 +90,7 @@ struct LiveEntryWritesTests {
                 let path = request.url?.path ?? ""
                 if request.httpMethod == "DELETE" {
                     switch server.behaviour {
-                    case .lostAfterDeleting:
+                    case .lostAfterDeleting, .lostAfterDeletingReadsRefused:
                         server.forget(String(path.dropFirst("/v2/entries/".count)))
                         throw URLError(.timedOut)
                     case .lostBeforeDeleting:
@@ -107,6 +109,9 @@ struct LiveEntryWritesTests {
                 if path == "/v2/entries/today" || path == "/v2/entries" {
                     let hidden = server.behaviour == .staleLists ? [] : server.deleted
                     return try (HTTPURLResponse.stub(request, status: 200), Self.list(without: hidden, asDay: path == "/v2/entries/today"))
+                }
+                if request.httpMethod == "GET", server.behaviour == .lostAfterDeletingReadsRefused, server.deleted.contains(LiveEntryWritesTests.sent) {
+                    return try (HTTPURLResponse.stub(request, status: 400), Fixtures.data("00", "error.invalid_request"))
                 }
                 if request.httpMethod == "GET", path == "/v2/entries/\(LiveEntryWritesTests.sent)", !server.deleted.contains(LiveEntryWritesTests.sent) {
                     return try (HTTPURLResponse.stub(request, status: 200), Fixtures.data("02", "entry"))
@@ -364,6 +369,9 @@ struct LiveEntryWritesTests {
             return
         }
         #expect(ids(phone).contains(Self.client))
+        // an offline drawer read in between still finds it: nothing is hidden until the phone has let go of it
+        let kept = await phone.data.repository.cachedToday(day: phone.data.repository.localDay()) ?? []
+        #expect(kept.contains { $0.serverId == Self.sent }, "the kept copy still lists the entry the phone could not remove")
         try await phone.database.writer.write { try $0.execute(sql: "ALTER TABLE outbox_away RENAME TO outbox") }
         phone.server.answer([(404, "00", "error.not_found")])
         #expect(await phone.data.delete(id: Self.client) == .done)
@@ -401,6 +409,27 @@ struct LiveEntryWritesTests {
 
         #expect(outcome == .failed(Flows.Failure(.notFound)))
         #expect(phone.requests("DELETE").isEmpty)
+    }
+
+    @Test("a server-only entry whose delete answer and check were both lost: the retry reuses the verified id and finishes")
+    func retryAfterALostAnswerReusesTheVerifiedID() async throws {
+        let phone = try Phone(now: now)
+        defer { StubProtocol.clear(phone.session) }
+        // not on this phone and not in today's thread: the page's id is looked up and verified as the server's
+        phone.server.behave(.lostAfterDeletingReadsRefused)
+
+        let first = await phone.data.delete(id: Self.sent)
+
+        guard case .failed = first else {
+            Issue.record("an unconfirmed delete is not done: \(first)")
+            return
+        }
+        #expect(phone.server.deleted.contains(Self.sent), "the server did forget it")
+        phone.server.behave(.normal)
+        phone.server.answer([(404, "00", "error.not_found")])
+
+        #expect(await phone.data.delete(id: Self.sent) == .done, "the server's not_found for the verified id is gone")
+        #expect(phone.requests("DELETE").map { $0.url?.path } == ["/v2/entries/\(Self.sent)", "/v2/entries/\(Self.sent)"])
     }
 
     // MARK: (c) offline, signed out

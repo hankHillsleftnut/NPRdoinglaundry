@@ -160,7 +160,7 @@ struct EntryDrawnModelTests {
     }
 
     @Test("while a delete is on its way, delete entry asks nothing again")
-    func noSecondAskWhileInFlight() async {
+    func noSecondAskWhileInFlight() async throws {
         var release: CheckedContinuation<Void, Never>?
         let model = EntryDrawnModel(
             claims: [],
@@ -172,13 +172,16 @@ struct EntryDrawnModelTests {
         )
         model.askDelete()
         let confirming = Task { await model.confirmDelete() }
-        for _ in 0 ..< 200 where release == nil {
+        // the delete has started (and holds its continuation) before delete entry is asked again; the suite's time
+        // limit bounds the wait
+        while release == nil {
             await Task.yield()
         }
         #expect(model.inFlight)
         model.askDelete()
         #expect(!model.showsDelete)
-        release?.resume()
+        let started = try #require(release)
+        started.resume()
         await confirming.value
         #expect(model.hasDeleted)
     }

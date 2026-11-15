@@ -140,8 +140,12 @@ extension Platform.Repositories.You {
     }
 
     /// The node after the person's newest word has reached the door. A delivered "not right" turns the server's
-    /// `not_found` (and an offline kept copy) into its own line; fresh server content and every other word stand. Pure.
+    /// `not_found` (and an offline kept copy) into its own line; a delivered "still true" confirms an offline kept copy
+    /// (read before the door heard it), as a queued one does; fresh server content and every other word stand. Pure.
     static func delivered(_ state: Flows.YouState<Flows.Node>, verdict: Flows.NodeAnswer?) -> Flows.YouState<Flows.Node> {
+        if verdict == .stillTrue, case let .offline(node?) = state {
+            return .offline(node.confirming)
+        }
         guard verdict == .notRight else { return state }
         switch state {
         case let .failed(failure) where failure.kind == .notFound: return .failed(.saidNotRight)
