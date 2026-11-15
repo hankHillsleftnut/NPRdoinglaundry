@@ -79,6 +79,8 @@ export interface AppDeps {
   speechSynth?: SpeechRouteDeps['synth'];
   /** Where sessions live; the database functions of migration 005 by default. */
   sessions?: SessionStore;
+  /** B.test-signin: the test sign-in's secret and account list, or null for off; from TEST_SIGNIN_SECRET and TEST_SIGNIN_KEYS by default. */
+  testSignIn?: SessionRouteDeps['testSignIn'] | null;
   /** Verifies Apple identity tokens; Apple's keys by default (tests pass a fake). */
   verifyApple?: (identityToken: string) => Promise<AppleSignIn>;
   verifyGoogle?: (idToken: string) => Promise<GoogleSignIn>;
@@ -241,6 +243,9 @@ export function createApp(deps: AppDeps): express.Express {
     settings: config.apple,
     db: supabaseAdmin as unknown as AppleTokenDb,
   });
+  // B.test-signin: null unless TEST_SIGNIN_SECRET is set; then /v2/auth/test exists, for test accounts only.
+  const testSignIn = deps.testSignIn !== undefined ? deps.testSignIn
+    : config.testSignIn.secret ? { secret: config.testSignIn.secret, keys: config.testSignIn.keys } : null;
   // Sign-in and sessions: public (refresh) or checked inside (signout), so before the /v2 auth.
   app.use('/v2/auth', createSessionRouter({
     store: deps.sessions ?? supabaseSessionStore(supabaseAdmin as unknown as RpcClient),
@@ -260,6 +265,7 @@ export function createApp(deps: AppDeps): express.Express {
         findOrCreateGoogleAccount(supabaseAdmin as unknown as UsersClient, 'users', googleUserId, profile)),
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
+    ...(testSignIn ? { testSignIn } : {}),
   }));
   const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {

@@ -12,6 +12,7 @@ import { isRejectedAppleToken } from '../services/apple-errors.js';
 import type { KeepAppleToken } from '../services/apple-tokens.js';
 import { startSession, type SessionStore } from './store.js';
 import { hashNonce, hashRefreshToken, issueAccessToken, newRefreshToken, openGrace, sealGrace } from './tokens.js';
+import { mountTestSignIn, type TestSignInSettings } from './test-signin.js';
 
 /**
  * `POST /v2/auth/apple` and `POST /v2/auth/refresh` (public) and
@@ -53,6 +54,11 @@ export interface SessionRouteDeps {
    * the code is dropped and nothing calls Apple. Never fails a sign-in.
    */
   keepAppleToken?: KeepAppleToken;
+  /**
+   * B.test-signin: the secret and account list of `POST /v2/auth/test` (sessions/test-signin.ts). Absent, which
+   * is the default, the route is not mounted at all. It only ever reaches listed `dev-test-user:` accounts.
+   */
+  testSignIn?: TestSignInSettings;
 }
 
 export const GoogleBody = z.object({
@@ -97,6 +103,7 @@ function databaseCode(err: unknown): string | undefined {
 
 export function createSessionRouter(deps: SessionRouteDeps): Router {
   const router = Router();
+  if (deps.testSignIn) mountTestSignIn(router, deps, deps.testSignIn);
 
   const respond = (name: string, userId: string | null, started: number, reuse = false) => ({
     ok(res: Response, data: unknown, counts: { failures?: number } = {}) {
