@@ -570,7 +570,7 @@ extension InviteModel {
         settling = nil
         if next.count == TicketCode.longLength || pastedWhole {
             enqueueCheck(next, quiet: false)
-        } else if next.count == TicketCode.shortLength && shortCodesMinted {
+        } else if next.count == TicketCode.shortLength, shortCodesMinted {
             restThenCheck(next)
         }
     }
