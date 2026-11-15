@@ -24,13 +24,13 @@ extension RTextStyle {
 struct AccountSettingsPage: View {
     let account: Flows.Account?
     let plan: Flows.Settings.Plan?
-    let delete: (() async throws -> Void)?
+    let deletion: AccountDeletionModel?
     let flow: any SignOutFlowing
     let provider: String?
+    /// How the person signed in, as far as the page knows: the account's own word, else the session's.
+    let signedInWith: Backend.Account.SignedInWith
     let back: () -> Void
     @State private var signingOut = false
-    @State private var deleting = false
-    @State private var status = RDialog.Status.rest
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.reportSender) private var reportSender
 
@@ -38,14 +38,15 @@ struct AccountSettingsPage: View {
         account: Flows.Account?,
         signedInWith: Backend.Account.SignedInWith = .unknown,
         flow: any SignOutFlowing,
-        delete: (() async throws -> Void)? = nil,
+        deletion: AccountDeletionModel? = nil,
         back: @escaping () -> Void
     ) {
         self.account = account
         plan = account?.plan
         let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
         provider = Self.provider(for: knownProvider ?? signedInWith)
-        self.delete = delete
+        self.signedInWith = knownProvider ?? signedInWith
+        self.deletion = deletion
         self.flow = flow
         self.back = back
     }
@@ -55,14 +56,15 @@ struct AccountSettingsPage: View {
         plan: Flows.Settings.Plan?,
         signedInWith: Backend.Account.SignedInWith = .unknown,
         flow: any SignOutFlowing,
-        delete: (() async throws -> Void)?,
+        deletion: AccountDeletionModel?,
         back: @escaping () -> Void
     ) {
         account = nil
         self.plan = plan
         provider = Self.provider(for: signedInWith)
+        self.signedInWith = signedInWith
         self.flow = flow
-        self.delete = delete
+        self.deletion = deletion
         self.back = back
     }
 
@@ -70,8 +72,42 @@ struct AccountSettingsPage: View {
         account?.plan != nil
     }
 
-    static func showsDelete(delete: (() async throws -> Void)?) -> Bool {
-        delete != nil
+    static func showsDelete(deletion: AccountDeletionModel?) -> Bool {
+        deletion != nil
+    }
+
+    /// The dialog's second line: it says apple's confirmation comes first exactly when the deletion will ask apple
+    /// (`Session.AccountDeletion.asksApple`, the same decision the deletion makes).
+    static func deleteLine(asksApple: Bool) -> String {
+        let line = "this removes your entries, episodes and everything retro knows. it can't be undone."
+        return asksApple ? "\(line) you'll confirm with apple first." : line
+    }
+
+    /// The server's word once the account has loaded; before that, the page's own provider (the account's, else the
+    /// session's), as the deletion falls back.
+    var deleteAsksApple: Bool {
+        Session.AccountDeletion.asksApple(needsAppleConfirmation: account?.needsAppleConfirmation, signedInWith: signedInWith)
+    }
+
+    static func deleteStatus(_ state: AccountDeletionModel.State) -> RDialog.Status {
+        switch state {
+        case .deleting, .goodbye: .pending
+        case let .problem(problem): .error(message: problem.line)
+        case .idle, .asking: .rest
+        }
+    }
+
+    private var dialogShown: Binding<Bool> {
+        Binding(
+            get: { deletion?.showsDialog ?? false },
+            set: { shown in
+                if shown {
+                    deletion?.ask()
+                } else {
+                    deletion?.cancel()
+                }
+            }
+        )
     }
 
     static func provider(for provider: Backend.Account.SignedInWith) -> String? {
@@ -109,7 +145,7 @@ struct AccountSettingsPage: View {
                     DiagnosticsSettingsGroup()
                 }
             } danger: {
-                if Self.showsDelete(delete: delete) {
+                if Self.showsDelete(deletion: deletion) {
                     RSettingsRow(
                         title: "delete account…",
                         subline: "your entries, episodes and everything retro knows",
@@ -117,8 +153,7 @@ struct AccountSettingsPage: View {
                         trailing: .none,
                         danger: true
                     ) {
-                        status = .rest
-                        deleting = true
+                        deletion?.ask()
                     }
                     .accessibilityIdentifier("account.delete")
                 }
@@ -129,20 +164,20 @@ struct AccountSettingsPage: View {
                     SignOutSheet(flow: flow, provider: provider) { signingOut = false }
                 }
             }
-            .rDialog(isPresented: $deleting) {
+            .rDialog(isPresented: dialogShown) {
                 RDialog(
                     title: "delete your account?",
-                    line: "this removes your entries, episodes and everything retro knows. it can't be undone.",
+                    line: Self.deleteLine(asksApple: deleteAsksApple),
                     confirmTitle: "delete account",
-                    status: status
+                    status: Self.deleteStatus(deletion?.state ?? .idle)
                 ) {
-                    Task { await confirmDelete() }
+                    deletion?.confirm()
                 } cancel: {
-                    deleting = false
+                    deletion?.cancel()
                 }
             }
             #if DEBUG
-            .modifier(SettingsLaunchDialogOpen(isPresented: $deleting))
+            .modifier(SettingsLaunchDialogOpen(isPresented: dialogShown))
             #endif
         }
         .accessibilityIdentifier("screen.settings.account")
@@ -190,25 +225,11 @@ struct AccountSettingsPage: View {
         let month = plan.renewsOn.formatted(style.month(.wide)).lowercased()
         return "renews on \(day) \(month) · \(plan.price)"
     }
-
-    private func confirmDelete() async {
-        // a second tap before the dialog re-renders does nothing
-        guard let delete, status != .pending else { return }
-        status = .pending
-        do {
-            try await delete()
-            status = .rest
-            deleting = false
-        } catch {
-            // provisional words, as the RDialog gallery's (ST-D26)
-            status = .error(message: "retro couldn't be reached. try again.")
-        }
-    }
 }
 
 #if DEBUG
 #Preview("ST-9 account") {
     let data = SampleSettings()
-    AccountSettingsPage(plan: data.plan, signedInWith: .apple, flow: SampleSignOutFlow(unsent: 0), delete: { try await data.deleteAccount() }, back: {})
+    AccountSettingsPage(plan: data.plan, signedInWith: .apple, flow: SampleSignOutFlow(unsent: 0), deletion: .sample(), back: {})
 }
 #endif

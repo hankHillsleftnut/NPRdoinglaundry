@@ -68,12 +68,20 @@ final class SampleYou: YouData {
     /// Every named orb opens the one person Paper draws (priya, 1GC2-0): the map's names and the sheet's
     /// don't match in Paper (YO-D3).
     func node(_ ref: Flows.NodeRef) async -> Flows.YouState<Flows.Node> {
-        ref == Self.priya.ref ? state(Self.priya) : .failed(.gone)
+        guard ref == Self.priya.ref else { return .failed(.gone) }
+        // the live flow's words: "still true" keeps it, "not right" reopens on its own line
+        switch answered[Self.priya.id] {
+        case .stillTrue: return state(Self.priya.confirming)
+        case .notRight: return .failed(.saidNotRight)
+        case nil: return state(Self.priya)
+        }
     }
 
-    func answer(_ answer: Flows.NodeAnswer, node id: String) async {
+    @discardableResult
+    func answer(_ answer: Flows.NodeAnswer, node id: String) async -> Bool {
         answered[id] = answer
         answerCount += 1
+        return true
     }
 
     /// How many answers were sent (sample memory only).

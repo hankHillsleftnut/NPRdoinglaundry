@@ -430,7 +430,8 @@
       "journalMini",
       "journalBriefMini",
       "everyPlayer",
-      "batchB"
+      "batchB",
+      "journalEntryMini"
     ]
   }
 ]

@@ -200,6 +200,23 @@ test('e5) an entry with no client key is tombstoned by id too (a repeat delete a
   });
 });
 
+test('e6) H1: deleting an entry deletes Retro\'s stored reply to it (031 conversation_sends by the entry\'s key), and only that one', async () => {
+  const E = '00000000-0000-4000-8000-000000000106';
+  const K = '00000000-0000-4000-8000-000000000906';
+  await put(E, USER, 'journal_entry', 'a note with a reply', K);
+  const reply = JSON.stringify({ text: 'a reply that quotes the note', intent: 'chat', used: [] });
+  for (const [user, key] of [[USER, K], [USER, CLIENT2], [OTHER, K]] as const) {
+    await db.query(`INSERT INTO conversation_sends (user_id, client_turn_id, text_hash, state, reply, started_at, finished_at) VALUES ($1, $2, 'h', 'done', $3, now(), now()) ON CONFLICT DO NOTHING`, [user, key, reply]);
+  }
+  const replies = async (user: string, key: string) => (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM conversation_sends WHERE user_id = $1 AND client_turn_id = $2`, [user, key])).rows[0]!.n;
+  await withHarness({ [`POST /users/${USER}/entries/${E}/forget`]: async () => { await db.query(`DELETE FROM raw_content WHERE id = $1`, [E]); return brainOk(); } }, async (h, auth) => {
+    assert.equal((await del(h, auth, E)).status, 200);
+  });
+  assert.equal(await replies(USER, K), 0, 'the reply to the deleted entry is gone');
+  assert.equal(await replies(USER, CLIENT2), 1, 'another entry\'s reply stays');
+  assert.equal(await replies(OTHER, K), 1, 'another person\'s row with the same key stays');
+});
+
 test('f) the log line names no text or id', () => withHarness({ [FORGET]: brainOk }, async (h, auth) => {
   await del(h, auth);
   const line = h.logLines.find((l) => l.includes('entries.delete'));

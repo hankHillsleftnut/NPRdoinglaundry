@@ -20,6 +20,9 @@ protocol EntriesData: AnyObject, Observable {
     func entry(id: String) async -> Result<Flows.Journal.Entry, Flows.Failure>
     /// Sends again an entry that didn't send (the row's "tap to retry").
     func retry(clientEntryId: String) async
+    /// Deletes one sent entry and what Retro took from it (JR-4's "delete it"). `.done` only once the server has
+    /// forgotten it; `.failed` leaves the entry where it was.
+    func delete(id: String) async -> Flows.Journal.WriteOutcome
     /// The phone has no connection: the drawer says so in one grey line and lists what it keeps.
     var isOffline: Bool { get }
     /// The person's local day, `YYYY-MM-DD`, and the time zone their times are read in.

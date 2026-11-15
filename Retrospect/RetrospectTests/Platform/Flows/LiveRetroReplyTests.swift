@@ -76,6 +76,8 @@ struct LiveRetroReplyTests {
         #expect(sent.first?.idempotencyKey?.uuidString.lowercased() == id)
         #expect(sent.first?.content.clientTurnId == id)
         #expect(sent.first?.content.text == "dentist went fine")
+        // 1P review H1: the entry's server id goes with it, so deleting the entry deletes the reply and what came of it
+        #expect(sent.first?.content.entryId == "server-\(id)".lowercased())
     }
 
     @Test("the thread line is the real reply once it came")
@@ -120,6 +122,27 @@ struct LiveRetroReplyTests {
         #expect(sent.count == 2)
         #expect(sent.map { $0.content.clientTurnId } == [id, id])
         #expect(data.reply(for: id) == "here.")
+    }
+
+    @Test("deleting an entry whose reply is waiting to be asked again: its words are never sent again")
+    func deleteCancelsAWaitingReply() async throws {
+        scripted.script(Backend.Endpoints.Conversation.self, [.failure(Backend.Failure(.upstreamTimeout)), answer("here.")])
+        let id = try await sendEntry("slow one")
+        try await waitUntil { clock.pendingSleeps == 1 }
+        defer { StubProtocol.clear(session) }
+        StubProtocol.register(on: session) { request in
+            if request.httpMethod == "DELETE" {
+                return try (HTTPURLResponse.stub(request, status: 200), Fixtures.data("02", "entry.delete"))
+            }
+            return try (HTTPURLResponse.stub(request, status: 500), Fixtures.data("00", "error.internal"))
+        }
+
+        #expect(await data.delete(id: id) == .done)
+        clock.advance(by: LiveJournalData.replyRetryWait)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).count == 1, "the deleted entry's words went out again")
+        #expect(data.reply(for: id) == nil)
     }
 
     @Test("the client sends a reply once: fetchReply alone retries, so the layers never stack")

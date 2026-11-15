@@ -23,6 +23,8 @@ struct FailureTests {
         "invite_invalid": .inviteInvalid,
         "invite_used": .inviteUsed,
         "invite_expired": .inviteExpired,
+        // contract 00 §3 (1P review M2): not a kind of its own; the deletion reads it by its code
+        "account_deleted": .unknown(code: "account_deleted"),
     ]
 
     static var errorFixtures: [String] {
