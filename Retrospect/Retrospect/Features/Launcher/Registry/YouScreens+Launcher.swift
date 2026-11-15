@@ -19,8 +19,8 @@ import SwiftUI
 enum YouScreens: ScreenGroup {
     static let name = "you"
     static let screens: [LaunchableScreen] = [
-        LaunchableScreen(id: "YO-1", states: ["rest"]) { _ in
-            AnyView(YouTabLaunch(asking: nil, opensNode: false))
+        LaunchableScreen(id: "YO-1", states: ["rest", "live"]) { arguments in
+            AnyView(YouTabLaunch(asking: nil, opensNode: false, live: arguments.state == "live"))
         },
         LaunchableScreen(id: "YO-4", states: ["person"]) { _ in
             AnyView(YouTabLaunch(asking: nil, opensNode: true))
@@ -76,6 +76,9 @@ private struct YouTabLaunch: View {
     let asking: YouSearchState?
     /// YO-4: opens on the map with priya's sheet up.
     let opensNode: Bool
+    /// F256 `live`: YO-1 as the live tab opens it (no named orbs; rows and labels arrive late), built
+    /// at once so the film shows the first frame and everything after it.
+    var live = false
     @State private var data = SampleYou()
     @State private var navigator = YouNavigator()
     @State private var model: YouModel?
@@ -105,6 +108,10 @@ private struct YouTabLaunch: View {
     }
 
     private func prepared() async -> YouModel {
+        if live {
+            // the page loads itself on appear, as the live root does when the tab shows
+            return YouModel(data: SampleYou(scenario: .liveRest))
+        }
         guard let asking else {
             let model = YouModel(data: data, nodeRefs: ["maya": SampleYou.priya.ref])
             if opensNode {

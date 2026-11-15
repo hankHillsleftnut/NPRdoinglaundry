@@ -77,6 +77,9 @@ struct YouPage: View {
                 .rAnimation(RMotion.snappy, value: model.onlyCertain)
             }
             .scrollDismissesKeyboard(.interactively)
+            // F256: a page that fits the screen doesn't move under a pull (it rubber-banded down 120 pt
+            // and sprang back on the phone, read as the page jumping); it scrolls once it is taller
+            .scrollBounceBehavior(.basedOnSize)
             // rows run on under the title and the tabs, where the page's edges soften them
             .scrollClipDisabled()
             .rProgressiveBlur(.pageTop())
@@ -125,9 +128,13 @@ struct YouPage: View {
 
     enum RestRow: Equatable {
         case whatIKnow
-        case sources(String)
+        /// nil: not known yet (the row is drawn, its line pending).
+        case sources(String?)
         case question(String)
     }
+
+    /// The width the pending sources line takes (redacted, never read).
+    static let sourcesPlaceholder = "4 connected · 4 need you"
 
     /// The sources row, counted the way the sources page counts it: connected (or syncing) are "connected",
     /// the ones that stopped working are "need you", and a source that was never connected is not counted.
@@ -140,12 +147,14 @@ struct YouPage: View {
         return needs == 0 ? "\(connected) connected" : "\(connected) connected · \(needs) \(needs == 1 ? "needs" : "need") you"
     }
 
-    static func restRows(for rest: Flows.YouAtRest) -> [RestRow] {
+    /// The rows at rest. Both standing rows are there before the data is (F256: the page never grows
+    /// under the map); only the sample's waiting question is added once it is known.
+    static func restRows(for rest: Flows.YouAtRest?) -> [RestRow] {
         var rows: [RestRow] = [
             .whatIKnow,
-            .sources(sourcesLine(rest.sources)),
+            .sources(rest.map { sourcesLine($0.sources) }),
         ]
-        if let about = rest.questionAbout {
+        if let about = rest?.questionAbout {
             rows.append(.question(about))
         }
         return rows
@@ -159,15 +168,44 @@ struct YouPage: View {
         }
     }
 
+    /// The at-rest column, laid out at its final size from the first frame (F256): the map, then the
+    /// rows, always. While the rows' data is on its way they keep their place and height (the sources
+    /// line a quiet bar), so nothing arrives under the drawn map and nothing below it moves. A failure
+    /// line goes under the rows, never between the map and them.
     private var rest: some View {
         VStack(alignment: .leading, spacing: RDimension.space6) {
             if !model.nodeRefs.isEmpty {
                 YouMap(open: openOrb)
             } else {
-                YouMap(open: openOrb, labels: false)
+                YouMap(open: openOrb, labels: false, areaLabels: model.mapLabels)
             }
+            REvidenceGroup {
+                ForEach(Array(Self.restRows(for: model.restState.value).enumerated()), id: \.offset) { _, row in
+                    switch row {
+                    case .whatIKnow:
+                        YouNavRow(
+                            title: "what i know about you",
+                            subline: "every fact and guess, each one you can fix",
+                            action: { navigator.push(.whatIKnow) },
+                            prominent: true
+                        )
+                    case let .sources(subline):
+                        YouNavRow(
+                            title: "your sources",
+                            subline: subline ?? Self.sourcesPlaceholder,
+                            information: true,
+                            prominent: true,
+                            pending: subline == nil
+                        )
+                    case let .question(about):
+                        // The sample keeps Paper's waiting row; live data invents no question.
+                        YouNavRow(title: "one question waiting", subline: "about \(about)", prominent: true)
+                    }
+                }
+            }
+            .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState.value)
             switch model.restState {
-            case .loading: REmptyLine(line: "loading…")
+            case .loading, .content: EmptyView()
             case .offline: REmptyLine(
                     line: "you're offline. try again when you're connected.",
                     action: .init(title: "try again") { Task { await model.load() } }
@@ -177,26 +215,6 @@ struct YouPage: View {
                     line: "couldn't load this. try again.",
                     action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
                 )
-            case .content: EmptyView()
-            }
-            if let atRest = model.restState.value {
-                REvidenceGroup {
-                    ForEach(Array(Self.restRows(for: atRest).enumerated()), id: \.offset) { _, row in
-                        switch row {
-                        case .whatIKnow:
-                            YouNavRow(
-                                title: "what i know about you",
-                                subline: "every fact and guess, each one you can fix",
-                                action: { navigator.push(.whatIKnow) }
-                            )
-                        case let .sources(subline):
-                            YouNavRow(title: "your sources", subline: subline, information: true)
-                        case let .question(about):
-                            // The sample keeps Paper's waiting row; live data invents no question.
-                            YouNavRow(title: "one question waiting", subline: "about \(about)")
-                        }
-                    }
-                }
             }
         }
     }

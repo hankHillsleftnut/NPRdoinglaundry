@@ -23,6 +23,14 @@ final class LiveYouData: YouData {
         stopped
     }
 
+    var heldAtRest: Flows.YouAtRest? {
+        stopped ? nil : restState.value
+    }
+
+    var heldWhatIKnow: Flows.WhatIKnow? {
+        stopped ? nil : understandingState.value
+    }
+
     @ObservationIgnored private var searches: [UUID: Task<Backend.You.Search, any Error>] = [:]
 
     func stop() async {
