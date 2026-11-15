@@ -38,6 +38,7 @@
     "/v2/invites/redeem",
     "/v2/knows-you",
     "/v2/meta",
+    "/v2/notifications/preferences",
     "/v2/onboarding/answers",
     "/v2/onboarding/complete",
     "/v2/onboarding/goals",

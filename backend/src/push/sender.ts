@@ -1,0 +1,196 @@
+/**
+ * The "it's ready" sender (change 52, F157; contract 07 §5). One Render
+ * instance, so one sender: every minute it
+ *   1. finds episodes and briefs that became ready in the last day for people
+ *      who have a phone registered, asks the brain for the teaser (the plain
+ *      line when the brain does not answer) and queues one row each;
+ *   2. sends the rows whose time has come: by day only, one a day per person
+ *      (the episode before the brief), never a stale one, never for a kind
+ *      the person turned off; a token Apple calls dead is removed.
+ * The rules that must hold whatever this code does (one row per thing, one
+ * claim per person and day) are the database's (migration 043).
+ *
+ * Nothing personal is logged: the one line a tick writes is counts. A failed
+ * tick is reported by its error's database code or name and tried again on the
+ * next one; it never stops the server.
+ */
+import type { ApnsClient, ApnsResult } from './apns.js';
+import { expiresAt, isQuiet, isRealZone, localDay, nextMorning, notBefore, pickForToday, type PushKind } from './schedule.js';
+import type { DueRow, PushStore, RetryReason } from './store.js';
+import { payloadFor, plainWords, wordsFit } from './words.js';
+
+export const TICK_EVERY_MS = 60_000;
+/** Only what became ready this recently is picked up, so switching the sender on never announces old episodes. */
+export const DISCOVER_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** At most this many teasers are written in one tick (each is a call to the brain). */
+export const DISCOVER_LIMIT = 20;
+export const DUE_LIMIT = 200;
+/** After Apple says "later" or refuses our key or topic, when to try that row again. */
+export const RETRY_AFTER_MS: Record<RetryReason, number> = { apns_retry: 15 * 60_000, apns_auth: 30 * 60_000, apns_config: 30 * 60_000 };
+
+export interface Teaser { title: string; body: string; source: 'model' | 'plain' }
+export interface PushSenderDeps {
+  store: PushStore;
+  apns: ApnsClient;
+  /** The brain's teaser for one ready thing. May throw; the plain line is sent then. */
+  teaser: (userId: string, kind: 'episode' | 'brief', id: string) => Promise<Teaser>;
+  now: () => number;
+  log: (line: string) => void;
+  report: (err: unknown) => void;
+}
+
+interface Counts { found: number; queued: number; sent: number; dropped: number; failed: number; tokensRemoved: number; wordsModel: number; wordsPlain: number }
+
+/** An error as it may be reported: its name and database code, never its message (which can carry content). */
+class PushProblem extends Error {
+  constructor(what: string) {
+    super(what);
+    this.name = 'PushProblem';
+  }
+}
+
+export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> } {
+  let running = false;
+
+  async function discover(c: Counts): Promise<void> {
+    const now = deps.now();
+    for (const cand of await deps.store.discover(now - DISCOVER_WINDOW_MS, DISCOVER_LIMIT)) {
+      c.found++;
+      if (!cand.enabled || !isRealZone(cand.timeZone)) {
+        // Decided before any words are written: nothing is asked of the brain and nothing is spent.
+        if (await deps.store.enqueue(cand, { status: 'dropped', reason: cand.enabled ? 'no_zone' : 'off' }, now)) c.dropped++;
+        continue;
+      }
+      let words = plainWords(cand.kind, cand.minutes);
+      let source: 'model' | 'plain' = 'plain';
+      try {
+        const t = await deps.teaser(cand.userId, cand.kind === 'episodeReady' ? 'episode' : 'brief', cand.refId);
+        if (wordsFit(t)) {
+          words = { title: t.title, body: t.body };
+          source = t.source === 'model' ? 'model' : 'plain';
+        }
+      } catch { /* the plain line */ }
+      const queued = await deps.store.enqueue(cand, {
+        status: 'queued', title: words.title, body: words.body, words: source,
+        notBefore: notBefore(now, cand.timeZone), expiresAt: expiresAt(cand.kind, cand.readyAt, cand.timeZone),
+      }, now);
+      if (queued) {
+        c.queued++;
+        if (source === 'model') c.wordsModel++; else c.wordsPlain++;
+      }
+    }
+  }
+
+  /**
+   * A row that cannot go now. At night everything waits for the morning. When today's one push has
+   * gone, an episode keeps for tomorrow morning and a brief does not. Nothing is kept past its time.
+   */
+  async function notNow(row: DueRow, zone: string, now: number, why: 'night' | 'day_taken', c: Counts): Promise<void> {
+    const next = nextMorning(now, zone);
+    const keeps = why === 'night' || row.kind === 'episodeReady';
+    if (keeps && next < row.expiresAt) await deps.store.hold(row.id, next);
+    else {
+      await deps.store.drop(row.id, keeps ? 'stale' : 'one_a_day');
+      c.dropped++;
+    }
+  }
+
+  /** Sends one claimed row to every phone. Answers a reason to stop the tick (our key or topic is wrong), or null. */
+  async function send(row: DueRow, day: string, now: number, c: Counts): Promise<RetryReason | null> {
+    const note = { payload: payloadFor(row, now), expiresAt: row.expiresAt, collapseId: `${row.kind}-${day}` };
+    const results: ApnsResult[] = [];
+    for (const device of row.devices) {
+      const r = await deps.apns.send(device, note);
+      results.push(r);
+      if (r.outcome === 'remove') {
+        await deps.store.removeDevice(device);
+        c.tokensRemoved++;
+      }
+    }
+    const any = (o: ApnsResult['outcome']) => results.some((r) => r.outcome === o);
+    if (any('sent')) {
+      await deps.store.finish(row.id, 'sent', null);
+      c.sent++;
+      return null;
+    }
+    c.failed++;
+    const again: RetryReason | null = any('config') ? 'apns_config' : any('auth') ? 'apns_auth' : any('retry') ? 'apns_retry' : null;
+    if (again === null) {
+      // Every phone's token was dead: there is no one to send to.
+      await deps.store.finish(row.id, 'failed', 'no_device');
+      return null;
+    }
+    await deps.store.release(row.id, again, Math.min(now + RETRY_AFTER_MS[again], Math.max(now, row.expiresAt)));
+    if (again === 'apns_retry') return null;
+    const refused = results.find((r) => r.outcome === 'config' || r.outcome === 'auth');
+    deps.report(new PushProblem(`apns refused the request (${again}, ${refused?.status ?? 0} ${refused?.reason ?? 'no reason'})`));
+    return again;
+  }
+
+  async function deliver(c: Counts): Promise<void> {
+    const now = deps.now();
+    const byPerson = new Map<string, DueRow[]>();
+    for (const row of await deps.store.due(now, DUE_LIMIT)) byPerson.set(row.userId, [...(byPerson.get(row.userId) ?? []), row]);
+    for (const rows of byPerson.values()) {
+      const zone = rows[0]!.timeZone;
+      const live: DueRow[] = [];
+      for (const row of rows) {
+        const why = !row.enabled ? 'off' : !isRealZone(zone) ? 'no_zone' : row.expiresAt <= now ? 'stale' : row.devices.length === 0 ? 'no_device' : null;
+        if (why === null) live.push(row);
+        else {
+          await deps.store.drop(row.id, why);
+          c.dropped++;
+        }
+      }
+      if (!live.length || !isRealZone(zone)) continue;
+      if (isQuiet(now, zone)) {
+        // The zone changed since it was queued, or the tick ran late: it waits for the morning like any other.
+        for (const row of live) await notNow(row, zone, now, 'night', c);
+        continue;
+      }
+      const day = localDay(now, zone);
+      const { send: first, rest } = pickForToday(live);
+      const taken = await deps.store.dayTaken(first.userId, day);
+      for (const row of taken ? live : rest) await notNow(row, zone, now, 'day_taken', c);
+      if (taken || !(await deps.store.claim(first.id, day))) continue;
+      const stop = await send(first, day, now, c);
+      if (stop) return;
+    }
+  }
+
+  return {
+    async tick() {
+      if (running) return;
+      running = true;
+      const c: Counts = { found: 0, queued: 0, sent: 0, dropped: 0, failed: 0, tokensRemoved: 0, wordsModel: 0, wordsPlain: 0 };
+      try {
+        const swept = await deps.store.sweep(deps.now());
+        c.failed += swept.interrupted;
+        await discover(c);
+        await deliver(c);
+      } catch (err) {
+        // The store's errors carry a function name and a database code only; anything else is reported by name.
+        deps.report(err instanceof Error && /^[a-z_]+ failed \([\w-]+\)$/.test(err.message) ? err : new PushProblem(err instanceof Error ? err.name : 'unknown'));
+      } finally {
+        running = false;
+        if (Object.values(c).some((n) => n > 0)) {
+          deps.log(`[push] found=${c.found} queued=${c.queued} sent=${c.sent} dropped=${c.dropped} failed=${c.failed} tokens_removed=${c.tokensRemoved} words_model=${c.wordsModel} words_plain=${c.wordsPlain}`);
+        }
+      }
+    },
+  };
+}
+
+/** Starts the minute tick. Returns a stop function. */
+export function startPushSender(sender: { tick(): Promise<void> }, every?: (run: () => void, ms: number) => () => void): () => void {
+  const run = () => { void sender.tick(); };
+  const schedule = every ?? ((fn, ms) => {
+    const t = setInterval(fn, ms);
+    t.unref();
+    return () => clearInterval(t);
+  });
+  run();
+  return schedule(run, TICK_EVERY_MS);
+}
+
+export type { PushKind };

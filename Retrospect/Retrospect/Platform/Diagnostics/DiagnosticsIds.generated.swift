@@ -111,6 +111,7 @@ extension Platform.Diagnostics {
         case invitesRedeem = "/v2/invites/redeem"
         case knowsYou = "/v2/knows-you"
         case meta = "/v2/meta"
+        case notificationsPreferences = "/v2/notifications/preferences"
         case onboardingAnswers = "/v2/onboarding/answers"
         case onboardingComplete = "/v2/onboarding/complete"
         case onboardingGoals = "/v2/onboarding/goals"

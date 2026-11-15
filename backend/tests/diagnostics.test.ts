@@ -341,7 +341,6 @@ const NOT_YET_BUILT = [
   // 07-outside.md
   '/v2/episodes', // 07 §5.3 names GET /v2/episodes; contract 03 serves the library at /v2/podcasts (a contract fix, not a door)
   '/v2/notifications/:id/content',
-  '/v2/notifications/preferences',
   '/v2/notifications/token',
   '/v2/shares/preview',
 ];
