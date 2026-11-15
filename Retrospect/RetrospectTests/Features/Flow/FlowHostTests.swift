@@ -251,7 +251,7 @@ struct FlowHostTests {
     }
 
     @Test("back walks the same road: question five to connect, connect to privacy, privacy to question four; forward again lands on question five's page")
-    func backAcrossTheMiddle() async {
+    func backAcrossTheMiddle() {
         let store = MemoryFlowStore()
         let model = flow(store, start: .questionsRest)
         let rest = QuestionsModel(data: model.firstRun, part: .rest, kept: model.answers)
@@ -605,7 +605,7 @@ struct FlowHostTests {
         #expect(resumed.spokenWords == "the investor call on thursday")
     }
 
-    @Test("connect: continue or later moves on to the rest of the questions and is kept; back goes to privacy; a connection lasts the flow")
+    @Test("connect: continue moves on to the rest of the questions and is kept; back goes to privacy; a connection lasts the flow; F263: no way on without one")
     func connectMovesOnToGettingReady() async {
         let store = MemoryFlowStore()
         let model = flow(store, start: .connect)
@@ -619,11 +619,11 @@ struct FlowHostTests {
         model.send(.connectDone)
         #expect(model.step == .questionsRest)
         #expect(store.saved?.step == .questionsRest)
-        // the page's own exits are the flow's one event: later goes on too
-        let later = flow(MemoryFlowStore(), start: .connect)
-        let page = ConnectModel(data: later.connect, onDone: { _ in later.send(.connectDone) }, onBack: { later.send(.connectBack) })
-        page.later()
-        #expect(later.step == .questionsRest)
+        // F263: with nothing connected the page's only exit forward does nothing
+        let none = flow(MemoryFlowStore(), start: .connect)
+        let page = ConnectModel(data: SampleConnect(scenario: .connectNone), onDone: { _ in none.send(.connectDone) }, onBack: { none.send(.connectBack) })
+        page.continueOn()
+        #expect(none.step == .connect)
     }
 
     @Test("getting ready's sample episode starts when the page first asks, not at launch, and stays the same one")

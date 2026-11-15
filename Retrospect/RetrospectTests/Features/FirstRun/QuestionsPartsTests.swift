@@ -83,7 +83,7 @@ struct QuestionsPartsTests {
 
     @Test("a relaunch part-way through the rest opens on the next unanswered question; all answered hands straight on, finishing the seam if it wasn't")
     func restResumes() async {
-        let partWay = QuestionsModel(data: await seam(answered: firstKeys + [.struggle, .workingOn]), part: .rest)
+        let partWay = await QuestionsModel(data: seam(answered: firstKeys + [.struggle, .workingOn]), part: .rest)
         #expect(partWay.question?.key == .keepMeaning)
         #expect(partWay.stepLabel == "step 7 of 9")
 
@@ -125,7 +125,7 @@ struct QuestionsPartsTests {
         page.back()
         #expect(left == 1)
         // the first part never leaves backwards: its first question has no chevron
-        #expect(QuestionsModel(data: await seam(), part: .first).canGoBack == false)
+        #expect(await QuestionsModel(data: seam(), part: .first).canGoBack == false)
     }
 
     @Test("back from privacy opens question four with its words; sent unchanged it hands on again and the seam stays open")
@@ -176,10 +176,12 @@ struct QuestionsPartsTests {
         #expect(QuestionsModel(data: SampleFirstRunData(scenario: .questions), part: .rest, flowRange: 0.2 ... 0.6).progress == 0.2)
     }
 
-    @Test("where a relaunch starts, from the kept answers alone: the open first-half question, privacy after the fourth, or the rest once any later answer is kept")
+    @Test(
+        "where a relaunch starts, from the kept answers alone: the open first-half question, privacy after the fourth, or the rest once any later answer is kept"
+    )
     func startStep() {
-        func start(_ answered: [Key], heard: Bool? = false) -> LiveFirstRunHost.Step {
-            LiveFirstRunHost.Step.startStep(teaseHeard: heard, questions: core, answered: Set(answered))
+        func start(_ answered: [Key], heard: Bool? = false, connected: Bool = true) -> LiveFirstRunHost.Step {
+            LiveFirstRunHost.Step.startStep(teaseHeard: heard, questions: core, answered: Set(answered), connected: connected)
         }
         #expect(start([]) == .questions)
         #expect(start(Array(firstKeys.prefix(3))) == .questions)
@@ -192,5 +194,13 @@ struct QuestionsPartsTests {
         #expect(start(firstKeys, heard: nil) == .privacy)
         #expect(start([], heard: true) == .paywall)
         #expect(start(firstKeys + restKeys, heard: true) == .paywall)
+        // F263: a relaunch never lands past connect without a connected source
+        #expect(start(firstKeys + [.struggle], connected: false) == .connect)
+        #expect(start(firstKeys + restKeys, connected: false) == .connect)
+        #expect(start(firstKeys + restKeys, heard: true, connected: false) == .connect)
+        #expect(start([], heard: true, connected: false) == .connect)
+        // before connect, nothing changes
+        #expect(start([], connected: false) == .questions)
+        #expect(start(firstKeys, connected: false) == .privacy)
     }
 }
