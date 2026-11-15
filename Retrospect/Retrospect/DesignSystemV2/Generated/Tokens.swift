@@ -652,6 +652,10 @@ public enum RDimension {
     public static let sizeGoalRing: CGFloat = 44
     /// The progress ring's thickness.
     public static let sizeGoalRingStroke: CGFloat = 4
+    /// The progress ring on a goal card, as board 4C draws it.
+    public static let sizeGoalCardRing: CGFloat = 52
+    /// The thickness of the progress ring on a goal card.
+    public static let sizeGoalCardRingStroke: CGFloat = 5
     /// The said and did bars' track on a goal card.
     public static let sizeGoalTrack: CGFloat = 4
     /// The said / did words' slot before the bar.

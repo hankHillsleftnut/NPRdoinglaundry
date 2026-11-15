@@ -51,12 +51,26 @@ struct GoalRing: Equatable {
             }
     }
 
+    /// A goal on GL-1 (the demo's sample goals, G.polish change 13): the same card as the live read. The ring is
+    /// how far its "did" reaches, in the same rough tenths (too early to tell: the lowest); the line
+    /// under the goal is its next step, when it has one. It opens to GL-2, not in place, so no details.
+    init(_ goal: GoalSummary) {
+        title = goal.title
+        next = goal.next
+        progress = Self.rough(goal.did?.fraction ?? 0)
+        details = []
+    }
+
+    /// A share kept off 0 and 1, in tenths: never empty, never finished.
+    static func rough(_ share: Double) -> Double {
+        let tenths = (share * 10).rounded() / 10
+        return min(max(tenths, lowest), highest)
+    }
+
     /// The rough guess: the share of the path lines the read backs with your own words, kept off 0 and 1, in tenths.
     static func guess(_ read: Flows.GoalsRead) -> Double {
         let backed = read.lines.filter { pathKeys.contains($0.key) && !$0.isGuess }.map(\.key)
-        let share = Double(Set(backed).count) / Double(pathKeys.count)
-        let tenths = (share * 10).rounded() / 10
-        return min(max(tenths, lowest), highest)
+        return rough(Double(Set(backed).count) / Double(pathKeys.count))
     }
 
     /// What VoiceOver says for the ring: words, not a number (the ring is a guess).

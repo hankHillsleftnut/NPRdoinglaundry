@@ -52,4 +52,23 @@ struct GoalRingTests {
         #expect(try #require(GoalRing(all)).spokenProgress == "well along")
         #expect(try #require(GoalRing(read([("wants", "a", true)]))).spokenProgress == "just starting")
     }
+
+    /// G.polish (change 13): the demo's goals tab draws its goals as the same ring card (board 4C).
+    @Test func aGoalOnTheTabIsARingCardWithItsNextStep() {
+        let did = GoalSummary(
+            id: "g", title: "ship the first version", said: GoalMeasure(fraction: 0.8, label: "6 times"),
+            did: GoalMeasure(fraction: 0.6, label: "4 hours"), line: "you work on it most on tuesdays.", next: "the demo with priya"
+        )
+        let ring = GoalRing(did)
+        #expect(ring.title == "ship the first version")
+        #expect(ring.next == "the demo with priya")
+        #expect(ring.progress == 0.6)
+        #expect(ring.details.isEmpty)
+        // too early to tell: the ring starts at its lowest, never empty; a full "did" never reads finished
+        let early = GoalSummary(id: "e", title: "run", said: GoalMeasure(fraction: 0.3, label: "2 times"), did: nil, line: "9 days in.")
+        #expect(GoalRing(early).progress == GoalRing.lowest)
+        #expect(GoalRing(early).next == nil)
+        #expect(GoalRing.rough(1) == GoalRing.highest)
+        #expect(GoalRing.rough(0.16) == 0.2)
+    }
 }
