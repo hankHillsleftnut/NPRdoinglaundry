@@ -52,8 +52,8 @@ struct GoalsReadPage: View {
 
     @ViewBuilder
     private func cards(_ read: Flows.GoalsRead) -> some View {
-        ForEach(read.lines.indices, id: \.self) { index in
-            GoalReadCard(line: read.lines[index])
+        if let ring = GoalRing(read) {
+            GoalRingCard(ring: ring)
         }
         Text(GoalReadWords.footer)
             .rText(.textMd)

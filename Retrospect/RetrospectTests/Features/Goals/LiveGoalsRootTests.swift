@@ -27,7 +27,7 @@ struct LiveGoalsRootTests {
 
     @Test func sourceFence() throws {
         let scan = ReleaseRouteTableTests.self
-        for name in ["LiveGoalsRoot.swift", "GoalsReadPage.swift", "GoalReadCard.swift"] {
+        for name in ["LiveGoalsRoot.swift", "GoalsReadPage.swift", "GoalRingCard.swift", "GoalRing.swift"] {
             let raw = try String(contentsOf: scan.appRoot.appendingPathComponent("Features/Goals/\(name)"), encoding: .utf8)
             let code = SandboxFenceTests.releaseCode(raw)
             #expect(code.range(of: #"\bSample\w*|\b(RButton|ProgressView|Toggle|GoalBar|GoalSaidDid)\b"#, options: .regularExpression) == nil)
@@ -58,15 +58,17 @@ struct LiveGoalsRootTests {
             ".rEmptyPage(around: Self.around)",
             "RTryAgainPill {",
             "await data.refresh()",
-            "GoalReadCard(line:",
+            "GoalRingCard(ring:",
             "Text(GoalReadWords.footer)",
         ] {
             #expect(page.contains(fragment), "missing state view: \(fragment)")
         }
-        let card = try String(contentsOf: root.appendingPathComponent("GoalReadCard.swift"), encoding: .utf8)
-        #expect(card.contains("if line.isGuess {"))
-        #expect(card.contains("Text(GoalReadWords.guess)"))
-        #expect(card.contains("Text(evidence.text)"))
+        // change 16 (board 4C): the compact ring card; a guessed line still says so when the card opens, and the raw
+        // evidence quotes (speech filler, F105) are no longer printed on the page
+        let card = try String(contentsOf: root.appendingPathComponent("GoalRingCard.swift"), encoding: .utf8)
+        #expect(card.contains("line.isGuess ?"))
+        #expect(card.contains("GoalReadWords.guess"))
+        #expect(!card.contains("evidence") && !page.contains("evidence"))
     }
 
     @Test func pagesKeepTheirOwnPersonAndRejectLateReads() async throws {

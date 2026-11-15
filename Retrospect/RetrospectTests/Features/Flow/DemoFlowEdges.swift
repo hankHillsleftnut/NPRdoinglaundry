@@ -46,6 +46,8 @@ enum DemoPage: String, CaseIterable, Sendable {
         case .jr1: ["JR-1", "journal"]
         case .tease: ["player"]
         case .st9: ["account", "ST-9"]
+        // G.goal-rings: GL-0 is the live goals tab's page (the read as ring cards), GL-1 the tabled prototype
+        case .gl1: ["GL-1", "GL-0"]
         case .shell: ["shell"]
         // EX-4's views open in the launcher (#221: `-Screen EX-4`); EX-2 and EX-3 are content only
         case .launch, .system, .questions, .privacy, .connect, .gettingReady, .paywall, .firstHome, .miniPlayer, .ex2, .ex3:

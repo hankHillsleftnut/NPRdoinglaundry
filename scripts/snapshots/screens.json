@@ -401,6 +401,17 @@
   },
   {
     "group": "goals",
+    "id": "GL-0",
+    "states": [
+      "loading",
+      "full",
+      "empty",
+      "offline",
+      "error"
+    ]
+  },
+  {
+    "group": "goals",
     "id": "GL-1",
     "states": [
       "rest"
