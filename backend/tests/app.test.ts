@@ -9,7 +9,8 @@ import { routeList } from './support/route-list.js';
 // the refactor (no ADMIN_SECRET), read from the built server, plus what later
 // bytes add on purpose: /v2/auth (BE0.4b), the diagnostics report's own
 // 2 MB body parser ahead of the general one (DG.1), and the public invite
-// routes (/public/waitlist, /i/:code, the app-link file; BE0.12).
+// routes (/public/waitlist, /i/:code, the app-link file; BE0.12). Security sweep 15 Nov (V1): the old paid
+// routes (/pipeline, /podcasts, /claude, /speech) are retired and answer 410.
 test('the route list is unchanged by the refactor', async () => {
   const { createApp } = await import('../src/app.js');
   const app = createApp({ agent: {} as never, limiter: {} as never, now: () => 0, users: async () => null, diagnostics: {} as never, access: {} as never, invites: {} as never, entries: {} as never });
@@ -29,16 +30,12 @@ test('the route list is unchanged by the refactor', async () => {
     'use /content router',
     'use /goals authMiddleware',
     'use /goals router',
-    'use /pipeline authMiddleware',
-    'use /pipeline router',
-    'use /podcasts authMiddleware',
-    'use /podcasts router',
+    'use /pipeline retiredRoute',
+    'use /podcasts retiredRoute',
     'use /profile authMiddleware',
     'use /profile router',
-    'use /claude authMiddleware',
-    'use /claude router',
-    'use /speech authMiddleware',
-    'use /speech router',
+    'use /claude retiredRoute',
+    'use /speech retiredRoute',
     'use /integrations authMiddleware',
     'use /integrations router',
     'use /graph authMiddleware',
