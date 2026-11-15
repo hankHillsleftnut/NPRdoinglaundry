@@ -393,6 +393,8 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `space.controlPadding` | Inside a pill, left and right. | {space.5} |  | to set |
 | `space.listInset` | Left inset of list content and dividers. | {space.4} |  | to set: Lime coverage |
 | `space.betweenEntries` | Space between journal entries. | {space.6} |  | to set: app need |
+| `space.underStub` | From the lowest point of the torn, tilted ticket stub to the words under it (you're in). | {space.8} |  | to set: founder 14 Nov (F149, change 42): the words sat too close to the stub |
+| `space.underStubCompact` | The same gap on a short screen (SE), where the page has no room for the full one. | {space.4} |  | to set: founder 14 Nov (F149, change 42) |
 
 ## size
 

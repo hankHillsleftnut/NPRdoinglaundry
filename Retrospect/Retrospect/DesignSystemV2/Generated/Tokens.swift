@@ -502,6 +502,10 @@ public enum RDimension {
     public static let spaceListInset: CGFloat = 16
     /// Space between journal entries.
     public static let spaceBetweenEntries: CGFloat = 24
+    /// From the lowest point of the torn, tilted ticket stub to the words under it (you're in).
+    public static let spaceUnderStub: CGFloat = 32
+    /// The same gap on a short screen (SE), where the page has no room for the full one.
+    public static let spaceUnderStubCompact: CGFloat = 16
     /// Chips and small icon buttons.
     public static let sizeControlSmall: CGFloat = 32
     /// Answer pills on a card: a step up from chips, so the answer reads as the card's next move.
