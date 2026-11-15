@@ -74,8 +74,8 @@ export interface AppDeps {
   users: UserLookup;
   log?: { door(line: DoorLogLine): void };
   /**
-   * Accept the old 30-day token shape, which signing out can't end (security sweep 15 Nov, V1). Off in
-   * production; on elsewhere, for the development-only /auth/dev/test-user.
+   * Accept the old 30-day token shape, which signing out can't end (security sweep 15 Nov, V1). On only when
+   * NODE_ENV is explicitly development or test (config.server.devOnlyAllowed), for /auth/dev/test-user.
    */
   oldTokens?: boolean;
   /** Where sessions live; the database functions of migration 005 by default. */
@@ -152,7 +152,7 @@ export interface AppDeps {
  */
 export function createApp(deps: AppDeps): express.Express {
   const app = express();
-  const oldTokens = deps.oldTokens ?? !config.server.isProduction;
+  const oldTokens = deps.oldTokens ?? config.server.devOnlyAllowed;
   // The old routes' sign-in: the same invite gate as the /v2 doors, and (in production) only the 15-minute
   // access token, which signing out ends with its session (security sweep 15 Nov, V1).
   const legacyAuth = makeAuthMiddleware(deps.users, { now: deps.now, oldTokens, memberGate: true });

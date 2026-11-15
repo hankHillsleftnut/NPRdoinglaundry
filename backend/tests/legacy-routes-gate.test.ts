@@ -125,3 +125,13 @@ test('outside production the old shape still works for the development-only test
     await h.close();
   }
 });
+
+test('review L4: development-only doors fail closed; only an explicit development or test NODE_ENV opens them', async () => {
+  const { allowsDevOnly } = await import('../src/utils/config.js');
+  assert.equal(allowsDevOnly({ NODE_ENV: 'development' }), true);
+  assert.equal(allowsDevOnly({ NODE_ENV: 'test' }), true);
+  for (const env of [{}, { NODE_ENV: '' }, { NODE_ENV: 'production' }, { NODE_ENV: 'prod' }, { NODE_ENV: 'staging' },
+    { NODE_ENV: 'development', RETROSPECT_ENV: 'production' }]) {
+    assert.equal(allowsDevOnly(env), false, JSON.stringify(env));
+  }
+});

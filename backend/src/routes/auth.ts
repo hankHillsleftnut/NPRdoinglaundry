@@ -38,5 +38,6 @@ export function createAuthRouter(deps: AuthRouteDeps): Router {
 export const authRouter = createAuthRouter({
   getOrCreateUser,
   generateToken,
-  isProduction: config.server.isProduction,
+  // Fails closed (review L4): anything but an explicit development or test NODE_ENV counts as production.
+  isProduction: !config.server.devOnlyAllowed,
 });

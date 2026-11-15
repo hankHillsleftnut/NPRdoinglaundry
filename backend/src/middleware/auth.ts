@@ -109,7 +109,7 @@ export interface AuthOptions {
   /**
    * Accept the old 30-day token shape (`{ userId, appleUserId }`, from the retired /auth/signin and the
    * development-only /auth/dev/test-user). It carries no token version and no session, so signing out can't
-   * end it (security sweep 15 Nov, V1): off in production, where only the 15-minute access token works.
+   * end it (security sweep 15 Nov, V1): off unless NODE_ENV is explicitly development or test (config.allowsDevOnly), so only the 15-minute access token works in production.
    */
   oldTokens?: boolean;
   /**

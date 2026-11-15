@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Sentry from '@sentry/node';
-import { isSignInPath, keptRequest, scrubEvent, scrubSpan, sentryOptions, withoutQuery, withoutSignInBody } from '../src/services/telemetry.js';
+import { isSignInPath, keptBreadcrumb, keptRequest, scrubEvent, scrubSpan, sentryOptions, withoutQuery, withoutSignInBody } from '../src/services/telemetry.js';
 
 const IDENTITY_TOKEN = 'invented-identity-'.repeat(3) + 'token';
 const RAW_NONCE = 'invented-nonce-'.repeat(2) + 'word';
@@ -78,12 +78,14 @@ test('an event: request, transaction, spans, trace and breadcrumbs all go throug
     request: { method: 'POST', url: '/v2/entries', data: { text: ENTRY_TEXT }, headers: { authorization: BEARER } },
     spans: [{ description: 'POST /v2/entries', data: { 'http.query': 'q=Priya' } }],
     contexts: { trace: { data: { 'url.query': '?q=Priya', 'url.path': '/v2/entries' } } },
-    breadcrumbs: [{ message: 'fetch', data: { url: 'https://x/a?q=Priya', 'http.query': 'q=Priya', body: ENTRY_TEXT } }],
+    breadcrumbs: [{ category: 'http', message: 'fetch', data: { url: 'https://x/a?q=Priya', 'http.query': 'q=Priya', body: ENTRY_TEXT } },
+      { category: 'console', message: `searching for ${ENTRY_TEXT}` }],
   });
   const all = JSON.stringify(event);
   for (const word of [ENTRY_TEXT, BEARER, 'Priya', 'draft']) assert.equal(all.includes(word), false, word);
   assert.deepEqual(event.request, { method: 'POST', url: '/v2/entries' });
   assert.deepEqual(event.breadcrumbs?.[0]?.data, { url: 'https://x/a' });
+  assert.equal(event.breadcrumbs?.length, 1, 'the console breadcrumb is dropped whole');
 });
 
 test('withoutQuery also scrubs an invite code (f244 holds through the new path)', () => {
@@ -106,9 +108,13 @@ test('f064: sentryOptions never reads an incoming body and scrubs every event, t
   const options = sentryOptions({ SENTRY_DSN: 'https://public@sentry.invalid/1' });
   assert.equal(options.sendDefaultPii, false);
   assert.ok(options.beforeSend && options.beforeSendTransaction && options.beforeSendSpan);
-  const names = (options.integrations as { name: string }[]).map((i) => i.name);
+  const defaults = ['Console', 'Http', 'RequestData', 'OnUncaughtException'].map((name) => ({ name, setupOnce() {} }));
+  const names = (options.integrations as (d: typeof defaults) => { name: string }[])(defaults).map((i) => i.name);
   assert.ok(names.includes('Http'), 'the HTTP integration is configured by the server');
   assert.ok(names.includes('RequestData'), 'the request-data integration is configured by the server');
+  assert.equal(names.includes('Console'), false, 'no console breadcrumbs are made (f286)');
+  assert.equal(names.filter((n) => n === 'Http').length, 1, 'one HTTP integration, the configured one');
+  assert.ok(names.includes('OnUncaughtException'), 'the other defaults stay');
   const event = options.beforeSend!({ type: undefined, request: { url: '/v2/auth/refresh', method: 'POST', data: JSON.stringify({ refreshToken: REFRESH }) } }, {}) as { request?: unknown };
   assert.deepEqual(event.request, { url: '/v2/auth/refresh', method: 'POST' });
 });
@@ -183,5 +189,33 @@ test('end to end: a 5xx on /v2/entries reports the bug without the entry text, t
     } finally {
       await h.close();
     }
+  });
+});
+
+test('f286: breadcrumbs keep outgoing requests only; a console line, or any other category, is dropped whole', () => {
+  assert.equal(keptBreadcrumb({ category: 'console', message: ENTRY_TEXT }), null);
+  assert.equal(keptBreadcrumb({ message: ENTRY_TEXT }), null);
+  assert.equal(keptBreadcrumb({ category: 'ui.click', message: ENTRY_TEXT }), null);
+  assert.deepEqual(keptBreadcrumb({ category: 'http', message: 'GET /i/7KQ2M9XD?x=1', data: { url: '/a?q=1', body: ENTRY_TEXT } }),
+    { category: 'http', message: 'GET /i/:code', data: { url: '/a' } });
+});
+
+// The review's probe (f286): a string logged to the console, then any captured error.
+test('end to end: a console line before an error never reaches Sentry (f286)', async () => {
+  const logged = 'invented-console-' + 'word';
+  await withSentry(async (sent) => {
+    const log = console.log;
+    console.log = () => undefined; // keep the test output clean; Sentry's console hook wraps whatever is there
+    try {
+      console.log('[social-research] searching for', logged);
+      console.warn(`[probe] ${logged}`);
+      Sentry.captureException(new Error('the probe broke today'));
+      await Sentry.flush(2000);
+    } finally {
+      console.log = log;
+    }
+    const all = sent.join('\n');
+    assert.ok(all.includes('the probe broke today'), 'the error was reported');
+    assert.equal(all.includes(logged), false, 'a console line reached Sentry');
   });
 });

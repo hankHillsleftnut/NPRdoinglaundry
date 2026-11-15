@@ -149,7 +149,8 @@ integrationsRouter.post('/:providerId/native-connected', async (req, res) => {
   }
 });
 
-// Disconnect (P4): mark it disconnected, then the brain revokes the grant and deletes the data and the token.
+// Disconnect (P4, F266): mark it disconnected, then the brain stops it (queued syncs cancelled, grant revoked,
+// stored token deleted). No data is deleted; that is DELETE /connections/:id/data.
 async function disconnect(req: Request, res: Response, match: { connectionId: string } | { providerId: string }): Promise<void> {
   try {
     const result = await disconnectSource(supabaseDisconnectDeps, req.user!.id, match);
