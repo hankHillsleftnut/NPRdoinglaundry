@@ -101,8 +101,28 @@ struct LyricsLook: Equatable {
 
 /// The follow: on until a finger touches the column; back `followResume` after the finger lifts.
 struct LyricsFollow: Equatable {
+    enum Action: Equatable {
+        case none, pause, resume
+    }
+
     private(set) var touching = false
     private var releasedAt: Date?
+
+    /// The scroll view's phase wiring: a held finger pauses even before it starts a drag.
+    mutating func phaseChanged(from old: ScrollPhase, to new: ScrollPhase, at date: Date) -> Action {
+        switch new {
+        case .tracking, .interacting:
+            touched(at: date)
+            return .pause
+        case .idle:
+            // A pull past the ends can bounce through .animating before becoming idle.
+            guard touching, old != .idle else { return .none }
+            released(at: date)
+            return .resume
+        default:
+            return .none
+        }
+    }
 
     mutating func touched(at _: Date) {
         touching = true
@@ -196,16 +216,12 @@ struct TranscriptColumn: View {
             position = id
         }
         .onScrollPhaseChange { old, new in
-            switch new {
-            case .interacting:
-                follow.touched(at: .now)
+            switch follow.phaseChanged(from: old, to: new, at: .now) {
+            case .pause:
                 resume?.cancel()
-            case .idle:
-                // a pull past the top or bottom ends as .animating (the bounce) then .idle: still a release
-                guard follow.touching, old != .idle else { return }
-                follow.released(at: .now)
+            case .resume:
                 resumeLater()
-            default:
+            case .none:
                 break
             }
         }
@@ -271,14 +287,8 @@ private struct LyricLine: View {
         let isPlaying = ink == .playing
         let stops = edges.stops(line: line, viewport: column, isCurrent: isPlaying)
         ZStack {
-            if stops.isEmpty {
-                LyricRow(text: text, ink: ink, look: look, progress: isPlaying ? 1 : 0)
-            } else {
-                LyricRow(text: text, ink: ink, look: look, progress: isPlaying ? 1 : 0)
-                    .mask {
-                        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-                    }
-            }
+            LyricRow(text: text, ink: ink, look: look, progress: isPlaying ? 1 : 0)
+                .modifier(LyricEdgeMask(stops: stops))
         }
         .animation(look.emphasis, value: isPlaying)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
@@ -293,6 +303,25 @@ private struct LyricLine: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityValue(isPlaying ? "being read" : "")
+    }
+}
+
+/// Keep the animated row in one place in the hierarchy as its edge fade changes.
+struct LyricEdgeMask: ViewModifier {
+    let stops: [Gradient.Stop]
+
+    func body(content: Content) -> some View {
+        content.mask {
+            Group {
+                if stops.isEmpty {
+                    RColor.textPrimary
+                } else {
+                    LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+                }
+            }
+            // The current line loses its fade at once; only the row's ink and lift animate.
+            .transaction { $0.animation = nil }
+        }
     }
 }
 
