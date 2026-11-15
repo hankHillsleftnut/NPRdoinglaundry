@@ -11,7 +11,7 @@ import {
   BRAIN_SWEEP_TIMEOUT_MS, GRANTS_GIVE_UP_RUNS, LEASE_SECONDS, MAX_RUNS, createAccountDeletion, createBrainSweep, deletionLogLine, startDeletionSweeper,
   supabaseGrantCheck, type AccountDeletion, type BrainSweep, type BrainSweepResult, type DeletionLogLine,
 } from '../src/account/deletion.js';
-import { supabaseDeletionStore, type DeletionStore } from '../src/account/store.js';
+import { supabaseDeletionLookup, supabaseDeletionStore, type DeletionStore } from '../src/account/store.js';
 import { userLookupWith, type UserRowsClient } from '../src/middleware/auth.js';
 import { supabaseSessionStore, startSession } from '../src/sessions/store.js';
 import { issueAccessToken } from '../src/sessions/tokens.js';
@@ -118,6 +118,7 @@ async function world(opts: {
   const h = await startHarness({
     now: NOW,
     account: deletion,
+    deletionLookup: supabaseDeletionLookup(pgliteRpc(db)),
     userLookup: userLookupWith(pgliteRpc(db) as unknown as UserRowsClient),
     sessions: supabaseSessionStore(pgliteRpc(db)),
   });
@@ -178,6 +179,36 @@ test('202 comes after the lock: the old access token is dead at once and the ref
     assert.equal(after.status, 401, 'the old access token 401s');
     const refresh = await w.h.request('POST', '/v2/auth/refresh', { refreshToken: session.refreshToken });
     assert.equal(refresh.status, 401, 'and the refresh is refused');
+    assert.equal(code(refresh), 'account_deleted', 'with the proof the delete landed (1P review M2), not session_revoked');
+  } finally {
+    await w.close();
+  }
+});
+
+test('M2: account_deleted only for a deletion on record; after the users row is gone the last access token names the person', async () => {
+  const w = await world();
+  try {
+    const alice = await person();
+    const bob = await person();
+    const aliceSession = await startSession(supabaseSessionStore(pgliteRpc(db)), { userId: alice.id, tokenVersion: 0 }, SECRET, NOW);
+    const bobSession = await startSession(supabaseSessionStore(pgliteRpc(db)), { userId: bob.id, tokenVersion: 0 }, SECRET, NOW);
+    await del(w, alice.auth);
+    await finish(w, String((await row(alice.id))!.id));
+    assert.equal(await userRow(alice.id), null, 'her users row (and refresh tokens) are gone');
+    const refresh = (body: unknown) => w.h.request('POST', '/v2/auth/refresh', body);
+
+    // Her refresh token no longer names anyone; her last access token, long expired, still does.
+    assert.equal(code(await refresh({ refreshToken: aliceSession.refreshToken })), 'session_revoked');
+    w.clock.now += 24 * 60 * 60 * 1000;
+    assert.equal(code(await refresh({ refreshToken: aliceSession.refreshToken, accessToken: alice.token })), 'account_deleted');
+
+    // Not a deletion: an unknown refresh token with Bob's access token, a forged token, and a reused one.
+    assert.equal(code(await refresh({ refreshToken: 'r.unknown-token', accessToken: bob.token })), 'session_revoked');
+    const forged = issueAccessToken({ userId: alice.id, tokenVersion: 0 }, 'not-the-secret', NOW).token;
+    assert.equal(code(await refresh({ refreshToken: 'r.unknown-token', accessToken: forged })), 'session_revoked');
+    // Bob's own session is untouched (his access token is not a way in for anyone else's refresh).
+    assert.ok(await userRow(bob.id));
+    assert.equal(code(await refresh({ refreshToken: bobSession.refreshToken, accessToken: alice.token })), undefined, 'a live family refreshes whatever access token comes with it');
   } finally {
     await w.close();
   }
@@ -512,6 +543,7 @@ test('P5: with Google grants still stored and the brain down, the users row (and
     assert.equal((await row(alice.id))!.state, 'requested');
     assert.equal((await row(alice.id))!.sweep_before, null, 'the sweep before is not settled while a grant may be live');
     assert.ok(stepsOf(w).includes('user_row:deferred'), 'the hold is logged');
+    assert.equal(w.alerts.filter((x) => x.includes('the users row is held')).length, 1, 'alerted once, on the first hold (review L2)');
     assert.ok(b.calls.every((c) => c.userRowExisted), 'every sweep so far had the grant to revoke');
 
     // The brain is back: it revokes the grant, and only then does the users row go.
@@ -709,13 +741,26 @@ test('the brain sweep: the request, and how each answer is read', async () => {
   assert.equal(sent.length, before);
 });
 
-test('P5: the grant check reads one integration_credentials row by person, and reports a database error by code only', async () => {
+test('P5: the grant check counts stored grants the brain has not marked revoked or absent, and reports a database error by code only', async () => {
   const asked: string[] = [];
-  const client = (data: unknown, error: { code?: string } | null) => ({
-    from: (t: string) => ({ select: (c: string) => ({ eq: (k: string, v: string) => ({ limit: async (n: number) => { asked.push(`${t}.${c} ${k}=${v} limit ${n}`); return { data, error }; } }) }) }),
+  const client = (tables: Record<string, unknown>, error: { code?: string } | null = null) => ({
+    from: (t: string) => ({ select: (c: string) => ({ eq: (k: string, v: string) => ({ limit: async (n: number) => {
+      asked.push(`${t}.${c} ${k}=${v} limit ${n}`);
+      return { data: error ? null : tables[t] ?? [], error };
+    } }) }) }),
   });
-  assert.equal(await supabaseGrantCheck(client([{ connection_id: 'x' }], null)).live('u1'), 1);
-  assert.equal(await supabaseGrantCheck(client([], null)).live('u1'), 0);
-  await assert.rejects(supabaseGrantCheck(client(null, { code: '42P01' })).live('u1'), /\(42P01\)$/);
-  assert.deepEqual(asked[0], 'integration_credentials.connection_id user_id=u1 limit 1');
+  const creds = [{ connection_id: 'a' }, { connection_id: 'b' }, { connection_id: 'c' }, { connection_id: 'd' }];
+  const connections = [
+    { id: 'a', metadata: { grant_revoked_at: '2026-11-15T00:00:00Z' } },
+    { id: 'b', metadata: { grant_absent_at: '2026-11-15T00:00:00Z' } },
+    { id: 'c', metadata: {} },
+    // 'd' has no connection row read: it can't be shown done, so it counts.
+  ];
+  assert.equal(await supabaseGrantCheck(client({ integration_credentials: creds, integration_connections: connections })).live('u1'), 2);
+  assert.equal(await supabaseGrantCheck(client({ integration_credentials: creds.slice(0, 2), integration_connections: connections })).live('u1'), 0,
+    'every stored grant revoked or absent: nothing live (review L1)');
+  assert.equal(await supabaseGrantCheck(client({})).live('u1'), 0);
+  await assert.rejects(supabaseGrantCheck(client({}, { code: '42P01' })).live('u1'), /\(42P01\)$/);
+  assert.equal(asked[0], 'integration_credentials.connection_id user_id=u1 limit 1000');
+  assert.equal(asked[1], 'integration_connections.id,metadata user_id=u1 limit 1000');
 });

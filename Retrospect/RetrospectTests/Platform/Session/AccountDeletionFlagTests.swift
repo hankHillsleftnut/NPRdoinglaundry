@@ -60,25 +60,26 @@ struct AccountDeletionFlagTests {
 
     static let needsApple = Backend.Failure(.unknown(code: "apple_confirmation_required"))
 
-    @Test("an unreadable flag and a refused refresh: no earlier try is known, so nothing is erased and the flag stays")
-    func unreadableFlagIsNotAnEarlierTry() async {
-        let fake = Fake(flag: nil)
+    @Test("an unreadable flag and a refused refresh: never proof of a delete, so nothing is erased", arguments: [nil, true, false] as [Bool?])
+    func refusedRefreshIsNeverProof(_ flag: Bool?) async {
+        let fake = Fake(flag: flag)
         fake.prepare = .failure(Backend.Failure(.sessionRevoked))
 
-        #expect(await fake.run() == .failed(.noAnswer))
+        #expect(await fake.run() == .sessionEnded)
 
-        #expect(fake.erased == 0, "an unknown flag is not proof that an earlier DELETE locked the account")
-        #expect(fake.cleared == 0, "the flag this try set stays for the next launch")
+        #expect(fake.erased == 0, "session_revoked is reuse, an expired family or a sign-out: a deleted account says account_deleted")
+        #expect(fake.cleared == 1, "no delete landed, so no flag waits to erase the phone at a launch")
         #expect(fake.sent.isEmpty)
     }
 
-    @Test("a known earlier flag and a refused refresh: that try's lock, so the phone is erased")
-    func knownFlagAndRefusedRefreshIsTheLock() async {
-        let fake = Fake(flag: true)
-        fake.prepare = .failure(Backend.Failure(.sessionRevoked))
+    @Test("account_deleted on the refresh is the server's proof: the phone is erased, whatever the flag", arguments: [nil, true, false] as [Bool?])
+    func accountDeletedIsTheProof(_ flag: Bool?) async {
+        let fake = Fake(flag: flag)
+        fake.prepare = .failure(Backend.Failure(Session.accountDeleted))
 
         #expect(await fake.run() == .deleted)
         #expect(fake.erased == 1)
+        #expect(fake.cleared == 0, "the flag stays until the erase is finished")
     }
 
     @Test("an unreadable flag and session_revoked on the DELETE: not erased, the flag stays")

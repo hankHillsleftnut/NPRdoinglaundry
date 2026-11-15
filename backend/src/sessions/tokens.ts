@@ -50,6 +50,22 @@ export function verifyAccessToken(token: string, secret: string, nowMs: number):
   }
 }
 
+/**
+ * Whose access token this was, signature, issuer and audience checked but not its age: the refresh door's
+ * only way to name the person once their refresh tokens are gone with the users row (1P review M2).
+ * Never a way in: it is read only to say `account_deleted`.
+ */
+export function accessTokenSubject(token: string, secret: string): string | null {
+  try {
+    const payload = jwt.verify(token, secret, {
+      algorithms: ['HS256'], issuer: ACCESS_ISSUER, audience: ACCESS_AUDIENCE, ignoreExpiration: true,
+    }) as { sub?: unknown; typ?: unknown };
+    return payload.typ === 'access' && typeof payload.sub === 'string' ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 export function hashRefreshToken(plain: string): string {
   return createHash('sha256').update(plain, 'utf8').digest('hex');
 }

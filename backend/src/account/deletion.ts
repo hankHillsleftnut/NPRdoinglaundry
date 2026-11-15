@@ -201,16 +201,28 @@ export interface GrantCheck {
   live(userId: string): Promise<number>;
 }
 
-/** The real check: does any integration_credentials row remain for the person (one row is enough to say yes). */
+type GrantRead = PromiseLike<{ data: unknown; error: { code?: string } | null }>;
+/** How many stored grants are still live: a credential row on a connection the brain has not marked revoked or absent. */
 export function supabaseGrantCheck(db: {
-  from(table: string): { select(columns: string): { eq(column: string, value: string): { limit(n: number): PromiseLike<{ data: unknown; error: { code?: string } | null }> } } };
+  from(table: string): { select(columns: string): { eq(column: string, value: string): { limit(n: number): GrantRead } } };
 }): GrantCheck {
   return {
     async live(userId) {
-      const r = await db.from('integration_credentials').select('connection_id').eq('user_id', userId).limit(1);
       // The code only: a database message can carry row values.
-      if (r.error) throw new Error(`integration_credentials lookup failed (${r.error.code ?? 'unknown'})`);
-      return Array.isArray(r.data) ? r.data.length : 0;
+      const read = async (table: string, columns: string) => {
+        const r = await db.from(table).select(columns).eq('user_id', userId).limit(1000);
+        if (r.error) throw new Error(`${table} lookup failed (${r.error.code ?? 'unknown'})`);
+        return (Array.isArray(r.data) ? r.data : []) as Array<Record<string, unknown>>;
+      };
+      const stored = new Set((await read('integration_credentials', 'connection_id')).map((c) => String(c.connection_id)));
+      if (stored.size === 0) return 0;
+      // The brain's sweep marks a grant it revoked (or found with nothing to revoke) on its connection and keeps the
+      // credential row (agent delete-everything.ts): those are not live (1P review L1).
+      const connections = await read('integration_connections', 'id,metadata');
+      const done = (m: unknown) => !!m && typeof m === 'object' && (!!(m as Record<string, unknown>).grant_revoked_at || !!(m as Record<string, unknown>).grant_absent_at);
+      const known = new Map(connections.map((c) => [String(c.id), c.metadata]));
+      // A credential with no connection row read is counted live: it can't be shown done.
+      return [...stored].filter((id) => !known.has(id) || !done(known.get(id))).length;
     },
   };
 }
@@ -372,6 +384,8 @@ export function createAccountDeletion(deps: AccountDeletionDeps): AccountDeletio
         if ((done.result !== 'ok' || done.grantsFailed > 0) && await grantsMayBeLive(row.userId)) {
           // P5: the users row cascades the only stored copy of the grant. Keep it until the brain revokes, or a week passes.
           if (row.runs < GRANTS_GIVE_UP_RUNS) {
+            // Alerted once, on the first hold, so a week of holding is never silent (1P review L2).
+            if (row.runs === MAX_RUNS) alert('the users row is held: stored OAuth grants not yet revoked', 'account.delete.sweep_before');
             step('sweep_before', 'retry', counts);
             step('user_row', 'deferred');
             await store.defer(row.id, iso(deps.now() + afterRowBackoffMs(row.runs)));

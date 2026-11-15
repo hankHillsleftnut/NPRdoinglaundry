@@ -1,6 +1,11 @@
 import Foundation
 
 extension Session {
+    /// The refresh door's `account_deleted` (contract 00 §3, 1P review M2): the account has a deletion on record. The
+    /// only answer the phone takes as proof that its delete landed; `session_revoked` (reuse, an expired family, a
+    /// sign-out elsewhere) never is.
+    static let accountDeleted = Backend.Failure.Kind.unknown(code: "account_deleted")
+
     /// What a deletion did, for the screen (C50.1 #4 / C50.2).
     enum DeletionOutcome: Sendable, Equatable {
         /// The server has the account (202, or a dead token after sending): the phone is being erased.
@@ -204,26 +209,28 @@ extension Session {
             return .code(apple.code)
         }
 
-        /// No token could be made before the request. With an earlier try's flag that try may have locked the account, and
-        /// a lock ends every refresh family: a refused refresh is that lock, anything else is no answer, and the flag stays.
-        /// An unreadable flag is no answer too: nothing is erased on a guess, and the flag waits for the next launch.
-        /// With no earlier try the server was never asked: nothing is erased and no flag waits for a launch.
-        /// With no earlier try and a refused refresh, the session is dead: it ends the normal way (back to sign-in, "please
-        /// sign in again") instead of the hold keeping it alive for a retry that would be refused the same way.
+        /// No token could be made before the request. `account_deleted` is the server's proof that an earlier try's
+        /// delete landed (1P review M2): the phone is erased. `session_revoked` is not: a deleted account always answers
+        /// `account_deleted`, so the session ended for another reason (reuse, an expired family, a sign-out) and no
+        /// delete landed. Every flag goes, nothing is erased, and the session ends the normal way (back to sign-in,
+        /// "please sign in again"). Anything else is no answer: with a flag that may exist it stays for the next launch;
+        /// with none the server was never asked, and nothing waits.
         private func prepareFailed(_ error: any Error, priorFlag: PriorFlag) async -> DeletionOutcome {
-            let revoked = (error as? Backend.Failure)?.kind == .sessionRevoked
+            let kind = (error as? Backend.Failure)?.kind
+            if kind == Session.accountDeleted {
+                return await underWay()
+            }
+            if kind == .sessionRevoked {
+                ports.log(.refused(.other))
+                await ports.clearPending()
+                await ports.endRevokedSession()
+                return .sessionEnded
+            }
             if priorFlag.mayExist {
-                if revoked, priorFlag.known {
-                    return await underWay()
-                }
                 return await unsure()
             }
             ports.log(.refused(.other))
             await ports.clearPending()
-            if revoked {
-                await ports.endRevokedSession()
-                return .sessionEnded
-            }
             await ports.hold(.none)
             return .failed(.notNow)
         }
@@ -231,15 +238,14 @@ extension Session {
         /// What a failure after sending means. The DELETE carries the prepared token, so no token fetch happens on the way
         /// and every failure is the server's or the network's. The server never answers a DELETE with `session_revoked`
         /// (its auth middleware says `unauthenticated`; `session_revoked` comes only from the refresh door); if one ever
-        /// came, with no earlier try nothing is erased, and with an earlier try's flag it reads as that try's lock. A plain
-        /// 401 is checked with one refresh. No answer, or a 5xx (which can come after the server locked the account,
+        /// came it is never proof: nothing is erased, and an earlier try's flag waits for the launch. Only `account_deleted`
+        /// is proof (1P review M2). A plain 401 is checked with one refresh. No answer, or a 5xx (which can come after the server locked the account,
         /// checker m2 on #188), keeps the flag for the next launch's question. A refusal clears only this try's own flag.
         private func answered(_ failure: Backend.Failure, priorFlag: PriorFlag) async -> DeletionOutcome {
             switch failure.kind {
+            case Session.accountDeleted:
+                return await underWay()
             case .sessionRevoked:
-                if priorFlag.known {
-                    return await underWay()
-                }
                 if priorFlag.mayExist {
                     return await unsure()
                 }
@@ -260,8 +266,9 @@ extension Session {
             }
         }
 
-        /// The refresh after a 401: refused = the account is locked (under way); a new pair = the token had only
-        /// expired and the request never reached the lock (flag cleared, nothing erased); no answer = unsure.
+        /// The refresh after a 401: `account_deleted` = the account is locked (under way); a new pair = the token had only
+        /// expired and the request never reached the lock, and `session_revoked` = the session ended for another reason
+        /// (flag cleared, nothing erased either way); no answer = unsure.
         private func afterProbe() async -> DeletionOutcome {
             switch await ports.probe() {
             case .finish:
@@ -317,7 +324,7 @@ extension Session {
 
     /// What a launch with the pending flag set does, decided from the server's answer to `GET /v2/access`.
     enum DeletionResume: Sendable, Equatable {
-        /// Nobody is signed in, or the server refused the session: finish the erase.
+        /// Nobody is signed in, or the server said `account_deleted`: finish the erase.
         case finish
         /// The server still accepts this session: the request never landed. Clear the flag, erase nothing.
         case clear
@@ -328,9 +335,12 @@ extension Session {
         static func after(_ failure: Backend.Failure.Kind?) -> DeletionResume {
             switch failure {
             case nil: .clear
-            // The lock bumps the token version and ends every refresh family, so a deleted account only ever
-            // answers these two. `suspended` alone is a paused person whose request never landed: kept.
-            case .unauthenticated?, .sessionRevoked?: .finish
+            // Only the refresh door's `account_deleted` is proof (1P review M2): a deleted account always answers it.
+            case .some(Session.accountDeleted): .finish
+            // The session ended for another reason (reuse, an expired family, a sign-out): no delete landed. The flag
+            // goes and nothing is erased; the session itself ends on its next refresh, the normal way.
+            case .sessionRevoked?: .clear
+            // `suspended` alone is a paused person whose request never landed; anything else is no answer: kept.
             default: .keep
             }
         }
@@ -379,8 +389,8 @@ extension Session.Manager {
         _ = try? await refresh()
     }
 
-    /// One refresh, under the deletion's hold (a refused refresh doesn't end the session here): `session_revoked` or a
-    /// 401 means the account is locked; a new pair means it isn't (the 401 was only an expired token).
+    /// One refresh, under the deletion's hold (a refused refresh doesn't end the session here): `account_deleted` means the
+    /// account is locked; a new pair means it isn't (the 401 was only an expired token), and so does `session_revoked`.
     func probeDeletion() async -> Session.DeletionResume {
         do {
             _ = try await refresh()

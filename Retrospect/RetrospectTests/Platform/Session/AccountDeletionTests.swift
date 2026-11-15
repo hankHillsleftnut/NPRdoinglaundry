@@ -238,8 +238,8 @@ struct AccountDeletionTests {
         #expect(h.requests(to: "/v2/auth/refresh").isEmpty)
     }
 
-    @Test("session_revoked on a retry whose flag was already set is the earlier try's lock: deleted")
-    func aRevokedAnswerWithAPriorFlagIsDone() async throws {
+    @Test("session_revoked on a retry whose flag was already set is not proof (1P review M2): nothing erased, the flag waits")
+    func aRevokedAnswerWithAPriorFlagErasesNothing() async throws {
         let h = try SessionHarness()
         let env = environment(h)
         try await signedInWithWords(h, env)
@@ -247,13 +247,37 @@ struct AccountDeletionTests {
         let revoked = try Fixtures.data("00", "error.session_revoked")
         h.serve(["/v2/account": { _, _ in (401, revoked) }])
 
-        #expect(await env.deleteAccount(apple: FakeApple.same()) == .deleted)
+        #expect(await env.deleteAccount(apple: FakeApple.same()) == .failed(.noAnswer))
 
-        #expect(try rows() == 0)
+        #expect(try rows() == 1)
+        #expect(h.keychain.contents["pending_deletion"] != nil, "the launch asks the server again")
     }
 
-    @Test("no answer, then a retry whose refresh is refused (the lock ended every family): under way, the flag is never cleared")
-    func aRetryAfterNoAnswerWithARefusedRefreshIsTheLock() async throws {
+    @Test("no answer, then a retry whose refresh says account_deleted (the lock landed): under way, the flag kept until the erase")
+    func aRetryAfterNoAnswerWithAccountDeletedIsTheLock() async throws {
+        let h = try SessionHarness()
+        let env = environment(h)
+        try await signedInWithWords(h, env)
+        let internalError = try Fixtures.data("00", "error.internal")
+        let deleted = try Fixtures.data("00", "error.account_deleted")
+        h.serve(["/v2/account": { _, _ in (500, internalError) }])
+        #expect(await env.deleteAccount(apple: FakeApple.same()) == .failed(.noAnswer))
+        #expect(h.keychain.contents["pending_deletion"] != nil)
+        #expect(try rows() == 1)
+
+        h.advance(14 * 60 + 30) // the token now ends within 60 s: the retry needs a refresh
+        h.serve(["/v2/auth/refresh": { _, _ in (401, deleted) }])
+        let outcome = await env.deleteAccount(apple: FakeApple.same())
+
+        #expect(outcome == .deleted, "the server's account_deleted is the proof")
+        #expect(h.keychain.contents["pending_deletion"] != nil, "the flag stays until the erase is finished")
+        #expect(try rows() == 0)
+        let body = try #require(h.bodies(to: "/v2/auth/refresh").last)
+        #expect(body["accessToken"] as? String != nil, "the last access token names the person if the refresh token can't")
+    }
+
+    @Test("no answer, then a retry whose refresh is session_revoked (CodeRabbit on #391, 1P review M2): not deleted, nothing erased")
+    func aRetryAfterNoAnswerWithARefusedRefreshErasesNothing() async throws {
         let h = try SessionHarness()
         let env = environment(h)
         try await signedInWithWords(h, env)
@@ -261,16 +285,14 @@ struct AccountDeletionTests {
         let revoked = try Fixtures.data("00", "error.session_revoked")
         h.serve(["/v2/account": { _, _ in (500, internalError) }])
         #expect(await env.deleteAccount(apple: FakeApple.same()) == .failed(.noAnswer))
-        #expect(h.keychain.contents["pending_deletion"] != nil)
-        #expect(try rows() == 1)
 
-        h.advance(14 * 60 + 30) // the token now ends within 60 s: the retry needs a refresh
+        h.advance(14 * 60 + 30)
         h.serve(["/v2/auth/refresh": { _, _ in (401, revoked) }])
         let outcome = await env.deleteAccount(apple: FakeApple.same())
 
-        #expect(outcome == .deleted, "a refused refresh after a try that may have locked the account is the lock")
-        #expect(h.keychain.contents["pending_deletion"] != nil, "the flag stays until the erase is finished")
-        #expect(try rows() == 0)
+        #expect(outcome == .sessionEnded, "the session ended for another reason: back to sign-in the normal way")
+        #expect(try rows() == 1, "the unsent entry is still on the phone")
+        #expect(h.keychain.contents["pending_deletion"] == nil, "no delete landed, so no launch erases the phone later")
     }
 
     @Test("no answer, then a retry whose refresh also gets no answer: still no answer, the flag stays")
@@ -390,14 +412,14 @@ struct AccountDeletionTests {
         #expect(h.requests(to: "/v2/account").first?.value(forHTTPHeaderField: "Authorization") == "Bearer a2")
     }
 
-    @Test("a 401 after sending is checked with one refresh: refused means the account is locked, so the phone is erased")
+    @Test("a 401 after sending is checked with one refresh: account_deleted means the account is locked, so the phone is erased")
     func aPlain401ThenARefusedRefreshIsDone() async throws {
         let h = try SessionHarness()
         let env = environment(h)
         try await signedInWithWords(h, env)
         let seen = states(h)
         let unauthenticated = try Fixtures.data("00", "error.unauthenticated")
-        let revoked = try Fixtures.data("00", "error.session_revoked")
+        let revoked = try Fixtures.data("00", "error.account_deleted")
         h.serve([
             "/v2/account": { _, _ in (401, unauthenticated) },
             "/v2/auth/refresh": { _, _ in (401, revoked) },
@@ -506,7 +528,7 @@ struct AccountDeletionTests {
         try await h.store.markDeletionPending()
         let seen = states(h)
         let unauthenticated = try Fixtures.data("00", "error.unauthenticated")
-        let revoked = try Fixtures.data("00", "error.session_revoked")
+        let revoked = try Fixtures.data("00", "error.account_deleted")
         h.serve([
             "/v2/access": { _, _ in (401, unauthenticated) },
             "/v2/auth/refresh": { _, _ in (401, revoked) },
@@ -602,11 +624,12 @@ struct AccountDeletionTests {
 
     // MARK: The sequence alone
 
-    @Test("the resume decision: 200 clears, a dead session finishes, anything else keeps")
+    @Test("the resume decision: 200 clears, only account_deleted finishes, a session ended otherwise clears, anything else keeps")
     func theResumeDecision() {
         #expect(Session.DeletionResume.after(nil) == .clear)
-        #expect(Session.DeletionResume.after(.unauthenticated) == .finish)
-        #expect(Session.DeletionResume.after(.sessionRevoked) == .finish)
+        #expect(Session.DeletionResume.after(Session.accountDeleted) == .finish)
+        #expect(Session.DeletionResume.after(.sessionRevoked) == .clear, "not proof (1P review M2)")
+        #expect(Session.DeletionResume.after(.unauthenticated) == .keep)
         #expect(Session.DeletionResume.after(.suspended) == .keep)
         #expect(Session.DeletionResume.after(.offline) == .keep)
         #expect(Session.DeletionResume.after(.internal) == .keep)
