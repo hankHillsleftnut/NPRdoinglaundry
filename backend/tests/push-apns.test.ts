@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { constants as h2, createServer, type Http2Server, type IncomingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
+import { connect as h2connect, constants as h2, createServer, type Http2Server, type IncomingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import test, { after, before } from 'node:test';
 import { APNS_HOSTS, apnsSettingsFrom, classify, createApnsClient, liveActivityPayload, notProcessedByGoaway, providerToken, pushSendEnabled, topicFor, type ApnsSettings } from '../src/push/apns.js';
@@ -248,6 +248,39 @@ test('N2: a connection that has sat idle for a minute is not reused: the next se
     now += 61_000;
     assert.equal((await client.send({ token: TOKEN, environment: 'sandbox' }, note)).outcome, 'sent');
     assert.equal(srv.connections(), 2, 'a fresh connection after a minute idle');
+  } finally {
+    client.close();
+    srv.close();
+  }
+});
+
+test('T1: a connection that comes up after the timeout carries no request: "retry" means nothing reached Apple, so the retry is the only one', async () => {
+  let seenByServer = 0;
+  const srv = await fake((stream) => { seenByServer++; stream.respond({ ':status': 200 }); stream.end(); });
+  const port = Number(new URL(srv.origin).port);
+  let slow = true;
+  const client = createApnsClient(settings, {
+    now: () => 1_800_000_000_000,
+    hosts: { sandbox: srv.origin, production: srv.origin },
+    timeoutMs: 200,
+    // The first connection takes 700 ms to come up (here: a slow name lookup); later ones are quick.
+    connect: (origin) => {
+      if (!slow) return h2connect(origin);
+      slow = false;
+      type Done = (err: Error | null, address: string | Array<{ address: string; family: number }>, family?: number) => void;
+      const lookup = (_host: string, options: { all?: boolean }, done: Done) => {
+        setTimeout(() => (options.all ? done(null, [{ address: '127.0.0.1', family: 4 }]) : done(null, '127.0.0.1', 4)), 700);
+      };
+      return h2connect(`http://slow.test:${port}`, { lookup } as unknown as Parameters<typeof h2connect>[1]);
+    },
+  });
+  try {
+    assert.deepEqual(await client.send({ token: TOKEN, environment: 'sandbox' }, note), { outcome: 'retry', status: 0, reason: 'connection' });
+    // long enough for the slow connection to have come up and written anything it still held
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(seenByServer, 0, 'the timed-out request never reaches the server');
+    assert.equal((await client.send({ token: TOKEN, environment: 'sandbox' }, note)).outcome, 'sent');
+    assert.equal(seenByServer, 1, 'the retry is the one and only request');
   } finally {
     client.close();
     srv.close();

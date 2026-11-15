@@ -149,14 +149,19 @@ export interface ApnsDeps {
   hosts: Record<ApnsEnvironment, string>;
   /** How long to wait for Apple's answer. */
   timeoutMs: number;
+  /** Test seam: how a connection is opened (a test can make it slow to come up). */
+  connect: (origin: string) => ClientHttp2Session;
 }
 
 export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps> = {}): ApnsClient {
   const now = deps.now ?? Date.now;
   const hosts = deps.hosts ?? APNS_HOSTS;
   const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const open = deps.connect ?? ((origin: string) => connect(origin));
   const key = createPrivateKey(settings.key);
   const sessions = new Map<string, { s: ClientHttp2Session; lastUsed: number }>();
+  /** Connections that have come up (their `connect` event fired): only on these can a request have left. */
+  const up = new WeakSet<ClientHttp2Session>();
   let token: { value: string; at: number } | null = null;
 
   const bearer = (): string => {
@@ -172,21 +177,22 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
    * where failure is a clean "not delivered" (review 2, N2).
    */
   const session = (origin: string): ClientHttp2Session => {
-    const open = sessions.get(origin);
-    if (open && !open.s.closed && !open.s.destroyed) {
-      if (now() - open.lastUsed <= IDLE_CLOSE_MS && now() >= open.lastUsed) {
-        open.lastUsed = now();
-        return open.s;
+    const kept = sessions.get(origin);
+    if (kept && !kept.s.closed && !kept.s.destroyed) {
+      if (now() - kept.lastUsed <= IDLE_CLOSE_MS && now() >= kept.lastUsed) {
+        kept.lastUsed = now();
+        return kept.s;
       }
       sessions.delete(origin);
-      open.s.close();
+      kept.s.close();
     }
-    const s = connect(origin);
+    const s = open(origin);
     const drop = () => { if (sessions.get(origin)?.s === s) sessions.delete(origin); };
     s.on('error', drop);
     s.on('close', drop);
     // Apple retires connections with GOAWAY as a matter of routine: no new request rides this one.
     s.on('goaway', () => { drop(); s.close(); });
+    s.once('connect', () => up.add(s));
     s.unref();
     sessions.set(origin, { s, lastUsed: now() });
     return s;
@@ -232,8 +238,9 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
           s?.removeListener('goaway', onGoaway);
           resolve(r);
         };
+        const origin = hosts[device.environment];
         try {
-          s = session(hosts[device.environment]);
+          s = session(origin);
         } catch {
           return lost();
         }
@@ -253,7 +260,19 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
         });
         const stream = req;
         const refused = () => stream.rstCode === constants.NGHTTP2_REFUSED_STREAM;
-        stream.setTimeout(timeoutMs, () => { lost(); stream.close(constants.NGHTTP2_CANCEL); });
+        stream.setTimeout(timeoutMs, () => {
+          const left = mayHaveArrived;
+          lost();
+          if (!left && s) {
+            // The connection never came up, so the answer is "not delivered". But the request is still queued on it,
+            // and closing a stream that has no id yet does not take it out of the queue: when the connection did come
+            // up, Node would write the whole request and the retry would make two (review 3, T1). The connection goes.
+            if (sessions.get(origin)?.s === s) sessions.delete(origin);
+            s.destroy();
+          } else {
+            stream.close(constants.NGHTTP2_CANCEL);
+          }
+        });
         stream.on('response', (h) => { status = Number(h[constants.HTTP2_HEADER_STATUS]) || 0; });
         stream.on('data', (c: Buffer) => chunks.push(c));
         // An error is always followed by close, and only then is the reset code known: decide there.
@@ -262,7 +281,7 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
         stream.on('end', () => (status ? done(answer()) : lost()));
         stream.end(body);
         // From here on, once the connection is up, the request is on its way: silence is no longer "not delivered".
-        if (s.connecting) s.once('connect', onItsWay); else onItsWay();
+        if (up.has(s)) onItsWay(); else s.once('connect', onItsWay);
       });
     },
     close() {
