@@ -29,9 +29,15 @@ final class ShellMiniPlayerLayoutUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let row = app.buttons["entry.delete"]
-        let mini = app.otherElements["shell.entryMiniPlayer"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "the real entry's delete row must load")
-        XCTAssertTrue(mini.waitForExistence(timeout: 10), "the shell's mini-player must load")
+        // ShellPage's identifier is inherited by the full tray container. Its original episode button
+        // distinguishes it from the page and tab bar without relying on the container's AX element type.
+        let miniContainers = app.descendants(matching: .any).matching(identifier: "shell")
+            .containing(.button, identifier: "the week you stopped rushing")
+        let mini = miniContainers.firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the real entry's delete row must load\n\(app.debugDescription)")
+        XCTAssertTrue(mini.waitForExistence(timeout: 10), "the shell's full mini-player must load\n\(app.debugDescription)")
+        XCTAssertEqual(miniContainers.count, 1, "the episode must identify one full tray container\n\(app.debugDescription)")
+        XCTAssertGreaterThanOrEqual(mini.frame.height, 64, "measure the full tray, not just its 44-point info button")
         XCTAssertGreaterThanOrEqual(row.frame.height, 44)
         XCTAssertTrue(app.windows.firstMatch.frame.contains(row.frame), "the whole row must be on screen")
         XCTAssertLessThanOrEqual(row.frame.maxY, mini.frame.minY, "the mini-player must clear the whole row")
