@@ -48,6 +48,8 @@ private final class StubConnect: Flows.Connect {
     var sources: [Flows.ConnectSource]
     var knowsYou: Flows.KnowsYou
     private(set) var asked: [String] = []
+    /// What `connect` answers (the rows never change): `.connected` stands for a seam that claims success it didn't make.
+    var says: Flows.ConnectOutcome = .notConnected
 
     init(_ sources: [Flows.ConnectSource], level: Flows.KnowsYou.Level = .little) {
         self.sources = sources
@@ -60,7 +62,7 @@ private final class StubConnect: Flows.Connect {
 
     func connect(_ id: Flows.ConnectSource.ID) async -> Flows.ConnectOutcome {
         asked.append(id)
-        return .notConnected
+        return says
     }
 }
 
@@ -123,15 +125,15 @@ struct ConnectModelTests {
         #expect(Flows.KnowsYou(filled: 1, steps: 0).fraction == 0)
     }
 
-    @Test("the words are Paper's, word for word")
+    @Test("the words are Paper's, word for word, with F263's why line")
     func copyIsPapers() {
         #expect(ConnectModel.title == "i'd love to get to know you.")
-        #expect(ConnectModel.body == "each one sharpens your episodes. i read, never post.")
+        #expect(ConnectModel.body == "i need at least one to make your first episode. i read, never post.")
         #expect(ConnectModel.meterLabel == "knows you a little")
         #expect(ConnectModel.onThisIphoneLabel == "on this iPhone")
         #expect(ConnectModel.yourOtherAppsLabel == "your other apps")
         #expect(ConnectModel.continueTitle == "continue")
-        #expect(ConnectModel.laterTitle == "later")
+        #expect(ConnectModel.connectOneLine == "connect one to go on.")
     }
 
     @Test("ON-6 sits at 55%, arriving from privacy's 48%")
@@ -210,13 +212,14 @@ struct ConnectModelTests {
         let first = Task { await model.connect("apple_health") }
         await settle()
         #expect(data.isWaiting)
-        model.later()
+        // calendar is already connected, so continue can leave while health's connect is out
+        model.continueOn()
         await data.land(.connected)
         await first.value
         #expect(model.phase == .left)
         #expect(model.connections == 0)
         #expect(model.announcement == nil)
-        #expect(exits.done == [.later])
+        #expect(exits.done == [.continued])
     }
 
     @Test("a source that stopped working or never finished can be connected again; connected and unknown can't")
@@ -281,47 +284,61 @@ struct ConnectModelTests {
 
     // MARK: Leaving
 
-    @Test("continue appears at half a meter (3 of 6): not with calendar alone, not after one more, after two")
-    func continueAppearsAtHalf() async {
-        #expect(ConnectModel.continueAppearsAtMeter == 0.5)
-        let model = make()
-        #expect(model.showsContinue == false)
-        await model.connect("apple_health")
-        #expect(model.knowsYou.filled == 2)
-        #expect(model.showsContinue == false)
-        await model.connect("google")
-        #expect(model.knowsYou.filled == 3)
-        #expect(model.showsContinue)
-    }
-
-    @Test("before continue shows it does nothing; later always moves on")
-    func continueHiddenDoesNothing() {
-        let model = make()
+    @Test("F263: with nothing connected, continue does nothing and says what unlocks it; there is no later")
+    func continueNeedsASource() {
+        let model = make(SampleConnect(scenario: .connectNone))
+        #expect(!model.hasConnectedSource && !model.canContinue)
+        #expect(model.continueReason == ConnectModel.connectOneLine)
+        model.continueOn()
         model.continueOn()
         #expect(exits.done.isEmpty)
         #expect(model.phase == .ready)
-        model.later()
-        #expect(exits.done == [.later])
     }
 
-    @Test("continue and later each leave once, and both go on (founder decision 5)")
-    func continueAndLater() async {
-        let model = make()
+    @Test("F263: one connected source unlocks continue, which leaves once")
+    func oneSourceUnlocks() async {
+        let model = make(SampleConnect(scenario: .connectNone))
         await model.connect("apple_health")
-        await model.connect("google")
+        #expect(model.hasConnectedSource && model.canContinue)
         model.continueOn()
         model.continueOn()
-        model.later()
         model.back()
         #expect(exits.done == [.continued])
         #expect(exits.backs == 0)
         #expect(model.phase == .left)
+    }
 
-        let laterExits = Exits()
-        let other = ConnectModel(data: SampleConnect(), onDone: { laterExits.done.append($0) }, onBack: { laterExits.backs += 1 })
-        other.later()
-        other.continueOn()
-        #expect(laterExits.done == [.later])
+    @Test("F263: a connect that fails or is denied stays on the page, says so calmly, never counts as connected; the retry lands")
+    func failureStaysAndRetries() async {
+        let model = make(SampleConnect(scenario: .connectFailsOnce))
+        await model.connect("google")
+        #expect(model.failureLine == "that didn't connect. try again.")
+        #expect(model.continueReason == model.failureLine)
+        #expect(model.failures == 1 && model.connections == 0)
+        #expect(!model.canContinue)
+        model.continueOn()
+        #expect(exits.done.isEmpty)
+        // the row's connect is the retry
+        await model.connect("google")
+        #expect(model.failureLine == nil)
+        #expect(model.connections == 1 && model.canContinue)
+    }
+
+    @Test("F263: a seam that says connected but whose row isn't is not success")
+    func outcomeWithoutRowIsNotSuccess() async {
+        let lying = StubConnect([StubConnect.source("apple_health", .available)])
+        lying.says = .connected
+        let model = make(lying)
+        await model.connect("apple_health")
+        #expect(model.connections == 0 && model.failures == 1)
+        #expect(!model.canContinue)
+    }
+
+    @Test("F263: offline gets its own calm line; a denial or anything else the plain retry line")
+    func failureLines() {
+        #expect(ConnectModel.failureLine(for: .offline) == "you're offline. connect again when you're back.")
+        #expect(ConnectModel.failureLine(for: .couldNotConnect) == "that didn't connect. try again.")
+        #expect(ConnectModel.failureLine(for: nil) == "that didn't connect. try again.")
     }
 
     @Test("back leaves once, and nothing moves on after it")
@@ -330,22 +347,19 @@ struct ConnectModelTests {
         model.back()
         model.back()
         model.continueOn()
-        model.later()
         #expect(exits.backs == 1)
         #expect(exits.done.isEmpty)
     }
 
-    @Test("the launcher's ON-6 states: as Paper draws it, and every sample source connected (3 of 6)")
+    @Test("the launcher's ON-6 states: as Paper draws it, all connected, none connected, and a first connect that fails")
     func launcherState() {
-        #expect(ConnectScenario.allCases.map(\.rawValue) == ["connect", "connect-3of6"])
+        #expect(ConnectScenario.allCases.map(\.rawValue) == ["connect", "connect-3of6", "connect-none", "connect-fails-once", "connect-walkthrough"])
         let full = make(SampleConnect(scenario: .connectAll))
         #expect(full.knowsYou.filled == 3)
-        #expect(full.showsContinue)
-        // W17: everything connected: one button, no "later"
-        #expect(full.everythingConnected && !full.showsLater)
-        #expect(!make().everythingConnected && make().showsLater)
+        #expect(full.canContinue)
         #expect((full.onThisIphone + full.yourOtherApps).allSatisfy { $0.state == .connected })
-        #expect(make().knowsYou.filled == 1)
+        #expect(make().knowsYou.filled == 1 && make().canContinue)
+        #expect(make(SampleConnect(scenario: .connectNone)).knowsYou.filled == 0)
     }
 
     @Test("founder 26 Oct (#199): the onboarding back chevron at Paper's size; the lit primary button without its halo")

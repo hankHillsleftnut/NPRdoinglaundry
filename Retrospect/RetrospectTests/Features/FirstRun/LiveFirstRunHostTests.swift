@@ -18,9 +18,10 @@ struct LiveFirstRunHostTests {
     @Test("a relaunch after the tease starts on the paywall; false and unreadable start at the questions (with nothing answered)")
     func startStep() {
         let core = Flows.FirstRunQuestion.core
-        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true, questions: core, answered: []) == .paywall)
-        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: false, questions: core, answered: []) == .questions)
-        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil, questions: core, answered: []) == .questions)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true, questions: core, answered: [], connected: true) == .paywall)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true, questions: core, answered: [], connected: false) == .connect)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: false, questions: core, answered: [], connected: false) == .questions)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil, questions: core, answered: [], connected: false) == .questions)
     }
 
     @Test("a first-run person goes questions, privacy, connect, the rest of the questions, getting ready, tease, paywall; the paywall ends the run")
@@ -114,10 +115,14 @@ struct LiveFirstRunHostTests {
         let reopened = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
         defer { reopened.stop() }
         await reopened.open()
+        // F263: without a connected source the relaunch opens connect, never the rest or getting ready
+        #expect(LiveFirstRunHost.Step.startStep(
+            teaseHeard: false, questions: reopened.questions, answered: reopened.answeredKeys, connected: false
+        ) == .connect)
         var step: LiveFirstRunHost.Step? = LiveFirstRunHost.Step.startStep(
-            teaseHeard: false, questions: reopened.questions, answered: reopened.answeredKeys
+            teaseHeard: false, questions: reopened.questions, answered: reopened.answeredKeys, connected: true
         )
-        #expect(step == .questionsRest, "privacy and connect are never shown again once a later question is answered")
+        #expect(step == .questionsRest, "privacy and connect are never shown again once a later question is answered and a source is connected")
         let resumed = QuestionsModel(data: reopened, part: .rest, kept: reopened.kept, seamFinished: reopened.completeQueued)
         resumed.onDone = { step = LiveFirstRunHost.next(after: .questionsRest) }
         await resumed.appear()
@@ -289,5 +294,24 @@ struct LiveFirstRunHostTests {
         // the page the host builds opens on the third question
         #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .careMost)
         await relaunched.closeStore(erasing: false)
+    }
+
+    @Test("F263: every step past connect needs a connected source, and the only way there from the start runs through connect")
+    func pastConnectNeedsASource() throws {
+        #expect(!LiveFirstRunHost.Step.questions.needsConnectedSource)
+        #expect(!LiveFirstRunHost.Step.privacy.needsConnectedSource)
+        #expect(!LiveFirstRunHost.Step.connect.needsConnectedSource)
+        for step in [LiveFirstRunHost.Step.questionsRest, .gettingReady, .tease, .paywall] {
+            #expect(step.needsConnectedSource)
+        }
+        var step = LiveFirstRunHost.Step.questions
+        var seen: [LiveFirstRunHost.Step] = [step]
+        while let next = LiveFirstRunHost.next(after: step) {
+            seen.append(next)
+            step = next
+        }
+        let connectAt = seen.firstIndex(of: .connect)
+        let firstNeeding = seen.firstIndex { $0.needsConnectedSource }
+        #expect(try connectAt != nil && firstNeeding != nil && #require(connectAt) + 1 == #require(firstNeeding))
     }
 }

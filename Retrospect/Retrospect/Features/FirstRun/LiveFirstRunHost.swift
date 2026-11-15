@@ -48,16 +48,29 @@ struct LiveFirstRunHost: View {
         /// question still open starts there; an answer to any later question means privacy and connect were
         /// passed, so the rest of the questions open (and hand straight on when all are answered); otherwise
         /// privacy, the page after the fourth answer.
+        /// F263: connecting is required, so a relaunch never lands past connect without a connected source: anywhere
+        /// after connect (the rest, or the paywall) opens connect instead. `connected` false or unknown is "not connected".
         @MainActor
-        static func startStep(teaseHeard: Bool?, questions: [Flows.FirstRunQuestion], answered: Set<Flows.QuestionKey>) -> Step {
+        static func startStep(
+            teaseHeard: Bool?, questions: [Flows.FirstRunQuestion], answered: Set<Flows.QuestionKey>, connected: Bool
+        ) -> Step {
             if teaseHeard == true {
-                return .paywall
+                return connected ? .paywall : .connect
             }
             let parts = QuestionsModel.parts(of: questions)
             if parts.first.contains(where: { !answered.contains($0.key) }) || parts.rest.isEmpty {
                 return .questions
             }
-            return parts.rest.contains { answered.contains($0.key) } ? .questionsRest : .privacy
+            guard parts.rest.contains(where: { answered.contains($0.key) }) else { return .privacy }
+            return connected ? .questionsRest : .connect
+        }
+
+        /// F263: whether a step lies past connect, so it needs a connected source to be shown.
+        var needsConnectedSource: Bool {
+            switch self {
+            case .questions, .privacy, .connect: false
+            case .questionsRest, .gettingReady, .tease, .paywall: true
+            }
         }
     }
 
@@ -104,11 +117,13 @@ struct LiveFirstRunHost: View {
             .task(id: platform.firstRun?.isLoaded) {
                 guard step == nil else { return }
                 let heard = await platform.personFlags?.teaseHeard()
+                // F263: read the sources before choosing, so a relaunch never lands past connect without one
+                let connected = await hasConnectedSource()
                 guard step == nil else { return }
                 if heard == true {
-                    step = .paywall
+                    step = connected ? .paywall : .connect
                 } else if let seam = platform.firstRun, seam.isLoaded {
-                    step = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys)
+                    step = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
                 }
             }
     }
@@ -243,6 +258,13 @@ struct LiveFirstRunHost: View {
             return paywallTease(title: title, durationSeconds: duration)
         }
         return paywallTease(title: nil, durationSeconds: nil)
+    }
+
+    /// F263: at least one source connected, as the server's sources say now; unknown (no person, offline) is false.
+    private func hasConnectedSource() async -> Bool {
+        guard let connect = platform.person?.connectData else { return false }
+        await connect.refresh()
+        return connect.sources.contains { $0.state == .connected }
     }
 
     private func advance() {
