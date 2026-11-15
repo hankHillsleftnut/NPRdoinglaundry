@@ -98,8 +98,16 @@ extension JournalViewModel {
         }
     }
 
+    /// The brief docks as the 56 pt pinned reminder (change 55, option 2 · F168 F169): once it has been seen
+    /// enough (compact) or heard (done), when the thread scrolls, when it all fits, and while you type (the
+    /// writing page open, or words in the box). On play it becomes the mini player (`shape == .mini`).
     var briefCollapsed: Bool {
-        shape == .compact || shape == .done || collapsed || threadFits
+        shape == .compact || shape == .done || collapsed || threadFits || typing
+    }
+
+    /// You are writing: the page is open or the box holds words.
+    var typing: Bool {
+        isWriting || !draft.isEmpty
     }
 
     var briefMini: BriefMiniContent {
