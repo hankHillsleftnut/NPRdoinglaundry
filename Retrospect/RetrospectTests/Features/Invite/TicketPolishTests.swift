@@ -14,7 +14,7 @@ struct TicketPolishTests {
         let typed = InviteScreen.ticketTopPadding(phase: .typed, fallen: false, compact: false, safeTop: 62, spare: 800 - 389)
         let torn = InviteScreen.ticketTopPadding(phase: .youreIn, fallen: true, compact: false, safeTop: 62, spare: 800 - 389)
         #expect(ready > typed, "centred sits lower than the typing position")
-        #expect(typed == 104 - 62)
+        #expect(typed == InviteScreen.ticketTop - 62, "Paper's 104 from the screen's top, less the safe area")
         #expect(torn == RDimension.space8, "risen")
     }
 

@@ -52,6 +52,8 @@ final class InviteStageController {
     @ObservationIgnored var tear: TearSimulation?
     /// How many of the simulation's events have fired their haptics.
     @ObservationIgnored var heard = 0
+    /// This ticket's rip has landed (without a simulation the torn phase is the rip; a repeat is not a second).
+    @ObservationIgnored var ripped = false
     /// The launcher's mid-tear still, if any (0 = none).
     @ObservationIgnored let stillTear: CGFloat
     /// Seconds on the tear's clock (injectable for tests).

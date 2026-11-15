@@ -62,13 +62,15 @@ extension InviteStageController {
             }
             if let tear, stillTear == 0, tear.isRunning || tear.phase == .sealing {
                 update { $0.rip() }
-            } else {
-                // Reduce Motion, a still, or a late redeem after the paper went whole: the two-state
-                // drawing's cross-fade shows it, and the rip lands with it
+            } else if !ripped {
+                // the strips (change 41), Reduce Motion, a still, or a late redeem after the paper went whole:
+                // the drawing shows it, and the rip lands with it, once (the torn phase seen again is no second rip)
+                ripped = true
                 restartTear()
                 rips += 1
             }
         case .typed, .printing, .promise, .signingIn, .waiting:
+            ripped = false
             restartTear()
         default:
             break

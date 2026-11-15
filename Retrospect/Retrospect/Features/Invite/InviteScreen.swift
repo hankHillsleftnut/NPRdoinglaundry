@@ -83,11 +83,10 @@ struct InviteScreen: View {
         .animation(RMotion.standard(RNumber.motionDurationBase), value: model.waitlist)
         // change 41 · F214: a paper click per hole as the finger runs the perforation
         .sensoryFeedback(RHaptic.tearTick, trigger: stage.ticks)
-        // the crisper snap as the stub separates (the redeem answered: the tear is real)
-        .sensoryFeedback(RHaptic.rip, trigger: model.rips)
         .sensoryFeedback(RHaptic.select, trigger: stage.landings)
         // TEAR.motion: a paper click per hole, the rip on the snap frame, a soft tap as the stub lands
         .sensoryFeedback(RHaptic.tearTick, trigger: stage.clicks)
+        // the crisper snap as the stub separates (the redeem answered: the tear is real), once per tear
         .sensoryFeedback(RHaptic.rip, trigger: stage.rips)
         .sensoryFeedback(RHaptic.tearLand, trigger: stage.stubLandings)
         // change 41 · F214: "you're in" is a calm success
