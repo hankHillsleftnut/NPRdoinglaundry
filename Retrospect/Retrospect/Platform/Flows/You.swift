@@ -67,7 +67,9 @@ extension Flows {
         /// "· from 9 things".
         let restsOn: Int
         /// The belief this row stands for, when it has an id to open it by.
-        var ref: NodeRef? { id.isEmpty ? nil : NodeRef(kind: "answer", id: id) }
+        var ref: NodeRef? {
+            id.isEmpty ? nil : NodeRef(kind: "answer", id: id)
+        }
     }
 
     /// One area of your life on YO-5 ("work", "health", "family"): its answers, or, when Retro knows
@@ -146,7 +148,10 @@ extension Flows.Failure {
     /// The belief the person called wrong: it is `gone` (equal to it) with its own line.
     static let saidNotRight = Self(.notFound, message: saidNotRightLine)
     static let saidNotRightLine = "you said this wasn't right."
-    var isSaidNotRight: Bool { kind == .notFound && message == Self.saidNotRightLine }
+    var isSaidNotRight: Bool {
+        kind == .notFound && message == Self.saidNotRightLine
+    }
+
     static let unavailable = Self.unknown
 }
 
@@ -523,7 +528,7 @@ extension Backend.Endpoints {
         }
     }
 
-    /// Y.live-steps: what the search has found so far. A read with no model call: short, one try, no key.
+    /// Y.live-steps: what the search has found so far. No LLM call; one embedding and hybrid search: short, one try, no key.
     struct SearchSourcesYou: Backend.Endpoint {
         struct Found: Decodable, Sendable, Equatable {
             let found: Backend.You.Found

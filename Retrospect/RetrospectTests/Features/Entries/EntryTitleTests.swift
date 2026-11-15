@@ -32,6 +32,11 @@ struct EntryTitleTests {
         }
 
         func retry(clientEntryId _: String) async {}
+
+        func delete(id _: String) async -> Flows.Journal.WriteOutcome {
+            Issue.record("the title fixture must never delete entries")
+            return .failed(Flows.Failure(.notFound))
+        }
     }
 
     private func titled() throws -> [Entry] {

@@ -48,7 +48,7 @@ const SearchRequest = z.object({ query: z.string().trim().min(1).max(200), clien
 const SEARCH_AGENT = { timeoutMs: 30_000, retry: 'none' } as const; // a retry would pay twice
 
 interface SearchResult { search: Search; counts: SearchCounts; replayed: boolean }
-/** The fast list is a read with no model call: one try, and short, because the page is already showing staged words if it fails. */
+/** The fast list makes no LLM call but pays for one embedding: one try, and short, because the page is already showing staged words if it fails. */
 const FOUND_AGENT = { timeoutMs: 8_000, retry: 'none' } as const;
 const NO_SEARCH_COUNTS = (search: Search): SearchCounts => ({
   sources: search.sources.length, sentences: search.sentences.length, outcome: search.outcome === 'abstained' ? 'abstained' : 'found',
@@ -172,12 +172,12 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
     logCounts: (r) => (r.counts.dropped > 0 ? { dropped: r.counts.dropped } : {}),
   }));
 
-  // Y.live-steps (change 17, F110): what the search has found so far, from the brain's fast route (no model call, not counted
-  // against the spend cap), so the page can show real rows while the answer is written. A POST because the question travels
+  // Y.live-steps (change 17, F110): what the search has found so far, from the brain's fast route (no LLM call; one
+  // embedding and hybrid search, not counted against the spend cap), so the page can show real rows while the answer is written. A POST because the question travels
   // only in a body, never in a URL (contract 05 §6). Its rows carry no numbers: numbers belong to the answer.
   router.post('/you/search/sources', door({
     name: 'you.search.sources',
-    bucket: 'read',
+    bucket: 'write',
     request: SearchRequest,
     call: async (ctx, req): Promise<{ found: Found; dropped: number }> => {
       const answer = await ctx.agent.post<unknown>('/search/sources', { userId: ctx.userId, q: req.query }, FOUND_AGENT);
