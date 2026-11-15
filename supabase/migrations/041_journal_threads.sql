@@ -368,9 +368,11 @@ $$;
 -- written is stored as silent: it would repeat words the person took back, and the forget's sweep
 -- has already run (reviews H1b, 3 H2). Forgotten means: an entry that is no longer a live
 -- raw_content row of the person or is tombstoned by 034 (the door writes the tombstone before the
--- brain's forget); a fact, answer or pattern no longer in the brain's assertions, question_answers
--- or behavior_patterns (checked only where that table exists); or a 'turn' (an id no forget can
--- ever match; review M3).
+-- brain's forget); a fact, answer, pattern or saved link no longer in the brain's assertions,
+-- question_answers, behavior_patterns or reference_items (checked only where that table exists).
+-- Fail closed (review 4 H3): any kind not on the allow-list (entry, fact, answer, pattern, saved),
+-- 'turn' included (review M3), is stored as silent. A new kind needs a check here first
+-- (backend tests/threads-citation-kinds.test.ts fails until it has one).
 -- Serialized with the brain's forget_entry (review 3 L11): this takes the same per-person advisory
 -- lock forget_entry holds for its whole transaction, before reading anything. So either the forget
 -- committed first (this check sees the rows gone) or it waits for this commit, and its sweep of
@@ -410,7 +412,7 @@ BEGIN
     END IF;
     v_used := CASE WHEN jsonb_typeof(p_reply->'used') = 'array' THEN p_reply->'used' ELSE '[]'::jsonb END;
     -- A cited claim the brain's forget deleted (the brain's tables; skipped where one is absent).
-    FOR v_kind, v_table IN SELECT k, t FROM (VALUES ('fact', 'assertions'), ('answer', 'question_answers'), ('pattern', 'behavior_patterns')) x(k, t) LOOP
+    FOR v_kind, v_table IN SELECT k, t FROM (VALUES ('fact', 'assertions'), ('answer', 'question_answers'), ('pattern', 'behavior_patterns'), ('saved', 'reference_items')) x(k, t) LOOP
         EXIT WHEN v_claim_gone;
         IF to_regclass('public.' || v_table) IS NOT NULL THEN
             EXECUTE format($q$SELECT EXISTS (SELECT 1 FROM jsonb_array_elements($1) u
@@ -422,7 +424,8 @@ BEGIN
     v_text := btrim(COALESCE(p_reply->>'text', ''));
     IF v_text = '' OR v_claim_gone OR (jsonb_typeof(p_reply->'used') = 'array' AND EXISTS (
             SELECT 1 FROM jsonb_array_elements(p_reply->'used') u
-             WHERE u->>'kind' = 'turn'
+             -- Fail closed (review 4 H3): a kind not on this list can't be checked, so it is never stored.
+             WHERE COALESCE(u->>'kind', '') NOT IN ('entry', 'fact', 'answer', 'pattern', 'saved')
                 OR (u->>'kind' = 'entry' AND (
                        NOT EXISTS (SELECT 1 FROM raw_content r WHERE r.user_id = p_user AND r.id::text = lower(u->>'id'))
                        OR EXISTS (SELECT 1 FROM entry_tombstones x WHERE x.user_id = p_user AND x.entry_id::text = lower(u->>'id')))))) THEN
@@ -681,6 +684,9 @@ AS $$
 DECLARE
     v_n INTEGER;
 BEGIN
+    -- forget_entry's lock first (review 4 L14): every sweep of journal_messages (this, brain 160's
+    -- forget_entry and delete_integration_connection_data, thread_reply_finish) runs in one order.
+    PERFORM pg_advisory_xact_lock(hashtextextended('forget_entry:' || p_user::text, 0));
     WITH gone AS (
         DELETE FROM journal_messages t
          WHERE t.user_id = p_user AND t.role = 'retro' AND jsonb_typeof(t.used) = 'array'

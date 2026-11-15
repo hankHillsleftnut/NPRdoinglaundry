@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 import { asServiceRole, freshDatabase, insertUser, type PGlite } from './support/database.js';
 import { createAgentSpendLedger } from './support/agent-tables.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+const migration = readFileSync(join(__dirname, '..', '..', 'supabase', 'migrations', '041_journal_threads.sql'), 'utf8');
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { supabaseSpendGate, type LedgerDbClient } from '../src/threads/spend.js';
 
@@ -259,6 +262,32 @@ test('H2: a reply citing a fact, answer or pattern the brain\'s forget deleted i
   // every id it deletes (retrospect-agent tests/forget-entry.test.ts "H2"); journal_replies_forget repeats the entry part.
   await db.exec(`DROP TABLE assertions; DROP TABLE question_answers; DROP TABLE behavior_patterns`);
   assert.equal((await finish(6, [{ kind: 'fact', id: gone }])).text, 'You feel bad about Sam.', 'where the brain\'s tables are absent the claim check is skipped, never an error');
+});
+
+test('H3: a saved link that is gone, an unknown kind or a citation with no kind is stored as silent; a live link is stored', async () => {
+  const lia = await insertUser(db);
+  await db.exec(`CREATE TABLE IF NOT EXISTS reference_items (id UUID PRIMARY KEY, user_id UUID NOT NULL)`);
+  const link = '41000000-0000-4000-8000-000000000001';
+  await db.query(`INSERT INTO reference_items VALUES ($1, $2)`, [link, lia]);
+  const T = '14000000-0000-4000-8000-000000000001';
+  const L = (n: number) => `24000000-0000-4000-8000-00000000000${n}`;
+  await sendWithBreak(lia, T, L(1), 'M1', 1, { reason: 'first' });
+  for (let n = 2; n <= 5; n++) await sendWithBreak(lia, T, L(n), `M${n}`, n, null);
+  const finish = async (n: number, used: unknown[]) => {
+    await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [lia, T, L(n), NOW]);
+    return (await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [lia, T, L(n), JSON.stringify({ text: 'You saved IVF clinics compared.', intent: 'chat', used }), NOW])).reply;
+  };
+  assert.equal(await finish(1, [{ kind: 'saved', id: '41000000-0000-4000-8000-0000000000ff' }]), null, 'a deleted saved link');
+  assert.equal(await finish(2, [{ kind: 'some_new_kind', id: link }]), null, 'an unknown kind fails closed');
+  assert.equal(await finish(3, [{ id: link }]), null, 'no kind fails closed');
+  assert.equal((await finish(4, [{ kind: 'saved', id: link }])).text, 'You saved IVF clinics compared.', 'a live link is stored');
+  await db.exec(`DROP TABLE reference_items`);
+});
+
+test('L14: journal_replies_forget takes forget_entry\'s per-person lock first', () => {
+  const body = migration.slice(migration.indexOf('CREATE OR REPLACE FUNCTION journal_replies_forget('));
+  const lock = body.indexOf(`pg_advisory_xact_lock(hashtextextended('forget_entry:' || p_user::text, 0))`);
+  assert.ok(lock > 0 && lock < body.indexOf('DELETE FROM journal_messages'), 'the lock comes before the sweep');
 });
 
 test('L9: journal_replies_forget returns how many replies it deleted', async () => {

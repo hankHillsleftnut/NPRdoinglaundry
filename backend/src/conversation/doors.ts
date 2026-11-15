@@ -38,7 +38,7 @@ export const ConversationBody = z.object({
 }).strict();
 export type ConversationBody = z.infer<typeof ConversationBody>;
 
-const SOURCE_KINDS = ['entry', 'fact', 'answer', 'pattern', 'saved', 'turn'] as const;
+export const SOURCE_KINDS = ['entry', 'fact', 'answer', 'pattern', 'saved', 'turn'] as const;
 type SourceKind = (typeof SOURCE_KINDS)[number];
 const INTENTS = ['fyi', 'question', 'correction', 'chat'] as const;
 
