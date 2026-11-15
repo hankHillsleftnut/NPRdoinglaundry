@@ -308,7 +308,7 @@ private struct SplashBalance: ViewModifier {
 /// The splash's map and words as one composed group in a given height. The room left after both is
 /// shared out evenly in three: above the map (clearance under the safe area, capped), between the map
 /// and the headline (capped), and under the words (the rest). Small phones share the two minimums.
-struct SplashComposition: Layout {
+struct SplashComposition: SwiftUI.Layout {
     var height: CGFloat
 
     static let topMin = RDimension.space6
@@ -334,17 +334,17 @@ struct SplashComposition: Layout {
         return Split(top: top, gap: gap, bottom: free - top - gap)
     }
 
-    private func heights(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
+    private func heights(_ subviews: LayoutSubviews, width: CGFloat?) -> [CGFloat] {
         subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache _: inout ()) -> CGSize {
         let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let content = heights(subviews, width: width).reduce(0, +)
         return CGSize(width: width, height: max(height, content))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: LayoutSubviews, cache _: inout ()) {
         let sizes = heights(subviews, width: bounds.width)
         let split = Self.split(free: bounds.height - sizes.reduce(0, +))
         var y = bounds.minY + split.top
