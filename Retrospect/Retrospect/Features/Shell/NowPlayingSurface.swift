@@ -11,7 +11,7 @@ import Foundation
 @MainActor
 enum NowPlayingSurface {
     /// Something is now playing: the one player holds a brief or an episode, and isn't idle.
-    static func isNowPlaying(item: Flows.PlaybackItem?, state: Flows.PlaybackState) -> Bool {
+    nonisolated static func isNowPlaying(item: Flows.PlaybackItem?, state: Flows.PlaybackState) -> Bool {
         item != nil && state != .idle
     }
 

@@ -12,6 +12,7 @@ struct NowPlayingSurfaceTests {
     private static let shapes: [Flows.BriefShape] = [.big, .compact, .mini, .done]
 
     /// One moment: the brief's shape and dock, what the player holds, the keyboard, the tab and first home.
+    @MainActor
     private struct Moment: CustomStringConvertible {
         let shape: Flows.BriefShape
         let docked: Bool
@@ -21,7 +22,7 @@ struct NowPlayingSurfaceTests {
         let selection: RTab
         let firstHome: Bool
 
-        var description: String {
+        nonisolated var description: String {
             "\(shape) docked \(docked) brief \(briefHeld) playing \(nowPlaying) keyboard \(keyboardUp) \(selection) first home \(firstHome)"
         }
 
