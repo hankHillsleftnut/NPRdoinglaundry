@@ -31,3 +31,22 @@ test('a transaction, its spans, its trace and its breadcrumbs keep no code', () 
   assert.equal(event.spans?.[0]?.data?.['http.status_code'], 200);
   assert.equal(scrubSpan({ description: `GET /i/${CODE}`, data: {} }).description, 'GET /i/:code');
 });
+
+test('f244: the scrub is case-insensitive, like the Express router', () => {
+  assert.equal(scrubInviteCodes(`GET /I/${CODE}`), 'GET /I/:code');
+  assert.equal(scrubInviteCodes(`https://api.example/Public/INVITES/${CODE}?x=1`), 'https://api.example/Public/INVITES/:code');
+  assert.equal(scrubInviteCodes('/V2/Invites/mine'), '/V2/Invites/mine');
+});
+
+test('f244: extra, tags and request headers keep no code (the error handler puts the raw path in extra)', () => {
+  const event = scrubEvent({
+    extra: { path: `/I/${CODE}`, method: 'GET', nested: { url: `/i/${CODE}`, list: [`/public/invites/${CODE}`, 3] }, count: 2 },
+    tags: { route: `/I/${CODE}`, env: 'prod' },
+    request: { headers: { referer: `https://retrospect.app/i/${CODE}`, 'user-agent': 'x' } },
+  });
+  assert.equal(JSON.stringify(event).includes(CODE), false);
+  assert.equal(event.extra?.method, 'GET');
+  assert.equal(event.extra?.count, 2);
+  assert.equal(event.tags?.env, 'prod');
+  assert.equal(event.request?.headers?.['user-agent'], 'x');
+});
