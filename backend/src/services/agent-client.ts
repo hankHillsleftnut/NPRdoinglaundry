@@ -270,6 +270,11 @@ export function requestAgentIntegrationDataDeletion(connectionId: string, userId
   return callAgent<AgentQueuedJobResponse>(`/integrations/connections/${connectionId}/delete-data`, { userId }, 30_000);
 }
 
+/** Stops a source (P4, F266): no more syncs, the grant revoked, the stored token deleted; its data is kept. */
+export function requestAgentIntegrationDisconnect(connectionId: string, userId: string): Promise<{ disconnected: boolean; cancelledJobs: number; revoked: number }> {
+  return callAgent(`/integrations/connections/${connectionId}/disconnect`, { userId }, 30_000);
+}
+
 export function storeAgentIntegrationCredentials(
   connectionId: string,
   body: Record<string, unknown>
