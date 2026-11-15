@@ -17,7 +17,7 @@ enum PrivacyDial {
         turns.reduce(0) { $0 + Int(abs($1) / notch) }
     }
 
-    static let line = "locked. only you have the combination."
+    static let line = "locked. it stays yours."
 
     /// How many hairline rings show: none at rest, three while the surprise plays.
     static func rings(open: Bool) -> Int {

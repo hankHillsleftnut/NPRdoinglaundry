@@ -14,7 +14,7 @@ struct PrivacyDialTests {
 
     @Test("its line, said once the dial rests")
     func line() {
-        #expect(PrivacyDial.line == "locked. only you have the combination.")
+        #expect(PrivacyDial.line == "locked. it stays yours.")
     }
 
     @Test("rings only while it plays: none at rest, three while open")
