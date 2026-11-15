@@ -4,7 +4,7 @@ extension Routing {
     /// Reads an address into a destination. Pure: no state, no logging.
     enum Parser {
         /// The invite link: `<base>/i/<code>`. Only the base's own scheme, host and port count.
-        /// The code is normalised as `Session.InviteCode` does and must be exactly 13 characters.
+        /// The code is normalised as `Session.InviteCode` does and must be exactly 8 or 13 characters.
         static func parse(_ url: URL, inviteBase: URL?) -> Destination? {
             switch url.scheme?.lowercased() {
             case "retrospect":

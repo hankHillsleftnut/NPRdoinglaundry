@@ -4,10 +4,17 @@ import Observation
 extension Session {
     /// A code as the person has it, made canonical: uppercase, no spaces or
     /// dashes, Crockford base32 with `I`/`L` read as `1` and `O` as `0`, and
-    /// exactly 13 characters. Anything else isn't a code and is never sent.
+    /// exactly 8 characters (codes made from now on, F161) or 13 (every code
+    /// made before, which keep working). The two are told apart by length
+    /// alone. Anything else isn't a code and is never sent.
     enum InviteCode {
-        static let length = 13
+        static let shortLength = 8
+        static let longLength = 13
         static let alphabet = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+
+        static func isWhole(_ count: Int) -> Bool {
+            count == shortLength || count == longLength
+        }
 
         static func normalise(_ raw: String) -> String? {
             let cleaned = raw.uppercased().compactMap { character -> Character? in
@@ -18,7 +25,7 @@ extension Session {
                 default: character
                 }
             }
-            guard cleaned.count == length, cleaned.allSatisfy(alphabet.contains) else { return nil }
+            guard isWhole(cleaned.count), cleaned.allSatisfy(alphabet.contains) else { return nil }
             return String(cleaned)
         }
     }

@@ -18,7 +18,6 @@ struct InviteScreen: View {
     var sampleTaps = false
 
     @State private var stage: InviteStageController
-    @State private var caretOn = true
     @State private var toast: RToastItem?
     /// The page's bottom safe-area inset as laid out (see `bottomPadding`).
     @State private var bottomInset: CGFloat = 0
@@ -124,10 +123,8 @@ struct InviteScreen: View {
         // every failure is said as well as felt, each time (a second wrong code in a row too)
         .onChange(of: model.warnings) { announceFailure() }
         .onChange(of: model.wrongCodes) { announceFailure() }
-        .task {
-            guard !reduceMotion else { return }
-            withAnimation(RMotion.standard(RNumber.motionDurationShimmer / 2).repeatForever(autoreverses: true)) { caretOn.toggle() }
-        }
+        // an 8 the server quietly refused is said too (the words show; nothing shakes)
+        .onChange(of: model.quietRefusals) { announceFailure() }
         .accessibilityIdentifier("screen.PI1")
     }
 
@@ -242,6 +239,9 @@ struct InviteScreen: View {
     }
 
     private func ticketStage(width: CGFloat) -> some View {
+        #if DEBUG
+        InviteTypingProbe.page += 1
+        #endif
         let geometry = geometry(page: width)
         let fallen = model.phase == .torn || model.phase == .youreIn
         // the tear's clock runs only while the paper moves
@@ -255,7 +255,7 @@ struct InviteScreen: View {
         .overlay(alignment: .bottom) { slotOverlay(geometry) }
         .overlay(alignment: .topLeading) { holdFill(geometry) }
         .overlay(alignment: .topLeading) { handleLayer(geometry) }
-        .overlay(alignment: .topLeading) { codeField(geometry) }
+        .overlay(alignment: .topLeading) { codeEntry(geometry) }
         // the tear drag reads its finger here: x from the left notch, y from the ticket's top (an
         // undeclared name falls back to global coordinates, which put every drag 44pt+ off the line)
         .coordinateSpace(.named(Self.ticketSpace))
@@ -298,28 +298,12 @@ struct InviteScreen: View {
             .animation(RMotion.standard(RNumber.motionDurationBase), value: available)
     }
 
-    /// The hidden field the tiles read from: any tap on the stub focuses it, never selecting text.
-    @ViewBuilder private func codeField(_ geometry: TicketGeometry) -> some View {
+    /// The typed ticket's live tiles and the hidden field under them: its own view, so a keystroke redraws
+    /// the tiles and never this page (change 40).
+    @ViewBuilder private func codeEntry(_ geometry: TicketGeometry) -> some View {
         if model.phase == .typed {
-            // Bound straight to the model: whatever the field holds is read whole and normalised onto
-            // the tiles, so a refused character (a dash, a space) never leaves the field and the tiles
-            // disagreeing. (A separate @State copy written back in onChange lost later keystrokes.)
-            TextField("", text: Binding(get: { model.tiles }, set: { model.setCode($0) }))
-                .keyboardType(.asciiCapable)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .textContentType(.none)
-                .focused($typing)
-                .disabled(model.codeLocked)
-                .foregroundStyle(Color.clear) // the tiles show the characters; the field's own never show through
-                .tint(Color.clear)
-                .opacity(0.02) // literal-ok: a field must stay in the hierarchy to keep focus
-                .frame(width: geometry.width, height: geometry.stubHeight)
-                .contentShape(Rectangle())
-                .offset(y: geometry.perforationY + TicketGeometry.holeRowHeight / 2)
-                .accessibilityLabel("invitation code, \(model.tiles.count) of \(TicketCode.length) characters")
-                .accessibilityValue(TicketCode.spelled(model.tiles))
-                .accessibilityIdentifier("ticket.field")
+            InviteCodeEntry(model: model, geometry: geometry, typing: $typing)
+                .transition(.identity)
         }
     }
 
@@ -560,11 +544,11 @@ extension InviteScreen {
         TicketStage(
             geometry: geometry,
             face: model.face,
-            tiles: model.shownTiles,
+            // while typing, the tiles are `InviteCodeEntry`'s: the page never reads the code a key changes
+            tiles: model.phase == .typed ? "" : model.shownTiles,
             date: model.stubDate,
             label: model.stubLabel,
-            typed: model.phase == .typed,
-            caretOn: caretOn,
+            liveTiles: model.phase == .typed,
             tearProgress: stage.holdProgress > 0 && reduceMotion ? 0 : stage.tearProgress,
             stub: fallen ? .fallen : .joined,
             printProgress: stage.printProgress,
