@@ -64,14 +64,15 @@ for (const [contentType, via] of [['journal_entry', 'journal'], ['voice_recordin
     assert.equal(res.status, 200);
     const source = (res.body as { data: { source: { via: string; title: string } } }).data.source;
     assert.equal(source.via, via);
-    assert.equal(source.title, via === 'unknown' ? record.title : via);
+    // Y.source-names: the real first line, never the via word or the brain's content-type title
+    assert.equal(source.title, record.body);
     await h.request('GET', path('saved', SAVED), undefined, auth);
     const line = JSON.parse(h.logLines.find((l) => l.includes('you.source'))!);
     assert.equal(line.sizeBytes, Buffer.byteLength(record.body));
     assert.equal(line.dropped, via === 'unknown' ? 1 : undefined);
     for (const log of h.logLines) {
       for (const key of Object.keys(JSON.parse(log))) assert.ok((DOOR_LOG_FIELDS as readonly string[]).includes(key));
-      for (const text of [record.title, record.body, saved.title, saved.body, saved.extra.url, saved.extra.intent, ENTRY, SAVED]) assert.equal(log.includes(text), false);
+      for (const text of [record.body, saved.title, saved.body, saved.extra.url, saved.extra.intent, ENTRY, SAVED]) assert.equal(log.includes(text), false);
     }
   }, contentType));
 }

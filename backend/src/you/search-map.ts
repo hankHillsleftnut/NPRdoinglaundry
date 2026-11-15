@@ -1,13 +1,20 @@
 import { z } from 'zod';
 import { VIAS, viaFor, type Via } from './portrait-map.js';
+import { kindLabelFor, MAX_TITLE_CHARS, titleFor } from './source-title.js';
 
 /**
  * The search map (BE5.ask; contract 05 §6): the brain's `POST /search/answer`
  * answer shaped to `{ search }`. Pure: no I/O, no clock, no model. The brain
  * leaves `[n]` markers inside `summary` and gives no per-sentence sureness, so
  * every sentence is `sure: "unknown"` and `guessCount` 0 until BE5.4a. The
- * person's words (query, snippets, the model's `why`) go in the response and
- * nowhere else; `counts` are numbers only.
+ * person's words (query, snippets, titles, the model's `why`) go in the
+ * response and nowhere else; `counts` are numbers only.
+ *
+ * Y.source-names (change 22, F102): each source also carries `title` and
+ * `kindLabel` (source-title.ts). It is done here and not in the brain's answer
+ * shape because the door already looks each entry up for its `via`; the stored
+ * title rides the same kind of read, and the fallback is a pure function of the
+ * snippet the brain already sends.
  */
 
 export const MAX_SENTENCES = 5;
@@ -54,6 +61,10 @@ export const SearchBody = z.object({
     source: z.object({ kind: SourceKind, id: z.string() }).strict(),
     via: z.enum(VIAS),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    // Y.source-names (F102): the name and kind a row shows ("Tenancy agreement" over "doc · mar 2025"). Always sent by the door;
+    // optional in the schema so the target-shape fixtures written before it still validate.
+    title: z.string().min(1).max(MAX_TITLE_CHARS).optional(),
+    kindLabel: z.string().min(1).optional(),
     snippet: z.string().max(MAX_SNIPPET_CHARS),
     matches: z.array(z.object({ start: z.number().int().min(0), length: z.number().int().positive() }).strict()),
   }).strict()).max(MAX_SOURCES),
@@ -143,6 +154,8 @@ export interface MapInput {
   query: string;
   /** `raw_content.content_type` per entry id (YouStore.contentTypes); an id that is missing is `unknown`. */
   contentTypes: ReadonlyMap<string, string | null>;
+  /** The stored title or subject per entry id (YouStore.storedTitles); an id that is missing falls back to the snippet's first meaningful line. */
+  storedTitles?: ReadonlyMap<string, string>;
 }
 
 /** The ids of the brain's entry sources the door must look up (the first MAX_SOURCES, as mapped). */
@@ -152,32 +165,43 @@ export function entryIds(brain: BrainSearch): string[] {
 
 const KIND_BY_BRAIN: Readonly<Record<string, z.infer<typeof SourceKind>>> = { item: 'entry', fact: 'fact', answer: 'answer', saved: 'saved' };
 
+/** What a search row needs of one brain source, whichever route found it (the answer or the fast list). Counts unknowns into `counts`. */
+function mapSource(
+  s: { kind: string; id: string; date?: string | null; snippet?: string | null },
+  input: Pick<MapInput, 'contentTypes' | 'storedTitles'>,
+  counts: Pick<SearchCounts, 'unknownSourceKinds' | 'unknownVia'>,
+): Omit<Search['sources'][number], 'n' | 'matches'> {
+  const mapped = Object.prototype.hasOwnProperty.call(KIND_BY_BRAIN, s.kind) ? KIND_BY_BRAIN[s.kind]! : 'unknown';
+  if (mapped === 'unknown') counts.unknownSourceKinds++;
+  let via: Via;
+  if (mapped === 'entry') {
+    via = viaFor(input.contentTypes.get(s.id));
+    if (via === 'unknown') counts.unknownVia++;
+  } else if (mapped === 'saved') {
+    via = 'saved';
+  } else {
+    via = mapped === 'unknown' ? 'unknown' : 'other';
+  }
+  const snippet = (s.snippet ?? '').slice(0, MAX_SNIPPET_CHARS);
+  const kindLabel = kindLabelFor(mapped, mapped === 'entry' ? input.contentTypes.get(s.id) : null);
+  return {
+    source: { kind: mapped, id: s.id },
+    via,
+    ...(typeof s.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? { date: s.date } : {}),
+    title: titleFor({ stored: mapped === 'entry' ? input.storedTitles?.get(s.id) : null, text: s.snippet, kindLabel }),
+    kindLabel,
+    snippet,
+  };
+}
+
 export function mapSearch(brain: BrainSearch, input: MapInput): { search: Search; counts: SearchCounts } {
   const counts: SearchCounts = {
     sources: 0, sentences: 0, outcome: 'found', reason: '', droppedSentences: 0, droppedSources: 0, unknownSourceKinds: 0, unknownVia: 0, dropped: 0,
   };
 
   const sources: Search['sources'] = brain.sources.slice(0, MAX_SOURCES).map((s) => {
-    const mapped = Object.prototype.hasOwnProperty.call(KIND_BY_BRAIN, s.kind) ? KIND_BY_BRAIN[s.kind]! : 'unknown';
-    if (mapped === 'unknown') counts.unknownSourceKinds++;
-    let via: Via;
-    if (mapped === 'entry') {
-      via = viaFor(input.contentTypes.get(s.id));
-      if (via === 'unknown') counts.unknownVia++;
-    } else if (mapped === 'saved') {
-      via = 'saved';
-    } else {
-      via = mapped === 'unknown' ? 'unknown' : 'other';
-    }
-    const snippet = (s.snippet ?? '').slice(0, MAX_SNIPPET_CHARS);
-    return {
-      n: s.n,
-      source: { kind: mapped, id: s.id },
-      via,
-      ...(typeof s.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? { date: s.date } : {}),
-      snippet,
-      matches: matchesIn(snippet, input.query),
-    };
+    const mapped = mapSource(s, input, counts);
+    return { n: s.n, ...mapped, matches: matchesIn(mapped.snippet, input.query) };
   });
   counts.droppedSources = Math.max(0, brain.sources.length - MAX_SOURCES);
   counts.sources = sources.length;
@@ -215,4 +239,53 @@ export function mapSearch(brain: BrainSearch, input: MapInput): { search: Search
     },
     counts,
   };
+}
+
+// ── The fast list (Y.live-steps; change 17, F110) ────────────────────────────
+/**
+ * The brain's `POST /search/sources` (src/routes/search.ts, "~1 s"): the hits of one hybrid search for the
+ * question as asked, best first, with no model call. Lenient, as BrainSearch.
+ */
+export const BrainFound = z.object({
+  sources: z.array(z.object({
+    kind: z.string(),
+    id: z.string(),
+    happened_at: z.string().nullish(),
+    snippet: z.string().nullish(),
+  }).passthrough()).optional().default([]),
+}).passthrough();
+export type BrainFound = z.infer<typeof BrainFound>;
+
+/**
+ * What the door answers while the answer is still being written: the sources found so far, each as a
+ * search row without a number (numbers belong to the answer) and without its snippet (the row shows the
+ * title). `count` is how many the search returned, at most MAX_SOURCES: a real number, the only one
+ * the app may show while waiting.
+ */
+export const FoundBody = z.object({
+  id: z.string().uuid(),
+  count: z.number().int().min(0).max(MAX_SOURCES),
+  sources: z.array(z.object({
+    source: z.object({ kind: SourceKind, id: z.string() }).strict(),
+    via: z.enum(VIAS),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    title: z.string().min(1).max(MAX_TITLE_CHARS),
+    kindLabel: z.string().min(1),
+  }).strict()).max(MAX_SOURCES),
+}).strict();
+export type Found = z.infer<typeof FoundBody>;
+export const FoundResponse = z.object({ found: FoundBody }).strict();
+
+/** The ids of the fast list's entry sources the door must look up (the first MAX_SOURCES, as mapped). */
+export function foundEntryIds(brain: BrainFound): string[] {
+  return brain.sources.slice(0, MAX_SOURCES).filter((s) => s.kind === 'item').map((s) => s.id);
+}
+
+export function mapFound(brain: BrainFound, input: Pick<MapInput, 'clientSearchId' | 'contentTypes' | 'storedTitles'>): { found: Found; dropped: number } {
+  const counts = { unknownSourceKinds: 0, unknownVia: 0 };
+  const sources = brain.sources.slice(0, MAX_SOURCES).map((s) => {
+    const { snippet: _snippet, ...row } = mapSource({ ...s, date: typeof s.happened_at === 'string' ? s.happened_at.slice(0, 10) : null }, input, counts);
+    return { ...row, title: row.title!, kindLabel: row.kindLabel! };
+  });
+  return { found: { id: input.clientSearchId, count: sources.length, sources }, dropped: counts.unknownSourceKinds + counts.unknownVia };
 }

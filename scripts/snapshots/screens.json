@@ -293,7 +293,13 @@
       "found",
       "nothing",
       "offline",
-      "spent"
+      "spent",
+      "cited",
+      "empty",
+      "searching",
+      "sources",
+      "live",
+      "failed"
     ]
   },
   {
@@ -309,7 +315,10 @@
     "group": "you",
     "id": "YO-3",
     "states": [
-      "rest"
+      "rest",
+      "document",
+      "markdown",
+      "long"
     ]
   },
   {

@@ -193,5 +193,14 @@ final class LiveYouData: YouData {
         }
     }
 
+    /// The fast list, alongside the search. Any failure is nil: the page keeps its staged words, and the
+    /// search itself says what went wrong, if anything did.
+    func found(_ question: String) async -> [Flows.SourceResult]? {
+        let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stopped, !Task.isCancelled, !query.isEmpty, query.count <= 200 else { return nil }
+        guard let value = try? await repository.found(.init(query: query, clientSearchId: UUID())), !stopped, !Task.isCancelled else { return nil }
+        return Flows.YouWords.found(value)
+    }
+
     func answer(_: Flows.NodeAnswer, node _: String) async {}
 }

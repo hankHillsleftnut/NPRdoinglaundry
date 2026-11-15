@@ -24,7 +24,7 @@ struct EndpointTests {
         #expect(request.httpBody == nil && request.url?.query == nil)
     }
 
-    @Test("You's seven paths are diagnostic templates, never filled URLs")
+    @Test("You's eight paths are diagnostic templates, never filled URLs")
     func youTemplates() {
         let paths: [Backend.PathTemplate] = [
             .youPortrait,
@@ -32,6 +32,7 @@ struct EndpointTests {
             .youNodeByKindByID,
             .youClaimVerdict,
             .youSearch,
+            .youSearchSources,
             .youSourceByKindByID,
             .sources,
         ]
@@ -41,6 +42,7 @@ struct EndpointTests {
             "/v2/you/nodes/:kind/:id",
             "/v2/you/claims/:kind/:id/verdict",
             "/v2/you/search",
+            "/v2/you/search/sources",
             "/v2/you/sources/:kind/:id",
             "/v2/sources",
         ])

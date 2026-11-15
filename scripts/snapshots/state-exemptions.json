@@ -115,9 +115,6 @@
     "loading": "YO.mount: the live page has a loading line but the launcher has no held-load state yet",
     "offline": "YO.mount: the live page has an offline line but the launcher has no offline state yet"
   },
-  "YO-2": {
-    "loading": "YO.ask: the page preserves the previous answer while asking; no held-search launcher scene yet"
-  },
   "YO-3": {
     "empty": "YO.mount: a source is a single record; a missing record uses the failed-load line rather than an empty page",
     "error": "YO.mount: the source page has a failed-load line but the launcher has no failed-load state yet",

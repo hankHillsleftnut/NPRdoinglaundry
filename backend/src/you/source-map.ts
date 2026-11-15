@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { VIAS, viaFor } from './portrait-map.js';
+import { bodyWithoutTitle, kindLabelFor, titleFor } from './source-title.js';
 import type { SourceKind } from './store.js';
 
 /** The brain's source read; added fields are harmless, malformed content is a bug. */
@@ -27,6 +28,8 @@ export const SourceResponse = z.object({
     via: z.enum(VIAS),
     date: z.string().regex(DAY).optional(),
     title: z.string(),
+    // Y.source-names (F102): the kind word for the meta line ("doc", "mail", "saved link").
+    kindLabel: z.string().min(1).optional(),
     body: z.string(),
     url: z.string().optional(),
     yourReason: z.string().optional(),
@@ -34,20 +37,31 @@ export const SourceResponse = z.object({
 }).strict();
 export type SourceResponse = z.infer<typeof SourceResponse>;
 
-/** Pure: the owner row decides via; the requested reference decides what opens. */
-export function mapSource(brain: BrainSourceResponse, kind: SourceKind, id: string, contentType?: string | null): SourceResponse {
+/** What the owner row says about an entry: its content type and its stored title or subject. */
+export interface SourceFacts { contentType?: string | null; storedTitle?: string | null }
+
+/**
+ * Pure: the owner row decides via and kind; the requested reference decides what opens.
+ * Y.source-names (F102): an entry's title is its real one (the stored title or subject, else the
+ * first line that says something), never its content type; a first heading that only repeats the
+ * title leaves the body, since the page draws the title itself.
+ */
+export function mapSource(brain: BrainSourceResponse, kind: SourceKind, id: string, facts: SourceFacts = {}): SourceResponse {
   const source = brain.source;
-  const via = kind === 'saved' ? 'saved' : viaFor(contentType);
+  const via = kind === 'saved' ? 'saved' : viaFor(facts.contentType);
+  const kindLabel = kindLabelFor(kind, facts.contentType);
+  const body = source.body ?? '';
   const title = kind === 'saved'
     ? source.title || source.extra?.url || ''
-    : via === 'unknown' ? (source.title ?? '').toLowerCase() : via;
+    : titleFor({ stored: facts.storedTitle, text: body, kindLabel });
   return {
     source: {
       source: { kind, id },
       via,
       ...(source.date && DAY.test(source.date) ? { date: source.date } : {}),
       title,
-      body: source.body ?? '',
+      kindLabel,
+      body: kind === 'saved' ? body : bodyWithoutTitle(body, title),
       ...(kind === 'saved' && source.extra?.url != null ? { url: source.extra.url } : {}),
       ...(kind === 'saved' && source.extra?.intent != null ? { yourReason: source.extra.intent } : {}),
     },

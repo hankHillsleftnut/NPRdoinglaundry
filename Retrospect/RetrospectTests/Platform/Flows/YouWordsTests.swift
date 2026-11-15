@@ -130,17 +130,21 @@ extension YouWordsTests {
         let wire = try YouWordsTests.payload(Backend.Endpoints.SearchYou.Found.self, "search.found.v1").search
         let answer = Flows.YouWords.search(wire)
         #expect(answer.kind == .found)
+        // Y.live-steps: numbered as the answer cites them (the brain's 4, 1, 2, 3 read 1, 2, 3, 4), used rows first
         #expect(answer.headline == [
-            .init("you signed up for the half in march on 2 september.", source: 4),
-            .init("since mid october, runs have stopped on days with late meetings.", source: 1),
-            .init("evening runs may be the ones you skip most.", source: 3),
+            .init("you signed up for the half in march on 2 september.", source: 1),
+            .init("since mid october, runs have stopped on days with late meetings.", sources: [2, 3]),
+            .init("evening runs may be the ones you skip most.", source: 4),
         ])
         #expect(answer.secondLine == nil)
         #expect(!answer.secondLineIsGuess)
         let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
-        for (source, row) in zip(wire.sources, answer.sources) {
-            #expect(row.id == source.n)
-            #expect(row.words == source.snippet)
+        #expect(answer.sources.map(\.number) == [1, 2, 3, 4])
+        for (source, row) in zip([4, 1, 2, 3].compactMap { n in wire.sources.first { $0.n == n } }, answer.sources) {
+            #expect(row.id == source.source.kind.rawValue + ":" + source.source.id)
+            // Y.source-names: the door's title; your own words in quotes; "kind · month year"
+            #expect(row.title == (ownWords.contains(source.via) ? "\"\(source.snippet)\"" : source.snippet))
+            #expect(row.meta == "\(source.kindLabel ?? "") · \(source.date == "2026-09-02" ? "sep" : "oct") 2026")
             let expectedOpen: Flows.SourceOpen = ownWords.contains(source.via)
                 ? .entry(id: source.source.id) : .source(kind: source.source.kind.rawValue, id: source.source.id)
             #expect(row.open == expectedOpen)
@@ -180,14 +184,62 @@ extension YouWordsTests {
         #expect(answer.kind == .abstained)
         #expect(answer.abstainReason == .unknown)
         #expect(answer.headline.count == 5)
-        #expect(answer.headline.allSatisfy { $0.text == "sentence" && $0.source == nil })
+        #expect(answer.headline.allSatisfy { $0.text == "sentence" && $0.sources.isEmpty })
         let ownWords: [Backend.You.Via] = [.journal, .voice, .conversation]
         for (via, row) in zip(Backend.You.Via.allCases, answer.sources) {
-            #expect(row.meta == via.rawValue + " · 20 oct")
+            // an older server sends no title or kind word: the app names the kind from `via`, never "unknown"
+            #expect(row.meta == Flows.YouWords.kind(nil, via: via) + " · oct 2026")
+            #expect(!row.meta.contains("unknown"))
+            #expect(row.title == (ownWords.contains(via) ? "\"fixture words\"" : "fixture words"))
             #expect(!row.backsGuessOnly)
             let expectedOpen: Flows.SourceOpen = ownWords.contains(via)
                 ? .entry(id: "fixture") : .source(kind: "entry", id: "fixture")
             #expect(row.open == expectedOpen)
         }
+    }
+}
+
+/// Change 22 (F102): a source shows a real name, a kind and a date; never "#" and never "unknown".
+extension YouWordsTests {
+    private func row(title: String?, kindLabel: String?, via: Backend.You.Via, snippet: String, date: String? = "2024-03-02") -> Flows.SourceResult {
+        var source = Backend.You.Search.Source(n: 1, source: .init(kind: .entry, id: "fixture", label: nil), via: via, date: date, snippet: snippet, matches: [])
+        source.title = title
+        source.kindLabel = kindLabel
+        let wire = Backend.You.Search(id: "fixture", query: "q", outcome: .found, sentences: [], guessCount: 0, abstain: nil, sources: [source])
+        return Flows.YouWords.search(wire).sources[0]
+    }
+
+    @Test func sourceNames() {
+        let doc = row(title: "Tenancy agreement, 22 Linden Street", kindLabel: "doc", via: .document, snippet: "# Untitled document")
+        #expect(doc.title == "Tenancy agreement, 22 Linden Street")
+        #expect(doc.meta == "doc · mar 2024")
+        // the reported row, from a server that sends neither field: "unknown · # Untitled document…"
+        let old = row(title: nil, kindLabel: nil, via: .unknown, snippet: "# Untitled document\n\n## Notes from the call\nmore")
+        #expect(old.title == "Notes from the call")
+        #expect(old.meta == "item · mar 2024")
+        let note = row(title: "three weeks in", kindLabel: "your note", via: .journal, snippet: "three weeks in")
+        #expect(note.title == "\"three weeks in\"")
+        let empty = row(title: "", kindLabel: "unknown", via: .voice, snippet: " \n#\n", date: nil)
+        #expect(empty.title == "voice note")
+        #expect(empty.meta == "voice note")
+        #expect(YouSourceRow.spoken(doc) == "Tenancy agreement, 22 Linden Street, doc, mar 2024")
+        #expect(YouSourceRow.spoken(.init(id: "x", number: 3, title: "Packing list", meta: "doc · mar 2024")) == "source 3, Packing list, doc, mar 2024")
+    }
+
+    @Test func sourcePageNames() {
+        let source = Backend.You.Source(
+            source: .init(kind: .entry, id: "fixture", label: nil), via: .document, date: "2023-12-05",
+            title: "Packing list", body: "- kettle", url: nil, yourReason: nil, kindLabel: "doc"
+        )
+        let entry = Flows.YouWords.source(source)
+        #expect(entry.title == "Packing list")
+        #expect(entry.meta == "doc · dec 2023")
+        #expect(entry.words == "- kettle")
+        // an older server's title is the via word: the name falls back to the first line
+        let older = Backend.You.Source(source: source.source, via: .calendar, date: nil, title: "calendar", body: "board prep until 8", url: nil, yourReason: nil)
+        let record = Flows.YouWords.source(older)
+        #expect(record.title == "board prep until 8")
+        #expect(record.words.isEmpty)
+        #expect(record.meta == "calendar")
     }
 }
