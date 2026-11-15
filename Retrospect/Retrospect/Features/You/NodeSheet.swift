@@ -39,13 +39,20 @@ struct NodeSheet: View {
                     .padding(.bottom, RDimension.space4)
             }
             .scrollBounceBehavior(.basedOnSize)
-            if node.canConfirm, !node.confirmed {
+            // F244: the sheet's own soft edges, on its surface
+            .rInsetEdges()
+            if Self.showsPills(node) {
                 pills
                     .padding(.top, RDimension.space4)
                     .padding(.bottom, Self.footInset)
             }
         }
         .accessibilityIdentifier("sheet.you.node")
+    }
+
+    /// The pills are drawn only where the belief can be answered (no dead control).
+    static func showsPills(_ node: Flows.Node) -> Bool {
+        node.canConfirm
     }
 
     /// Paper 1GCD-0: the pills end 40 above the sheet's bottom edge. The sheet host already keeps its
@@ -120,11 +127,15 @@ struct NodeSheet: View {
 
     private var pills: some View {
         HStack(spacing: RDimension.space2) {
-            RPill(title: "still true", symbol: "checkmark", size: .medium) { answer(.stillTrue) }
+            if node.confirmed {
+                // already kept: shown as the person's word, not pressable again (dimmed by the design system)
+                RPill(title: "you said so", symbol: "checkmark", size: .medium, disabledReason: "you said this is still true") {}
+            } else {
+                RPill(title: "still true", symbol: "checkmark", size: .medium) { answer(.stillTrue) }
+            }
             // Paper's c:icon/correct (1GCI-0): a speech bubble with a line, the same as PC-3's "not right"
-            // (one icon, one size app-wide, DECISIONS 27 Oct). Corrections aren't drawn: inert, not dimmed.
-            RPill(title: "not right", symbol: "text.bubble", size: .medium) {}
-                .youInert()
+            // (one icon, one size app-wide, DECISIONS 27 Oct). A tap says it is wrong; words are not sent from here.
+            RPill(title: "not right", symbol: "text.bubble", size: .medium) { answer(.notRight) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

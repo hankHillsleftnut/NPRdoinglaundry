@@ -33,6 +33,7 @@ Failure:
 | `invalid_credentials` (401) | sign-in token rejected | "that didn't work. nothing is lost; try again." |
 | `unauthenticated` (401) | missing or expired access token | nothing: the client refreshes once and retries |
 | `session_revoked` (401) | the refresh token was revoked or reused | signs out to AC-1 |
+| `account_deleted` (401) | the refresh of an account under deletion or deleted (1P review M2): the only proof the phone gets that its delete landed | during a deletion: finish the erase; otherwise signs out like `session_revoked` |
 | `invite_required` (403) | the user is `waitlisted` | the invite gate |
 | `suspended` (403) | the user is `suspended` | a plain "your account is paused" line |
 | `not_found` (404) | the thing doesn't exist **or isn't yours** | the screen's empty or gone state |
@@ -71,7 +72,7 @@ Both return:
 } }
 ```
 
-**`POST /v2/auth/refresh`** (public) `{ "refreshToken": "…" }` → the same `data` shape. Errors: `session_revoked` (revoked, expired, or reused outside the 30-second grace window).
+**`POST /v2/auth/refresh`** (public) `{ "refreshToken": "…", "accessToken": "…" }` → the same `data` shape. `accessToken` is optional: the last access token, expired or not, which names the person once their refresh token is gone with a deleted account; it is never a way in. Errors: `session_revoked` (revoked, expired, or reused outside the 30-second grace window), `account_deleted` (the person has an account deletion on record: under way or done; the phone treats only this as proof its delete landed).
 
 **`POST /v2/auth/signout`** `{ "refreshToken": "…" }` → `{ "signedOut": true }`. Signs out this device. *Sign out everywhere is v2 (founder, 21 Oct).*
 
@@ -126,4 +127,4 @@ Sharing is the system share sheet with the link and one line of text (founder co
 
 ## 6. Fixtures
 
-`fixtures/00/`: `auth-apple.request.json`, `auth.response.json`, `auth.response.waitlisted.json`, `refresh.request.json`, `error.invalid_credentials.json`, `error.session_revoked.json`, `error.invite_required.json`, `error.rate_limited.json`, `error.spend_limited.json`, `error.update_required.json`, `access.waitlisted.json`, `access.member.json`, `redeem.request.json`, `redeem.response.json`, `redeem.response.minimal.json`, `redeem.response.alreadyin.json`, `error.invite_used.json`, `invites-mine.json`, `meta.json`, `doors.json` (every mounted `/v2` route, method and template, BE.doorlist: a backend test holds it equal to the router, so a door added or renamed is a contract change here first); diagnostics (§5a): `diagnostics.request.json`, `diagnostics.request.minimal.json`, `diagnostics.response.json`, `diagnostics.ids.json`. Written with the contract; reviewed with it.
+`fixtures/00/`: `auth-apple.request.json`, `auth.response.json`, `auth.response.waitlisted.json`, `refresh.request.json`, `error.invalid_credentials.json`, `error.session_revoked.json`, `error.account_deleted.json`, `error.invite_required.json`, `error.rate_limited.json`, `error.spend_limited.json`, `error.update_required.json`, `access.waitlisted.json`, `access.member.json`, `redeem.request.json`, `redeem.response.json`, `redeem.response.minimal.json`, `redeem.response.alreadyin.json`, `error.invite_used.json`, `invites-mine.json`, `meta.json`, `doors.json` (every mounted `/v2` route, method and template, BE.doorlist: a backend test holds it equal to the router, so a door added or renamed is a contract change here first); diagnostics (§5a): `diagnostics.request.json`, `diagnostics.request.minimal.json`, `diagnostics.response.json`, `diagnostics.ids.json`. Written with the contract; reviewed with it.

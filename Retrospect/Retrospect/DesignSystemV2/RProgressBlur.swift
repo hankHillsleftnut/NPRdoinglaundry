@@ -116,9 +116,9 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     /// The shell's tab bar: every tab page's bottom edge inside the shell (`\.rShellTabEdge`).
     /// Anchored to the screen's bottom: clear `blur.edge.clearBottom` above whatever floats over the
     /// page's end (the mini-player, the journal's box), ramping over `blur.edge.ramp` to its
-    /// strongest (`blur.tab.max`, the canvas at `blur.edge.peak`) and holding that behind the tabs
-    /// to the screen's edge. Never solid: rows stay faintly visible behind the bar. The last row
-    /// rests clear of it.
+    /// strongest (`blur.tab.max`, the canvas at `blur.edge.peakBottom`) and holding that behind the
+    /// tabs to the screen's edge. Never solid: rows stay barely visible behind the bar (F241). The
+    /// last row rests clear of it.
     static let tabBarBlend = Self(
         edge: .bottom,
         band: RDimension.blurEdgeRamp,
@@ -129,7 +129,7 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
             start: RColor.backgroundCanvas,
             startOpacity: 0,
             end: RColor.backgroundCanvas,
-            endOpacity: RNumber.blurEdgePeak,
+            endOpacity: RNumber.blurEdgePeakBottom,
             from: .fraction(0),
             solidFrom: .fraction(1),
             curve: .fadeToCanvas
@@ -139,7 +139,7 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
         anchorsToScreen: true
     )
 
-    /// Tab screens: above the tab bar. Colour must survive (saturation up), the canvas tint
+    /// Tab screens: above the tab bar. The blur keeps colour as it is (no saturation boost, F241), the canvas tint
     /// covers only the bottom of the band, and under the bar itself the page is opaque canvas.
     static let tabEdge = Self(
         edge: .bottom,

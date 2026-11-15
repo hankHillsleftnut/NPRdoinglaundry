@@ -96,7 +96,8 @@ struct QuestionsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
-            .rProgressiveBlur(.tabEdge)
+            // F244: soft edges top and bottom where the question meets the bar and the composer
+            .rInsetEdges(surface: RColor.backgroundCanvas)
             .safeAreaInset(edge: .bottom) {
                 composer
             }

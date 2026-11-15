@@ -17,6 +17,10 @@ import SwiftUI
 enum GoalsScreens: ScreenGroup {
     static let name = "goals"
     static let screens: [LaunchableScreen] = [
+        // G.goal-rings (change 16): the live tab's page (GoalsReadPage) on a scripted read, every state
+        LaunchableScreen(id: "GL-0", states: GoalsReadScenario.allCases.map(\.rawValue)) { arguments in
+            AnyView(GoalsReadLaunch(scenario: GoalsReadScenario(rawValue: arguments.state) ?? .full))
+        },
         LaunchableScreen(id: "GL-1", states: ["rest"]) { _ in
             AnyView(GoalsLaunch(path: []))
         },
@@ -24,6 +28,71 @@ enum GoalsScreens: ScreenGroup {
             AnyView(GoalsLaunch(path: [.goal(id: "goal.ship")]))
         },
     ]
+}
+
+/// GL-0's states: the read as the door answers it.
+enum GoalsReadScenario: String, CaseIterable {
+    case loading, full, empty, offline, error
+
+    /// A read shaped like a live one: four lines, each with its quote, and a guess.
+    static let sample = Backend.Goals.ReadOut(read: .init(asOf: .distantPast, lines: [
+        .init(key: "wants", text: "You want to help people become the best version of themselves.", guess: false, basedOn: [
+            .init(kind: "excerpt", at: .distantPast, text: "I want to I want I wanna help people"),
+        ]),
+        .init(
+            key: "shootingToward",
+            text: "You are heading toward starting your own company, and said \"I'd regret not trying now.\"",
+            guess: false,
+            basedOn: [.init(kind: "excerpt", at: .distantPast, text: "I'd regret not trying now.")]
+        ),
+        .init(key: "whereTheyAre", text: "You said \"two investor calls this week\" and a pitch draft is half done.", guess: false, basedOn: [
+            .init(kind: "entry", at: .distantPast, text: "two investor calls this week"),
+        ]),
+        .init(key: "couldAchieve", text: "You could find the right investment partner.", guess: true, basedOn: []),
+    ]))
+}
+
+/// A read that answers as the scenario says (loading never answers).
+private actor ScriptedGoalsRead: Platform.Repositories.GoalsReading {
+    let scenario: GoalsReadScenario
+
+    init(scenario: GoalsReadScenario) {
+        self.scenario = scenario
+    }
+
+    func close() {}
+    func lastRead() -> Backend.Goals.ReadOut? { nil }
+
+    func read() async throws -> Backend.Goals.ReadOut {
+        switch scenario {
+        case .loading:
+            try await Task.sleep(for: .seconds(3600))
+            throw CancellationError()
+        case .full: return GoalsReadScenario.sample
+        case .empty: return .init(read: nil)
+        case .offline: throw Backend.Failure(.offline)
+        case .error: throw Backend.Failure(.internal)
+        }
+    }
+}
+
+/// The live goals page over the tab bar, on a scripted read.
+struct GoalsReadLaunch: View {
+    @State private var data: LiveGoalsData
+    @State private var tab = RTab.goals
+
+    init(scenario: GoalsReadScenario) {
+        _data = State(initialValue: LiveGoalsData(repository: ScriptedGoalsRead(scenario: scenario)))
+    }
+
+    var body: some View {
+        VStack(spacing: RDimension.space0) {
+            GoalsReadPage(data: data)
+                .task { await data.load() }
+            RTabBar(selection: $tab)
+        }
+        .background(RColor.backgroundCanvas.ignoresSafeArea())
+    }
 }
 
 /// The goals stack over the tab bar, on the sample.

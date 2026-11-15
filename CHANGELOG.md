@@ -2,6 +2,39 @@
 
 What changed, in plain words, newest first. Every merged PR that changes what the app, the backend or the team does gets a line here, in the same PR or the integrator's next one. Big changes get a short paragraph: what a person will notice, and what to watch. (Founder, 22 Oct: "always have a changelog for every massive change".)
 
+## 14 Nov 2026 · batch A
+
+**What you'll notice**
+- **Soft blurred edges at the top and bottom of every scrolling screen:** strongest at the status bar and behind the tabs, easing to clear over 64 points, never solid (95% page colour at the top, 97% at the bottom), and no colour cast over warm artwork. Rows pass under the title and the tabs. [1 · F86 F108 F111 F117 F138 F144 F160 F177 F241 F244]
+- **The app can run at 120 Hz.** It was capped at 60. [4 · f082]
+- **Search answers straight away.** A line under the box says what's happening, the sources found so far appear with a count, then the answer lands on top. Citations read 1, 2, 3 in the order you meet them. [17 · F110]
+- **Sources have real names** ("Tenancy agreement, 22 Linden Street"), and a document opened from search reads as a page: headings, lists, tick boxes, quotes. [22 · 23 · F102 F103]
+- **Journals get a short title** (2 to 5 words) once titles are turned on; until then the list shows your first words cut at a whole word. A title you give yourself is never replaced. [8 · F122]
+- **The home screen says "Retrospect".** [F203]
+
+**Fixed**
+- **Sign-in works on the first tap.** The app wakes the server, waits, and tries once more; a real failure says "that didn't work. nothing is lost; try again." [24 · F107]
+- **The player no longer flashes an empty box,** and opening an episode asks the server once; an episode that can't play says "couldn't load this episode". [10 · 11 · F113]
+- **Citation numbers no longer stick to the next sentence;** no source says "unknown" or starts with "#". [21 · 22 · F100 F102]
+
+**Under the hood**
+- New server door `POST /v2/you/search/sources` over the brain's fast search: no AI call, not counted against the daily limit. [17]
+- Migration `042_entry_titles.sql` (three functions, no table change); `JOURNAL_TITLES_ENABLED` is off by default. [8]
+- A Debug-only test sign-in for test accounts (not in the Release build), and sign-in bodies never reach Sentry. [32 · F80 F84]
+- New blur tokens (`blur.steps.*`, `blur.edge.*`); with Reduce Transparency on, the edges are solid page colour. [1]
+
+**Your steps, in this order**
+1. Rotate the three keys in the public history.
+2. Brain (after brain PR #170 merges): apply brain migration `162_trust_own_material.sql`; then apply `164_validate_trust_own_material.sql` as its own step; then deploy the brain; then `npm run retag:trust` (report), then `npm run retag:trust -- --apply --confirm-host <host>`.
+3. Backend: compare production's `entry_fields_json` and `entry_json` with the repo's, apply `042_entry_titles.sql`, then deploy the backend.
+4. Set `JOURNAL_TITLES_ENABLED=true` when you want titles.
+5. Every TestFlight upload: run the check in `pipeline/deploy/app-upload-checklist.md`.
+
+**Watch**
+- The edge sets the blur material's own saturation boost to 1: it needs your OK before the store. [F241]
+- The first sign-in after a quiet spell can take 40 to 60 seconds on a sleeping server. [24]
+- No real model call has written a title yet: read the first ten. [8]
+
 ## 27 Oct 2026
 
 - **Content fades into the tab bar (TABBAR.blend):** inside the app shell, every tab page now dissolves into the tab bar over its last 90pt (72 on SE) with a progressive blur and an eased canvas gradient, light and dark, instead of being cut by a hard edge; the mini-player floats on the opaque end, sheets still cover the bar, Reduce Transparency keeps the fade alone. New tokens `blur.tabBlend.rise/riseCompact`; nothing existing changed.

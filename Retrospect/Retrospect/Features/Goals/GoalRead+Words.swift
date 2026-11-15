@@ -8,6 +8,11 @@ enum GoalReadWords {
     static let offline = "you're offline"
     static let failed = "retro couldn't load this. try again."
 
+    /// The ring card's next step (change 16, board 4C): "next: <what you could achieve>".
+    static func next(_ text: String) -> String {
+        "next: \(text)"
+    }
+
     static func label(for key: String) -> String? {
         switch key {
         case "wants": "what you want"

@@ -80,4 +80,35 @@ struct LiveYouRootTests {
         #expect(code.contains("guard shellTab.isShown"))
         #expect(code.contains("joinsApp: true"))
     }
+
+    @Test("your picture opens settings only where settings has its data; otherwise it does nothing")
+    func pictureIsInertWithoutSettingsData() {
+        var opened = 0
+        let opener: () -> Void = { opened += 1 }
+        #expect(YouPicture.opensSettingsPage(hasSettingsData: false, opener: opener) == nil)
+        let open = YouPicture.opensSettingsPage(hasSettingsData: true, opener: opener)
+        open?()
+        #expect(opened == 1)
+        #expect(YouPicture.opensSettingsPage(hasSettingsData: true, opener: nil) == nil)
+    }
+
+    @Test("a live YO-5 answer row opens its belief in the tab page's sheet; a row without a ref does nothing")
+    func answerRowsOpenTheSheet() async {
+        let withRef = Flows.KnownAnswer(id: "701", question: "q", answer: "a", howSure: .init(words: "fairly sure", level: 3), restsOn: 2)
+        let without = Flows.KnownAnswer(id: "", question: "q", answer: "a", howSure: .init(words: "fairly sure", level: 3), restsOn: 2)
+        var opened: [Flows.NodeRef] = []
+        #expect(AnswerRow.opener(for: withRef, via: nil) == nil, "off the live path the row stays as drawn")
+        #expect(AnswerRow.opener(for: without, via: { opened.append($0) }) == nil)
+        AnswerRow.opener(for: withRef, via: { opened.append($0) })?()
+        #expect(opened == [Flows.NodeRef(kind: "answer", id: "701")])
+
+        let navigator = YouNavigator(path: [.whatIKnow])
+        navigator.openBelief(SampleYou.priya.ref)
+        #expect(navigator.path.isEmpty)
+        let model = YouModel(data: SampleYou())
+        await YouPage.openPending(navigator, in: model)
+        #expect(model.sheetOpen)
+        #expect(model.node?.id == SampleYou.priya.id)
+        #expect(navigator.pendingNode == nil)
+    }
 }

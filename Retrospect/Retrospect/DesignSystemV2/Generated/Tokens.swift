@@ -16,6 +16,8 @@ public enum RColor {
     public static let backgroundSunken = dynamic(UIColor(red: 0.9373, green: 0.9255, blue: 0.9059, alpha: 1), UIColor(red: 0.0588, green: 0.0549, blue: 0.051, alpha: 1))
     /// What sits behind something lifted over it: the page behind a sheet, the journal drawer behind its sliding page, a segmented track behind its thumb. The same as surface.control in light; below the canvas in dark, so the thing on top reads as raised.
     public static let backgroundUnderlay = dynamic(UIColor(red: 0.9176, green: 0.9059, blue: 0.8902, alpha: 1), UIColor(red: 0.0588, green: 0.0549, blue: 0.051, alpha: 1))
+    /// The desk under the journal's two pages while the drawer turns (B3-L1): darker than the drawer page in both modes, so the ramp runs canvas, then the drawer, then the gutter. Light is surface.wash laid over background.underlay (the F2 soft wash); dark is background.underlay two veils deeper, the deepest tone.
+    public static let backgroundGutter = dynamic(UIColor(red: 0.8706, green: 0.8588, blue: 0.8431, alpha: 1), UIColor(red: 0.0275, green: 0.0275, blue: 0.0235, alpha: 1))
     /// The rare block that flips light and dark.
     public static let backgroundInverse = dynamic(UIColor(red: 0.0706, green: 0.0706, blue: 0.0706, alpha: 1), UIColor(red: 0.9569, green: 0.949, blue: 0.9333, alpha: 1))
     /// Dims the page behind a sheet or dialog.
@@ -1076,8 +1078,8 @@ public enum RNumber {
     public static let motionTearShakeKick: Double = 28
     /// No tear spring is damped below this (pop's damping, the system's floor).
     public static let motionTearDampingFloor: Double = 0.6
-    /// Tab screens: colour boost under the blur, so the edge never greys.
-    public static let blurTabSaturation: Double = 1.5
+    /// Tab screens: the blur never changes the colour of what is under it (no saturation boost); the page colour above it keeps the edge from greying.
+    public static let blurTabSaturation: Double = 1
     /// Player transcript, top: the sheet tint rises 0 → 100% over this fraction of the band.
     public static let blurTranscriptTopTint: Double = 0.3
     /// Player transcript, top: the words are soft in full within this outer fraction of the band, easing to sharp at the band's inner edge (point by point down a line; the line being read never softens).
@@ -1086,8 +1088,10 @@ public enum RNumber {
     public static let blurTranscriptBottomTint: Double = 0.15
     /// Player transcript, bottom: the words ease from sharp at the band's inner edge to soft in full this fraction of the way into the band (point by point down a line; the line being read never softens).
     public static let blurTranscriptBottomLineSolid: Double = 0.55
-    /// A page's edge: the page colour at the band's strongest. Under 1, so content stays faintly visible through it.
-    public static let blurEdgePeak: Double = 0.85
+    /// A page's top edge: the page colour at the band's strongest, at the status bar. Under 1, so content stays barely visible through it.
+    public static let blurEdgePeak: Double = 0.95
+    /// A page's bottom edge: the page colour at the band's strongest, behind the mini-player and the tabs. Under 1, so content stays barely visible through it.
+    public static let blurEdgePeakBottom: Double = 0.97
     /// Material steps: step 1 of 5 (the lightest: text just softens). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
     public static let blurStepsScale1: Double = 0.08
     /// Material steps: step 2 of 5 (the second). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.

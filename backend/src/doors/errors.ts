@@ -15,6 +15,8 @@ export const DOOR_ERRORS = {
   invalid_credentials: { status: 401, message: "that didn't work. nothing is lost; try again." },
   unauthenticated: { status: 401, message: "please sign in again." },
   session_revoked: { status: 401, message: "please sign in again." },
+  // Contract 00 §3 (1P review M2): the refresh of an account under deletion, proof the delete landed.
+  account_deleted: { status: 401, message: "this account has been deleted." },
   invite_required: { status: 403, message: "you'll need an invite to get in." },
   suspended: { status: 403, message: "your account is paused." },
   not_found: { status: 404, message: "that isn't here any more." },

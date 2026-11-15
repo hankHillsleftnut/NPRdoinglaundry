@@ -18,6 +18,12 @@ struct DrawerPage: View {
     @Bindable var model: DrawerModel
     /// The screen has a home indicator (the foot sits on its safe area).
     var onHomeIndicator = true
+    /// B.drawer-b3 (F211, F217): rows run on up under the search field and the status bar, where the
+    /// app's page top (Soft Edge `pageTop`, edge-anchored material steps, on the drawer's own colour and
+    /// the full width of the page) softens them. Day labels scroll with their rows instead of pinning,
+    /// so no solid label cuts across the edge. The foot end stays clipped and the settings row sits
+    /// sharp above everything. Off only where a host draws no screen-anchored page around the drawer.
+    var softTop = true
     /// The foot's "settings" row: opens the account page (Log Out lives there; ST.live.mount makes it the hub).
     let openAccount: () -> Void
 
@@ -25,6 +31,8 @@ struct DrawerPage: View {
         VStack(alignment: .leading, spacing: RDimension.space4) {
             RSearchField(placeholder: "search your journal", text: $model.query, look: .journal)
                 .accessibilityIdentifier("drawer.search")
+                // with the soft top, rows pass under the search field
+                .zIndex(1)
             if model.isOffline {
                 offlineLine
             }
@@ -76,7 +84,7 @@ struct DrawerPage: View {
 
     private func list(_ sections: [DrawerModel.Section]) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: RDimension.space4, pinnedViews: .sectionHeaders) {
+            LazyVStack(alignment: .leading, spacing: RDimension.space4, pinnedViews: softTop ? [] : .sectionHeaders) {
                 ForEach(sections) { section in
                     Section {
                         VStack(alignment: .leading, spacing: RDimension.space1) {
@@ -109,9 +117,21 @@ struct DrawerPage: View {
             }
             // the last rows clear the foot (its fade and its 44 row above the bottom edge)
             .padding(.bottom, RDimension.space16 + RDimension.space12)
+            // with the soft top, the scroll view runs edge to edge and the rows keep their 16 in
+            .padding(.horizontal, softTop ? RDimension.space4 : RDimension.space0)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .scrollClipDisabled(softTop)
+        // F217: unclipped only upward, under the search field; the foot end stays clipped, so no row
+        // shows below the settings row behind the box and the tabs
+        .mask(alignment: .bottom) {
+            Rectangle().padding(.top, softTop ? -DrawerSoftTopReach.reach : RDimension.space0)
+        }
+        // F217: the soft top spans the whole page, side to side, so its warmth never stops short:
+        // the edge is laid on the full-width scroll view, which then reaches out past the page's 16
+        .modifier(DrawerSoftTop(on: softTop))
+        .padding(.horizontal, softTop ? -RDimension.space4 : RDimension.space0)
         .rProgressiveBlur(.drawerFoot)
     }
 
@@ -127,4 +147,22 @@ struct DrawerPage: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("drawer.offline")
     }
+}
+
+/// The drawer's soft top (B.drawer-b3, F211): the app's page top on the drawer's own colour.
+private struct DrawerSoftTop: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.rProgressiveBlur(.pageTop(tint: RColor.backgroundUnderlay))
+        } else {
+            content
+        }
+    }
+}
+
+/// How far above the scroll view the soft top lets rows run: past the search field to the screen's top.
+private enum DrawerSoftTopReach {
+    static let reach: CGFloat = RDimension.space16 * 4
 }
