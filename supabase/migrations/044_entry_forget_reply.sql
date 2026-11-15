@@ -14,6 +14,10 @@
 --                            the row after the users row is gone, 028), read by the refresh door to answer
 --                            `account_deleted` instead of `session_revoked`.
 --
+-- Brain165 uses the same owned-row -> per-entry -> client-key lock order below. This also covers
+-- legacy entries with no client key, so a reply cannot start/save across an already committed tombstone.
+-- Apply this version of044 before brain160/165 and deploying the entry-link brain.
+--
 -- Additive. Functions only; service_role only. Files only: never applied to production by an agent.
 -- ============================================================================
 
@@ -29,10 +33,14 @@ BEGIN
     DELETE FROM entry_tombstones
      WHERE ctid IN (SELECT ctid FROM entry_tombstones WHERE user_id = p_user AND deleted_at < p_now - interval '90 days' LIMIT 100);
     SELECT metadata->>'client_entry_id' INTO v_key FROM raw_content
-     WHERE id = p_id AND user_id = p_user AND content_type = ANY(p_types);
+     WHERE id = p_id AND user_id = p_user AND content_type = ANY(p_types)
+     FOR KEY SHARE;
     IF NOT FOUND THEN
         RETURN FALSE;
     END IF;
+    -- Same entry guard as brain165, even for old rows without a client key. The row lock comes first,
+    -- matching forget_entry's raw-row-first order; the replay key comes last, as in034.
+    PERFORM pg_advisory_xact_lock(hashtextextended('entry_link:' || p_user::text || ':' || p_id::text, 0));
     -- Same lock as entry_create: a replay of this send that is mid-flight commits first, so the
     -- brain's forget (which runs after this) deletes the row it made; a later replay sees the tombstone.
     IF v_key IS NOT NULL THEN

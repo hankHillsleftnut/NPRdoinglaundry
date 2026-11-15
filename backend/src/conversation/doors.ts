@@ -14,14 +14,15 @@ import type { ConversationReply, ConversationStore } from './store.js';
  * The brain's POST /conversation is not idempotent, so this door is, by the
  * `clientTurnId` (the Idempotency-Key): migration 031 keeps one row per
  * (person, key) with a hash of the text and the reply.
+ *   tombstoned key               not_found, before any replay or new brain call
  *   new key                      pending row, call the brain (60 s, no retry), done with the reply
  *   same key, other text         409 idempotency_mismatch, brain not called
  *   same key, done               the stored reply, brain not called
  *   same key, pending < 75 s     upstream_timeout with retryAfterSeconds, brain not called (in flight)
- *   same key, pending, older     look in the shared `conversation_turns` for the person's words
- *                                since the attempt began: found -> they landed, answer the reply
- *                                that follows (or silence) and mark done, no brain call; not found ->
- *                                call the brain once more
+ *   same key, pending, older     look for the owner's exact brain165 client key: complete -> exact reply
+ *                                pointer (or confirmed silence), no brain call; pending -> retry with its
+ *                                stored entry link, never finalize silence. Old unmarked turns retain the
+ *                                text/time fallback; nothing landed -> call the brain once more.
  *   brain refused before writing (400, 429 spend, no connection and nothing landed)
  *                                the pending row is deleted so the retry calls again
  * `cut` (the sentences the guard removed) is never read past the brain's answer.
@@ -109,21 +110,30 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
 
       const began = await store.begin({ ...base, textHash: hashOf(body.text), nowIso });
       if (began.outcome === 'no_user') throw new DoorError('unauthenticated');
+      if (began.outcome === 'deleted') throw new DoorError('not_found');
       if (began.outcome === 'mismatch') throw new DoorError('idempotency_mismatch');
       if (began.outcome === 'done') return began.reply;
+      let rawContentId = body.entryId?.toLowerCase();
+      let pendingMarker = false;
       if (began.outcome === 'pending') {
         if (began.ageSeconds < IN_FLIGHT_SECONDS) {
           throw new DoorError('upstream_timeout', { retryAfterSeconds: Math.max(1, Math.ceil(IN_FLIGHT_SECONDS - began.ageSeconds)) });
         }
         // Lost or timed out: did the words land? Look in the shared database before any second call.
         const since = new Date(Date.parse(began.startedAtIso) - CLOCK_SLACK_MS).toISOString();
-        const found = await store.findLanded({ userId: ctx.userId, text: body.text, sinceIso: since });
-        if (found.landed) {
+        const found = await store.findLanded({ ...base, text: body.text, sinceIso: since });
+        if (found.landed && found.state === 'complete') {
           const reply: ConversationReply = found.companion
             ? { text: found.companion.text, intent: 'chat', used: mapUsed(found.companion.used) }
             : { text: '', intent: 'fyi', used: [] };
           await store.finish({ ...base, reply, nowIso });
           return reply;
+        }
+        if (found.landed && found.state === 'pending') {
+          // The person committed but the reply did not. The stored link owns the retry, whatever the body says.
+          if (!found.rawContentId) throw new DoorError('upstream_timeout', { retryAfterSeconds: IN_FLIGHT_SECONDS });
+          rawContentId = found.rawContentId;
+          pendingMarker = true;
         }
       }
 
@@ -131,20 +141,20 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
       let brain: BrainReply;
       try {
         brain = await ctx.agent.post<BrainReply>('/conversation', {
-          userId: ctx.userId, text: body.text, ...(body.entryId ? { rawContentId: body.entryId.toLowerCase() } : {}),
+          userId: ctx.userId, text: body.text, ...(rawContentId ? { rawContentId, clientTurnId } : {}),
         }, { timeoutMs: BRAIN_TIMEOUT_MS, retry: 'none' });
       } catch (err) {
         const f = err instanceof AgentCallError ? err.failure : null;
         if (f?.kind === 'http' && f.status === 429) {
-          // The brain's spend cap answers before it writes anything.
-          await store.forgetAttempt(base);
+          // This call wrote nothing, but a recovered pending marker already owns words and an entry link.
+          if (!pendingMarker) await store.forgetAttempt(base);
           throw new DoorError('spend_limited', { retryAfterSeconds: SPEND_RETRY_FALLBACK_SECONDS });
         }
         if (f?.kind === 'http' && f.status === 400) {
-          await store.forgetAttempt(base);
+          if (!pendingMarker) await store.forgetAttempt(base);
         } else if (f?.kind === 'network') {
           // No answer at all: if the connection never opened nothing landed; check before letting the retry call again.
-          const landed = await store.findLanded({ userId: ctx.userId, text: body.text, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString() });
+          const landed = await store.findLanded({ ...base, text: body.text, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString() });
           if (!landed.landed) await store.forgetAttempt(base);
         }
         // Timeouts and 5xx stay pending: the brain may have written, so the retry resolves from the database first.
