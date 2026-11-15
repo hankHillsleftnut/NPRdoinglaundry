@@ -36,8 +36,10 @@ extension RTextStyle {
 /// question is answered and the seam has been told.
 struct QuestionsPageContainer: View {
     let data: any Flows.FirstRun
-    /// The questions' part of the first run's progress bar.
-    var flowRange: ClosedRange<Double> = QuestionsModel.flowProgress
+    /// Which stretch of the questions the page asks (the host: the first part, then the rest after connect).
+    var part: QuestionsModel.Part = .whole
+    /// The questions' part of the first run's progress bar; nil is the part's own.
+    var flowRange: ClosedRange<Double>?
     /// Words kept from an earlier launch (the sample flow's resume); empty for a fresh page.
     var kept: [Flows.QuestionKey: String] = [:]
     /// Each answer the seam kept, for a host that keeps the words.
@@ -48,6 +50,8 @@ struct QuestionsPageContainer: View {
     var seamFinished = false
     /// Answers the door refused, with their words: the page opens on the first, ready to send again.
     var refused: [Flows.QuestionKey: String] = [:]
+    /// The way back off the page's first question (the rest: back to connect); nil hides the chevron there.
+    var onBack: (() -> Void)?
     var onDone: () -> Void = {}
 
     var body: some View {
@@ -56,8 +60,11 @@ struct QuestionsPageContainer: View {
     }
 
     private func model() -> QuestionsModel {
-        let model = QuestionsModel(data: data, flowRange: flowRange, kept: kept, cameBack: cameBack, seamFinished: seamFinished, refused: refused)
+        let model = QuestionsModel(
+            data: data, part: part, flowRange: flowRange, kept: kept, cameBack: cameBack, seamFinished: seamFinished, refused: refused
+        )
         model.onAnswered = onAnswered
+        model.onBack = onBack
         model.onDone = onDone
         return model
     }

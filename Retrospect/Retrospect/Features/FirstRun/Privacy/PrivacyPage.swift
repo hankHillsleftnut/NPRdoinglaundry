@@ -1,7 +1,7 @@
 //
 //  PrivacyPage.swift
-//  PV.privacy, ON-5 (Paper p-J-0 16FA-0, approved "from 05"): the privacy moment between the
-//  questions and connect. The progress line at 48%; a quiet back chevron and nothing on the right
+//  PV.privacy, ON-5 (Paper p-J-0 16FA-0, approved "from 05"): the privacy moment in the middle
+//  of the questions, after the fourth (change 44), before connect. The progress line at 33%; a quiet back chevron and nothing on the right
 //  (no skip); a lock in a raised lit disc inside soft sky rings (screen-rules 3); the inky title,
 //  one plain description and the policy link (screen-rules 2); the voice composer in Retro's
 //  speaking look. The page moves on only with its next button (founder, 5 Nov, F53; the policy

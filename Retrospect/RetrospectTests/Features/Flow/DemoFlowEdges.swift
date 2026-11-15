@@ -184,7 +184,7 @@ enum DemoFlowEdges {
         DemoEdge("F07", .inviteGate, "tear", .swipe, .youreIn, .flow(from: "inviteGate", event: "ticketTorn", to: "youreIn"), .main),
         DemoEdge("F08", .youreIn, "begin", .tap, .questions, .flow(from: "youreIn", event: "begin", to: "questions"), .main),
         DemoEdge("F09", .questions, "send · chip · back", .tap, nil, .inPlace, .main),
-        DemoEdge("F10", .questions, "the last answer", .tap, .privacy, .flow(from: "questions", event: "questionsDone", to: "privacy"), .main),
+        DemoEdge("F10", .questions, "the fourth answer", .tap, .privacy, .flow(from: "questions", event: "questionsDone", to: "privacy"), .main),
         DemoEdge("F11", .privacy, "back", .back, .questions, .flow(from: "privacy", event: "back", to: "questions"), .main),
         DemoEdge(
             "F12",
@@ -202,11 +202,22 @@ enum DemoFlowEdges {
             .connect,
             "continue · later",
             .tap,
-            .gettingReady,
-            .flow(from: "connect", event: "connectDone", to: "gettingReady"),
+            .questions,
+            .flow(from: "connect", event: "connectDone", to: "questionsRest"),
             .main
         ),
         DemoEdge("F16", .connect, "back", .back, .privacy, .flow(from: "connect", event: "connectBack", to: "privacy"), .main),
+        // change 44 (14 Nov): the rest of the questions follow connect, on the same page as the first half
+        DemoEdge(
+            "F16a",
+            .questions,
+            "the last answer",
+            .tap,
+            .gettingReady,
+            .flow(from: "questionsRest", event: "questionsDone", to: "gettingReady"),
+            .main
+        ),
+        DemoEdge("F16b", .questions, "back on question 5", .back, .connect, .flow(from: "questionsRest", event: "back", to: "connect"), .main),
         DemoEdge(
             "F18",
             .gettingReady,

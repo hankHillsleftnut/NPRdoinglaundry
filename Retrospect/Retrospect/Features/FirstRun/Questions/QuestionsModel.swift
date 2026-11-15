@@ -25,8 +25,10 @@ final class QuestionsModel {
     typealias Key = Flows.QuestionKey
 
     let data: any Flows.FirstRun
-    /// The questions asked, in order: the seam's, without any key the app doesn't know.
+    /// The questions this page asks, in order: its part of the seam's, without any key the app doesn't know.
     let questions: [Flows.FirstRunQuestion]
+    /// Which stretch of the first run's questions this page asks (QuestionsModel+Parts.swift).
+    let part: Part
 
     /// The composer's words for the question on screen.
     var draft = "" {
@@ -109,6 +111,8 @@ final class QuestionsModel {
 
     /// This page's part of the first run's progress bar (the host may pass its own).
     let flowRange: ClosedRange<Double>
+    /// The way back off the page's first question (the rest: back to connect); nil: none there.
+    @ObservationIgnored var onBack: (() -> Void)?
 
     /// Called after each answer the seam kept, so a host can keep the words (the sample flow, FLOW.host).
     @ObservationIgnored var onAnswered: (Key, String) -> Void = { _, _ in }
@@ -127,17 +131,20 @@ final class QuestionsModel {
     /// seam's `finishQuestions()` already ran for this first run, so finishing again only hands on.
     init(
         data: any Flows.FirstRun,
-        flowRange: ClosedRange<Double> = QuestionsModel.flowProgress,
+        part: Part = .whole,
+        flowRange: ClosedRange<Double>? = nil,
         kept: [Key: String] = [:],
         cameBack: Bool = false,
         seamFinished: Bool = false,
         refused: [Key: String] = [:]
     ) {
         self.data = data
-        self.flowRange = flowRange
+        self.part = part
+        self.flowRange = flowRange ?? Self.flowProgress(for: part)
         self.cameBack = cameBack
         self.seamFinished = seamFinished
-        questions = Self.asked(data.questions)
+        let all = Self.asked(data.questions)
+        questions = Array(all[part.range(of: all.count)])
         answers = kept
         let last = max(questions.count - 1, 0)
         index = cameBack ? last : Self.firstUnanswered(questions, answered: data.answeredKeys.union(kept.keys)) ?? last
@@ -202,16 +209,16 @@ final class QuestionsModel {
     }
 
     var canGoBack: Bool {
-        index > 0
+        index > 0 || onBack != nil
     }
 
     var progress: Double {
         Self.progress(index: index, count: questions.count, in: flowRange)
     }
 
-    /// "step 3 of 9", for VoiceOver.
+    /// "step 3 of 9", for VoiceOver: counted over the whole first run's questions, whichever part this page asks.
     var stepLabel: String {
-        "step \(min(index + 1, questions.count)) of \(questions.count)"
+        "step \(min(offset + index + 1, total)) of \(total)"
     }
 
     /// What VoiceOver hears when another question replaces the one on screen (the send button
@@ -411,12 +418,6 @@ final class QuestionsModel {
         }
     }
 
-    /// Back to the previous question; its answer is kept and shown under it.
-    func back() {
-        guard canGoBack else { return }
-        move(to: index - 1)
-    }
-
     /// A chip tap (Paper MGZ-0, build notes "quick answers"): adds or removes its words in the field
     /// ("tech, markets"), and the composer types with the lit send. The ear closes (what it heard
     /// stays in the field, first). Never sends by itself.
@@ -477,8 +478,9 @@ final class QuestionsModel {
         guard !isFinished else { return }
         isFinished = true
         stopHearing()
-        // the seam was finished on an earlier pass (back from the next page): only hand on again
-        if !seamFinished {
+        // the seam was finished on an earlier pass (back from the next page): only hand on again. The first part
+        // never finishes it: more questions follow privacy and connect
+        if part.finishesSeam, !seamFinished {
             await data.finishQuestions()
         }
         onDone()
