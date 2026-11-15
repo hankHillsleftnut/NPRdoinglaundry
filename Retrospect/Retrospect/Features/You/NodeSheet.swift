@@ -39,6 +39,8 @@ struct NodeSheet: View {
                     .padding(.bottom, RDimension.space4)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // F244: the sheet's own soft edges, on its surface
+            .rInsetEdges()
             if Self.showsPills(node) {
                 pills
                     .padding(.top, RDimension.space4)

@@ -91,7 +91,8 @@ struct EpisodePlayerTests {
     @Test("PC-2 is in the launcher with Paper's one drawn state, live and held still, and a line tap hands over to why this is here")
     func launcher() {
         let screen = ScreenRegistry.groupScreens.first { $0.id == "PC-2" }
-        #expect(screen?.states == ["playing", "playing-still"])
+        // Paper's drawn state (live and still), then the open as the app shows it (P.load-box): loading, then the words
+        #expect(screen?.states == ["playing", "playing-still", "opening", "opening-fast", "loading"])
         #expect(EpisodePlayerExit.whyThisIsHere(line: 2).standIn == "why this is here · line 3")
         for scenario in EpisodePlayerScenario.allCases {
             #expect(SamplePlayback.weeklyScenarios.contains(scenario.playback))

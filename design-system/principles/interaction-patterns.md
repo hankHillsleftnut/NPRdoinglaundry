@@ -64,8 +64,11 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 
 ### 5. Soft Edge: FINISH
 - **For:** any scroll meeting something fixed. **Metaphor:** paper going out of focus as it slides under something.
-- **Tokens:** presets: `tabBarBlend`, `tabEdge`, `journalTop`, `drawerFoot`, `transcriptTop/Bottom`, and **proposed** `pageTop`, the status-bar edge, reusing the journal top's 80 band and 8 blur with the page's own surface as tint.
-- **Rules:** a preset, never `.clipped()` or a hand gradient; the last row always rests clear; active only when content overflows; tint matches the surface behind.
+- **Tokens:** presets: `tabBarBlend`, `tabEdge`, `journalTop`, `drawerFoot`, `transcriptTop/Bottom`, and `pageTop`, the edge under a page's title.
+- **A page's edges are anchored to the screen (founder's pick, 14 Nov, F160 and F177):** `pageTop` is strongest at the status bar and clear 12 below the title; the shell's bottom edge is strongest behind the tabs and clear 24 above the mini-player. Clear to strongest over 64 (`blur.edge.ramp`), never solid (`blur.edge.peak` 0.95 at the top, `blur.edge.peakBottom` 0.97 at the bottom; F241), so content stays barely visible. The blur never changes the colour of what is under it: every material step is drawn neutral, no saturation boost (F241). The page draws its title above its scroll view and leaves the scroll unclipped.
+- **Every page, every sheet (F244):** a pushed page takes `.rPageEdges()` on its scroll view and draws its top bar above it (`.zIndex(1)`); a sheet or a list between fixed controls takes `.rInsetEdges(surface:)`. Same ramp, same strength, the page's own colour.
+- **Build (founder's pick, 14 Nov, F138):** five material steps per edge under the colour ramp (`docs/design/progressive-blur.md`). Tokens added 14 Nov: `blur.steps.scale1…5` (0.08, 0.12, 0.18, 0.26, 0.36), `blur.steps.feather` (1.6), `blur.steps.overscan` (8), `blur.steps.wake` (64, the journal's top), `blur.edge.ramp` (64), `blur.edge.peak` (0.85, raised to 0.95 for F241), `blur.edge.peakBottom` (0.97, F241), `blur.edge.clearTop` (12), `blur.edge.clearBottom` (24).
+- **Rules:** a preset, never `.clipped()` or a hand gradient; the last row always rests clear; the first row rests clear of the top edge, so a page at rest is crisp; tint matches the surface behind; never a mask, a filter or part opacity on a view above an edge (the blur switches off).
 - **Reduce Motion:** unchanged. **Reduce Transparency:** tint only, opaque at the edge.
 
 ### 6. Press: FINISH

@@ -18,7 +18,12 @@ export interface StoredEntry {
   clientEntryId: string | null;
   /** The moment in microseconds since the epoch (exact; the list cursor), when the function gives it. */
   atUs: number | null;
+  /** The entry's short title (migration 042), when one has been written; null before, and on a database without 042. */
+  title?: string | null;
 }
+
+/** What storing a title did: `kept` means the person's own title stayed (the title writer never replaces a rename). */
+export type SetTitleOutcome = 'set' | 'kept' | 'not_found' | 'invalid';
 
 /** Where a page starts: strictly before this moment and id, newest first. */
 export interface ListCursor {
@@ -61,6 +66,8 @@ export interface EntryStore {
   tombstone(input: { userId: string; id: string; types: readonly string[]; nowIso: string }): Promise<boolean>;
   /** Was this id of this person's deleted through a door? (A repeat DELETE answers 200 for it.) */
   tombstoned(input: { userId: string; id: string }): Promise<boolean>;
+  /** Stores a short title on the person's own entry (migration 042). Optional: a store without it gets no titles. */
+  setTitle?(input: { userId: string; id: string; types: readonly string[]; title: string; source: 'auto' | 'person' }): Promise<SetTitleOutcome>;
 }
 
 function data<T>(fn: string, r: { data: unknown; error: { code?: string } | null }): T {
@@ -81,6 +88,7 @@ function entry(fn: string, raw: unknown): StoredEntry {
   return {
     id, contentType, text, at: new Date(at).toISOString(), day, processingStatus: str(r.processing_status), clientEntryId: str(r.client_entry_id),
     atUs: typeof r.at_us === 'number' && Number.isSafeInteger(r.at_us) ? r.at_us : null,
+    title: str(r.title)?.trim() || null,
   };
 }
 
@@ -123,6 +131,10 @@ export function supabaseEntryStore(db: AccessRpcClient): EntryStore {
     },
     async tombstoned({ userId, id }) {
       return (await call<unknown>('entry_tombstoned', { p_user: userId, p_id: id })) === true;
+    },
+    async setTitle({ userId, id, types, title, source }) {
+      const raw = await call<unknown>('entry_set_title', { p_user: userId, p_id: id, p_types: [...types], p_title: title, p_source: source });
+      return raw === 'set' || raw === 'kept' || raw === 'not_found' ? raw : 'invalid';
     },
   };
 }

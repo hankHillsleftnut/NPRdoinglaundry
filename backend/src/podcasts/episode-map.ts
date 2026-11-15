@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { SignedLink } from '../briefs/map.js';
 import { EpisodeSummaryOut, episodeSummary } from './map.js';
 import { scriptLineSpans, type LineSpan } from './split.js';
-import type { EpisodeDetailRow, Timings } from './store.js';
+import type { EpisodeDetailRow, NoAudioReason, Timings } from './store.js';
 
 /**
  * One episode as contract 03 §3 shows it, legacy shape (BE3.x.ep): the
@@ -108,8 +108,14 @@ export function legacyLines(script: string, timings: Timings | null = null): Lin
  * a row with a file whose link storage refused reads as words only, so the
  * app never sees `hasAudio: true` without `audio`.
  * `unknown` says the generation type had no contract name (counted in the log).
+ * `audioFailed` says the row has an audio file and this answer still carries no
+ * link (storage would not sign it, or its path was refused): counted in the
+ * door's log as a failure, so a words-only answer that should have had audio is
+ * told apart from an episode that never had any (P.load-audio, F113/B7).
  */
-export function episodeResponse(row: EpisodeDetailRow, link: SignedLink | null): { episode: Episode; unknown: boolean } {
+export function episodeResponse(
+  row: EpisodeDetailRow, link: SignedLink | null, noAudio?: NoAudioReason,
+): { episode: Episode; unknown: boolean; audioFailed: boolean } {
   const { summary, unknown } = episodeSummary(row);
   const lines = legacyLines(row.script, row.timings);
   return {
@@ -125,5 +131,6 @@ export function episodeResponse(row: EpisodeDetailRow, link: SignedLink | null):
       ...(link ? { audio: { url: link.url, expiresAt: link.expiresAt, durationSeconds: summary.durationSeconds, mimeType: 'audio/mpeg' as const } } : {}),
     },
     unknown,
+    audioFailed: link === null && (noAudio === 'not_signed' || noAudio === 'path_refused'),
   };
 }

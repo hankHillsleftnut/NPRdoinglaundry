@@ -244,7 +244,10 @@
     "id": "PC-2",
     "states": [
       "playing",
-      "playing-still"
+      "playing-still",
+      "opening",
+      "opening-fast",
+      "loading"
     ]
   },
   {
@@ -290,7 +293,13 @@
       "found",
       "nothing",
       "offline",
-      "spent"
+      "spent",
+      "cited",
+      "empty",
+      "searching",
+      "sources",
+      "live",
+      "failed"
     ]
   },
   {
@@ -306,7 +315,10 @@
     "group": "you",
     "id": "YO-3",
     "states": [
-      "rest"
+      "rest",
+      "document",
+      "markdown",
+      "long"
     ]
   },
   {
@@ -417,6 +429,7 @@
       "blendPlayer",
       "journalMini",
       "journalBriefMini",
+      "everyPlayer",
       "journalEntryMini"
     ]
   }

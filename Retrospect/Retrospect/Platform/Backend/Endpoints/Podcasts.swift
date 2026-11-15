@@ -231,7 +231,7 @@ extension Backend {
 
         /// The signed, private audio link; it expires an hour after the answer, and the app re-fetches the episode
         /// to renew it.
-        struct Audio: Decodable, Sendable, Equatable {
+        struct Audio: Decodable, Sendable, Hashable {
             let url: URL
             let expiresAt: Date
             /// Absent in contract 01's first-episode shape.

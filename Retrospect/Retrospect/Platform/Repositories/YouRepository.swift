@@ -3,6 +3,7 @@ import Foundation
 extension Platform.Repositories {
     protocol YouReading: Sendable {
         func search(_ body: Backend.You.Search.Body) async throws -> Backend.You.Search
+        func found(_ body: Backend.You.Search.Body) async throws -> Backend.You.Found
         func close() async
         func lastAtRest() async -> Flows.YouAtRest?
         func lastUnderstanding() async -> Backend.You.Understanding?
@@ -64,6 +65,13 @@ extension Platform.Repositories {
             return value
         }
 
+        func found(_ body: Backend.You.Search.Body) async throws -> Backend.You.Found {
+            _ = try begin()
+            let value = try await client.send(Backend.Endpoints.SearchSourcesYou(body: body)).found
+            guard !closed, !Task.isCancelled else { throw CancellationError() }
+            return value
+        }
+
         func portrait() async throws -> Backend.You.Portrait {
             let request = try begin()
             let value = try await client.send(Backend.Endpoints.Portrait()).portrait
@@ -116,6 +124,8 @@ extension Platform.Repositories {
 
 /// Held repositories in tests need no cache.
 extension Platform.Repositories.YouReading {
+    /// A repository with no fast list: the page then says only what stage it is at.
+    func found(_: Backend.You.Search.Body) async throws -> Backend.You.Found { throw CancellationError() }
     func lastAtRest() async -> Flows.YouAtRest? { nil }
     func lastUnderstanding() async -> Backend.You.Understanding? { nil }
     func lastNode(_: Flows.NodeRef) async -> Backend.You.Node? { nil }

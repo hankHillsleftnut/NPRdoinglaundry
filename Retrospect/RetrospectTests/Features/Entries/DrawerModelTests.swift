@@ -28,7 +28,9 @@ struct DrawerModelTests {
         let drawer = model(.rest)
         await drawer.load()
         #expect(sections(drawer).map(\.title) == ["today", "yesterday", "sun 19 oct", "sat 18 oct"])
-        #expect(sections(drawer).first?.rows.first?.words == "i think it's the 9am standup. i dread it.")
+        // J.titles: a row shows the entry's one-line title; with none written yet, the first words cut at the sentence
+        #expect(sections(drawer).first?.rows.first?.words == "i think it's the 9am standup")
+        #expect(sections(drawer).flatMap(\.rows).allSatisfy { $0.words.count <= EntryWords.titleLimit && !$0.words.contains("\n") })
     }
 
     @Test("the meta line is the kind and the time, read in the person's time zone")

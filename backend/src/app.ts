@@ -31,6 +31,7 @@ import type { AccessStore } from './access/store.js';
 import type { InviteStore } from './invites/store.js';
 import { supabaseShareStore, type ShareStore, type ShareDbClient } from './shares/store.js';
 import type { EntryStore } from './entries/store.js';
+import { makeStartTitle } from './entries/title.js';
 import { handOffToAgent } from './services/agent-handoff.js';
 import { createPublicInviteRouter } from './invites/public.js';
 import { supabaseBriefStore, type BriefDbClient, type BriefStore } from './briefs/store.js';
@@ -80,6 +81,8 @@ export interface AppDeps {
   speechSynth?: SpeechRouteDeps['synth'];
   /** Where sessions live; the database functions of migration 005 by default. */
   sessions?: SessionStore;
+  /** B.test-signin: the test sign-in's secret and account list, or null for off; from TEST_SIGNIN_SECRET and TEST_SIGNIN_KEYS by default. */
+  testSignIn?: SessionRouteDeps['testSignIn'] | null;
   /** Verifies Apple identity tokens; Apple's keys by default (tests pass a fake). */
   verifyApple?: (identityToken: string) => Promise<AppleSignIn>;
   verifyGoogle?: (idToken: string) => Promise<GoogleSignIn>;
@@ -105,6 +108,8 @@ export interface AppDeps {
   shares?: ShareStore;
   /** Starts the brain's read of a stored entry after the response; the agent's /ingest/run by default (tests record calls). */
   startIngest?: (userId: string, rawContentId: string) => void;
+  /** Starts a new entry's short title after the response (J.titles); the brain's /titles when JOURNAL_TITLES_ENABLED, else nothing. Tests pass a recorder. */
+  startTitle?: (userId: string, entryId: string, text: string) => void;
   /** The version floor, the newest version and the environment (BE0.10); from config by default. */
   versions?: AppVersions;
   /** Which commit runs and when it was built (BE.meta-sha); RENDER_GIT_COMMIT or dist/build-info.json by default. */
@@ -244,6 +249,16 @@ export function createApp(deps: AppDeps): express.Express {
     settings: config.apple,
     db: supabaseAdmin as unknown as AppleTokenDb,
   });
+  // B.test-signin: validate both labels independently, before any environment precedence.
+  // NODE_ENV uses Node's development/test/production vocabulary; RETROSPECT_ENV names local/test/staging/production.
+  // Either exact production setting vetoes the door, including injected settings; typos are never normalized.
+  const knownNodeEnv = ['development', 'test', 'production'].includes(config.server.nodeEnv);
+  const knownRetrospectEnv = config.app.retrospectEnv === undefined
+    || ['local', 'test', 'staging', 'production'].includes(config.app.retrospectEnv);
+  const allowsTestSignIn = knownNodeEnv && knownRetrospectEnv
+    && config.server.nodeEnv !== 'production' && config.app.retrospectEnv !== 'production';
+  const testSignIn = !allowsTestSignIn ? null : deps.testSignIn !== undefined ? deps.testSignIn
+    : config.testSignIn.secret ? { secret: config.testSignIn.secret, keys: config.testSignIn.keys } : null;
   // Sign-in and sessions: public (refresh) or checked inside (signout), so before the /v2 auth.
   app.use('/v2/auth', createSessionRouter({
     store: deps.sessions ?? supabaseSessionStore(supabaseAdmin as unknown as RpcClient),
@@ -264,7 +279,11 @@ export function createApp(deps: AppDeps): express.Express {
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
     deletions: deps.deletionLookup ?? supabaseDeletionLookup(supabaseAdmin as unknown as RpcClient),
-  }));
+    ...(testSignIn ? { testSignIn } : {}),
+  }), function authNotFound(_req, res) {
+    // An absent public auth door must not fall through to the signed-in /v2 middleware.
+    res.status(404).json({ success: false, error: 'Endpoint not found' });
+  });
   const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
     setImmediate(() => {
@@ -274,6 +293,9 @@ export function createApp(deps: AppDeps): express.Express {
       );
     });
   });
+  const startTitle = deps.startTitle ?? (config.journal.titlesEnabled
+    ? makeStartTitle({ agent: deps.agent, entries: deps.entries, log: (line) => console.warn(line) })
+    : undefined);
   app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {
@@ -294,6 +316,7 @@ export function createApp(deps: AppDeps): express.Express {
       // row's status (agent-handoff.ts). No retry here: a row the agent didn't
       // hear about stays pending for its next sweep.
       startIngest,
+      ...(startTitle ? { startTitle } : {}),
     },
     account: {
       ...(deps.account ? { deletion: deps.account } : {}),

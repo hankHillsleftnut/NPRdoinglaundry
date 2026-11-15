@@ -16,6 +16,7 @@ concurrency:
 jobs:
   lint-and-format:
     # Light job: always on GitHub's runner (free while public), never queued behind the iOS build; see quality.yml.
+    # Pinned (15 Nov): ubuntu-latest moved to 26.04, whose libxml2 is not the .so.2 the SwiftLint Linux build links.
     runs-on: ubuntu-24.04
     env:
       SWIFTLINT_VERSION: 0.65.1

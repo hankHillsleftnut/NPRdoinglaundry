@@ -34,7 +34,6 @@
   "PC-2": {
     "empty": "PC.live.player: an episode with no words has no state yet",
     "error": "PC.live.player: a failed episode load has no state yet (the transport shows failed)",
-    "loading": "PC.live.player: the wait for an episode has no state yet",
     "offline": "PC.live.player: playing offline has no state yet"
   },
   "PC-3": {
@@ -115,9 +114,6 @@
     "error": "YO.mount: the live page has a failed-load line but the launcher has no failed-load state yet",
     "loading": "YO.mount: the live page has a loading line but the launcher has no held-load state yet",
     "offline": "YO.mount: the live page has an offline line but the launcher has no offline state yet"
-  },
-  "YO-2": {
-    "loading": "YO.ask: the page preserves the previous answer while asking; no held-search launcher scene yet"
   },
   "YO-3": {
     "empty": "YO.mount: a source is a single record; a missing record uses the failed-load line rather than an empty page",

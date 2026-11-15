@@ -237,9 +237,41 @@ struct LiveYouDataTests {
         #expect(await data.node(ref) == .failed(.gone))
         try serve("source.record")
         let source = try #require(await data.source(kind: "entry", id: "record").value)
-        #expect(source.words == "board prep until 8")
-        #expect(source.meta == "calendar · 20 oct")
+        // Y.source-names: the record's one line is its name, so it is not said twice
+        #expect(source.title == "board prep until 8")
+        #expect(source.words.isEmpty)
+        #expect(source.meta == "calendar · oct 2026")
         #expect(source.supports.isEmpty)
+    }
+
+    @Test func foundClaimsOpenTheirNodeEndpointFromTheSourceRowAction() async throws {
+        let data = live()
+        try serve("search.sources")
+        let rows = try #require(await data.found("fixture question"))
+        #expect(rows.count == 4)
+        #expect(StubProtocol.requests(on: session).last?.url?.path == "/v2/you/search/sources")
+        let model = YouModel(data: data)
+        let navigator = YouNavigator()
+        let page = YouPage(model: model, navigator: navigator)
+        let answer = try #require(rows.first { $0.id == "answer:00000000-0000-4000-8000-000000000702" }?.open)
+        try serve("node.answer.guess")
+        await page.openSource(answer)
+        #expect(model.sheetOpen)
+        #expect(model.nodeState.value != nil)
+        #expect(navigator.path.isEmpty)
+        #expect(StubProtocol.requests(on: session).last?.url?.path == "/v2/you/nodes/answer/00000000-0000-4000-8000-000000000702")
+
+        // A fact whose via happens to be journal still opens its node, never the journal/source door.
+        let fact = Backend.You.Found(id: "fixture", count: 1, sources: [
+            .init(source: .init(kind: .fact, id: "fixture-fact", label: nil), via: .journal, date: nil, title: "fixture fact", kindLabel: "fact"),
+        ])
+        let openFact = try #require(Flows.YouWords.found(fact).first?.open)
+        await page.openSource(openFact)
+        #expect(model.sheetOpen)
+        #expect(model.nodeState.value != nil)
+        #expect(navigator.path.isEmpty)
+        #expect(StubProtocol.requests(on: session).last?.url?.path == "/v2/you/nodes/fact/fixture-fact")
+        #expect(!StubProtocol.requests(on: session).contains { $0.url?.path.contains("/you/sources/") == true })
     }
 
     @Test func offlineKeepsShownAndStopErasesIt() async throws {
@@ -551,7 +583,8 @@ extension LiveYouDataTests {
         let wire = try YouWordsTests.payload(Backend.Endpoints.SearchYou.Found.self, "search.found.v1").search
         await held.reply(wire)
         await asking.value
-        #expect(model.phase == .asking(previous: nil))
+        #expect(model.phase == .rest)
+        #expect(model.search == nil)
         #expect(model.answer == nil)
         #expect(data.isStopped)
     }

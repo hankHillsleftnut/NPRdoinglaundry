@@ -237,6 +237,17 @@ final class LiveYouData: YouData {
         }
     }
 
+    /// The fast list, alongside the search. Any failure is nil: the page keeps its staged words, and the
+    /// search itself says what went wrong, if anything did.
+    func found(_ question: String) async -> [Flows.SourceResult]? {
+        let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stopped, !Task.isCancelled, !query.isEmpty, query.count <= 200, let value = try? await repository.found(.init(
+            query: query,
+            clientSearchId: UUID()
+        )), !stopped, !Task.isCancelled else { return nil }
+        return Flows.YouWords.found(value)
+    }
+
     /// Queues the person's word on a belief this seam has read (the outbox sends it, offline or not). The kept node stays the
     /// server's; the word is merged over it when read. False when nothing was queued.
     @discardableResult
