@@ -2,8 +2,9 @@
 //  NewAppRoot.swift
 //  PL1.4b / PL5.2 / APP-ROOT: the app's root on the new backend, and in a release build the only root. What
 //  shows comes from the new session's state and nothing else: a blank page while it is still being read, the
-//  sign-in screen (PI0) when nobody is signed in, the invite gate (PI1/PI2) for a person who is not let in
-//  yet or who has a code waiting, a plain "paused" page, and the journal (JR-1) on their live data for a
+//  invite gate (PI1/PI2) for a new signed-out phone (change 39: the code comes first), for a person who is not
+//  let in yet, or who has a code waiting; the sign-in screen (PI0) for a phone that has signed in before, or
+//  through one of the gate's doors ("already a member? sign in", the waitlist); a plain "paused" page, and the journal (JR-1) on their live data for a
 //  person who is. If the signed-in person's store can't be opened it says so and offers a retry.
 //
 //  PX.root: once the version floor says this build is too old (`platform.updateRequired`), the force-update
@@ -51,6 +52,9 @@ struct NewAppRoot: View {
         var flagsPending = false
         /// The read finished on an open store: a nil is then a known answer (unreadable), never a reason to wait.
         var flagsRead = false
+        /// Not a stored flag: the gate's door a signed-out person took to the sign-in page (change 39), carried
+        /// here with the rest of what the root routes on.
+        var door: FirstRunRoute.Door?
     }
 
     /// Which page a session lands on. `pendingCode` is nil until the Keychain has been asked (a signed-out
@@ -61,14 +65,14 @@ struct NewAppRoot: View {
     static func screen(
         for state: Session.State?, pendingCode: Bool?, gateHeld: Bool, storeOpenFailed: Bool, youreInSeen: Bool? = true,
         firstRun: Store.PersonFlags.FirstRun? = nil, flagsPending: Bool = false, flagsRead: Bool = false,
-        updateRequired: Bool = false
+        updateRequired: Bool = false, door: FirstRunRoute.Door? = nil
     ) -> Screen {
         if updateRequired {
             return .updateRequired
         }
         return sessionScreen(
             for: state, pendingCode: pendingCode, gateHeld: gateHeld, storeOpenFailed: storeOpenFailed,
-            flags: Flags(youreInSeen: youreInSeen, firstRun: firstRun, flagsPending: flagsPending, flagsRead: flagsRead)
+            flags: Flags(youreInSeen: youreInSeen, firstRun: firstRun, flagsPending: flagsPending, flagsRead: flagsRead, door: door)
         )
     }
 
@@ -104,13 +108,14 @@ struct NewAppRoot: View {
 
     /// What the body routes on, read off the app's environment, so the version floor can't be left out of the call.
     static func screen(
-        on platform: Platform.AppEnvironment, gateHeld: Bool, youreInSeen: Bool?, firstRun: Store.PersonFlags.FirstRun? = nil, flagsRead: Bool = true
+        on platform: Platform.AppEnvironment, gateHeld: Bool, youreInSeen: Bool?, firstRun: Store.PersonFlags.FirstRun? = nil, flagsRead: Bool = true,
+        door: FirstRunRoute.Door? = nil
     ) -> Screen {
         screen(
             for: platform.sessionState, pendingCode: platform.pendingInvite.hasCode,
             gateHeld: gateHeld, storeOpenFailed: platform.storeOpenFailed, youreInSeen: youreInSeen, firstRun: firstRun,
             flagsPending: platform.personFlags != nil && !flagsRead, flagsRead: platform.personFlags != nil && flagsRead,
-            updateRequired: platform.updateRequired
+            updateRequired: platform.updateRequired, door: door
         )
     }
 
@@ -131,7 +136,7 @@ struct NewAppRoot: View {
         }
         let route = FirstRunRoute.route(
             session: state, hasPendingCode: pendingCode ?? false, youreInSeen: !gateHeld && flags.youreInSeen == true,
-            firstRun: resolvedFirstRun(state, flags: flags)
+            firstRun: resolvedFirstRun(state, flags: flags), door: flags.door
         )
         return mounted(route, state: state, storeOpenFailed: storeOpenFailed)
     }
@@ -202,9 +207,12 @@ struct NewAppRoot: View {
     @State private var flagsRead = false
     /// Only the hand-off in this launch pops the first episode; never persisted.
     @State private var celebrate = false
+    /// The gate's door a signed-out person took to the sign-in page (change 39). Only this launch; gone when they
+    /// come back to the gate, and once the gate has opened the waitlist for them.
+    @State private var door: FirstRunRoute.Door?
 
     var body: some View {
-        let screen = Self.screen(on: platform, gateHeld: gateHeld, youreInSeen: youreInSeen, firstRun: firstRun, flagsRead: flagsRead)
+        let screen = Self.screen(on: platform, gateHeld: gateHeld, youreInSeen: youreInSeen, firstRun: firstRun, flagsRead: flagsRead, door: door)
         Group {
             switch screen {
             case .updateRequired:
@@ -212,10 +220,22 @@ struct NewAppRoot: View {
                 ForceUpdateScreen(model: ForceUpdateModel(open: { openURL($0) }))
             case let .signIn(returning, endedByServer):
                 // the splash or welcome back; the session's new state moves the app on, the page needs no hand-off
-                SignInHost(returning: returning || endedByServer)
+                // through one of the gate's doors, "new here?" leads back to the gate (the code first), not to the splash
+                SignInHost(returning: returning || endedByServer, backToGate: door == nil ? nil : { door = nil })
             case .inviteGate:
-                InviteGateHost { begin() }
-                    .onAppear { gateHeld = true }
+                InviteGateHost(
+                    signIn: { asked in
+                        // the gate is leaving for the sign-in page: nothing is held under it
+                        gateHeld = false
+                        door = asked
+                    },
+                    cameForWaitlist: {
+                        defer { door = nil }
+                        return door == .waitlist
+                    },
+                    finished: { begin() }
+                )
+                .onAppear { gateHeld = true }
             case .paused:
                 PausedView()
             case .storeFailed:
@@ -268,6 +288,7 @@ struct NewAppRoot: View {
         .onChange(of: platform.sessionState) { _, state in
             if case .signedOut? = state {
                 gateHeld = false // a person who left mid-tear leaves nothing held for the next
+                door = nil // and a door one person took is never the next person's
             }
             Task { await platform.pendingInvite.refresh() }
         }

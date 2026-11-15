@@ -38,6 +38,10 @@ Spec:
 |---|---|
 | `promise` | signed out, pending code, preview live (`from: "priya"`); `signIn` succeeds after 0.8s → `printing` |
 | `promiseNeutral` | signed out, preview not live (`face: nil`) |
+| `typedSignedOut` | change 39, the first screen: signed out, no code, empty tiles, "already a member? sign in" under them, the waitlist at the foot; the sample code typed → `promise` |
+| `typedSignedOutWrong` | the same after a code that isn't live: the wrong-code words |
+| `typedSignedOutOffline` | the same with 13 characters and no connection |
+| `typedSignedOutPlay` | the same, typing the sample code by itself after 2 s (for film strips): the tiles fill, then `promise` |
 | `signingIn` | sign-in in flight forever |
 | `signInFailed` | `signIn` fails with `invalidCredentials` |
 | `printing` | signed in; check usable; the print never finishes (for stills) |

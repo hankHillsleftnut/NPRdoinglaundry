@@ -29,11 +29,25 @@ struct InviteLaunch: View {
 
     var body: some View {
         InviteScreen(model: model, sampleTaps: true, printStill: scenario == .printing ? 0.5 : nil, tear: scenario == .tearing ? 0.4 : 0)
+            .task {
+                guard scenario == .typedSignedOutPlay else { return }
+                await Self.typeSampleCode(into: model)
+            }
+    }
+
+    /// Film strips (change 39): the sample code typed a key at a time, the same way every take.
+    private static func typeSampleCode(into model: InviteModel) async {
+        try? await Task.sleep(for: .seconds(2))
+        for count in 1 ... SampleInvite.code.count {
+            model.setCode(String(SampleInvite.code.prefix(count)))
+            try? await Task.sleep(for: .milliseconds(190))
+        }
     }
 }
 
 #Preview("invite · promise") { InviteLaunch(scenario: .promise) }
 #Preview("invite · typed") { InviteLaunch(scenario: .typed) }
+#Preview("invite · first screen (signed out)") { InviteLaunch(scenario: .typedSignedOut) }
 #Preview("invite · used") { InviteLaunch(scenario: .used) }
 #Preview("invite · ready") { InviteLaunch(scenario: .ready) }
 #Preview("invite · you're in") { InviteLaunch(scenario: .youreIn) }

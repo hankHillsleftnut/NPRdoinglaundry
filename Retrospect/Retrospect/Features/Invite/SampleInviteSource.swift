@@ -17,6 +17,8 @@ final class SampleInviteSource: InviteSource, SignInCoordinating {
         /// The sample flow (FLOW.host): any whole code prints the ticket, so code entry can be walked
         /// without knowing the fixture's code. Off everywhere else.
         var acceptsAnyCode = false
+        /// Nobody is signed in (change 39): a typed code is answered as the public door would, with the promise.
+        var signedOut = false
     }
 
     private let script: Script
@@ -45,7 +47,8 @@ final class SampleInviteSource: InviteSource, SignInCoordinating {
             await Self.forever()
         }
         let usable = script.acceptsAnyCode || Session.InviteCode.normalise(code) == SampleInvite.code
-        return usable ? .printing(SampleInvite.face) : .refused(nil, .invalid)
+        guard usable else { return .refused(nil, .invalid) }
+        return script.signedOut ? .promised(SampleInvite.face) : .printing(SampleInvite.face)
     }
 
     func beginTear() {
@@ -95,6 +98,8 @@ struct InviteSetup {
     var printAnimates = false
     /// A printed ticket carries the invented code.
     var hasCode = true
+    /// Nobody signed in: the invite-first ticket (change 39).
+    var signedOut = false
 
     static func of(_ scenario: InviteScenario) -> Self {
         table[scenario] ?? Self()
@@ -113,6 +118,12 @@ struct InviteSetup {
         .typed: typed,
         .typedWrong: Self(phase: .typed, notice: .wrongCode, hasCode: false),
         .typedFilled: Self(phase: .typed, tiles: String(SampleInvite.code.prefix(7)), hasCode: false),
+        .typedSignedOut: Self(phase: .typed, face: nil, firstName: nil, hasCode: false, signedOut: true),
+        .typedSignedOutPlay: Self(phase: .typed, face: nil, firstName: nil, hasCode: false, signedOut: true),
+        .typedSignedOutWrong: Self(phase: .typed, face: nil, firstName: nil, notice: .wrongCode, hasCode: false, signedOut: true),
+        .typedSignedOutOffline: Self(
+            phase: .typed, face: nil, firstName: nil, notice: .typeOffline, tiles: SampleInvite.code, hasCode: false, signedOut: true
+        ),
         .rateLimited: Self(phase: .typed, notice: .rateLimited, locked: true, hasCode: false),
         .waitlistSheet: Self(phase: .typed, waitlist: .sheet, hasCode: false),
         .waitlisted: Self(phase: .typed, waitlist: .joined, hasCode: false),
@@ -138,13 +149,14 @@ extension InviteModel {
         let setup = InviteSetup.of(scenario)
         var script = SampleInviteSource.Script()
         script.tear = setup.tear
+        script.signedOut = setup.signedOut
         let youreIn = setup.phase == .youreIn || setup.phase == .torn
             ? Session.YoureIn(invitedBy: SampleInvite.youreIn.invitedBy, serial: 412, redeemedOn: "2026-10-21", animate: false)
             : nil
         let sample = SampleInviteSource(script: script)
         let model = InviteModel(
             phase: setup.phase, source: sample, signIn: sample, preview: setup.preview,
-            face: setup.face, firstName: setup.firstName, youreIn: youreIn
+            face: setup.face, firstName: setup.firstName, youreIn: youreIn, signedOut: setup.signedOut
         )
         model.applySample(setup)
         return model
