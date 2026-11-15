@@ -276,13 +276,11 @@ struct RBriefCard: View {
                         .rText(.metaLine)
                         .foregroundStyle(RColor.textLabel)
                         .lineLimit(1)
-                        .transition(Self.dockFade)
                 } else if let subline, !compactHeight {
                     Text(subline)
                         .rText(.textMd)
                         .foregroundStyle(RColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .transition(Self.dockFade)
                 }
             }
         }
@@ -290,11 +288,19 @@ struct RBriefCard: View {
         // 48 clear on the trailing side so the headline never runs under the play (Paper B3E-0)
         .padding(.trailing, collapsed ? RDimension.sizeControlMedium + RDimension.space3 : (accessibilitySize ? RDimension.space0 : RDimension.space12))
         .frame(maxWidth: .infinity, alignment: .leading)
+        // one set of words per shape: the docked words never overlap the open card's while it moves
+        .id(collapsed)
+        .transition(reduceMotion ? .opacity : Self.wordsSwap)
     }
 
-    /// The lines that swap as the card docks or opens fade over `motion.duration.fast`, well inside the
-    /// card's own move, so a leaving line is gone before the rows it would cross arrive (walkthrough 16 Nov).
-    static let dockFade = AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast)) // motion-ok: a fade inside the card's slot animation
+    /// The words as the card docks or opens (walkthrough 16 Nov): the old words leave over `motion.duration.fast`,
+    /// before the panel and the rows can cross them, and the new ones arrive once the panel has reached its new
+    /// size (the sheet spring's response and `motion.duration.base` more: a dock driven by the scroll retargets
+    /// the spring and runs long), so the title never rides over the artwork and the date never doubles.
+    static let wordsSwap = AnyTransition.asymmetric(
+        insertion: .opacity.animation(RMotion.standard(RNumber.motionDurationFast).delay(RNumber.motionSpringSheetResponse + RNumber.motionDurationBase)),
+        removal: .opacity.animation(RMotion.exit(RNumber.motionDurationFast))
+    )
 
     /// Paper's two skeleton bars on the making card: 260 and 180 of the 326 panel width.
     static let makingBarShares: [Double] = [0.8, 0.55] // literal-ok: the bars' designed proportions
