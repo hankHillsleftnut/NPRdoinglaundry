@@ -363,7 +363,9 @@ test('at the total cap: the public doors say "not live" without looking, a right
     const neutral = await page(h, live);
     assert.equal(neutral.includes('priya'), false, 'the link page is the neutral page');
     assert.ok(neutral.includes(displayCode(live)), 'still showing the code from the link, to type in');
-    assert.equal(lookups.face, looked, 'neither looked anything up');
+    // Review finding 7: each over-cap answer does one lookup of a random hash so it takes a lookup's time; the
+    // live code still answers "not live", so that lookup was never of the code itself.
+    assert.equal(lookups.face, looked + 2, 'one even-timing lookup each, never of the code');
 
     // A real person with a right code: sign in, check, tear. All as normal.
     const sam = await person(h, 'waitlisted', 'sam');
@@ -406,7 +408,7 @@ test('an address over its own cap gets "not live" on the public doors, while a s
     const looked = lookups.face;
     assert.deepEqual(await preview(h, live), NOT_LIVE, 'the address is over: a live code previews as not live');
     assert.equal((await page(h, live)).includes('priya'), false);
-    assert.equal(lookups.face, looked, 'with no lookup');
+    assert.equal(lookups.face, looked + 2, 'one even-timing lookup each (finding 7), never of the code');
     assert.equal((await check(h, await person(h, 'waitlisted'), live)).status, 200, 'signed in, the code still checks');
     h.clock.now += DAY + 1;
     assert.equal((await preview(h, live)).data.live, true);
