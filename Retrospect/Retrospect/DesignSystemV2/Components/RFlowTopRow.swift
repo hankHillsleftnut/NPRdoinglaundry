@@ -47,7 +47,8 @@ struct RFlowTopRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: Self.gap) {
             chevron
-            RProgressHairline(fraction: fraction, label: barLabel)
+            // changes 45 (F150, F220): the checkpoint bar, one shape for every first-run page
+            RCheckpointBar(fraction: fraction, label: barLabel)
                 .accessibilityIdentifier("\(id).progress")
                 .anchorPreference(key: PartsKey.self, value: .bounds) { [.bar: $0] }
         }

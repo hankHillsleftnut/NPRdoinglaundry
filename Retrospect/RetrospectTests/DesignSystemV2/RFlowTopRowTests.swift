@@ -75,14 +75,16 @@ struct RFlowTopRowTests {
         #expect(laid.bar.minX >= laid.back.maxX, "the bar starts after the chevron's hit area")
     }
 
-    @Test("the chevron keeps its 44 hit area with its 32 circle on the margin; the bar is 3pt and ends on the other margin")
+    @Test("the chevron keeps its 44 hit area with its 32 circle on the margin; the checkpoint bar is one circle tall and ends on the other margin")
     func margins() async throws {
         for margin in [RDimension.spaceScreenMargin, RDimension.space5] {
             let laid = try await layOut(canGoBack: true, margin: margin)
             #expect(laid.back.size == CGSize(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget))
             #expect(abs(laid.back.minX + RFlowTopRow.hitOverhang - margin) <= 0.5)
             #expect(abs(laid.bar.maxX - (laid.width - margin)) <= 0.5)
-            #expect(abs(laid.bar.height - RDimension.sizeProgress) <= 0.01)
+            // changes 45/46: the hairline is now the checkpoint bar, as tall as a full checkpoint circle (its line stays
+            // sizeProgress thick)
+            #expect(abs(laid.bar.height - RCheckpointBar.big * 2) <= 0.01)
             // the circle's edge to the bar is one small step of the space scale
             #expect(abs(laid.bar.minX - (laid.back.maxX - RFlowTopRow.hitOverhang) - RDimension.space3) <= 0.5)
         }

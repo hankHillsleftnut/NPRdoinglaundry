@@ -105,7 +105,9 @@ struct RKnowsYouMeter: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RDimension.space2))
             : AnyLayout(HStackLayout(spacing: RDimension.space3))
         parts {
-            RKnowsYouTrack(fraction: fraction)
+            // change 46 (F152, F221): the same checkpoint bar, bouncier
+            RCheckpointBar(fraction: fraction, bouncy: true)
+                .accessibilityHidden(true)
                 .frame(maxWidth: .infinity)
             Text(label)
                 .rText(.meterLabel)
