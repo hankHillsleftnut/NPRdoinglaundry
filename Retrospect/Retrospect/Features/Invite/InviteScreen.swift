@@ -489,7 +489,8 @@ extension InviteScreen {
 
     /// Paper T5 draws nothing between the fallen stub and "you're in": an empty caption block takes no room.
     var hasCaption: Bool {
-        model.caption != nil || model.subcaption != nil || model.hint != nil || model.waitlistPlace == .link || model.offersMemberSignIn || model.offersCheckBySignIn
+        model.caption != nil || model.subcaption != nil || model.hint != nil || model.waitlistPlace == .link
+            || model.offersMemberSignIn || model.offersCheckBySignIn
     }
 }
 

@@ -1,3 +1,6 @@
+// swiftlint:disable file_length
+// The invite gate's one model: merging change 39 (signed out) with 40 + 51 (typing) took it past 600 lines; the
+// typing half reads the class's private typing state, so it stays in this file rather than opening those up.
 //
 //  InviteModel.swift
 //  PI1 + PI2: one model for the whole invite moment, so the typed path and the link path end in
@@ -57,6 +60,8 @@ final class InviteModel {
     private var clearing = false
     /// The row's length while a wrong code clears, so it doesn't re-flow half way through.
     private var clearingSlots: Int?
+    /// Review finding 4: whether a pause after 8 characters is checked (tests of the 8-character path turn it on).
+    var shortCodesMinted = InviteModel.shortCodesMintedDefault
     /// How long the field is locked for after too many tries, as the server said (review finding 3).
     private(set) var lockSeconds = 60
     /// f190: one per typed code the signed-out preview couldn't confirm (said aloud).
@@ -535,16 +540,14 @@ final class InviteModel {
 
 /// When a typed code is checked (change 51, F161), kept out of the class body.
 extension InviteModel {
-    /// How long 8 typed characters rest before they are checked: long enough that someone typing an older,
-    /// 13-character code straight through never triggers it (the founder's pace is 190 ms a key), short enough
-    /// that a new code feels answered at once.
     /// Review finding 4: until the server mints 8-character codes (`INVITE_CODE_LENGTH=8`), every real code is
     /// 13, so a pause after 8 characters is never checked (each such check spent a counted guess). Flip this in
     /// the same release that comes before the server switch (see the switch checklist).
     static let shortCodesMintedDefault = false
-    /// This model's copy of the switch (tests of the 8-character path turn it on).
-    var shortCodesMinted = InviteModel.shortCodesMintedDefault
-        static let settle: Duration = .milliseconds(600)
+    /// How long 8 typed characters rest before they are checked: long enough that someone typing an older,
+    /// 13-character code straight through never triggers it (the founder's pace is 190 ms a key), short enough
+    /// that a new code feels answered at once.
+    static let settle: Duration = .milliseconds(600)
     /// The same rest when keys come seconds apart (VoiceOver, Switch Control).
     static let settleSlowKeys: Duration = .seconds(4)
 
