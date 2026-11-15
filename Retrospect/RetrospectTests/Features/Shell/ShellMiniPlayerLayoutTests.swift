@@ -102,13 +102,18 @@ struct ShellMiniPlayerLayoutTests {
             fieldFrame.midY + RDimension.sizeRowDefault / 2
         }
 
-        /// The thread: the page's tallest scroll view (a text view is one too).
+        /// The thread: the page's tallest scroll view (a text view is one too), as far as its rows rest: the
+        /// view runs on behind the box and the tabs (F258), its bottom content inset keeps the last row above them.
         var thread: CGRect? {
             func scrolls(in view: UIView) -> [UIScrollView] {
                 let own = (view as? UIScrollView).flatMap { $0 is UITextView ? nil : $0 }
                 return (own.map { [$0] } ?? []) + view.subviews.flatMap(scrolls)
             }
-            return scrolls(in: window).map { $0.convert($0.bounds, to: window) }.max { $0.height < $1.height }
+            return scrolls(in: window).map { scroll in
+                var frame = scroll.convert(scroll.bounds, to: window)
+                frame.size.height -= scroll.adjustedContentInset.bottom
+                return frame
+            }.max { $0.height < $1.height }
         }
     }
 
@@ -154,7 +159,7 @@ struct ShellMiniPlayerLayoutTests {
         #expect(hit?.isDescendant(of: laid.field) == true, "the composer's field doesn't take the tap")
     }
 
-    @Test("the thread ends above the composer, so its last rows aren't hidden", arguments: Screen.allCases, Brief.allCases)
+    @Test("the thread's rows rest above the composer, so its last rows aren't hidden (it runs on behind it, F258)", arguments: Screen.allCases, Brief.allCases)
     func threadEndsAboveTheComposer(_ screen: Screen, _ brief: Brief) async throws {
         let laid = try await layOut(screen: screen, brief: brief)
         defer { laid.window.isHidden = true }

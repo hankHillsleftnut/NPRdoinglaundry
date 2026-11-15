@@ -112,12 +112,16 @@ struct JournalPage: View {
         RSheetHost {
             VStack(spacing: RDimension.space0) {
                 RTopBar(variant: .journal(title: "journal", collapsed: model.titleCollapsed, openDrawer: model.openDrawer))
+                    // F258: the thread passes under the title, never over it
+                    .zIndex(1)
                 if !model.isOnline {
                     ROfflineLine(copy: .page)
                         .padding(.horizontal, margin - RDimension.space3)
                 }
                 VStack(spacing: RDimension.space0) {
                     briefCard
+                        // F258: the thread passes under the brief, never over it
+                        .zIndex(1)
                     thread
                 }
                 .accessibilityHidden(model.isWriting)
@@ -281,17 +285,17 @@ struct JournalPage: View {
 
     // MARK: - The thread
 
-    /// Clip at the header and tabs, keeping the whole composer inset inside the viewport.
+    /// F258: the thread is never cut. Rows run on under the title and the brief above it, and under the box
+    /// and the tabs below it, where the app's page edges (F241) soften them; the box and the brief float over.
     static func threadViewport(@ViewBuilder content: () -> some View) -> some View {
-        content().clipped()
+        content()
     }
 
     private var thread: some View {
         Self.threadViewport {
-            VStack(spacing: RDimension.space0) {
-                threadScroll
-                Color.clear.frame(height: composerHeight)
-            }
+            threadScroll
+                // the last row rests above the box; the thread itself runs on behind it
+                .safeAreaPadding(.bottom, composerHeight)
         }
     }
 
@@ -351,17 +355,13 @@ struct JournalPage: View {
                 model.collapsed = JournalViewModel.collapsed(distanceToBottom: CGFloat(steps) * RDimension.space2)
             }
         }
-        .rProgressiveBlur(topEdge, active: model.collapsed)
+        // F258: the same page edges as every other page (F241): the top always on, strongest at the
+        // status bar and clear under the title; the bottom the shell's tab edge, running behind the
+        // box and the tabs (the box floats over it with its whole shadow, change 7)
+        .rProgressiveBlur(.pageTop())
         .scrollClipDisabled()
-        .rProgressiveBlur(.tabEdge, bottomInset: composerHeight)
+        .rProgressiveBlur(.tabEdge)
         .accessibilityIdentifier("journal.thread")
-    }
-
-    /// The journal's top edge: its band grows with the scroll, up to the preset's.
-    private var topEdge: RProgressiveBlurStyle {
-        var style = RProgressiveBlurStyle.journalTop
-        style.band = JournalViewModel.topBand(steps: model.scrollSteps)
-        return style
     }
 
     @ViewBuilder
