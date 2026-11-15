@@ -37,7 +37,8 @@ struct SignInScreen: View {
                     // buttons), and free to grow. At large type the buttons join the page and scroll
                     // with it: pinned, the words ran under them (SE at AX3)
                     VStack(spacing: RDimension.space0) {
-                        page
+                        // change 57: at large type the buttons join the page, so the splash composes in its own height
+                        page(height: largeType ? 0 : proxy.size.height)
                         if largeType {
                             Spacer(minLength: RDimension.space6)
                             bottomZone
@@ -95,15 +96,14 @@ struct SignInScreen: View {
     /// above the bottom zone. Welcome back (`1GXR-0`): map then centred words, from the top.
     /// The failure line floats above the button at normal sizes, so nothing glides when it comes and
     /// goes; at large type it takes its room (and the map shrinks) so it never sits on the words.
-    @ViewBuilder private var page: some View {
+    @ViewBuilder private func page(height: CGFloat) -> some View {
         if model.look == .splash {
-            VStack(alignment: .leading, spacing: RDimension.space0) {
-                // Paper bleeds the map under the status bar (slot `1F5J-0`: 400 from the screen's top
-                // edge). The founder's safe-area rule (26 Oct) wins: the whole map starts below the
-                // status bar / Dynamic Island, and only the wash behind it bleeds (QUESTION card).
+            // Change 57 (F193): the map and the words are one group. The map clears the status bar /
+            // Dynamic Island by its own room (founder's safe-area rule, 26 Oct), the gap to the headline
+            // is capped, and what's left sits under the words, above the buttons.
+            SplashComposition(height: height) {
                 RYouMapRest(scale: mapScale, labels: true)
                     .frame(maxWidth: .infinity)
-                Spacer(minLength: RDimension.space0)
                 words(alignment: .leading)
                     .padding(.horizontal, RDimension.spaceScreenMargin)
                     .padding(.bottom, RDimension.space8)
@@ -299,6 +299,58 @@ private struct SplashBalance: ViewModifier {
             content.rBalancedLines()
         } else {
             content
+        }
+    }
+}
+
+// MARK: - Splash composition (change 57)
+
+/// The splash's map and words as one composed group in a given height. The room left after both is
+/// shared out evenly in three: above the map (clearance under the safe area, capped), between the map
+/// and the headline (capped), and under the words (the rest). Small phones share the two minimums.
+struct SplashComposition: Layout {
+    var height: CGFloat
+
+    static let topMin = RDimension.space6
+    static let topMax = RDimension.space16
+    static let gapMin = RDimension.space6
+    static let gapMax = RDimension.space12
+
+    struct Split: Equatable {
+        var top: CGFloat
+        var gap: CGFloat
+        var bottom: CGFloat
+    }
+
+    static func split(free: CGFloat) -> Split {
+        guard free > 0 else { return Split(top: 0, gap: 0, bottom: 0) }
+        let floor = topMin + gapMin
+        guard free > floor else {
+            return Split(top: free * topMin / floor, gap: free * gapMin / floor, bottom: 0)
+        }
+        let share = (free - floor) / 3 // literal-ok: three equal shares (top, gap, bottom)
+        let top = min(topMax, topMin + share)
+        let gap = min(gapMax, gapMin + share)
+        return Split(top: top, gap: gap, bottom: free - top - gap)
+    }
+
+    private func heights(_ subviews: Subviews, width: CGFloat?) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let content = heights(subviews, width: width).reduce(0, +)
+        return CGSize(width: width, height: max(height, content))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = heights(subviews, width: bounds.width)
+        let split = Self.split(free: bounds.height - sizes.reduce(0, +))
+        var y = bounds.minY + split.top
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: sizes[index]))
+            y += sizes[index] + split.gap
         }
     }
 }
