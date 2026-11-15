@@ -85,12 +85,23 @@ struct PrivacyPage: View {
         .accessibilityIdentifier("screen.ON-5")
     }
 
+    /// Change 47: taps on the lock, and whether the dial's line is showing.
+    @State private var dialTaps = 0
+    @State private var dialSaying = false
+
     // MARK: - The column
 
     /// Orb, then the words, centred in the space between the bar and the composer (Paper 1F7X-0).
     private var column: some View {
         VStack(spacing: compactHeight ? RDimension.space6 : RDimension.space8) {
             PrivacyOrb(compact: compactOrb)
+                // change 47 (F222, F229): a tap on the lock turns the safe's dial; nothing extra at rest
+                .overlay { PrivacyDialOverlay(trigger: dialTaps, saying: $dialSaying) }
+                .contentShape(Circle())
+                .onTapGesture {
+                    guard !dialSaying else { return }
+                    dialTaps += 1
+                }
                 .rAppear(index: 0)
             VStack(spacing: RDimension.space3) {
                 Text(PrivacyModel.title)
@@ -103,7 +114,9 @@ struct PrivacyPage: View {
                     .accessibilityIdentifier("privacy.title")
                     .rBalancedLines()
                     .rAppear(index: 1)
-                Text(PrivacyModel.body)
+                Text(dialSaying ? PrivacyDial.line : PrivacyModel.body)
+                    .contentTransition(.opacity)
+                    .animation(RMotion.standard(RNumber.motionDurationBase), value: dialSaying)
                     .rText(.purposeDescription)
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.center)
