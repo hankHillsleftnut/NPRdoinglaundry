@@ -357,10 +357,10 @@ struct JournalPage: View {
         }
         // F258: the same page edges as every other page (F241): the top always on, strongest at the
         // status bar and clear under the title; the bottom the shell's tab edge, running behind the
-        // box and the tabs (the box floats over it with its whole shadow, change 7)
-        .rProgressiveBlur(.pageTop())
-        .scrollClipDisabled()
-        .rProgressiveBlur(.tabEdge)
+        // box and the tabs (the box floats over it with its whole shadow, change 7). rPageEdges, not `.tabEdge`:
+        // the bottom is anchored to the screen's foot in the shell and out of it (JR-1 alone), so no band
+        // stops short with a hard top line and no row shows sharp below the box (walkthrough 16 Nov)
+        .rPageEdges()
         .accessibilityIdentifier("journal.thread")
     }
 

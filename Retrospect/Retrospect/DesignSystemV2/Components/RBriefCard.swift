@@ -91,8 +91,10 @@ struct RBriefCard: View {
         }
     }
 
-    static func collapsedLine(length: String?, state: State) -> String {
-        state == .played ? "today's brief · played" : length.map { "today's brief · \($0)" } ?? "today's brief"
+    /// The docked bar's second line: the date with the length (or "played"), never the title again. The
+    /// headline above already reads "today's brief" (F44), so the bar read it twice (walkthrough 16 Nov).
+    static func collapsedLine(date: String, length: String?, state: State) -> String {
+        label(date: date, length: length, state: state)
     }
 
     /// What VoiceOver reads for the card.
@@ -158,6 +160,10 @@ struct RBriefCard: View {
             // room under the words for the play (accessibility sizes) or the try-again pill (error)
             .padding(.bottom, controlsUnderWords ? RDimension.sizeControlDefault + RDimension.space2 : RDimension.space0)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // docking (walkthrough 16 Nov): while the card shrinks to its bar, the leaving subline and headline
+            // stay inside the card instead of floating over the title row and the thread. The shadows come after,
+            // from the whole card, so nothing of them is cut (F267).
+            .clipShape(shape)
             .contentShape(shape)
             // inside the label, so the press scales the card with its shadows and the shadows
             // see one opaque card, not the words on their own
@@ -266,15 +272,17 @@ struct RBriefCard: View {
                 headlineText(headline, colour: state == .played ? RColor.textSecondary : RColor.textPrimary, style: collapsed ? .inkRow : .inkCard)
                     .lineLimit(collapsed ? 1 : nil)
                 if collapsed {
-                    Text(Self.collapsedLine(length: length, state: state))
+                    Text(Self.collapsedLine(date: date, length: length, state: state))
                         .rText(.metaLine)
                         .foregroundStyle(RColor.textLabel)
                         .lineLimit(1)
+                        .transition(Self.dockFade)
                 } else if let subline, !compactHeight {
                     Text(subline)
                         .rText(.textMd)
                         .foregroundStyle(RColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .transition(Self.dockFade)
                 }
             }
         }
@@ -283,6 +291,10 @@ struct RBriefCard: View {
         .padding(.trailing, collapsed ? RDimension.sizeControlMedium + RDimension.space3 : (accessibilitySize ? RDimension.space0 : RDimension.space12))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// The lines that swap as the card docks or opens fade over `motion.duration.fast`, well inside the
+    /// card's own move, so a leaving line is gone before the rows it would cross arrive (walkthrough 16 Nov).
+    static let dockFade = AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast)) // motion-ok: a fade inside the card's slot animation
 
     /// Paper's two skeleton bars on the making card: 260 and 180 of the 326 panel width.
     static let makingBarShares: [Double] = [0.8, 0.55] // literal-ok: the bars' designed proportions

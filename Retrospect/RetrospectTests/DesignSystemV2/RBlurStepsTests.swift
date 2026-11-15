@@ -172,9 +172,10 @@ struct RBlurStepsTests {
     @Test("a page's edge runs from the screen's edge to just past the chrome, ramps over 64 and then holds, never solid")
     func anchored() throws {
         #expect(RDimension.blurEdgeRamp == 64)
-        // F241: barely visible at the status bar and behind the tabs, the bottom most of all; never solid
-        #expect(RNumber.blurEdgePeak == 0.95)
-        #expect(RNumber.blurEdgePeakBottom == 0.97)
+        // F241: barely visible at the status bar and behind the tabs, the bottom most of all; F276: never fully
+        // solid at the very edge, very slightly see-through
+        #expect(RNumber.blurEdgePeak == 0.92)
+        #expect(RNumber.blurEdgePeakBottom == 0.94)
         #expect(RNumber.blurEdgePeakBottom < 1)
         // top: 62 of status bar and 60 of title above the scroll view
         let top = REdgeAnchor(outside: 122, inset: 0)

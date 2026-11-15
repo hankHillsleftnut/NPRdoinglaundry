@@ -5,7 +5,17 @@ import Testing
 struct RBriefCardTests {
     @Test("the collapsed played subline says played instead of its length")
     func collapsedPlayed() {
-        #expect(RBriefCard.collapsedLine(length: "2 min", state: .played) == "today's brief · played")
+        #expect(RBriefCard.collapsedLine(date: "tue 21 oct", length: "2 min", state: .played) == "tue 21 oct · played")
+    }
+
+    @Test("the docked bar names the brief once: its second line is the date, never the title again")
+    func collapsedNeverRepeatsTitle() {
+        for state in [RBriefCard.State.rest, .starting, .played, .quiet] {
+            let line = RBriefCard.collapsedLine(date: "tue 21 oct", length: "2 min", state: state)
+            #expect(!line.contains("today's brief"))
+            #expect(line.hasPrefix("tue 21 oct"))
+        }
+        #expect(RBriefCard.collapsedLine(date: "tue 21 oct", length: nil, state: .rest) == "tue 21 oct")
     }
 
     @Test("the corner line carries the length when ready and 'played' once heard")

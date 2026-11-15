@@ -52,6 +52,8 @@ enum RTintCurve: Hashable, Sendable {
     /// `gradient.fadeToCanvas` (principles/gradients.md rule 5): 13 stops on a smoothstep curve, so
     /// there is no visible line where the fade starts or where it reaches the colour.
     case fadeToCanvas
+    /// F276 Edge Lab: `fadeToCanvas` bent by this power (under 1 the colour rises sooner, over 1 later).
+    case shaped(Double)
 
     /// The opacity at each stop, 0 at the start to 1 at the end, evenly spaced.
     var stops: [Double] {
@@ -59,10 +61,14 @@ enum RTintCurve: Hashable, Sendable {
         case .straight:
             [0, 1]
         case .fadeToCanvas:
-            // the token's recipe, transcribed (gradients are hand-built Swift: to-swift.mjs leaves them)
-            [0, 0.013, 0.057, 0.13, 0.227, 0.341, 0.467, 0.595, 0.719, 0.83, 0.919, 0.978, 1]
+            Self.fadeToCanvasStops
+        case let .shaped(power):
+            Self.fadeToCanvasStops.map { pow($0, max(power, 0.05)) }
         }
     }
+
+    /// the token's recipe, transcribed (gradients are hand-built Swift: to-swift.mjs leaves them)
+    private static let fadeToCanvasStops: [Double] = [0, 0.013, 0.057, 0.13, 0.227, 0.341, 0.467, 0.595, 0.719, 0.83, 0.919, 0.978, 1]
 }
 
 /// One edge's progressive blur. Presets carry the values from progressive-blur.md as tokens.
@@ -471,6 +477,8 @@ struct RBlurBand: View {
                 slide: band - awake
             )
             .frame(height: band)
+            // F276 Edge Lab only: the edges' presets keep colour (F241), so nothing in the app reaches this
+            .modifier(RLabSaturation(amount: style.anchorsToScreen ? style.saturation : 1))
             if let tint = tintForBand {
                 tintGradient(tint, in: awake)
                     .frame(height: awake)
@@ -518,6 +526,19 @@ struct RBlurBand: View {
             startPoint: style.edge == .bottom ? .top : .bottom,
             endPoint: style.edge == .bottom ? .bottom : .top
         )
+    }
+}
+
+/// The Edge Lab's saturation over the blur (F276). At 1, as every app edge is, nothing is added to the band.
+private struct RLabSaturation: ViewModifier {
+    let amount: Double
+
+    func body(content: Content) -> some View {
+        if amount == 1 {
+            content
+        } else {
+            content.saturation(amount)
+        }
     }
 }
 

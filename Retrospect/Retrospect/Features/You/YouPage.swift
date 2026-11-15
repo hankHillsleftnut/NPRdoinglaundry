@@ -81,9 +81,9 @@ struct YouPage: View {
             // and sprang back on the phone, read as the page jumping); it scrolls once it is taller
             .scrollBounceBehavior(.basedOnSize)
             // rows run on under the title and the tabs, where the page's edges soften them
-            .scrollClipDisabled()
-            .rProgressiveBlur(.pageTop())
-            .rProgressiveBlur(.tabEdge)
+            // F241 page edges: the bottom runs behind the tab bar to the screen's foot, in the shell and out of
+            // it (YO-2 under the launcher's bar showed rows sharp under the tab labels, walkthrough 16 Nov)
+            .rPageEdges()
         }
         .background(RColor.backgroundCanvas)
         // YO-4: a node's sheet over the page, at the full detent (a sibling, so it never nests another request)

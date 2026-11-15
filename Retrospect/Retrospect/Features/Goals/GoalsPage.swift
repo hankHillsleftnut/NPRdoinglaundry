@@ -32,9 +32,8 @@ struct GoalsPage: View {
             }
             .scrollIndicators(.hidden)
             // cards run on under the title and the tabs, where the page's edges soften them
-            .scrollClipDisabled()
-            .rProgressiveBlur(.pageTop())
-            .rProgressiveBlur(.tabEdge)
+            // F241 page edges, the bottom anchored to the screen's foot, behind the tabs in or out of the shell
+            .rPageEdges()
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .task { await model.load() }
