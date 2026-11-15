@@ -84,5 +84,5 @@ final class SteppedYou: YouData {
         .failed(.gone)
     }
 
-    func answer(_: Flows.NodeAnswer, node _: String) async {}
+    func answer(_: Flows.NodeAnswer, node _: String) async -> Bool { true }
 }

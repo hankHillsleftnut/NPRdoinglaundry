@@ -43,12 +43,30 @@ extension EntryPage {
                 } else {
                     metaLine(meta, standing: standing)
                 }
+                if let note = drawn.deleteNote, !drawn.edit.editing {
+                    Text(note.line)
+                        .rText(.metaLine)
+                        .foregroundStyle(RColor.statusDangerText)
+                        .padding(.top, RDimension.space3)
+                        .accessibilityIdentifier("entry.deleteNote")
+                }
             }
             if model.capabilities.took, !drawn.edit.editing {
                 TookSectionView(section: drawn.section(for: standing)) { id in drawn.notRight(id) }
             }
         }
         .onAppear { drawn.applyStart(words: kept) }
+        // the line appears silently after the dialog closes: VoiceOver reads it each time a delete didn't happen
+        .onChange(of: drawn.noteCount) {
+            if let note = drawn.deleteNote {
+                AccessibilityNotification.Announcement(note.line).post()
+            }
+        }
+    }
+
+    /// Only an entry the server has can be deleted: one still on the phone, or one that didn't send, has no copy there.
+    static func canDelete(_ standing: EntryPageModel.Standing) -> Bool {
+        standing == .sent || standing == .read
     }
 
     /// "delete entry" at the foot, outside the scroll (N52-0: 32 off the screen's bottom edge, the screen
@@ -56,8 +74,9 @@ extension EntryPage {
     /// taken back (the 44 row still clears the home indicator; on SE, with no inset, it is 32 as drawn).
     @ViewBuilder
     func deleteRow(bottomInset: CGFloat) -> some View {
-        if let drawn, model.capabilities.delete, !drawn.edit.editing, case .shown = model.state {
-            DestructiveRow(title: "delete entry") { drawn.askDelete() }
+        if let drawn, model.capabilities.delete, !drawn.edit.editing, case let .shown(_, _, standing) = model.state,
+           Self.canDelete(standing) {
+            DestructiveRow(title: drawn.inFlight ? "deleting…" : "delete entry") { drawn.askDelete() }
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.bottom, RDimension.space8 - bottomInset)
                 .transition(.opacity)
@@ -82,7 +101,7 @@ struct EntryDrawnPresentation: ViewModifier {
                         title: EntryDrawnModel.dialogTitle,
                         line: EntryDrawnModel.dialogLine,
                         confirmTitle: EntryDrawnModel.dialogConfirm,
-                        confirm: { drawn.confirmDelete() },
+                        confirm: { Task { await drawn.confirmDelete() } },
                         cancel: { drawn.keep() }
                     )
                 }

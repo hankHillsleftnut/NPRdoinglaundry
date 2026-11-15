@@ -1,0 +1,7 @@
+{
+  "success": false,
+  "error": {
+    "code": "account_deleted",
+    "message": "this account has been deleted."
+  }
+}

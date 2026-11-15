@@ -30,6 +30,17 @@
         "identifier" : "7512529F2DF20D0D000A527F",
         "name" : "RetrospectTests"
       }
+    },
+    {
+      "parallelizable" : false,
+      "selectedTests" : [
+        "ShellMiniPlayerLayoutUITests"
+      ],
+      "target" : {
+        "containerPath" : "container:Retrospect.xcodeproj",
+        "identifier" : "751252A92DF20D0D000A527F",
+        "name" : "RetrospectUITests"
+      }
     }
   ],
   "version" : 1
