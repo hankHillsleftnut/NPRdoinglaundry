@@ -197,7 +197,8 @@ struct ShellPage: View {
     @State private var barHeight: CGFloat = 0
     /// B.tab-swipe (change 2): the finger's pull on the strip of pages (0 at rest), the pages' width, the
     /// cross-fade veil for a tap, the landing tick, and the one owner per touch shared with the drawer.
-    @State private var pull: CGFloat = 0
+    @State private var pagerDrag = ShellPagerDrag()
+    @GestureState private var touchID: Int?
     @State private var pageWidth: CGFloat = 0
     @State private var veil: Double = 1
     /// The tab a tap is fading to; a second tap while the old page fades out only changes where it lands.
@@ -205,7 +206,6 @@ struct ShellPage: View {
     /// F259: where the journal's pages are during the drawer's turn (nil flat and closed).
     @State private var drawerFoot: ShellDrawerFoot?
     @State private var landings = 0
-    @State private var paging = false
     @State private var arbiter = ShellSwipeArbiter()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -240,7 +240,7 @@ struct ShellPage: View {
                 .environment(\.shellSwipe, arbiter)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 .simultaneousGesture(pager)
-                .scrollDisabled(paging)
+                .scrollDisabled(pagerDrag.paging)
                 .opacity(veil)
                 .sensoryFeedback(RHaptic.tab, trigger: landings)
                 .onChange(of: model.selection, initial: true) { _, tab in arbiter.tab = tab }
@@ -280,6 +280,8 @@ struct ShellPage: View {
             pageFeet(bottomInset: bottomInset)
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .simultaneousGesture(touchLifecycle)
+        .onChange(of: touchID) { touchEnded(from: $0, to: $1) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true
         }
@@ -360,7 +362,7 @@ struct ShellPage: View {
     private func offset(of tab: RTab) -> CGFloat {
         let strip = model.strip
         guard let index = strip.firstIndex(of: tab), let here = strip.firstIndex(of: model.selection) else { return 0 }
-        return CGFloat(index - here) * pageWidth + pull
+        return CGFloat(index - here) * pageWidth + pagerDrag.pull
     }
 
     /// A tap on the bar (or a page asking for a tab): the old page fades out, then the new one fades in,
@@ -384,11 +386,32 @@ struct ShellPage: View {
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) {
-                pull = 0
+                pagerDrag.pull = 0
                 model.select(target)
             }
             withAnimation(RMotion.standard(RNumber.motionDurationFast)) { veil = 1 }
         }
+    }
+
+    private func touchEnded(from ended: Int?, to current: Int?) {
+        guard current == nil, let ended else { return }
+        // Let onEnded land normally first. A cancelled gesture has no onEnded to release its scroll lock.
+        Task { @MainActor in
+            guard touchID == nil, arbiter.touchID == ended else { return }
+            arbiter.endTouch(ended)
+            guard pagerDrag.paging else { return }
+            withAnimation(RMotion.gated(RMotion.sheet, reduceMotion: reduceMotion)) { pagerDrag.cancel() }
+        }
+    }
+
+    /// Observe each contact before a drag is recognized, including a new tap immediately after a drag.
+    private var touchLifecycle: some Gesture {
+        DragGesture(minimumDistance: RDimension.space0, coordinateSpace: .global)
+            .updating($touchID) { _, id, _ in
+                if id == nil {
+                    id = arbiter.beginTouch()
+                }
+            }
     }
 
     /// The swipe on the app's background: the pages follow the finger 1:1, stiffen past the first and the
@@ -402,8 +425,8 @@ struct ShellPage: View {
                 guard arbiter.owner(of: value) == .pages, !reduceMotion else { return }
                 let strip = model.strip
                 let index = strip.firstIndex(of: model.selection) ?? 0
-                if !paging {
-                    paging = true
+                if !pagerDrag.paging {
+                    pagerDrag.paging = true
                     // the page the finger is pulling in is built as the swipe starts (then kept, as a visited tab is)
                     for near in [index - 1, index + 1] where strip.indices.contains(near) {
                         model.prepare(strip[near])
@@ -412,11 +435,11 @@ struct ShellPage: View {
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) {
-                    pull = ShellSwipeRule.pull(value.translation.width, index: index, count: strip.count, width: pageWidth)
+                    pagerDrag.pull = ShellSwipeRule.pull(value.translation.width, index: index, count: strip.count, width: pageWidth)
                 }
             }
             .onEnded { value in
-                defer { paging = false }
+                defer { pagerDrag.paging = false }
                 guard arbiter.owner(of: value) == .pages else { return }
                 let strip = model.strip
                 guard let index = strip.firstIndex(of: model.selection) else { return }
@@ -433,13 +456,13 @@ struct ShellPage: View {
                     still.disablesAnimations = true
                     withTransaction(still) {
                         model.select(strip[target])
-                        pull += CGFloat(target - index) * pageWidth
+                        pagerDrag.pull += CGFloat(target - index) * pageWidth
                     }
                 }
-                let toward = (pull > 0 ? -1 : 1) * value.velocity.width
-                let speed = DrawerTurn.releaseSpeed(velocity: toward, distance: -pull)
+                let toward = (pagerDrag.pull > 0 ? -1 : 1) * value.velocity.width
+                let speed = DrawerTurn.releaseSpeed(velocity: toward, distance: -pagerDrag.pull)
                 withAnimation(RMotion.sheetReleased(velocity: speed), completionCriteria: .logicallyComplete) {
-                    pull = 0
+                    pagerDrag.pull = 0
                 } completion: {
                     if target != index {
                         landings += 1

@@ -101,9 +101,7 @@ final class JournalViewModel {
     /// when one of these turns `.sent` in the data, whenever that happens, so it works the same
     /// for a send that returns at once (the outbox) and one that waits (the sample).
     @ObservationIgnored private var watching: Set<String> = []
-    /// Sends that saved but whose row hasn't shown up yet: the live store delivers the row after
-    /// `send` returns (its observation is asynchronous), so the row is claimed when it arrives:
-    /// an id that wasn't in the thread when the send began, with the words that were sent.
+    /// Outgoing sends waiting for a new row with their words, whether it arrives before or after `send` returns.
     @ObservationIgnored private var awaiting: [Awaited] = []
     /// Every row ever claimed for a send, so one row is never claimed twice.
     @ObservationIgnored private var claimed: Set<String> = []
@@ -234,8 +232,10 @@ final class JournalViewModel {
         // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
         pageOpen = false
         writeDraft("", after: nil)
-        let before = Set((data.today.value ?? []).map(\.id))
+        let pending = Awaited(words: words, before: Set((data.today.value ?? []).map(\.id)))
+        awaiting.append(pending)
         if case let .failed(failure) = await data.send(text: words) {
+            awaiting.removeAll { $0.id == pending.id }
             // nothing was saved: the words go back in the composer, ahead of anything typed
             // since, and the person is told
             draft = Self.restored(failed: text, typed: draft)
@@ -245,7 +245,6 @@ final class JournalViewModel {
             return
         }
         sendFailure = nil
-        awaiting.append(Awaited(words: words, before: before))
         noteDeliveries()
     }
 
@@ -262,9 +261,9 @@ final class JournalViewModel {
         (data.today.value ?? []).map { "\($0.id):\($0.delivery)" }
     }
 
-    /// A send is on its way to the thread: the next row to arrive is yours, and takes the send motion (5b).
-    var sendArriving: Bool {
-        !awaiting.isEmpty
+    /// Only this outgoing row takes A/B, before and after delivery bookkeeping claims its stable id (5b).
+    func sendArriving(_ entry: Journal.Entry) -> Bool {
+        claimed.contains(entry.id) || awaiting.contains { $0.words == entry.text && !$0.before.contains(entry.id) }
     }
 
     /// Sets `landed` for a watched entry that is now sent, once (it stops being watched).
@@ -463,12 +462,6 @@ final class JournalViewModel {
         return Flows.PlaybackItem(id: brief.id, kind: .brief, title: "today's brief", parts: parts, durationSeconds: audio.durationSeconds)
     }
 
-    /// A send waiting for its row.
-    private struct Awaited {
-        let words: String
-        let before: Set<String>
-    }
-
     /// The guess card's source line: "from 3 things", "from 1 thing".
     static func sourceLine(count: Int) -> String {
         switch count {
@@ -597,4 +590,11 @@ extension Flows.JournalData {
         guard let reply = reply(for: clientEntryId) else { return acknowledgement(for: clientEntryId) }
         return reply.isEmpty ? nil : reply
     }
+}
+
+/// A send waiting for its row.
+private struct Awaited {
+    let id = UUID()
+    let words: String
+    let before: Set<String>
 }

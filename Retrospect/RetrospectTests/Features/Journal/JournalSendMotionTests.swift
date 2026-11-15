@@ -29,4 +29,56 @@ struct JournalSendMotionTests {
         #expect(JournalSendMotion.start(rise: 0) == RDimension.space3)
         #expect(JournalSendMotion.start(rise: -40) == RDimension.space3)
     }
+
+    @Test("the real sample's row selects send motion before send returns, after claiming, and after delivery")
+    func sampleSendSelectsMotionAtInsertion() async throws {
+        let clock = TestClock()
+        let data = SampleJournalData(scenario: .full, clock: clock)
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        await model.load()
+        let loaded = try #require(data.today.value?.first)
+        #expect(!model.sendArriving(loaded))
+        let send = Task { await model.send("the words that lift from the box") }
+        defer { send.cancel() }
+        for _ in 0 ..< 1000 where clock.pendingSleeps == 0 {
+            await Task.yield()
+        }
+        #expect(clock.pendingSleeps == 1, "the sample inserts the row before its delayed send returns")
+        let row = try #require(data.today.value?.last)
+        #expect(row.text == "the words that lift from the box")
+        #expect(model.sendArriving(row), "the page must choose A or B on the insertion pass")
+        model.noteDeliveries()
+        #expect(model.sendArriving(row), "claiming the row must not replace its insertion transition")
+        #expect(!model.sendArriving(loaded), "a loaded row keeps Set Down")
+        clock.advance(by: SampleJournalData.sendDelay)
+        await send.value
+        #expect(model.sendArriving(row))
+        #expect(model.arrival == row.id)
+        #expect(model.landed == row.id)
+    }
+
+    @Test("a delayed outgoing row keeps its send identity, while a failed send marks no unrelated row")
+    func delayedAndFailedSends() async throws {
+        let data = ScriptedJournalData(entries: SampleJournalContent.todayEntries)
+        data.holdsRows = true
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        await model.load()
+        let loaded = try #require(data.today.value?.first)
+        await model.send("a held outgoing row")
+        #expect(!model.sendArriving(loaded))
+        data.deliverHeldRows()
+        let row = try #require(data.today.value?.last)
+        #expect(model.sendArriving(row))
+        model.noteDeliveries()
+        #expect(model.sendArriving(row))
+        data.sendOutcome = .failed(Flows.Failure(.unknown))
+        await model.send("not saved")
+        let unrelated = Flows.Journal.Entry(
+            local: "unrelated", kind: .typed, text: "not saved", createdAt: .distantPast,
+            day: SampleJournalContent.today, delivery: .sent
+        )
+        #expect(!model.sendArriving(unrelated), "a failed send must leave no pending insertion match")
+        #expect(!model.sendArriving(loaded))
+        #expect(model.sendArriving(row), "a later failure does not erase an earlier outgoing row's identity")
+    }
 }
