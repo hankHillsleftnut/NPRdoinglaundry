@@ -42,6 +42,17 @@ struct SignInNewHereTests {
         #expect(back == 1)
     }
 
+    @Test("f191: the splash reached through 'join the waitlist' has a way back to the code boxes; a plain splash doesn't")
+    func waitlistSplashLeadsBack() {
+        let model = SignInModel.sample(.splash)
+        #expect(!model.offersBackToCode)
+        var back = 0
+        model.onNewHere = { back += 1 }
+        #expect(model.offersBackToCode)
+        model.backToCode()
+        #expect(back == 1)
+    }
+
     @Test("after a failed welcome-back try, the link opens a clean splash: the failure goes, the buttons rest")
     func failureClears() {
         let model = SignInModel.sample(.restoreFailed)

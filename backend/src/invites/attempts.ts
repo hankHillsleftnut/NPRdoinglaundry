@@ -166,3 +166,23 @@ export class MemoryInviteAttempts implements InviteAttempts {
     };
   }
 }
+
+/**
+ * The key one caller's address is counted under (review finding 2). IPv4 as is; an IPv4-mapped IPv6 address
+ * (`::ffff:a.b.c.d`) as its IPv4; any other IPv6 by its /64, the block one home line or one VM usually holds,
+ * so one caller can't spread guesses over 2^64 addresses. Anything unreadable keeps its own key.
+ */
+export function addressKey(ip: string | undefined): string {
+  const raw = (ip ?? 'unknown').trim().toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw);
+  if (mapped) return `ip:${mapped[1]}`;
+  if (!raw.includes(':')) return `ip:${raw}`;
+  const bare = raw.split('%')[0] ?? raw;
+  const [head = '', tail] = bare.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail !== undefined && tail !== '' ? tail.split(':') : [];
+  const missing = tail !== undefined ? 8 - left.length - right.length : 0;
+  const groups = [...left, ...Array.from({ length: Math.max(missing, 0) }, () => '0'), ...right];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return `ip:${raw}`;
+  return `ip6:${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}

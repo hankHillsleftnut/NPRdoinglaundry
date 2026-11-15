@@ -49,17 +49,57 @@ struct InviteFirstTests {
         #expect(model.promiseTitle == "a place, kept for you.")
     }
 
-    @Test("a code that isn't live: the wrong-code words, the shake, the tiles clear; still the signed-out ticket")
+    @Test("f190: a code the preview won't confirm is unconfirmed, not wrong: tiles kept, no shake, sign in to check it")
     func notLive() async {
         let source = ScriptedInviteSource()
         source.typed = .refused(nil, .invalid)
         let model = gate(source)
+        var doors: [FirstRunRoute.Door] = []
+        model.onSignIn = { doors.append($0) }
         await typeWholeCode(model)
         #expect(model.phase == .typed)
+        #expect(model.caption == "we couldn't check that code yet. sign in to check it.")
+        #expect(model.wrongCodes == 0, "never the shake")
+        #expect(model.unconfirmedCodes == 1)
+        #expect(model.tiles == SampleInvite.code, "the tiles stay")
+        #expect(model.offersCheckBySignIn)
+        await model.checkBySignIn()
+        #expect(source.keptForSignIn == [SampleInvite.code], "kept as the pending code for the signed-in check")
+        #expect(doors == [.member])
+    }
+
+    @Test("f190: signed in, a refused code is still the wrong-code words; 'sign in to check it' is only for signed out")
+    func signedInStillWrong() async {
+        let source = ScriptedInviteSource()
+        source.typed = .refused(nil, .invalid)
+        let model = gate(source, signedOut: false)
+        await typeWholeCode(model)
         #expect(model.caption == "that code didn't work. check it, or ask for a new one.")
-        #expect(model.wrongCodes == 1)
-        #expect(model.tiles.isEmpty)
-        #expect(model.offersMemberSignIn)
+        #expect(!model.offersCheckBySignIn)
+    }
+
+    @Test("f192: signed out with no link, the pill doesn't mention a link")
+    func pillWithoutALink() {
+        #expect(gate(ScriptedInviteSource()).hint == "have an invite code? type it in.")
+        #expect(gate(ScriptedInviteSource(), signedOut: false).hint == "the link didn't bring the code? type it in.")
+    }
+
+    @Test("F240: the lockout says the real remaining wait", arguments: [
+        (30, "a minute"), (60, "a minute"), (61, "2 minutes"), (720, "12 minutes"), (3600, "an hour"), (3601, "2 hours"), (10_800, "3 hours"),
+        (86_400, "24 hours"),
+    ])
+    func waitWords(_ seconds: Int, _ words: String) {
+        #expect(InviteModel.wait(seconds: seconds) == words)
+    }
+
+    @Test("review finding 4: until short codes are minted, a pause after 8 characters sends nothing")
+    func noQuietCheckBeforeMinting() async {
+        let source = ScriptedInviteSource()
+        let model = gate(source)
+        #expect(!model.shortCodesMinted)
+        model.setCode(String(SampleInvite.code.prefix(8)))
+        for _ in 0 ..< 50 { await Task.yield() }
+        #expect(source.typedCodes.isEmpty)
     }
 
     @Test("offline, too many tries, or a failure: the existing words for each, the tiles kept", arguments: [

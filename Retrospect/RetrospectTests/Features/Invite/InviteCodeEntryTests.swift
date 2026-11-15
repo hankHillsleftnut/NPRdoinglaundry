@@ -12,10 +12,12 @@ struct InviteCodeEntryTests {
     static let short = "7KQ2M9XD"
 
     private func model(_ source: ScriptedInviteSource, clock: TestClock) -> InviteModel {
-        InviteModel(
+        let made = InviteModel(
             phase: .typed, source: source, signIn: source, firstName: "sam",
             sleep: { duration in try? await clock.sleep(for: duration) }
         )
+        made.shortCodesMinted = true // these tests are the 8-character path, as it will be once codes are minted
+        return made
     }
 
     private func type(_ text: String, into model: InviteModel, after field: String = "") {

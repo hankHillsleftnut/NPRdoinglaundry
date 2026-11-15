@@ -37,6 +37,8 @@ final class InviteModel {
     /// The words under the ticket, other than the phase's own.
     enum Notice: Equatable {
         case signInFailed, wrongCode, rateLimited, typeOffline, typeFailed
+        /// f190: signed out, the public door couldn't confirm the code; the signed-in check will decide.
+        case unconfirmed
         case sealing, sealOffline, sealFailed, justUsed
     }
 
@@ -55,6 +57,10 @@ final class InviteModel {
     private var clearing = false
     /// The row's length while a wrong code clears, so it doesn't re-flow half way through.
     private var clearingSlots: Int?
+    /// How long the field is locked for after too many tries, as the server said (review finding 3).
+    private(set) var lockSeconds = 60
+    /// f190: one per typed code the signed-out preview couldn't confirm (said aloud).
+    private(set) var unconfirmedCodes = 0
     /// One per 8 the server quietly refused: said aloud, never shaken (see `InviteModel+Typing`).
     private(set) var quietRefusals = 0
     /// VoiceOver or Switch Control is on: keys come seconds apart, so 8 characters rest longer before the check.
@@ -226,6 +232,18 @@ final class InviteModel {
         phase = .promise
     }
 
+    /// f190: signed out, a code the preview couldn't confirm can still be checked: sign in, keeping it.
+    var offersCheckBySignIn: Bool {
+        signedOut && phase == .typed && notice == .unconfirmed
+    }
+
+    /// "sign in to check it": the typed code is kept as pending, then sign-in; the signed-in check decides.
+    func checkBySignIn() async {
+        guard offersCheckBySignIn else { return }
+        await source.keepForSignIn(code: tiles)
+        onSignIn(.member)
+    }
+
     /// "already a member? sign in" (F178): the signed-out ticket hands to the sign-in page.
     func memberSignIn() {
         guard offersMemberSignIn else { return }
@@ -283,7 +301,13 @@ final class InviteModel {
             promise(face)
             confirms += 1
             return true
-        case .waiting where signedOut, .refused(nil, .invalid) where signedOut:
+        case .refused(nil, .invalid) where signedOut:
+            // f190: the public door's "not live" is never "wrong" here: past the day's cap it answers that even
+            // for a right code. The tiles stay (no shake, no clear) and sign-in can check it for real.
+            notice = .unconfirmed
+            unconfirmedCodes += 1
+            return true
+        case .waiting where signedOut:
             return false
         case .promised:
             await waiting(.failed, typed: true)
@@ -313,6 +337,7 @@ final class InviteModel {
         case .offline: notice = .typeOffline
         case let .rateLimited(seconds):
             notice = .rateLimited
+            lockSeconds = seconds ?? 60
             lock(for: .seconds(seconds ?? 60))
         case .failed: notice = .typeFailed
         }
@@ -513,7 +538,13 @@ extension InviteModel {
     /// How long 8 typed characters rest before they are checked: long enough that someone typing an older,
     /// 13-character code straight through never triggers it (the founder's pace is 190 ms a key), short enough
     /// that a new code feels answered at once.
-    static let settle: Duration = .milliseconds(600)
+    /// Review finding 4: until the server mints 8-character codes (`INVITE_CODE_LENGTH=8`), every real code is
+    /// 13, so a pause after 8 characters is never checked (each such check spent a counted guess). Flip this in
+    /// the same release that comes before the server switch (see the switch checklist).
+    static let shortCodesMintedDefault = false
+    /// This model's copy of the switch (tests of the 8-character path turn it on).
+    var shortCodesMinted = InviteModel.shortCodesMintedDefault
+        static let settle: Duration = .milliseconds(600)
     /// The same rest when keys come seconds apart (VoiceOver, Switch Control).
     static let settleSlowKeys: Duration = .seconds(4)
 
@@ -529,14 +560,14 @@ extension InviteModel {
         guard next != tiles else { return }
         pastedWhole = next.count - tiles.count > 1 && TicketCode.isWhole(next)
         tiles = next
-        if notice == .wrongCode || notice == .typeFailed || notice == .typeOffline {
+        if notice == .wrongCode || notice == .typeFailed || notice == .typeOffline || notice == .unconfirmed {
             notice = nil
         }
         settling?.cancel()
         settling = nil
         if next.count == TicketCode.longLength || pastedWhole {
             enqueueCheck(next, quiet: false)
-        } else if next.count == TicketCode.shortLength {
+        } else if next.count == TicketCode.shortLength && shortCodesMinted {
             restThenCheck(next)
         }
     }

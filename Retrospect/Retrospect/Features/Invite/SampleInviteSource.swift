@@ -70,6 +70,8 @@ final class SampleInviteSource: InviteSource, SignInCoordinating {
         return true
     }
 
+    func keepForSignIn(code _: String) async {}
+
     func pendingCode() async -> String? {
         SampleInvite.code
     }

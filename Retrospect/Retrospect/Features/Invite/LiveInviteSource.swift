@@ -48,6 +48,10 @@ final class LiveInviteSource: InviteSource {
         await readPendingCode()
     }
 
+    func keepForSignIn(code: String) async {
+        await center.keepPending(code: code)
+    }
+
     func begin() {
         onBegin()
     }

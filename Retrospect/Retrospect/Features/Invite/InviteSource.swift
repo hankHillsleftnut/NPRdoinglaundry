@@ -18,6 +18,8 @@ protocol InviteSource: AnyObject {
     func tear() async -> Session.TearOutcome
     /// True when the person is now on the list.
     func joinWaitlist(reason: String?) async -> Bool
+    /// f190: keep a typed code the signed-out preview couldn't confirm, for the signed-in check after sign-in.
+    func keepForSignIn(code: String) async
     /// The code waiting to be torn, for the stub's tiles (a link's code; the person's own typed one is on the tiles).
     func pendingCode() async -> String?
     /// "begin": the person has seen "you're in" on this phone.

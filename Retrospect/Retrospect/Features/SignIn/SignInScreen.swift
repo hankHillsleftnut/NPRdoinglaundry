@@ -108,6 +108,19 @@ struct SignInScreen: View {
                     .padding(.horizontal, RDimension.spaceScreenMargin)
                     .padding(.bottom, RDimension.space8)
             }
+            // f191: reached through "join the waitlist", the splash keeps a way back to the code boxes
+            .overlay(alignment: .topTrailing) {
+                if model.offersBackToCode {
+                    Button(SignInModel.backToCode) { model.backToCode() }
+                        .rText(.textMdMedium)
+                        .foregroundStyle(RColor.textLink)
+                        .frame(minHeight: RDimension.sizeTouchTarget)
+                        .padding(.horizontal, RDimension.space3)
+                        .contentShape(Rectangle())
+                        .rPress(small: true)
+                        .accessibilityIdentifier("signin.backToCode")
+                }
+            }
             .rAppear()
         } else {
             VStack(spacing: RDimension.space4) {

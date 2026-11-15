@@ -191,6 +191,14 @@ extension Session {
         /// Typed on the invite screen: checked, and kept as the pending code
         /// only when it can be used. With nobody signed in (change 39: the code comes
         /// first) the public door answers instead, and a live code is promised.
+        /// f190: signed out, the public door couldn't confirm a typed code (it may be over the day's cap, or
+        /// wrong). The person chose "sign in to check it": the code is kept as the pending code, unchecked, so
+        /// the signed-in check (per account, §2.2) decides after sign-in. Nothing is spent or let in here.
+        func keepPending(code raw: String) async {
+            guard let code = InviteCode.normalise(raw) else { return }
+            await setPending(code)
+        }
+
         func type(code raw: String) async {
             guard let code = InviteCode.normalise(raw) else {
                 ticket = .refused(nil, .invalid)

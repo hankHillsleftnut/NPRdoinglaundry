@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { DoorError, sendError } from '../doors/errors.js';
 import type { Limiter } from '../doors/limits.js';
 import type { DoorLogLine } from '../utils/log.js';
-import type { InviteAttempts } from './attempts.js';
+import { addressKey, type InviteAttempts } from './attempts.js';
+import { randomBytes } from 'node:crypto';
 import { displayCode, hashCode, normaliseCode } from './codes.js';
 import { toFace, TicketFace } from './doors.js';
 import type { InviteStore } from './store.js';
@@ -106,6 +107,13 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
     });
   });
 
+  /** One lookup of a random hash, never found and never counted: over-cap answers take a lookup's time. */
+  const evenTiming = async (): Promise<void> => {
+    try {
+      await deps.invites.face(hashCode(randomBytes(10).toString('hex')), new Date(deps.now()).toISOString());
+    } catch { /* timing only */ }
+  };
+
   router.get('/i/:code', (req: Request, res: Response) => {
     const code = normaliseCode(String(req.params.code ?? ''));
     res.setHeader('Cache-Control', 'no-store');
@@ -121,9 +129,11 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
     }
     // A well-formed code is a guess until it turns out live. Over the day's
     // wrong-code caps: the neutral page too, and no lookup.
-    const admit = code ? deps.attempts.address(`ip:${req.ip ?? 'unknown'}`, deps.now()) : null;
+    const admit = code ? deps.attempts.address(addressKey(req.ip), deps.now()) : null;
     if (admit && !admit.ok) {
-      res.status(200).send(linkPage({ code, from: null, appUrl: deps.appUrl }));
+      // Review finding 7: over the cap, still do one lookup (of a random hash) so the answer takes as long as
+      // a real one and the timing doesn't say "capped".
+      void evenTiming().then(() => res.status(200).send(linkPage({ code, from: null, appUrl: deps.appUrl })));
       return;
     }
     void (async () => {
@@ -156,8 +166,9 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
       if (!taken.ok) throw new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds });
       const raw = String(req.params.code ?? '');
       const code = normaliseCode(raw);
-      const admit = code ? deps.attempts.address(`ip:${req.ip ?? 'unknown'}`, started) : null;
+      const admit = code ? deps.attempts.address(addressKey(req.ip), started) : null;
       if (admit && !admit.ok) {
+        await evenTiming(); // review finding 7
         res.status(200).json({ success: true, data: { live: false, face: null } satisfies PreviewResponse });
         done(200);
         return;

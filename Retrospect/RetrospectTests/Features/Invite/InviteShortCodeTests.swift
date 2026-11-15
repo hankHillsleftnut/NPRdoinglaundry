@@ -46,10 +46,12 @@ struct InviteShortCodeTests {
 
     /// The model's waits run on `clock`, each from the moment it starts.
     private func model(_ source: some InviteSource & SignInCoordinating, clock: TestClock) -> InviteModel {
-        InviteModel(
+        let made = InviteModel(
             phase: .typed, source: source, signIn: source, firstName: "sam",
             sleep: { duration in try? await clock.sleep(for: duration) }
         )
+        made.shortCodesMinted = true // these tests are the 8-character path, as it will be once codes are minted
+        return made
     }
 
     /// One key at a time, as a person types: the field grows by a character per edit.

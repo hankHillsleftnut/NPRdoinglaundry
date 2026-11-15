@@ -128,6 +128,7 @@ struct InviteScreen: View {
         // every failure is said as well as felt, each time (a second wrong code in a row too)
         .onChange(of: model.warnings) { announceFailure() }
         .onChange(of: model.wrongCodes) { announceFailure() }
+        .onChange(of: model.unconfirmedCodes) { announceFailure() }
         // an 8 the server quietly refused is said too (the words show; nothing shakes)
         .onChange(of: model.quietRefusals) { announceFailure() }
         .accessibilityIdentifier("screen.PI1")
@@ -339,6 +340,11 @@ struct InviteScreen: View {
                 hintPill(hint)
                     .rBlurReplace()
             }
+            if model.offersCheckBySignIn {
+                // f190: the code stays on the tiles; signing in lets the real check decide
+                RButton(title: InviteModel.checkBySignInAction, variant: .text) { Task { await model.checkBySignIn() } }
+                    .accessibilityIdentifier("invite.checkBySignIn")
+            }
             if model.waitlistPlace == .link {
                 RButton(title: InviteModel.waitlistAction, variant: .text) { model.openWaitlist() }
                     .accessibilityIdentifier("invite.waitlist")
@@ -483,7 +489,7 @@ extension InviteScreen {
 
     /// Paper T5 draws nothing between the fallen stub and "you're in": an empty caption block takes no room.
     var hasCaption: Bool {
-        model.caption != nil || model.subcaption != nil || model.hint != nil || model.waitlistPlace == .link || model.offersMemberSignIn
+        model.caption != nil || model.subcaption != nil || model.hint != nil || model.waitlistPlace == .link || model.offersMemberSignIn || model.offersCheckBySignIn
     }
 }
 

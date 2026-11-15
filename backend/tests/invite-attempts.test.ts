@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DOOR_LIMITS } from '../src/doors/limits.js';
-import { MemoryInviteAttempts, worstCaseWrongCodesPerDay } from '../src/invites/attempts.js';
+import { addressKey, MemoryInviteAttempts, worstCaseWrongCodesPerDay } from '../src/invites/attempts.js';
 
 const T0 = 1_800_000_000_000;
 const MINUTE = 60_000;
@@ -116,4 +116,20 @@ test('accounts and addresses with nothing left in the day are forgotten', () => 
   assert.equal(attempts.tracked(), 100);
   attempts.account('someone', T0 + DAY + HOUR + 1);
   assert.equal(attempts.tracked(), 1);
+});
+
+test('review finding 2: IPv6 addresses count by their /64; IPv4-mapped addresses count as IPv4', () => {
+  assert.equal(addressKey('203.0.113.7'), 'ip:203.0.113.7');
+  assert.equal(addressKey('::ffff:203.0.113.7'), 'ip:203.0.113.7');
+  assert.equal(addressKey('2001:db8:1:2:aaaa::1'), addressKey('2001:0db8:0001:0002:ffff:ffff:ffff:ffff'));
+  assert.notEqual(addressKey('2001:db8:1:2::1'), addressKey('2001:db8:1:3::1'));
+  assert.equal(addressKey('2001:db8::1'), 'ip6:2001:db8:0:0::/64');
+  assert.equal(addressKey(undefined), 'ip:unknown');
+});
+
+test('review finding 2: 1,000 addresses inside one /64 share one per-address cap', () => {
+  const attempts = new MemoryInviteAttempts(SMALL);
+  let through = 0;
+  for (let i = 0; i < 1000; i++) if (attempts.address(addressKey(`2001:db8:1:2::${(i + 1).toString(16)}`), T0).ok) through++;
+  assert.equal(through, SMALL.perAddress);
 });
