@@ -80,7 +80,12 @@ test('production and unrecognized deployments never mount test sign-in, even wit
     settings.secret = SECRET;
     for (const [nodeEnv, retrospectEnv] of [
       ['production', undefined], ['production', 'staging'], ['production', 'local'],
-      ['test', 'production'], ['test', 'preview'], ['development', undefined],
+      ['test', 'production'], ['development', 'production'], ['test', 'preview'],
+      ['prodution', 'staging'], ['Production', 'local'], ['preview', 'test'],
+      [' production', 'staging'], ['production ', 'local'], ['TEST', 'test'], ['test ', 'test'],
+      [' development', 'local'], ['', 'local'], ['local', 'local'], ['staging', 'staging'],
+      ['test', 'Production'], ['test', ' production'], ['test', 'production '],
+      ['test', 'Local'], ['test', 'local '], ['development', ' staging'], ['test', 'TEST'], ['test', ''],
     ]) {
       server.nodeEnv = nodeEnv!;
       app.retrospectEnv = retrospectEnv;
@@ -93,7 +98,8 @@ test('production and unrecognized deployments never mount test sign-in, even wit
           accounts: { async findOrCreateApple() { accountCalls += 1; return { userId: 'unused', isNew: true }; } },
         });
         try {
-          assert.equal((await signIn(h, { secret: SECRET, key: 'agent' })).status, 404);
+          const label = JSON.stringify({ nodeEnv, retrospectEnv, injected });
+          assert.equal((await signIn(h, { secret: SECRET, key: 'agent' })).status, 404, label);
           assert.equal((await h.request('POST', '/v2/auth/test', { secret: SECRET, key: 'agent' }, {
             Authorization: `Bearer ${h.asUser('11111111-1111-4111-8111-111111111111')}`,
           })).status, 404, 'the route stays absent with a signed-in caller too');
@@ -109,18 +115,30 @@ test('production and unrecognized deployments never mount test sign-in, even wit
   }
 });
 
-test('only explicitly allowlisted local/test/staging deployments may mount test sign-in', async () => {
+test('recognized development/local, test and staging combinations may mount test sign-in with configured or injected settings', async () => {
   const { config } = await import('../src/utils/config.js');
+  const server = config.server as { nodeEnv: string };
   const app = config.app as { retrospectEnv: string | undefined };
+  const settings = config.testSignIn as { secret: string | null };
   try {
-    for (const environment of ['local', 'test', 'staging']) {
-      app.retrospectEnv = environment;
-      const h = await startHarness({ testSignIn: { secret: SECRET, keys: ['agent'] } });
-      try {
-        assert.equal((await signIn(h, {})).status, 400, 'a mounted door validates its body');
-      } finally { await h.close(); }
+    settings.secret = SECRET;
+    for (const nodeEnv of ['development', 'test']) {
+      server.nodeEnv = nodeEnv;
+      for (const environment of [undefined, 'local', 'test', 'staging']) {
+        app.retrospectEnv = environment;
+        for (const injected of [false, true]) {
+          const h = await startHarness(injected ? { testSignIn: { secret: SECRET, keys: ['agent'] } } : {});
+          try {
+            assert.equal((await signIn(h, {})).status, 400, 'a mounted door validates its body');
+          } finally { await h.close(); }
+        }
+      }
     }
-  } finally { app.retrospectEnv = 'test'; }
+  } finally {
+    server.nodeEnv = 'test';
+    app.retrospectEnv = 'test';
+    settings.secret = null;
+  }
 });
 
 test('the route is mounted only with a secret (the route list says so)', async () => {

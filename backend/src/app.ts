@@ -246,10 +246,14 @@ export function createApp(deps: AppDeps): express.Express {
     settings: config.apple,
     db: supabaseAdmin as unknown as AppleTokenDb,
   });
-  // B.test-signin: only explicitly named local/test/staging deployments, even with injected settings.
-  // Either production setting wins; an unknown name never enables this door.
-  const allowsTestSignIn = config.server.nodeEnv !== 'production' && config.app.retrospectEnv !== 'production'
-    && ['local', 'test', 'staging'].includes(config.app.retrospectEnv || config.server.nodeEnv);
+  // B.test-signin: validate both labels independently, before any environment precedence.
+  // NODE_ENV uses Node's development/test/production vocabulary; RETROSPECT_ENV names local/test/staging/production.
+  // Either exact production setting vetoes the door, including injected settings; typos are never normalized.
+  const knownNodeEnv = ['development', 'test', 'production'].includes(config.server.nodeEnv);
+  const knownRetrospectEnv = config.app.retrospectEnv === undefined
+    || ['local', 'test', 'staging', 'production'].includes(config.app.retrospectEnv);
+  const allowsTestSignIn = knownNodeEnv && knownRetrospectEnv
+    && config.server.nodeEnv !== 'production' && config.app.retrospectEnv !== 'production';
   const testSignIn = !allowsTestSignIn ? null : deps.testSignIn !== undefined ? deps.testSignIn
     : config.testSignIn.secret ? { secret: config.testSignIn.secret, keys: config.testSignIn.keys } : null;
   // Sign-in and sessions: public (refresh) or checked inside (signout), so before the /v2 auth.

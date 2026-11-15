@@ -294,8 +294,8 @@ final class RBlurStepView: UIView {
 ///   set to 1: no change.
 /// The material puts both back whenever it rebuilds itself (a new effect, light to dark), so they
 /// are taken out again each time it does. F286 keeps the saturation-to-1 tweak for TestFlight,
-/// guarded by the filter's advertised input keys and a finite numeric value before any changes.
-/// Missing or unexpected input leaves the plain material untouched. Re-decide before App Store.
+/// guarded by metadata, an Objective-C exception boundary and a verified read-back before plates
+/// are cleared. Missing or unexpected input leaves the plain material. Re-decide before App Store.
 final class RPlainBlurView: UIVisualEffectView {
     /// The backdrop filter that boosts saturation, and its strength; 1 changes nothing.
     static let saturateFilter = "colorSaturate" // literal-ok: the system filter's name
@@ -329,25 +329,37 @@ final class RPlainBlurView: UIVisualEffectView {
         neutralise()
     }
 
-    /// F286: clear plates and set saturation to 1 only after validating the input; otherwise do nothing.
+    /// F286: clear plates only after an exception-safe, verified saturation change.
     func neutralise() {
-        guard let backdrop = subviews.first?.layer,
-              Self.neutraliseSaturation(backdrop) else { return }
-        for subview in subviews.dropFirst() where subview.backgroundColor != .clear {
+        guard let backdrop = subviews.first?.layer else { return }
+        Self.neutralise(self, backdrop: backdrop)
+    }
+
+    /// Shared with fallback tests, which keep synthetic filters away from UIKit's compositor.
+    static func neutralise(_ view: UIVisualEffectView, backdrop: CALayer) {
+        guard neutraliseSaturation(backdrop) else { return }
+        for subview in view.subviews.dropFirst() where subview.backgroundColor != .clear {
             subview.backgroundColor = .clear
         }
     }
 
     /// Whether the backdrop supports neutral saturation, so its material's plates can be cleared.
     static func neutraliseSaturation(_ backdrop: CALayer) -> Bool {
-        guard let amount = saturationInput(backdrop) else { return false }
-        if amount != 1 {
-            backdrop.setValue(1.0, forKeyPath: "filters.\(saturateFilter).\(saturateAmount)")
+        var verified = false
+        let completed = RObjCTry.tryBlock {
+            guard let amount = saturationInput(backdrop) else { return }
+            let path = "filters.\(saturateFilter).\(saturateAmount)"
+            if amount != 1 {
+                backdrop.setValue(1.0, forKeyPath: path)
+            }
+            guard let readBack = backdrop.value(forKeyPath: path) as? NSNumber,
+                  readBack.doubleValue == 1 else { return }
+            verified = true
         }
-        return true
+        return completed && verified
     }
 
-    /// Never ask KVC for an input until the filter advertises it: Swift cannot catch unknown-key exceptions.
+    /// Call only inside RObjCTry: metadata cannot guarantee that a private KVC accessor will not raise.
     private static func saturationInput(_ layer: CALayer) -> Double? {
         let name = NSSelectorFromString("name")
         let inputKeys = NSSelectorFromString("inputKeys")
@@ -368,17 +380,23 @@ final class RPlainBlurView: UIVisualEffectView {
 
     /// The names of a backdrop's filters, read only where a filter has one.
     static func filterNames(_ layer: CALayer) -> [String] {
-        let name = NSSelectorFromString("name")
-        return (layer.filters ?? []).compactMap { filter in
-            guard let filter = filter as? NSObject, filter.responds(to: name) else { return nil }
-            return filter.value(forKey: "name") as? String // literal-ok: the filter's key
+        var names: [String] = []
+        let completed = RObjCTry.tryBlock {
+            let name = NSSelectorFromString("name")
+            names = (layer.filters ?? []).compactMap { filter in
+                guard let filter = filter as? NSObject, filter.responds(to: name) else { return nil }
+                return filter.value(forKey: "name") as? String // literal-ok: the filter's key
+            }
         }
+        return completed ? names : []
     }
 
     /// The validated saturation: 1 changes nothing; nil when the filter or its input is unsupported.
     var saturation: Double? {
         guard let backdrop = subviews.first?.layer else { return nil }
-        return Self.saturationInput(backdrop)
+        var amount: Double?
+        let completed = RObjCTry.tryBlock { amount = Self.saturationInput(backdrop) }
+        return completed ? amount : nil
     }
 }
 

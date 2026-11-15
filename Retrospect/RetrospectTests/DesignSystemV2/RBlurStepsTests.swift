@@ -308,6 +308,96 @@ struct RBlurStepsTests {
         #expect(filter.unvalidatedAccesses == 0)
     }
 
+    enum RaisingSaturation: CaseIterable, Sendable {
+        case inputRead, inputWrite, layerWrite, layerReadBack
+
+        fileprivate func layer() -> BlurTestLayer {
+            let layer: BlurTestLayer
+            switch self {
+            case .inputRead:
+                layer = BlurTestLayer()
+                layer.filters = [BlurTestUnreadableFilter()]
+            case .inputWrite:
+                layer = BlurTestLayer()
+                layer.filters = [BlurTestReadOnlyFilter()]
+            case .layerWrite, .layerReadBack:
+                let rejecting = BlurTestRejectingLayer()
+                rejecting.rejectsRead = self == .layerReadBack
+                layer = rejecting
+                layer.filters = [BlurTestSaturationFilter()]
+            }
+            return layer
+        }
+    }
+
+    @Test("advertised inputs and layer paths can genuinely raise undefined-key exceptions", arguments: RaisingSaturation.allCases)
+    func throwingSaturation(reason: RaisingSaturation) {
+        let probe = reason.layer()
+        let completed = RObjCTry.tryBlock {
+            switch reason {
+            case .inputRead:
+                _ = (probe.filters?.first as? NSObject)?.value(forKey: "inputAmount")
+            case .inputWrite:
+                (probe.filters?.first as? NSObject)?.setValue(1, forKey: "inputAmount")
+            case .layerWrite:
+                probe.setValue(1, forKeyPath: "filters.colorSaturate.inputAmount")
+            case .layerReadBack:
+                _ = probe.value(forKeyPath: "filters.colorSaturate.inputAmount")
+            }
+        }
+        #expect(!completed, "the fixture must raise through Foundation's undefined-key behavior")
+        #expect(!RPlainBlurView.neutraliseSaturation(reason.layer()), "an exception must become the plain-material fallback")
+    }
+
+    @Test("a silent write failure cannot report neutral saturation")
+    func saturationReadBack() {
+        let layer = BlurTestLayer()
+        let filter = BlurTestSaturationFilter()
+        layer.filters = [filter]
+        layer.ignoresWrites = true
+
+        #expect(!RPlainBlurView.neutraliseSaturation(layer))
+        #expect(filter.inputAmount == 1.8)
+    }
+
+    @Test("native material and its original plates survive every exception", arguments: RaisingSaturation.allCases)
+    func materialSurvivesSaturationFailure(reason: RaisingSaturation) {
+        assertMaterialSurvives(reason.layer())
+    }
+
+    @Test("native material and its original plates survive a read-back mismatch")
+    func materialSurvivesSaturationMismatch() {
+        let layer = BlurTestLayer()
+        layer.filters = [BlurTestSaturationFilter()]
+        layer.ignoresWrites = true
+        assertMaterialSurvives(layer)
+    }
+
+    private func assertMaterialSurvives(_ layer: CALayer) {
+        for style in [UIBlurEffect.Style.systemUltraThinMaterialLight, .dark] {
+            let effect = UIBlurEffect(style: style)
+            let view = UIVisualEffectView(effect: effect)
+            let window = UIWindow(frame: CGRect(origin: .zero, size: Self.band))
+            view.frame = window.bounds
+            window.addSubview(view)
+            window.isHidden = false
+            view.layoutIfNeeded()
+            let originalEffect = view.effect
+            let plates = Array(view.subviews.dropFirst())
+            let colours = plates.map(\.backgroundColor)
+            #expect(!plates.isEmpty)
+            #expect(colours.contains { $0 != .clear }, "the native material starts with an uncleared plate")
+
+            RPlainBlurView.neutralise(view, backdrop: layer)
+
+            #expect(view.effect === originalEffect, "failure keeps the original native material")
+            #expect(Array(view.subviews.dropFirst()) == plates, "failure keeps the original plate views")
+            #expect(plates.map(\.backgroundColor) == colours, "failure must not clear the colour plates")
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+    }
+
     @Test("every page and sheet edge has the same ramp and strength on its own surface (F244)")
     func everyEdge() throws {
         let bottom = RProgressiveBlurStyle.pageBottom()
@@ -336,9 +426,11 @@ struct RBlurStepsTests {
 }
 
 /// Keep test filters away from the compositor and record key paths that reach an unsupported input.
-private final class BlurTestLayer: CALayer {
+private class BlurTestLayer: CALayer {
     private var testFilters: [Any]?
+    fileprivate let unresolvedPath = BlurTestUnresolvedPath()
     var unvalidatedAccesses = 0
+    var ignoresWrites = false
 
     override var filters: [Any]? {
         get { testFilters }
@@ -347,8 +439,12 @@ private final class BlurTestLayer: CALayer {
 
     override func value(forKeyPath keyPath: String) -> Any? {
         guard keyPath.hasPrefix("filters.") else { return super.value(forKeyPath: keyPath) }
-        unvalidatedAccesses += 1
-        return nil
+        guard keyPath == "filters.colorSaturate.inputAmount",
+              let filter = testFilters?.first as? BlurTestNamedFilter else {
+            unvalidatedAccesses += 1
+            return unresolvedPath.value(forKeyPath: keyPath)
+        }
+        return filter.value(forKey: "inputAmount")
     }
 
     override func setValue(_ value: Any?, forKeyPath keyPath: String) {
@@ -357,11 +453,39 @@ private final class BlurTestLayer: CALayer {
             return
         }
         guard keyPath == "filters.colorSaturate.inputAmount",
-              let filter = testFilters?.first as? BlurTestSaturationFilter else {
+              let filter = testFilters?.first as? BlurTestNamedFilter else {
             unvalidatedAccesses += 1
+            unresolvedPath.setValue(value, forKeyPath: keyPath)
             return
         }
+        guard !ignoresWrites else { return }
         filter.setValue(value, forKey: "inputAmount")
+    }
+}
+
+private final class BlurTestRejectingLayer: BlurTestLayer {
+    var rejectsRead = false
+
+    override func value(forKeyPath keyPath: String) -> Any? {
+        if rejectsRead {
+            return unresolvedPath.value(forKeyPath: keyPath)
+        }
+        return super.value(forKeyPath: keyPath)
+    }
+
+    override func setValue(_ value: Any?, forKeyPath keyPath: String) {
+        if !rejectsRead {
+            unresolvedPath.setValue(value, forKeyPath: keyPath)
+            return
+        }
+        super.setValue(value, forKeyPath: keyPath)
+    }
+}
+
+/// CALayer accepts arbitrary undefined keys; a changed path's resolver need not do so.
+private final class BlurTestUnresolvedPath: NSObject {
+    override func value(forUndefinedKey key: String) -> Any? {
+        super.value(forUndefinedKey: key)
     }
 }
 
@@ -369,9 +493,21 @@ private class BlurTestNamedFilter: NSObject {
     @objc let name = "colorSaturate"
     private(set) var unvalidatedAccesses = 0
 
-    override func value(forUndefinedKey _: String) -> Any? {
+    override func value(forUndefinedKey key: String) -> Any? {
         unvalidatedAccesses += 1
-        return nil
+        return super.value(forUndefinedKey: key)
+    }
+}
+
+private class BlurTestUnreadableFilter: BlurTestFilter {
+    override var inputKeys: [String] {
+        ["inputAmount"]
+    }
+}
+
+private final class BlurTestReadOnlyFilter: BlurTestUnreadableFilter {
+    @objc var inputAmount: NSNumber {
+        1.8
     }
 }
 
