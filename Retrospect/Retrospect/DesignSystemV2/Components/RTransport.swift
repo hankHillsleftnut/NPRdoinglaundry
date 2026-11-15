@@ -8,7 +8,8 @@
 //
 //  The glyph follows the player's state, never the button: pause shows only while the player says
 //  `.playing`. Buffering turns a ring around the glyph; the end offers "play again" with forward
-//  disabled; a failure offers retry under "couldn't load this brief"; offline disables the skips.
+//  disabled; a failure offers retry under "couldn't load this brief" (an episode's says "episode", P.load-audio);
+//  offline disables the skips.
 //  The well never glows (founder's rule for the transport).
 //
 import SwiftUI
@@ -24,12 +25,23 @@ struct RTransport: View {
 
     /// The one line above the tray, when the audio can't play.
     enum Line: Equatable {
-        case failed, offline
+        /// The audio couldn't be loaded; the line names what it was (a brief, or an episode).
+        case failed(Flows.PlaybackItem.Kind)
+        case offline
 
         var text: String {
             switch self {
-            case .failed: "couldn't load this brief"
+            case .failed(.brief): "couldn't load this brief"
+            case .failed(.episode): "couldn't load this episode"
             case .offline: "offline · it'll play when you're back online"
+            }
+        }
+
+        var isFailure: Bool {
+            if case .failed = self {
+                true
+            } else {
+                false
             }
         }
 
@@ -67,7 +79,8 @@ struct RTransport: View {
         return backSeconds
     }
 
-    static func look(for state: Flows.PlaybackState) -> Look {
+    /// `kind` is what the player holds (a brief when nothing is loaded): only the failure line reads it.
+    static func look(for state: Flows.PlaybackState, kind: Flows.PlaybackItem.Kind = .brief) -> Look {
         switch state {
         case .idle:
             Look(well: .play, wellLabel: "play", backEnabled: false, forwardEnabled: false)
@@ -80,7 +93,7 @@ struct RTransport: View {
         case .ended:
             Look(well: .retry, wellLabel: "play again", forwardEnabled: false)
         case .failed:
-            Look(well: .retry, wellLabel: "retry", backEnabled: false, forwardEnabled: false, line: .failed)
+            Look(well: .retry, wellLabel: "retry", backEnabled: false, forwardEnabled: false, line: .failed(kind))
         case .offline:
             Look(well: .play, wellLabel: "play", backEnabled: false, forwardEnabled: false, line: .offline)
         }
@@ -126,7 +139,7 @@ struct RTransport: View {
     @State private var spin = false
 
     private var look: Look {
-        Self.look(for: playback.state)
+        Self.look(for: playback.state, kind: playback.item?.kind ?? .brief)
     }
 
     var body: some View {
@@ -157,7 +170,7 @@ struct RTransport: View {
             }
         }
         .animation(RMotion.snappy, value: look.line)
-        .sensoryFeedback(RHaptic.error, trigger: look.line == .failed) { _, failed in failed }
+        .sensoryFeedback(RHaptic.error, trigger: look.line?.isFailure == true) { _, failed in failed }
     }
 
     // MARK: Tray

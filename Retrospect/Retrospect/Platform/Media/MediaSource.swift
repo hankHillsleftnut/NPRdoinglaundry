@@ -14,8 +14,8 @@ extension Platform.Media {
         enum Failure: Error, Equatable {
             /// Offline, and this audio isn't on the phone.
             case offline
-            /// The brief came back without audio, or the download failed.
-            case unavailable
+            /// There is no audio to play, and why (P.load-audio: the reason goes to the log, never to the person).
+            case unavailable(Platform.Media.Trouble)
         }
 
         /// A signed link must stay good for the whole brief at the playback speed, and this long on top.
@@ -44,9 +44,9 @@ extension Platform.Media {
         }
 
         /// The file to play for `brief` at `rate`. Throws `.offline` when the audio isn't on the phone and
-        /// there's no connection, `.unavailable` when there is no audio to get.
+        /// there's no connection, `.unavailable` (with the reason) when there is no audio to get.
         func playableFile(for brief: Flows.Journal.Brief, rate: Double) async throws -> URL {
-            guard let audio = brief.audio else { throw Failure.unavailable }
+            guard let audio = brief.audio else { throw Failure.unavailable(.noAudioLink) }
             let refetch = refetch
             return try await keepAndPlay(
                 id: brief.id, link: Link(url: audio.url, expiresAt: audio.expiresAt, durationSeconds: audio.durationSeconds), rate: rate
@@ -101,19 +101,21 @@ extension Platform.Media {
             var current = link
             let needed = link.durationSeconds / max(rate, 0.1) + Self.linkMargin
             if link.expiresAt.timeIntervalSince(now()) < needed {
-                guard let renewed = try await fresh() else { throw Failure.unavailable }
+                guard let renewed = try await fresh() else { throw Failure.unavailable(.linkNotRenewed) }
                 current = renewed
             }
             let temporary: URL
             do {
                 temporary = try await download(current.url)
+            } catch let failure as Failure {
+                throw failure
             } catch {
-                throw Failure.unavailable
+                throw Failure.unavailable(.downloadFailed)
             }
             // an empty download is never kept as the audio
             guard Self.isUsable(temporary), !erased else {
                 try? FileManager.default.removeItem(at: temporary)
-                throw Failure.unavailable
+                throw Failure.unavailable(.downloadEmpty)
             }
             try store(temporary, as: id, duration: current.durationSeconds)
             return file
@@ -125,7 +127,7 @@ extension Platform.Media {
             let (file, response) = try await URLSession.shared.download(from: url)
             guard Self.accepts(response) else {
                 try? FileManager.default.removeItem(at: file)
-                throw Failure.unavailable
+                throw Failure.unavailable(Self.refusal(response))
             }
             return file
         }
@@ -134,6 +136,13 @@ extension Platform.Media {
         static func accepts(_ response: URLResponse) -> Bool {
             guard let http = response as? HTTPURLResponse else { return false }
             return (200 ..< 300).contains(http.statusCode)
+        }
+
+        /// Why an answer that is not 2xx is no audio: a 4xx is the address refusing (the signed link ran out, or the
+        /// file is not in storage); anything else is the download failing.
+        static func refusal(_ response: URLResponse) -> Platform.Media.Trouble {
+            guard let http = response as? HTTPURLResponse, (400 ..< 500).contains(http.statusCode) else { return .downloadFailed }
+            return .downloadRefused
         }
 
         static func isUsable(_ file: URL) -> Bool {

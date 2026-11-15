@@ -39,6 +39,8 @@ const signAudio: SignAudio = (path, nowMs) => {
   if (refuseSigning) return Promise.resolve(null);
   return Promise.resolve({ url: `https://storage.test/${PODCAST_AUDIO_BUCKET}/${path}?token=t`, expiresAt: new Date(nowMs + SIGNED_AUDIO_TTL_SECONDS * 1000).toISOString() });
 };
+/** Every line the store logged about an episode without audio. */
+const storeLog: string[] = [];
 /** Every select string the store sent. */
 const selects: string[] = [];
 let podcasts: PodcastStore;
@@ -64,7 +66,7 @@ function recording(client: PodcastDbClient): PodcastDbClient {
 before(async () => {
   db = await freshDatabase();
   await createAgentPodcastColumns(db);
-  podcasts = supabasePodcastStore(recording(pgliteQuery(db)), { signAudio });
+  podcasts = supabasePodcastStore(recording(pgliteQuery(db)), { signAudio, log: (line) => storeLog.push(line) });
   for (const id of [USER, OTHER]) await db.query(`INSERT INTO users (id, apple_user_id) VALUES ($1, $2)`, [id, `apple-${id}`]);
   await insertEpisode(USER, { id: USER_EPISODE });
   await insertEpisode(OTHER, { id: OTHER_EPISODE, title: 'not yours' });
@@ -223,6 +225,56 @@ test('storage refusing the link reads as words only, never hasAudio without audi
   } finally {
     refuseSigning = false;
   }
+});
+
+// ── P.load-audio (F113/B7): why an episode answers without audio ──────────────
+
+test('an episode without audio says which way: no file, a refused path, or storage not signing', async () => {
+  const p = await person();
+  const lastDoorLine = () => JSON.parse(h.logLines[h.logLines.length - 1]!) as Record<string, unknown>;
+  const cases: Array<{ name: string; audio: string | null; refuse: boolean; reason: string; failures: number | undefined }> = [
+    // the brain made the episode without storing audio: nothing failed here, so the door counts no failure
+    { name: 'no file', audio: null, refuse: false, reason: 'no_file', failures: undefined },
+    { name: 'refused path', audio: `podcasts/${OTHER}/theirs.mp3`, refuse: false, reason: 'path_refused', failures: 1 },
+    { name: 'not signed', audio: `podcasts/${p.id}/gone.mp3`, refuse: true, reason: 'not_signed', failures: 1 },
+  ];
+  for (const c of cases) {
+    const id = await insertEpisode(p.id, { audio: c.audio });
+    storeLog.length = 0;
+    refuseSigning = c.refuse;
+    try {
+      const found = await podcasts.episode!(p.id, id, NOW);
+      assert.equal(found?.audio, null, c.name);
+      assert.equal(found?.noAudio, c.reason, c.name);
+      assert.deepEqual(storeLog, [`[podcasts] episode answered without audio (${c.reason})`], c.name);
+      storeLog.length = 0;
+      const e = await episode(p.auth, id);
+      assert.equal(e.hasAudio, false, c.name);
+      assert.equal(e.audio, undefined, c.name);
+      const line = lastDoorLine();
+      assert.equal(line.door, 'episodes.get', c.name);
+      assert.equal(line.failures, c.failures, c.name);
+      // the reason is a code: never the episode's id, its path, the person's id or a word of it
+      const logged = storeLog.join('\n');
+      for (const secret of [id, p.id, OTHER, 'gone.mp3', 'theirs.mp3', SECRET, 'the slow week']) assert.ok(!logged.includes(secret), `${c.name}: ${secret}`);
+    } finally {
+      refuseSigning = false;
+    }
+  }
+});
+
+test('an episode with audio logs no reason and counts no failure', async () => {
+  const p = await person();
+  const id = await insertEpisode(p.id);
+  storeLog.length = 0;
+  const found = await podcasts.episode!(p.id, id, NOW);
+  assert.ok(found?.audio);
+  assert.equal(found?.noAudio, undefined);
+  const e = await episode(p.auth, id);
+  assert.equal(e.hasAudio, true);
+  assert.deepEqual(storeLog, []);
+  const line = JSON.parse(h.logLines[h.logLines.length - 1]!) as Record<string, unknown>;
+  assert.equal(line.failures, undefined);
 });
 
 test('an empty script gives no lines and the description in their place', async () => {

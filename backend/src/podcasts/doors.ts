@@ -21,7 +21,8 @@ import { FeedbackRequest, feedbackHash, toFeedback, type FeedbackStore } from '.
  *   GET /v2/episodes/:id   { episode }   legacy shape: lines from the script, audio signed for 1 h
  * Only the caller's own `ready` episode; anything else (another person's id,
  * a missing id, a row still being made or failed) is `not_found`, so an id
- * never tells whether it exists. The log carries the line count, never a word.
+ * never tells whether it exists. The log carries the line count, never a word,
+ * and `failures: 1` when the row has an audio file that no link could be made for.
  *
  * Feedback on an episode (BE.episode-feedback; contract 03 §5):
  *   POST /v2/episodes/:id/feedback   { feedback: { id, verdict, createdAt } }
@@ -135,12 +136,14 @@ export function mountPodcastDoors(router: Router, door: DoorFactory, deps: Podca
       if (!deps.podcasts.episode) throw new Error('episodes are not configured');
       const found = await deps.podcasts.episode(ctx.userId, req.id, ctx.now);
       if (!found) throw new DoorError('not_found');
-      return episodeResponse(found.row, found.audio);
+      return episodeResponse(found.row, found.audio, found.noAudio);
     },
     map: (r) => ({ episode: r.episode }),
     logCounts: (r) => ({
       events: r.episode.lines.length,
       ...(r.unknown ? { nulledFields: 1 } : {}),
+      // the row has an audio file and no link could be made for it (the store's line says which way)
+      ...(r.audioFailed ? { failures: 1 } : {}),
     }),
   }));
 
