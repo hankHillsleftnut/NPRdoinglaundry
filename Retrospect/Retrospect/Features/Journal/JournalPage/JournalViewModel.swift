@@ -258,6 +258,11 @@ final class JournalViewModel {
         (data.today.value ?? []).map { "\($0.id):\($0.delivery)" }
     }
 
+    /// A send is on its way to the thread: the next row to arrive is yours, and takes the send motion (5b).
+    var sendArriving: Bool {
+        !awaiting.isEmpty
+    }
+
     /// Sets `landed` for a watched entry that is now sent, once (it stops being watched).
     func noteDeliveries() {
         claimArrivals()

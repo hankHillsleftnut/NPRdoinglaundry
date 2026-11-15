@@ -424,7 +424,12 @@ struct JournalPage: View {
             EmptyView()
         case let .mine(entry):
             JournalEntryRow(entry: entry, model: model)
-                .transition(.rSetDown(reduceMotion: reduceMotion))
+                // 5b: what you just sent arrives with the send motion; anything else comes to rest as before (Set Down)
+                .transition(
+                    model.sendArriving
+                        ? JournalSendMotion.current.transition(rise: composerHeight + Self.composerBottomPadding, reduceMotion: reduceMotion)
+                        : .rSetDown(reduceMotion: reduceMotion)
+                )
         case let .guess(guess):
             RGuessCard(
                 question: guess.question,
