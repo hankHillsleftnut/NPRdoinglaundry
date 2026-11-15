@@ -3,10 +3,6 @@
     "hiddenToolbars": 1,
     "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
   },
-  "Retrospect/Retrospect/Features/FirstRun/FirstHome/FirstHomePage.swift": {
-    "bottomSlides": 1,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
-  },
   "Retrospect/Retrospect/Features/FirstRun/LiveFirstRunHost.swift": {
     "bottomSlides": 1,
     "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
