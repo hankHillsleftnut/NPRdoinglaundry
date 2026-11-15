@@ -37,7 +37,7 @@ let seq = 0;
 const newToken = () => (++seq).toString(16).padStart(64, 'c');
 async function person(zone: string | null = LA, devices = 1): Promise<{ id: string; tokens: string[] }> {
   const id = await insertUser(db);
-  await db.query(`UPDATE users SET time_zone = $2 WHERE id = $1`, [id, zone]);
+  await db.query(`UPDATE users SET time_zone = $2, daily_brief_enabled = true WHERE id = $1`, [id, zone]);
   const tokens: string[] = [];
   for (let i = 0; i < devices; i++) {
     const t = newToken();
@@ -213,7 +213,8 @@ test('words that break the size rules are never sent: the plain line goes instea
   const w = world(DAY);
   w.teaser = async () => ({ title: 'x'.repeat(41), body: 'fine', source: 'model' });
   await w.tick();
-  assert.deepEqual((await logRows(p.id)).map((r) => [r.words, r.title]), [['plain', 'your episode is ready']]);
+  assert.deepEqual((w.sent[0]!.note.payload as { aps: { alert: { title: string } } }).aps.alert.title, 'your episode is ready');
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.words, r.title, r.body]), [['plain', '', '']], 'and the words are blanked once it has gone (L7)');
 });
 
 test('a dead token is removed and the other phone still gets it; a wrong topic or key removes nothing', async () => {
@@ -288,7 +289,83 @@ test('a send the server died in the middle of is failed by the sweep, never sent
   const w = world(DAY);
   await w.tick();
   assert.equal(w.sent.length, 0);
-  assert.deepEqual((await logRows(p.id)).map((r) => [r.status, r.reason]), [['failed', 'interrupted']]);
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.status, r.reason, r.local_day, r.title]), [['failed', 'interrupted', '2026-11-14', '']], 'it keeps its day: it may have arrived (M2)');
+  // so nothing else goes to this person today
+  await brief(p.id, DAY - 60_000);
+  await w.tick();
+  assert.equal(w.sent.length, 0);
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.kind, r.status, r.reason]).sort(), [['briefReady', 'dropped', 'one_a_day'], ['episodeReady', 'failed', 'interrupted']]);
+});
+
+test('M1: when Apple never answers a request that left, the push is not sent again and the day stays taken', async () => {
+  const p = await person(LA, 2);
+  await episode(p.id, DAY - 60_000);
+  const w = world(DAY);
+  w.apns = () => ({ outcome: 'unknown', status: 0, reason: 'no answer' });
+  await w.tick();
+  assert.equal(w.sent.length, 2);
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.status, r.reason, r.local_day]), [['failed', 'interrupted', '2026-11-14']]);
+  w.apns = () => ({ outcome: 'sent', status: 200, reason: null });
+  for (const later of [16 * 60_000, 3 * HOUR]) {
+    w.clock.now = DAY + later;
+    await w.tick();
+  }
+  assert.equal(w.sent.length, 2, 'never a second try');
+  await brief(p.id, DAY + 3 * HOUR);
+  w.clock.now = DAY + 3 * HOUR + 60_000;
+  await w.tick();
+  assert.equal(w.sent.length, 2, 'and nothing else today');
+});
+
+test('L2: the claim itself re-reads the switch: off in the last second means not claimed', async () => {
+  const p = await person();
+  const { rows } = await asServiceRole(db, () => db.query<{ id: string }>(`SELECT push_enqueue($1, 'episodeReady', gen_random_uuid(), 't', 'b', 'plain', 'queued', NULL, now(), now() + interval '1 day') AS id`, [p.id]));
+  await asServiceRole(db, () => db.query(`SELECT notification_preferences_set($1, NULL, false, NULL, NULL)`, [p.id]));
+  assert.equal(await store.claim(rows[0]!.id, '2026-11-14'), false);
+  await asServiceRole(db, () => db.query(`SELECT notification_preferences_set($1, NULL, true, NULL, NULL)`, [p.id]));
+  assert.equal(await store.claim(rows[0]!.id, '2026-11-14'), true);
+});
+
+test('L9: a brief gives way only once the episode has really gone; if the episode fails, the brief still goes today', async () => {
+  const p = await person();
+  await brief(p.id, DAY - 120_000);
+  await episode(p.id, DAY - 60_000);
+  const w = world(DAY);
+  let calls = 0;
+  // Apple says "later" to the first send (the episode) and takes everything after it
+  w.apns = () => (++calls === 1 ? { outcome: 'retry', status: 503, reason: 'ServiceUnavailable' } : { outcome: 'sent', status: 200, reason: null });
+  await w.tick();
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.kind, r.status]).sort(), [['briefReady', 'queued'], ['episodeReady', 'queued']], 'the brief was not dropped for an episode that did not go');
+  await w.tick();
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.kind, r.status, r.reason]).sort(), [['briefReady', 'sent', null], ['episodeReady', 'queued', 'apns_retry']]);
+});
+
+test('L8: a brief is announced only while the person\'s daily brief is on', async () => {
+  const p = await person();
+  await db.query(`UPDATE users SET daily_brief_enabled = false WHERE id = $1`, [p.id]);
+  await brief(p.id, DAY - 60_000);
+  const w = world(DAY);
+  await w.tick();
+  assert.equal(w.sent.length, 0);
+  assert.deepEqual(await logRows(p.id), []);
+});
+
+test('L5: a wrong key is reported once an hour, not once a minute', async () => {
+  const p = await person();
+  const q = await person();
+  await episode(p.id, DAY - 60_000);
+  const w = world(DAY);
+  w.apns = () => ({ outcome: 'auth', status: 403, reason: 'InvalidProviderToken' });
+  await w.tick();
+  await episode(q.id, DAY);
+  w.clock.now = DAY + 5 * 60_000;
+  await w.tick();
+  w.clock.now = DAY + 31 * 60_000;
+  await w.tick();
+  assert.equal(w.reported.length, 1);
+  w.clock.now = DAY + 62 * 60_000;
+  await w.tick();
+  assert.equal(w.reported.length, 2);
 });
 
 test('the log lines are counts: no token, no id, no title, no words', async () => {

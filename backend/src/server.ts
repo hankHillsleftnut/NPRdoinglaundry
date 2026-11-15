@@ -8,7 +8,7 @@ import { createDiagnosticsStore } from './diagnostics/store.js';
 import { supabaseDiagnosticsBackend } from './diagnostics/supabase-backend.js';
 import { startDiagnosticsPurge } from './diagnostics/purge.js';
 import { captureException } from './services/telemetry.js';
-import { apnsSettingsFrom, createApnsClient } from './push/apns.js';
+import { apnsSettingsFrom, createApnsClient, pushSendEnabled } from './push/apns.js';
 import { supabasePushStore } from './push/store.js';
 import { createPushSender, startPushSender, type Teaser } from './push/sender.js';
 import { createAgentCaller } from './services/agent-client.js';
@@ -78,7 +78,7 @@ if (apns) {
   }));
   console.log('[push] sender on');
 } else {
-  console.log('[push] sender off (APNs is not configured)');
+  console.log(pushSendEnabled(process.env.PUSH_SEND_ENABLED) ? '[push] sender off (APNs is not configured)' : '[push] sender off (PUSH_SEND_ENABLED is set to something other than true, 1, on or yes)');
 }
 
 export default app;

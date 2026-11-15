@@ -24,6 +24,7 @@ export interface PushStore {
   dayTaken(userId: string, day: string): Promise<boolean>;
   /** True only for the first claim of that person and day. */
   claim(id: string, day: string): Promise<boolean>;
+  /** `interrupted`: the outcome is not known; the row keeps its day. Any other failure frees it. */
   finish(id: string, status: 'sent' | 'failed', reason: DropReason | 'interrupted' | null): Promise<void>;
   release(id: string, reason: RetryReason, notBeforeMs: number): Promise<void>;
   drop(id: string, reason: DropReason): Promise<void>;

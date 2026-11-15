@@ -28,6 +28,9 @@ export const DUE_LIMIT = 200;
 /** After Apple says "later" or refuses our key or topic, when to try that row again. */
 export const RETRY_AFTER_MS: Record<RetryReason, number> = { apns_retry: 15 * 60_000, apns_auth: 30 * 60_000, apns_config: 30 * 60_000 };
 
+/** A wrong key or topic is reported to telemetry at most this often, not once a minute. */
+export const REPORT_EVERY_MS = 60 * 60_000;
+
 export interface Teaser { title: string; body: string; source: 'model' | 'plain' }
 export interface PushSenderDeps {
   store: PushStore;
@@ -51,6 +54,7 @@ class PushProblem extends Error {
 
 export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> } {
   let running = false;
+  const lastReported = new Map<RetryReason, number>();
 
   async function discover(c: Counts): Promise<void> {
     const now = deps.now();
@@ -114,6 +118,11 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
       return null;
     }
     c.failed++;
+    if (any('unknown')) {
+      // The request left and no answer came: it may have arrived. Never again, and the day stays taken (as a crash mid-send).
+      await deps.store.finish(row.id, 'failed', 'interrupted');
+      return null;
+    }
     const again: RetryReason | null = any('config') ? 'apns_config' : any('auth') ? 'apns_auth' : any('retry') ? 'apns_retry' : null;
     if (again === null) {
       // Every phone's token was dead: there is no one to send to.
@@ -123,15 +132,20 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
     await deps.store.release(row.id, again, Math.min(now + RETRY_AFTER_MS[again], Math.max(now, row.expiresAt)));
     if (again === 'apns_retry') return null;
     const refused = results.find((r) => r.outcome === 'config' || r.outcome === 'auth');
-    deps.report(new PushProblem(`apns refused the request (${again}, ${refused?.status ?? 0} ${refused?.reason ?? 'no reason'})`));
+    if (now - (lastReported.get(again) ?? -Infinity) >= REPORT_EVERY_MS) {
+      lastReported.set(again, now);
+      deps.report(new PushProblem(`apns refused the request (${again}, ${refused?.status ?? 0} ${refused?.reason ?? 'no reason'})`));
+    }
     return again;
   }
 
   async function deliver(c: Counts): Promise<void> {
-    const now = deps.now();
+    const started = deps.now();
     const byPerson = new Map<string, DueRow[]>();
-    for (const row of await deps.store.due(now, DUE_LIMIT)) byPerson.set(row.userId, [...(byPerson.get(row.userId) ?? []), row]);
+    for (const row of await deps.store.due(started, DUE_LIMIT)) byPerson.set(row.userId, [...(byPerson.get(row.userId) ?? []), row]);
     for (const rows of byPerson.values()) {
+      // The clock is read per person: a pass that takes minutes must not send by the time it started at.
+      const now = deps.now();
       const zone = rows[0]!.timeZone;
       const live: DueRow[] = [];
       for (const row of rows) {
@@ -150,10 +164,19 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
       }
       const day = localDay(now, zone);
       const { send: first, rest } = pickForToday(live);
-      const taken = await deps.store.dayTaken(first.userId, day);
-      for (const row of taken ? live : rest) await notNow(row, zone, now, 'day_taken', c);
-      if (taken || !(await deps.store.claim(first.id, day))) continue;
+      if (await deps.store.dayTaken(first.userId, day)) {
+        for (const row of live) await notNow(row, zone, now, 'day_taken', c);
+        continue;
+      }
+      // The claim re-reads the switch; a refused claim (switched off this second, or the day just taken) leaves
+      // every row queued and the next tick sorts them out.
+      if (!(await deps.store.claim(first.id, day))) continue;
+      const before = c.sent;
       const stop = await send(first, day, now, c);
+      // The others give way only once today's one has really gone (or may have): if it failed, a brief still has its chance.
+      if (c.sent > before || (await deps.store.dayTaken(first.userId, day))) {
+        for (const row of rest) await notNow(row, zone, now, 'day_taken', c);
+      }
       if (stop) return;
     }
   }

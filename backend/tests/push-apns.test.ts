@@ -8,7 +8,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { createServer, type Http2Server, type IncomingHttpHeaders } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import test, { after, before } from 'node:test';
-import { APNS_HOSTS, apnsSettingsFrom, classify, createApnsClient, liveActivityPayload, providerToken, topicFor, type ApnsSettings } from '../src/push/apns.js';
+import { APNS_HOSTS, apnsSettingsFrom, classify, createApnsClient, liveActivityPayload, providerToken, pushSendEnabled, topicFor, type ApnsSettings } from '../src/push/apns.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const pem = (privateKey.export({ type: 'pkcs8', format: 'pem' }) as string).trim();
@@ -21,7 +21,18 @@ test('off unless the key, key id, team id and topic are all set; the key is read
   assert.deepEqual(apnsSettingsFrom(env), settings);
   for (const missing of Object.keys(env)) assert.equal(apnsSettingsFrom({ ...env, [missing]: '' }), null, missing);
   assert.equal(apnsSettingsFrom({}), null);
-  assert.equal(apnsSettingsFrom({ ...env, PUSH_SEND_ENABLED: 'false' }), null);
+  // M4: the kill switch fails safe. On only when unset or plainly on; anything else is off.
+  for (const off of ['false', 'FALSE', 'False', '0', 'off', 'OFF', 'no', 'No', '', ' ', 'flase', 'disabled']) {
+    assert.equal(apnsSettingsFrom({ ...env, PUSH_SEND_ENABLED: off }), null, JSON.stringify(off));
+    assert.equal(pushSendEnabled(off), false);
+  }
+  for (const on of ['true', 'TRUE', '1', 'on', 'yes', ' true ']) assert.ok(apnsSettingsFrom({ ...env, PUSH_SEND_ENABLED: on }), on);
+  assert.ok(pushSendEnabled(undefined));
+  // L3: only the key Apple accepts (EC, P-256). An RSA key or another curve would be refused every minute.
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+  const p384 = generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+  assert.equal(apnsSettingsFrom({ ...env, APNS_KEY: rsa }), null);
+  assert.equal(apnsSettingsFrom({ ...env, APNS_KEY: p384 }), null);
   assert.equal(apnsSettingsFrom({ ...env, APNS_KEY: pem.replace(/\n/g, '\\n') })!.key.trim(), pem.trim());
   assert.equal(apnsSettingsFrom({ ...env, APNS_KEY: Buffer.from(pem).toString('base64') })!.key.trim(), pem.trim());
   assert.equal(apnsSettingsFrom({ ...env, APNS_KEY: 'not a key' }), null);
@@ -151,4 +162,37 @@ test('a Live Activity push uses its own push type and topic, and can go at prior
     assert.equal(seen[0]!.headers['apns-priority'], '5');
     assert.deepEqual(JSON.parse(seen[0]!.body), start);
   } finally { client.close(); }
+});
+
+test('M1: silence after the request left is "unknown", never "retry"; a connection that was never made is "retry"', async () => {
+  // a server that takes the request and never answers
+  const silent = createServer();
+  silent.on('stream', () => { /* never responds */ });
+  await new Promise<void>((r) => silent.listen(0, '127.0.0.1', () => r()));
+  const silentOrigin = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`;
+  const client = createApnsClient(settings, { now: () => 1_800_000_000_000, hosts: { sandbox: silentOrigin, production: 'http://127.0.0.1:1' }, timeoutMs: 150 });
+  try {
+    assert.deepEqual(await client.send({ token: TOKEN, environment: 'sandbox' }, note), { outcome: 'unknown', status: 0, reason: 'no answer' });
+    assert.deepEqual(await client.send({ token: TOKEN, environment: 'production' }, note), { outcome: 'retry', status: 0, reason: 'connection' });
+    assert.equal(classify(0, null), 'retry', 'classify never invents "unknown": only the client knows the request left');
+  } finally {
+    client.close();
+    silent.close();
+  }
+});
+
+test('L4: many failed sends on one connection leave no listeners behind', async () => {
+  reply = () => ({ status: 503, body: JSON.stringify({ reason: 'ServiceUnavailable' }) });
+  const warnings: string[] = [];
+  const onWarning = (w: Error) => warnings.push(w.name);
+  process.on('warning', onWarning);
+  const client = createApnsClient(settings, { now: () => 1_800_000_000_000, hosts: { sandbox: origin, production: origin } });
+  try {
+    for (let i = 0; i < 25; i++) assert.equal((await client.send({ token: TOKEN, environment: 'sandbox' }, note)).outcome, 'retry');
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(warnings.filter((w) => w === 'MaxListenersExceededWarning'), []);
+  } finally {
+    client.close();
+    process.off('warning', onWarning);
+  }
 });

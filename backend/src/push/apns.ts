@@ -36,10 +36,13 @@ export interface ApnsNote {
 }
 /**
  * sent: Apple took it. remove: this token will never work again, delete it.
- * retry: try again later. auth: our provider token was refused. config: our
- * request is wrong (topic, payload); deleting tokens would not help.
+ * retry: NOT delivered, try again later (Apple said so, or the connection was
+ * never made). unknown: the request went out on a live connection and no
+ * answer came back; it may have arrived, so it must never be sent again.
+ * auth: our provider token was refused. config: our request is wrong (topic,
+ * payload); deleting tokens would not help.
  */
-export type ApnsOutcome = 'sent' | 'remove' | 'retry' | 'auth' | 'config';
+export type ApnsOutcome = 'sent' | 'remove' | 'retry' | 'unknown' | 'auth' | 'config';
 export interface ApnsResult { outcome: ApnsOutcome; status: number; reason: string | null }
 export interface ApnsClient { send(device: ApnsDevice, note: ApnsNote): Promise<ApnsResult>; close(): void }
 
@@ -52,6 +55,7 @@ export const MIN_TOKEN_AGE_MS = 20 * 60 * 1000;
 export const MAX_PAYLOAD_BYTES = 4096;
 const REQUEST_TIMEOUT_MS = 10_000;
 
+/** The .p8 as PEM text, or null. Only what Apple accepts: an EC key on P-256 (ES256). */
 function readKey(raw: string): string | null {
   let text = raw.trim();
   if (!text) return null;
@@ -60,16 +64,21 @@ function readKey(raw: string): string | null {
   }
   text = text.replace(/\\n/g, '\n');
   try {
-    createPrivateKey(text);
-    return text;
+    const key = createPrivateKey(text);
+    return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1' ? text : null;
   } catch {
     return null;
   }
 }
 
+/** The switch someone reaches for in a hurry: on only when unset or plainly "on". Anything else is off. */
+export function pushSendEnabled(value: string | undefined): boolean {
+  return value === undefined || ['true', '1', 'on', 'yes'].includes(value.trim().toLowerCase());
+}
+
 /** The settings from the environment, or null: then the sender never starts. */
 export function apnsSettingsFrom(env: Record<string, string | undefined>): ApnsSettings | null {
-  if ((env.PUSH_SEND_ENABLED ?? '').toLowerCase() === 'false') return null;
+  if (!pushSendEnabled(env.PUSH_SEND_ENABLED)) return null;
   const key = readKey(env.APNS_KEY ?? '');
   const keyId = (env.APNS_KEY_ID ?? '').trim();
   const teamId = (env.APNS_TEAM_ID ?? '').trim();
@@ -127,11 +136,14 @@ export interface ApnsDeps {
   now: () => number;
   /** Test seam: where each environment's requests go. */
   hosts: Record<ApnsEnvironment, string>;
+  /** How long to wait for Apple's answer. */
+  timeoutMs: number;
 }
 
 export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps> = {}): ApnsClient {
   const now = deps.now ?? Date.now;
   const hosts = deps.hosts ?? APNS_HOSTS;
+  const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const key = createPrivateKey(settings.key);
   const sessions = new Map<string, ClientHttp2Session>();
   let token: { value: string; at: number } | null = null;
@@ -163,9 +175,16 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
       if (!/^[0-9a-fA-F]{64,200}$/.test(device.token)) return Promise.resolve({ outcome: 'remove', status: 0, reason: 'BadDeviceToken' });
       return new Promise<ApnsResult>((resolve) => {
         let settled = false;
-        const done = (r: ApnsResult) => { if (!settled) { settled = true; resolve(r); } };
-        const lost = () => done({ outcome: 'retry', status: 0, reason: 'connection' });
-        let s: ClientHttp2Session;
+        let s: ClientHttp2Session | undefined;
+        // A request that left on a live connection may have reached Apple even when no answer comes back.
+        let mayHaveArrived = false;
+        const lost = () => done(mayHaveArrived ? { outcome: 'unknown', status: 0, reason: 'no answer' } : { outcome: 'retry', status: 0, reason: 'connection' });
+        const done = (r: ApnsResult) => {
+          if (settled) return;
+          settled = true;
+          s?.removeListener('error', lost);
+          resolve(r);
+        };
         try {
           s = session(hosts[device.environment]);
         } catch {
@@ -186,13 +205,12 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
         });
         let status = 0;
         const chunks: Buffer[] = [];
-        req.setTimeout(REQUEST_TIMEOUT_MS, () => { req.close(constants.NGHTTP2_CANCEL); lost(); });
+        req.setTimeout(timeoutMs, () => { lost(); req.close(constants.NGHTTP2_CANCEL); });
         req.on('response', (h) => { status = Number(h[constants.HTTP2_HEADER_STATUS]) || 0; });
         req.on('data', (c: Buffer) => chunks.push(c));
         req.on('error', lost);
         req.on('close', () => { if (!status) lost(); });
         req.on('end', () => {
-          s.removeListener('error', lost);
           if (!status) return lost();
           let reason: string | null = null;
           try {
@@ -206,6 +224,9 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
           done({ outcome, status, reason });
         });
         req.end(body);
+        // From here on, once the connection is up, the request is on its way: silence is no longer "not delivered".
+        const onItsWay = () => { if (!settled) mayHaveArrived = true; };
+        if (s.connecting) s.once('connect', onItsWay); else onItsWay();
       });
     },
     close() {

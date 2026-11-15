@@ -83,6 +83,9 @@ test('registering a phone remembers its zone for quiet hours; a zone nobody know
     assert.equal((await h.request('POST', '/v2/devices', body, auth(h, a, { 'X-Time-Zone': 'Mars/Olympus' }))).status, 200);
     assert.equal((await h.request('POST', '/v2/devices', body, auth(h, a))).status, 200);
     assert.equal((await db.query<{ time_zone: string }>(`SELECT time_zone FROM users WHERE id = $1`, [a])).rows[0]!.time_zone, 'Asia/Kolkata');
+    // L6: the database keeps only a zone the sender can use, even if a caller hands it another that Postgres knows
+    for (const odd of ['EST5EDT', 'GMT', 'Mars/Olympus', '../etc']) await devices.rememberZone!(a, odd);
+    assert.equal((await db.query<{ time_zone: string }>(`SELECT time_zone FROM users WHERE id = $1`, [a])).rows[0]!.time_zone, 'Asia/Kolkata');
   } finally { await h.close(); }
 });
 
