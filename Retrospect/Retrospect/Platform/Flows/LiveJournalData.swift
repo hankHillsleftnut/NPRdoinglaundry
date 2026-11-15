@@ -491,7 +491,8 @@ final class LiveJournalData: Flows.JournalData {
         for row in rows where row.syncState == .sent && awaitingReply.contains(row.localID) {
             awaitingReply.remove(row.localID)
             guard let id = UUID(uuidString: row.localID),
-                  let request = Backend.Endpoints.Conversation(turnID: id, text: row.text, createdAt: row.createdAt)
+                  // the entry's server id goes with it, so deleting the entry deletes the reply and what came of it (H1)
+                  let request = Backend.Endpoints.Conversation(turnID: id, text: row.text, createdAt: row.createdAt, entryID: row.serverID)
             else { continue }
             replyTasks[row.localID] = Task { [weak self] in await self?.fetchReply(request, entry: row.localID) }
         }
