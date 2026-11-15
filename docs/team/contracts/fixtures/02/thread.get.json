@@ -1,0 +1,92 @@
+{
+  "success": true,
+  "data": {
+    "thread": {
+      "id": "00000000-0000-4000-8000-000000000911",
+      "title": "dentist nerves",
+      "preview": "back from the dentist, it went fine",
+      "lastActivityAt": "2026-11-14T15:20:02.000Z",
+      "messageCount": 6,
+      "origin": "journal",
+      "legacy": false,
+      "break": { "reason": "topic", "at": "2026-11-14T15:02:11.410Z" }
+    },
+    "messages": [
+      {
+        "id": "00000000-0000-4000-8000-000000000911",
+        "threadId": "00000000-0000-4000-8000-000000000911",
+        "position": 1,
+        "role": "person",
+        "kind": "typed",
+        "text": "back from the dentist, it went fine",
+        "createdAt": "2026-11-14T15:02:11.410Z",
+        "day": "2026-11-14",
+        "reading": "read",
+        "replyState": "done"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000a11",
+        "threadId": "00000000-0000-4000-8000-000000000911",
+        "position": 2,
+        "role": "retro",
+        "text": "glad it went better than you feared.",
+        "createdAt": "2026-11-14T15:02:19.002Z",
+        "day": "2026-11-14",
+        "replyTo": "00000000-0000-4000-8000-000000000911",
+        "intent": "chat",
+        "used": [{ "kind": "entry", "id": "00000000-0000-4000-8000-000000000101" }]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000912",
+        "threadId": "00000000-0000-4000-8000-000000000911",
+        "position": 3,
+        "role": "person",
+        "kind": "voice",
+        "text": "and i booked the next one for march",
+        "createdAt": "2026-11-14T15:09:40.000Z",
+        "day": "2026-11-14",
+        "reading": "read",
+        "replyState": "silent",
+        "clientSeq": 2
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000913",
+        "threadId": "00000000-0000-4000-8000-000000000911",
+        "position": 4,
+        "role": "person",
+        "kind": "typed",
+        "text": "still a bit sore",
+        "createdAt": "2026-11-14T15:18:00.000Z",
+        "day": "2026-11-14",
+        "reading": "reading",
+        "replyState": "pending",
+        "clientSeq": 3
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000914",
+        "threadId": "00000000-0000-4000-8000-000000000911",
+        "position": 5,
+        "role": "person",
+        "kind": "link",
+        "text": "https://example.com/aftercare",
+        "url": "https://example.com/aftercare",
+        "createdAt": "2026-11-14T15:19:00.000Z",
+        "day": "2026-11-14",
+        "reading": "waiting",
+        "replyState": "none"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000915",
+        "threadId": "00000000-0000-4000-8000-000000000911",
+        "position": 6,
+        "role": "person",
+        "kind": "typed",
+        "text": "the reply that quoted my deleted note is gone",
+        "createdAt": "2026-11-14T15:20:02.000Z",
+        "day": "2026-11-14",
+        "reading": "read",
+        "replyState": "done"
+      }
+    ]
+  }
+}

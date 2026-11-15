@@ -66,6 +66,14 @@ extension Backend {
         case briefByID = "/v2/briefs/:id"
         /// Contract 02 §2 (BE.conversation): what the person wrote reaches Retro once; the reply comes back whole.
         case conversation = "/v2/conversation"
+        /// Contract 02 §2b (24b): one message into the endless journal; the server picks its thread.
+        case journalMessages = "/v2/journal/messages"
+        /// Contract 02 §2b: the threads, newest activity first.
+        case threads = "/v2/threads"
+        /// Contract 02 §2b: one thread's messages, in the server's order.
+        case threadByID = "/v2/threads/:id"
+        /// Contract 02 §2b: Retro's reply to one message, stored as Retro's message in the thread.
+        case threadReply = "/v2/threads/:id/messages/:mid/reply"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

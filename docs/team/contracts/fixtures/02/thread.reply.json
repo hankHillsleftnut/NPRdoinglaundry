@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "reply": {
+      "id": "00000000-0000-4000-8000-000000000a11",
+      "threadId": "00000000-0000-4000-8000-000000000911",
+      "position": 2,
+      "role": "retro",
+      "text": "glad it went better than you feared.",
+      "createdAt": "2026-11-14T15:02:19.002Z",
+      "day": "2026-11-14",
+      "replyTo": "00000000-0000-4000-8000-000000000911",
+      "intent": "chat",
+      "used": [{ "kind": "entry", "id": "00000000-0000-4000-8000-000000000101" }]
+    }
+  }
+}

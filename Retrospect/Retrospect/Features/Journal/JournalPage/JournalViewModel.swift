@@ -28,14 +28,8 @@ final class JournalViewModel {
         case topicBreak(before: String)
         /// Change 5: Retro's words after your message with this id, plain on the page.
         case retro(after: String, text: String)
-
-        var isTopicBreak: Bool {
-            if case .topicBreak = self {
-                true
-            } else {
-                false
-            }
-        }
+        /// Change 5b (24b): Retro is still writing its reply to your message with this id: the thinking dots.
+        case thinking(after: String)
 
         var id: String {
             switch self {
@@ -43,6 +37,7 @@ final class JournalViewModel {
             case let .guess(guess): "guess-\(guess.id)"
             case let .topicBreak(before): "topic-\(before)"
             case let .retro(after, _): "retro-\(after)"
+            case let .thinking(after): "thinking-\(after)"
             }
         }
     }
@@ -62,9 +57,9 @@ final class JournalViewModel {
     let today: String
 
     var draft = ""
-    /// Where the thread turns to a new topic (change 36): a stopgap rule until the server's detector feeds it.
+    /// Where the thread turns to a new topic (change 36): the server's breaks on live data (24b), else the gap rule.
     @ObservationIgnored var topicBreaks: any Flows.TopicBreakSource = Flows.GapTopicBreaks()
-    @ObservationIgnored var threadSource: (any Flows.JournalThreadSource)? // change 5: Retro's words; the threads API later
+    @ObservationIgnored var threadSource: (any Flows.JournalThreadSource)? // change 5: Retro's words (24b: the threads)
     var composerMode: RVoiceComposer.Mode = .muted
     /// The writing page is open (J2): a tap on "new journal" opens it; only done or discard closes it.
     var pageOpen = false
@@ -172,7 +167,7 @@ final class JournalViewModel {
         guard case let .loaded(entries) = data.today else { return [] }
         return Self.items(
             entries: entries, acknowledgement: retroWords(in: entries), guess: data.guesses.first, newest: arrival,
-            opensTopic: topicBreaks.opensTopic(entries), showsReplies: true
+            opensTopic: topicBreaks.opensTopic(entries), showsReplies: true, thinking: retroThinking(in: entries)
         )
     }
 

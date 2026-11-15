@@ -71,6 +71,11 @@ extension JournalPageContainer {
         model.voice = voice
         model.playback = playback
         model.drafts = drafts
+        // 24b: on the person's live journal, Retro's words and the topic breaks come from the server's threads
+        if let live = data as? LiveJournalData, let threads = live.threads {
+            model.threadSource = Flows.ServerThreadSource(threads: threads, fallback: Flows.EntriesThreadSource(data: data))
+            model.topicBreaks = Flows.ServerTopicBreaks(threads: threads)
+        }
         return model
     }
 }
@@ -430,6 +435,15 @@ struct JournalPage: View {
             // change 5 (F85): Retro's words plain on the page, no bubble
             RRetroLine(lines: [.init(id: item.id, text: text)])
                 .accessibilityIdentifier("journal.retro")
+        case .thinking:
+            // 5b (24b): Retro is still writing; three quiet dots breathe where the reply will appear, then it lands
+            RPendingDots()
+                .foregroundStyle(RColor.textLabel)
+                .frame(maxWidth: .infinity, minHeight: RDimension.sizeIconDefault, alignment: .leading)
+                .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
+                .accessibilityElement()
+                .accessibilityLabel("retrospect is writing")
+                .accessibilityIdentifier("journal.retroThinking")
         case let .mine(entry):
             JournalEntryRow(entry: entry, model: model)
                 // 5b: what you just sent arrives with the send motion; anything else comes to rest as before (Set Down)

@@ -118,6 +118,7 @@
       "voice",
       "deleteDialog",
       "editing",
+      "threadReply",
       "briefMini"
     ]
   },
@@ -156,6 +157,7 @@
       "voice",
       "deleteDialog",
       "editing",
+      "threadReply",
       "briefMini"
     ]
   },

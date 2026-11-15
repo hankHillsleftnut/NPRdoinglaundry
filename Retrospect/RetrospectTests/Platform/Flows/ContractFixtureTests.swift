@@ -115,6 +115,15 @@ struct ContractFixtureTests {
         "correction.confirm.response": decodes(Journal.CorrectionOutcome.self),
         "conversation.response": decodes(ConversationAnswer.self),
         "conversation.response.silent": decodes(ConversationAnswer.self),
+        // 24b: the threads doors (contract 02 §2b), into the production endpoint models
+        "thread.send.response": decodes(Backend.Endpoints.JournalSend.Sent.self),
+        "thread.send.response.same": decodes(Backend.Endpoints.JournalSend.Sent.self),
+        "thread.get": decodes(Backend.Endpoints.ThreadByID.Found.self),
+        "threads.list": decodes(Backend.Endpoints.ThreadsList.Listed.self),
+        "thread.reply": decodes(Backend.Endpoints.ThreadReply.Answered.self),
+        "thread.reply.silent": decodes(Backend.Endpoints.ThreadReply.Answered.self),
+        // the brain's citation kinds (T-threads); a list, not a door
+        "citation-kinds": { _ = try JSONDecoder.contract.decode(CitationKindsFixture.self, from: $0) },
     ]
 
     /// Request fixtures (the bare body): exact key sets, plus the typed fields decoded.
@@ -128,6 +137,7 @@ struct ContractFixtureTests {
         "correction.request.minimal": request(Correction.self, required: ["text"], optional: ["about"]),
         "correction.confirm.request": request(CorrectionConfirm.self, required: ["kind", "id", "mode"], optional: ["note"]),
         "conversation.request": request(ConversationSend.self, required: ["text", "clientTurnId", "createdAt"]),
+        "thread.send.request": request(Backend.Endpoints.JournalSend.Body.self, required: ["clientMessageId", "kind", "text", "createdAt"]),
     ]
 
     // MARK: - Contract 00

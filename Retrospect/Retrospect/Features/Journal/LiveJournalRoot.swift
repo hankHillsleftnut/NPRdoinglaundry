@@ -191,9 +191,19 @@ private struct LiveJournalMount: View {
             // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
             .environment(\.playback, platform.playback)
         } entry: { id in
-            // read-only on live data: a save that never reached the server would lose the person's words
-            // (edit arrives with JR.edit-delete)
-            EntryScreen(id: id, data: model.entries, capabilities: EntryCapabilities(), back: model.back)
+            // no edit on live data: a save that never reached the server would lose the person's words (JR.edit-delete).
+            // 24b: "delete entry" deletes it on the server (the entry, what was taken from it, Retro's replies that quoted it)
+            EntryScreen(
+                id: id, data: model.entries, capabilities: EntryCapabilities(delete: true),
+                onDelete: { [model, journal] in
+                    Task {
+                        _ = await journal.delete(id: id)
+                        await model.reloadDrawer()
+                    }
+                    model.back()
+                },
+                back: model.back
+            )
         }
         .environment(\.entriesData, model.entries)
         .task(id: model.isDrawerOpen) { await model.reloadDrawer() }

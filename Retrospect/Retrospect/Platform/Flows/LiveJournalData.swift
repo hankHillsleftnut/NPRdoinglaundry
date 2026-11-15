@@ -38,11 +38,14 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var briefPoll: Task<Void, Never>?
     /// The guesses as the server last gave them, before the person's own taps and queued answers.
     @ObservationIgnored private var offered: [Journal.Guess]?
-    @ObservationIgnored private var server: [Journal.Entry]?
+    /// Today as the server last listed it (the Threads extension drops a deleted entry from it).
+    @ObservationIgnored var server: [Journal.Entry]?
     @ObservationIgnored private var rows: [Store.EntryRow] = []
     @ObservationIgnored private var acknowledgements: [String: String] = [:]
     /// Where Retro's reply is asked for; nil sends no reply (the fixed line stays).
     @ObservationIgnored private let conversation: (any Backend.Sending)?
+    /// 24b: Retro's replies and the topic breaks from the server's threads; nil keeps the journal as before threads.
+    @ObservationIgnored let threads: LiveThreads?
     /// Typed entries saved here this session that Retro has not been asked about yet.
     @ObservationIgnored private var awaitingReply: Set<String> = []
     /// Retro's replies by entry, kept in memory ("" is a silent reply). Observed: the thread redraws when one lands.
@@ -73,9 +76,11 @@ final class LiveJournalData: Flows.JournalData {
         now: @escaping @Sendable () -> Date = { Date() },
         timeZone: @escaping @Sendable () -> TimeZone = { .current },
         clock: any Clock<Duration> = ContinuousClock(),
-        conversation: (any Backend.Sending)? = nil
+        conversation: (any Backend.Sending)? = nil,
+        threads: LiveThreads? = nil
     ) {
         self.conversation = conversation
+        self.threads = threads
         self.clock = clock
         self.repository = repository
         self.outbox = outbox
@@ -93,6 +98,7 @@ final class LiveJournalData: Flows.JournalData {
         watchingReachability?.cancel()
         replyTasks.forEach { $0.cancel() }
         replyTasks = []
+        threads?.stop()
         briefPoll?.cancel()
         briefPoll = nil
         observing = nil
@@ -111,6 +117,7 @@ final class LiveJournalData: Flows.JournalData {
         guard !stopped else { return }
         await startObserving(day: loadDay)
         guard await loadToday(day: loadDay) else { return }
+        lookAtThreads()
         await loadBrief(day: loadDay)
         guard isCurrent(loadDay) else { return }
         await loadGuesses(day: loadDay)
@@ -350,7 +357,7 @@ final class LiveJournalData: Flows.JournalData {
     }
 
     /// Today from what is known now. Nothing is shown as loaded until the store or the server has said something.
-    private func publish() {
+    func publish() {
         for row in rows {
             if let line = row.acknowledgement {
                 acknowledgements[row.localID] = line
@@ -361,49 +368,6 @@ final class LiveJournalData: Flows.JournalData {
             return
         }
         today = .loaded(Self.merged(server: server ?? [], rows: rows))
-    }
-
-    /// The server's list and the rows written here, oldest first, one entry each. A row that is sent
-    /// and also in the list takes the server's copy (its reading, its createdAt); a row still on
-    /// the phone keeps its own state. The identity of a row never changes from waiting to sent.
-    static func merged(server: [Journal.Entry], rows: [Store.EntryRow]) -> [Journal.Entry] {
-        let rowByID = Dictionary(rows.map { ($0.localID, $0) }) { first, _ in first }
-        var entries: [Journal.Entry] = []
-        var placed: Set<String> = []
-        for entry in server {
-            if let key = entry.clientEntryId, let row = rowByID[key], row.syncState != .sent {
-                continue
-            }
-            entries.append(entry)
-            if let key = entry.clientEntryId {
-                placed.insert(key)
-            }
-        }
-        for row in rows where !placed.contains(row.localID) {
-            entries.append(entry(from: row))
-        }
-        return entries.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
-    }
-
-    static func entry(from row: Store.EntryRow, matches: [Journal.Entry.Match]? = nil) -> Journal.Entry {
-        Journal.Entry(
-            local: row.localID, kind: Journal.Entry.Kind(rawValue: row.kind.rawValue) ?? .typed, text: row.text,
-            createdAt: row.createdAt, day: row.day, delivery: delivery(of: row), matches: matches
-        )
-    }
-
-    private static func delivery(of row: Store.EntryRow) -> Journal.Entry.Delivery {
-        switch row.syncState {
-        case .local: .waiting
-        case .sending: .sending
-        case .sent, .legacy, .unknown: .sent
-        case .failed: .failed(failure(code: row.failureCode))
-        }
-    }
-
-    /// The failure a stored code stands for; a code this build doesn't know is `.unknown`, which can be retried.
-    static func failure(code: String?) -> Flows.Failure {
-        code.flatMap(Backend.Failure.Kind.init(code:)).map { Backend.Failure($0).flowFailure } ?? Flows.Failure(.unknown)
     }
 
     // MARK: Sending
@@ -461,10 +425,14 @@ final class LiveJournalData: Flows.JournalData {
     /// Once an entry written here has reached the server, Retro is asked about it (a separate call; the entry
     /// itself is the outbox's). Any failure leaves the fixed line, and never touches the entry.
     private func askForReplies() {
-        guard conversation != nil, !stopped, !awaitingReply.isEmpty else { return }
+        guard conversation != nil || threads != nil, !stopped, !awaitingReply.isEmpty else { return }
         for row in rows where row.syncState == .sent && awaitingReply.contains(row.localID) {
             awaitingReply.remove(row.localID)
-            guard let id = UUID(uuidString: row.localID),
+            // 24b: a message that landed in a thread is answered there; one sent the old way keeps the old door
+            if threads?.adopt(row.localID) == true {
+                continue
+            }
+            guard conversation != nil, let id = UUID(uuidString: row.localID),
                   let request = Backend.Endpoints.Conversation(turnID: id, text: row.text, createdAt: row.createdAt)
             else { continue }
             replyTasks.append(Task { [weak self] in await self?.fetchReply(request, entry: row.localID) })
@@ -499,13 +467,16 @@ final class LiveJournalData: Flows.JournalData {
         }
     }
 
+    /// 24b: looks at the threads for today's entries, beside the rest of the load (never holding it up).
+    private func lookAtThreads() {
+        guard let threads, !stopped else { return }
+        let entries = today.value ?? []
+        replyTasks.append(Task { await threads.refresh(covering: entries) })
+    }
+
     // MARK: Not yet (PL3.1e)
 
     func edit(id _: String, text _: String) async -> Journal.WriteOutcome {
-        .failed(Flows.Failure(.unknown))
-    }
-
-    func delete(id _: String) async -> Journal.WriteOutcome {
         .failed(Flows.Failure(.unknown))
     }
 
@@ -522,6 +493,51 @@ final class LiveJournalData: Flows.JournalData {
 
     func confirm(_: Journal.ClaimRef, mode _: Journal.CorrectionMode, note _: String?) async -> Journal.CorrectionOutcome {
         .failed(Flows.Failure(.unknown))
+    }
+}
+
+extension LiveJournalData {
+    /// The server's list and the rows written here, oldest first, one entry each. A row that is sent
+    /// and also in the list takes the server's copy (its reading, its createdAt); a row still on
+    /// the phone keeps its own state. The identity of a row never changes from waiting to sent.
+    static func merged(server: [Journal.Entry], rows: [Store.EntryRow]) -> [Journal.Entry] {
+        let rowByID = Dictionary(rows.map { ($0.localID, $0) }) { first, _ in first }
+        var entries: [Journal.Entry] = []
+        var placed: Set<String> = []
+        for entry in server {
+            if let key = entry.clientEntryId, let row = rowByID[key], row.syncState != .sent {
+                continue
+            }
+            entries.append(entry)
+            if let key = entry.clientEntryId {
+                placed.insert(key)
+            }
+        }
+        for row in rows where !placed.contains(row.localID) {
+            entries.append(entry(from: row))
+        }
+        return entries.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
+    static func entry(from row: Store.EntryRow, matches: [Journal.Entry.Match]? = nil) -> Journal.Entry {
+        Journal.Entry(
+            local: row.localID, kind: Journal.Entry.Kind(rawValue: row.kind.rawValue) ?? .typed, text: row.text,
+            createdAt: row.createdAt, day: row.day, delivery: delivery(of: row), matches: matches
+        )
+    }
+
+    private static func delivery(of row: Store.EntryRow) -> Journal.Entry.Delivery {
+        switch row.syncState {
+        case .local: .waiting
+        case .sending: .sending
+        case .sent, .legacy, .unknown: .sent
+        case .failed: .failed(failure(code: row.failureCode))
+        }
+    }
+
+    /// The failure a stored code stands for; a code this build doesn't know is `.unknown`, which can be retried.
+    static func failure(code: String?) -> Flows.Failure {
+        code.flatMap(Backend.Failure.Kind.init(code:)).map { Backend.Failure($0).flowFailure } ?? Flows.Failure(.unknown)
     }
 }
 

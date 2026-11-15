@@ -5,6 +5,16 @@
 //
 import Foundation
 
+extension JournalViewModel.Item {
+    var isTopicBreak: Bool {
+        if case .topicBreak = self {
+            true
+        } else {
+            false
+        }
+    }
+}
+
 extension JournalViewModel {
     /// The ids of the entries a "new topic" line opens (the line is drawn with its entry).
     static func opensTopic(_ items: [Item]) -> Set<String> {
@@ -39,7 +49,8 @@ extension JournalViewModel {
         guess: Journal.Guess?,
         newest: String? = nil,
         opensTopic: Set<String> = [],
-        showsReplies: Bool = false
+        showsReplies: Bool = false,
+        thinking: (String) -> Bool = { _ in false }
     ) -> [Item] {
         var items: [Item] = []
         var lastAcknowledged: Int?
@@ -50,7 +61,13 @@ extension JournalViewModel {
             }
             items.append(.mine(entry))
             let mine = items.count - 1
-            guard entry.delivery == .sent, let id = entry.clientEntryId, let words = acknowledgement(id) else { continue }
+            guard entry.delivery == .sent, let id = entry.clientEntryId else { continue }
+            // 5b (24b): while Retro is still writing, its thinking dots stand where the reply will appear
+            if showsReplies, thinking(id) {
+                items.append(.thinking(after: entry.id))
+                continue
+            }
+            guard let words = acknowledgement(id) else { continue }
             // change 5: Retro's words follow the message they answer (a silent reply says nothing)
             if showsReplies, !words.isEmpty {
                 items.append(.retro(after: entry.id, text: words))
@@ -67,7 +84,18 @@ extension JournalViewModel {
     /// Retro's words for a message, by its outbox key: through the thread source (change 5's seam), else the data's.
     func retroWords(in entries: [Journal.Entry]) -> (String) -> String? {
         let source = threadSource ?? Flows.EntriesThreadSource(data: data)
-        let byKey = Dictionary(entries.compactMap { entry in entry.clientEntryId.map { ($0, entry) } }, uniquingKeysWith: { first, _ in first })
+        let byKey = Self.byKey(entries)
         return { key in byKey[key].flatMap(source.retroWords(for:)) }
+    }
+
+    /// Whether Retro is still writing its reply to a message, by its outbox key (5b's thinking dots).
+    func retroThinking(in entries: [Journal.Entry]) -> (String) -> Bool {
+        let source = threadSource ?? Flows.EntriesThreadSource(data: data)
+        let byKey = Self.byKey(entries)
+        return { key in byKey[key].map(source.retroThinking(for:)) ?? false }
+    }
+
+    private static func byKey(_ entries: [Journal.Entry]) -> [String: Journal.Entry] {
+        Dictionary(entries.compactMap { entry in entry.clientEntryId.map { ($0, entry) } }, uniquingKeysWith: { first, _ in first })
     }
 }

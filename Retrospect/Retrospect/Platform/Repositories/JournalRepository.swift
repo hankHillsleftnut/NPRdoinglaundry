@@ -138,6 +138,22 @@ extension Platform.Repositories {
             try await client.send(Backend.Endpoints.EntryByID(id: id)).entry
         }
 
+        /// 24b: deletes one entry on the server: it, what was taken from it, and Retro's replies that quoted it.
+        func delete(serverID: String) async throws {
+            _ = try await client.send(Backend.Endpoints.DeleteEntry(id: serverID))
+        }
+
+        /// After a delete: the sent row written here for it goes too, so it never comes back from the phone.
+        func dropSent(localID: String?, serverID: String) {
+            guard !closed else { return }
+            try? database.writer.write { db in
+                try db.execute(
+                    sql: "DELETE FROM entries WHERE origin = ? AND sync_state = ? AND (local_id = ? OR server_id = ?)",
+                    arguments: [Store.Origin.new.rawValue, Store.SyncState.sent.rawValue, localID ?? serverID, serverID]
+                )
+            }
+        }
+
         /// What this phone holds that the server may not: entries written here and not yet sent, or refused,
         /// from every day, newest first.
         func phoneOnlyRows() -> [Store.EntryRow] {

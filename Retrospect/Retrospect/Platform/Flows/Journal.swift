@@ -420,6 +420,8 @@ extension Flows {
         /// Retro's real reply to a sent entry (F32): nil until one arrives or when none can (offline, a failure:
         /// the fixed line stays); "" is a silent reply (Retro says nothing).
         func reply(for clientEntryId: String) -> String?
+        /// Retro is still writing its reply to a sent entry (change 5b's thinking dots); false when it isn't, or can't say.
+        func retroThinking(for clientEntryId: String) -> Bool
 
         func answer(_ guess: Journal.Guess, verdict: Journal.GuessVerdict) async -> Journal.GuessOutcome
 
@@ -443,5 +445,10 @@ extension Flows.JournalData {
     /// Sample data has no real replies: the fixed line stays.
     func reply(for _: String) -> String? {
         nil
+    }
+
+    /// Sample data never thinks out loud.
+    func retroThinking(for _: String) -> Bool {
+        false
     }
 }

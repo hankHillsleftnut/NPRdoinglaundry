@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "data": {
+    "message": {
+      "id": "00000000-0000-4000-8000-000000000912",
+      "threadId": "00000000-0000-4000-8000-000000000911",
+      "position": 3,
+      "role": "person",
+      "kind": "voice",
+      "text": "and i booked the next one for march",
+      "createdAt": "2026-11-14T15:09:40.000Z",
+      "day": "2026-11-14",
+      "reading": "waiting",
+      "replyState": "none",
+      "clientSeq": 2
+    },
+    "thread": {
+      "id": "00000000-0000-4000-8000-000000000911",
+      "startsThread": false,
+      "break": { "reason": "gap", "at": "2026-11-14T15:02:11.410Z" }
+    }
+  }
+}
