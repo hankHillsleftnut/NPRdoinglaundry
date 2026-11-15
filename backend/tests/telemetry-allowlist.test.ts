@@ -204,16 +204,11 @@ test('f286: breadcrumbs keep outgoing requests only; a console line, or any othe
 test('end to end: a console line before an error never reaches Sentry (f286)', async () => {
   const logged = 'invented-console-' + 'word';
   await withSentry(async (sent) => {
-    const log = console.log;
-    console.log = () => undefined; // keep the test output clean; Sentry's console hook wraps whatever is there
-    try {
-      console.log('[social-research] searching for', logged);
-      console.warn(`[probe] ${logged}`);
-      Sentry.captureException(new Error('the probe broke today'));
-      await Sentry.flush(2000);
-    } finally {
-      console.log = log;
-    }
+    // Not silenced: replacing console.* would also remove Sentry's hook, and the probe would prove nothing.
+    console.log('[social-research] searching for', logged);
+    console.warn(`[probe] ${logged}`);
+    Sentry.captureException(new Error('the probe broke today'));
+    await Sentry.flush(2000);
     const all = sent.join('\n');
     assert.ok(all.includes('the probe broke today'), 'the error was reported');
     assert.equal(all.includes(logged), false, 'a console line reached Sentry');
