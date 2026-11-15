@@ -332,13 +332,19 @@ final class RPlainBlurView: UIVisualEffectView {
     /// F286: clear plates and set saturation to 1 only after validating the input; otherwise do nothing.
     func neutralise() {
         guard let backdrop = subviews.first?.layer,
-              let amount = Self.saturationInput(backdrop) else { return }
-        if amount != 1 {
-            backdrop.setValue(1.0, forKeyPath: "filters.\(Self.saturateFilter).\(Self.saturateAmount)")
-        }
+              Self.neutraliseSaturation(backdrop) else { return }
         for subview in subviews.dropFirst() where subview.backgroundColor != .clear {
             subview.backgroundColor = .clear
         }
+    }
+
+    /// Whether the backdrop supports neutral saturation, so its material's plates can be cleared.
+    static func neutraliseSaturation(_ backdrop: CALayer) -> Bool {
+        guard let amount = saturationInput(backdrop) else { return false }
+        if amount != 1 {
+            backdrop.setValue(1.0, forKeyPath: "filters.\(saturateFilter).\(saturateAmount)")
+        }
+        return true
     }
 
     /// Never ask KVC for an input until the filter advertises it: Swift cannot catch unknown-key exceptions.

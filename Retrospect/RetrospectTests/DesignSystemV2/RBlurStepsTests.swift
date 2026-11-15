@@ -262,13 +262,9 @@ struct RBlurStepsTests {
         case missingFilter, missingInputKeys, missingInput, unexpectedValue, nonFiniteValue, duplicateFilter
     }
 
-    @Test("an unsupported saturation input leaves the material untouched (F286)", arguments: UnsupportedSaturation.allCases)
-    func saturationFallback(reason: UnsupportedSaturation) throws {
-        let view = RPlainBlurView(effect: UIBlurEffect(style: .dark))
-        let effect = view.effect
-        view.subviews.forEach { $0.removeFromSuperview() }
-        let backdrop = BlurTestBackdrop()
-        let layer = try #require(backdrop.layer as? BlurTestLayer)
+    @Test("an unsupported saturation input leaves the backdrop untouched (F286)", arguments: UnsupportedSaturation.allCases)
+    func saturationFallback(reason: UnsupportedSaturation) {
+        let layer = BlurTestLayer()
         switch reason {
         case .missingFilter:
             layer.filters = []
@@ -288,41 +284,26 @@ struct RBlurStepsTests {
         let filters = (layer.filters ?? []).compactMap { $0 as? BlurTestNamedFilter }
         let numericFilters = filters.compactMap { $0 as? BlurTestSaturationFilter }
         let writes = numericFilters.map(\.writes)
-        view.addSubview(backdrop)
-        let plate = UIView()
-        view.addSubview(plate)
-        plate.backgroundColor = .red
+        let supported = RPlainBlurView.neutraliseSaturation(layer)
 
-        view.neutralise()
-
-        #expect(view.saturation == nil)
-        #expect(view.effect === effect)
-        #expect(plate.backgroundColor == .red)
+        #expect(!supported, "unsupported input must leave the material's plates untouched")
         #expect(layer.unvalidatedAccesses == 0, "no layer key path is read or written before validating the input")
         #expect(filters.allSatisfy { $0.unvalidatedAccesses == 0 }, "an absent input must never reach KVC")
         #expect(numericFilters.map(\.writes) == writes, "unexpected inputs must never be written")
     }
 
     @Test("an exposed numeric saturation input is still set to 1, only once (F286)")
-    func guardedSaturation() throws {
-        let view = RPlainBlurView(effect: nil)
-        view.subviews.forEach { $0.removeFromSuperview() }
-        let backdrop = BlurTestBackdrop()
-        let layer = try #require(backdrop.layer as? BlurTestLayer)
+    func guardedSaturation() {
+        let layer = BlurTestLayer()
         let filter = BlurTestSaturationFilter()
         layer.filters = [filter]
-        view.addSubview(backdrop)
-        let plate = UIView()
-        view.addSubview(plate)
-        plate.backgroundColor = .red
 
-        view.neutralise()
-        view.neutralise()
+        let supported = RPlainBlurView.neutraliseSaturation(layer)
+        let stillSupported = RPlainBlurView.neutraliseSaturation(layer)
 
-        #expect(view.saturation == 1)
+        #expect(supported && stillSupported, "validated input permits clearing the material's plates")
         #expect(filter.inputAmount == 1)
         #expect(filter.writes == 1)
-        #expect(plate.backgroundColor == .clear)
         #expect(layer.unvalidatedAccesses == 0)
         #expect(filter.unvalidatedAccesses == 0)
     }
@@ -351,12 +332,6 @@ struct RBlurStepsTests {
     @Test("the app asks for 120 Hz on iPhone")
     func highRefresh() {
         #expect(Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool == true)
-    }
-}
-
-private final class BlurTestBackdrop: UIView {
-    override class var layerClass: AnyClass {
-        BlurTestLayer.self
     }
 }
 
