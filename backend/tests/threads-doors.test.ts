@@ -1,0 +1,370 @@
+/**
+ * The thread doors (changes 6 and 36; F120, F137) against a real Postgres
+ * (PGlite: migration 041, and the brain's conversation_turns for recovery) and
+ * the harness's scripted brain.
+ *   - the endless journal: first thread, same thread, a gap break, a topic break
+ *     (fake models), short messages never break, links are judged by the clock;
+ *   - exactly once: a replay is the same message in the same thread at the same
+ *     position, and the detector is not asked twice; other words are 409;
+ *   - named threads: the side list's new thread is 'manual'; another person's is 404;
+ *   - reading: one thread in position order, the list with how each thread began;
+ *   - the reply: stored as a Retro message (never in raw_content), the brain gets the
+ *     entry id and the thread (never a body userId), one brain call for N asks,
+ *     recovery by entry id, spend 429 resets;
+ *   - the door suite on every route.
+ */
+import assert from 'node:assert/strict';
+import test, { before } from 'node:test';
+import { doorSuite } from './support/door-suite.js';
+import { startHarness, type Harness } from './support/harness.js';
+import { asServiceRole, freshDatabase, type PGlite } from './support/database.js';
+import { createAgentConversationTables, pgliteConversation } from './support/pglite-conversation.js';
+import { pgliteRpc } from './support/pglite-rpc.js';
+import { supabaseThreadStore, type ThreadDbClient } from '../src/threads/store.js';
+import { GetResponse, ListResponse, ReplyResponse, SendResponse } from '../src/threads/doors.js';
+import type { BreakModels } from '../src/threads/breaks.js';
+
+const USER = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
+const T0 = Date.parse('2026-11-14T10:00:00.000Z');
+const id = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+let db: PGlite;
+before(async () => {
+  db = await freshDatabase();
+  await createAgentConversationTables(db);
+  for (const u of [USER, OTHER]) await db.query(`INSERT INTO users (id, apple_user_id, access) VALUES ($1, $2, 'member')`, [u, `apple-${u}`]);
+});
+
+/** rpc with JSON objects as jsonb (arrays stay arrays for text[]), plus the turns select, as service_role. */
+function client(): ThreadDbClient {
+  const rpc = pgliteRpc(db);
+  const turns = pgliteConversation(db, (fn) => asServiceRole(db, fn));
+  return {
+    rpc: (fn: string, args: Record<string, unknown>) => asServiceRole(db, async () => rpc.rpc(fn, Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v !== null && typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(v) : v])))),
+    from: (table) => turns.from(table),
+  } as ThreadDbClient;
+}
+const store = () => supabaseThreadStore(client());
+const reset = async () => { await db.exec(`DELETE FROM conversation_turns; DELETE FROM journal_messages; DELETE FROM journal_threads; DELETE FROM entry_tombstones; DELETE FROM raw_content;`); };
+
+/** Fake models: a fixed distance and verdict, and how often each was asked. */
+function fakeModels(distance: number, verdict: 'same' | 'new') {
+  const calls = { embed: 0, judge: 0 };
+  const models: BreakModels = {
+    async embed() { calls.embed += 1; const cos = 1 - distance; return [[1, 0], [cos, Math.sqrt(Math.max(0, 1 - cos * cos))]]; },
+    async judge() { calls.judge += 1; return verdict; },
+  };
+  return { models, calls };
+}
+
+const quickTimer = (fire: () => void, ms: number) => { const t = setTimeout(fire, Math.min(ms, 1500)); return () => clearTimeout(t); };
+const code = (body: unknown) => (body as { error?: { code?: string } }).error?.code;
+const data = <T>(res: { body: unknown }) => (res.body as { data: T }).data;
+type Sent = { message: { id: string; threadId: string; position: number; kind?: string; url?: string; text: string; replyState?: string }; thread: { id: string; startsThread: boolean; break: { reason: string; at: string | null } } };
+
+async function withDoors(fn: (h: Harness, ingested: string[]) => Promise<void>, opts: { models?: BreakModels } = {}) {
+  await reset();
+  const ingested: string[] = [];
+  const h = await startHarness({ now: T0, threads: store(), startIngest: (_u, rid) => { ingested.push(rid); }, ...(opts.models ? { breakModels: opts.models } : {}), agentTimer: quickTimer });
+  try { await fn(h, ingested); } finally { await h.close(); }
+}
+const auth = (h: Harness, user = USER) => ({ Authorization: `Bearer ${h.asUser(user)}` });
+function journal(h: Harness, n: number, text: string, at: string, extra: Record<string, unknown> = {}, user = USER) {
+  const body = { clientMessageId: id(n), kind: 'typed', text, createdAt: at, ...extra };
+  return h.request('POST', '/v2/journal/messages', body, { ...auth(h, user), 'Idempotency-Key': id(n) });
+}
+
+// ── The endless journal ─────────────────────────────────────────────────────
+
+test('first message starts the first thread; the next joins it; a 6-hour gap by the person\'s clock starts another', () => withDoors(async (h, ingested) => {
+  const a = await journal(h, 1, 'Started the redesign today.', '2026-11-14T03:00:00.000Z');
+  assert.equal(a.status, 201);
+  const sa = data<Sent>(a);
+  assert.deepEqual([sa.thread.id, sa.thread.startsThread, sa.thread.break.reason, sa.message.position], [id(1), true, 'first', 1], 'a new thread takes the id of the message that starts it');
+  assert.equal(sa.thread.break.at, '2026-11-14T03:00:00.000Z');
+  SendResponse.parse(sa);
+
+  const b = data<Sent>(await journal(h, 2, 'The colours are still wrong.', '2026-11-14T03:30:00.000Z'));
+  assert.deepEqual([b.thread.id, b.thread.startsThread, b.message.position], [id(1), false, 2]);
+
+  // Written 6 h after the last message (the person's moment decides, not when it arrives).
+  const c = data<Sent>(await journal(h, 3, 'Dinner with Sam later.', '2026-11-14T09:30:00.000Z'));
+  assert.deepEqual([c.thread.id, c.thread.break.reason, c.message.position], [id(3), 'gap', 1]);
+  assert.equal(ingested.length, 3, 'each new entry is read by the brain once');
+}));
+
+test('exactly once: a replay is the same message in the same thread; the detector is not asked twice; other words are 409', async () => {
+  const fake = fakeModels(0.9, 'new');
+  await withDoors(async (h, ingested) => {
+    await journal(h, 1, 'Writing my talk for the meetup.', '2026-11-14T09:00:00.000Z');
+    const first = await journal(h, 2, 'My sister just told me she is pregnant!', '2026-11-14T09:10:00.000Z');
+    assert.equal(first.status, 201);
+    const calls = { ...fake.calls };
+    const again = await journal(h, 2, 'My sister just told me she is pregnant!', '2026-11-14T09:10:00.000Z');
+    assert.equal(again.status, 200);
+    assert.deepEqual(data(again), data(first), 'byte-for-byte the same answer');
+    assert.deepEqual(fake.calls, calls, 'no second embedding or judge call');
+    assert.equal(ingested.length, 2, 'no second read');
+    const other = await journal(h, 2, 'Different words under the same id.', '2026-11-14T09:10:00.000Z');
+    assert.deepEqual([other.status, code(other.body)], [409, 'idempotency_mismatch']);
+    const wrongKey = await h.request('POST', '/v2/journal/messages', { clientMessageId: id(9), kind: 'typed', text: 'x y z w', createdAt: '2026-11-14T09:11:00.000Z' }, { ...auth(h), 'Idempotency-Key': id(8) });
+    assert.deepEqual([wrongKey.status, code(wrongKey.body)], [400, 'invalid_request']);
+    const rows = await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [USER]);
+    assert.equal(rows.rows.length, 2);
+  }, { models: fake.models });
+});
+
+test('topic break: past the gate the judge decides; the thread records why, with numbers only', async () => {
+  const fake = fakeModels(0.62, 'new');
+  await withDoors(async (h) => {
+    await journal(h, 1, 'Trying to get back into running, legs are dead.', '2026-11-14T09:00:00.000Z');
+    const s = data<Sent>(await journal(h, 2, 'Need to remember to renew the car insurance.', '2026-11-14T09:05:00.000Z'));
+    assert.deepEqual([s.thread.id, s.thread.break.reason, s.thread.startsThread], [id(2), 'topic', true]);
+    assert.deepEqual(fake.calls, { embed: 1, judge: 1 }, 'one embedding and one model call for the send');
+    const row = (await db.query<{ break_detail: Record<string, unknown> }>(`SELECT break_detail FROM journal_threads WHERE id = $1`, [id(2)])).rows[0]!;
+    assert.deepEqual(row.break_detail, { gapSeconds: 300, distance: 0.62, judge: 'new', rule: 'judge' });
+    assert.ok(!JSON.stringify(row.break_detail).includes('insurance'), 'never the words');
+    assert.ok(h.logLines.every((l) => !l.includes('insurance')));
+    // Short replies never break, and no model is asked.
+    const before = { ...fake.calls };
+    const ok = data<Sent>(await journal(h, 3, 'haha yes', '2026-11-14T09:06:00.000Z'));
+    assert.deepEqual([ok.thread.id, ok.message.position], [id(2), 2]);
+    assert.deepEqual(fake.calls, before);
+  }, { models: fake.models });
+});
+
+test('the judge says same: the message stays, even far past the gate', async () => {
+  const fake = fakeModels(0.7, 'same');
+  await withDoors(async (h) => {
+    await journal(h, 1, 'Mum called about her 60th in March.', '2026-11-14T09:00:00.000Z');
+    const s = data<Sent>(await journal(h, 2, 'Flights from here are already silly expensive though.', '2026-11-14T09:02:00.000Z'));
+    assert.deepEqual([s.thread.id, s.message.position], [id(1), 2]);
+  }, { models: fake.models });
+});
+
+test('topic breaks off (no models): only the clock breaks', () => withDoors(async (h) => {
+  await journal(h, 1, 'Trying to get back into running.', '2026-11-14T09:00:00.000Z');
+  const s = data<Sent>(await journal(h, 2, 'Totally unrelated: booked a pottery class!', '2026-11-14T09:05:00.000Z'));
+  assert.equal(s.thread.id, id(1));
+}));
+
+test('kinds: a voice transcript and a link placeholder; a link is judged by the clock only', async () => {
+  const fake = fakeModels(0.95, 'new');
+  await withDoors(async (h) => {
+    const v = data<Sent>(await journal(h, 1, 'transcript of what I said on the walk home', '2026-11-14T09:00:00.000Z', { kind: 'voice' }));
+    assert.equal(v.message.kind, 'voice');
+    const before = { ...fake.calls };
+    const l = await h.request('POST', '/v2/journal/messages', { clientMessageId: id(2), kind: 'link', url: 'https://example.com/a-long-read', text: 'for later', createdAt: '2026-11-14T09:01:00.000Z' }, { ...auth(h), 'Idempotency-Key': id(2) });
+    assert.equal(l.status, 201);
+    const sl = data<Sent>(l);
+    assert.deepEqual([sl.message.kind, sl.message.url, sl.thread.id], ['link', 'https://example.com/a-long-read', id(1)]);
+    assert.deepEqual(fake.calls, before, 'a bare address says nothing about the topic');
+    const raw = (await db.query<{ content_type: string; metadata: Record<string, unknown> }>(`SELECT content_type, metadata FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(2)])).rows[0]!;
+    assert.equal(raw.content_type, 'link');
+    assert.equal(raw.metadata.link_state, 'unread', 'a placeholder: nothing fetched yet');
+    for (const bad of [
+      { clientMessageId: id(3), kind: 'link', createdAt: '2026-11-14T09:02:00.000Z' },
+      { clientMessageId: id(3), kind: 'link', url: 'javascript:alert(1)', createdAt: '2026-11-14T09:02:00.000Z' },
+      { clientMessageId: id(3), kind: 'typed', createdAt: '2026-11-14T09:02:00.000Z' },
+      { clientMessageId: id(3), kind: 'typed', text: 'hi', url: 'https://example.com', createdAt: '2026-11-14T09:02:00.000Z' },
+      { clientMessageId: id(3), kind: 'typed', text: 'hi', createdAt: '2026-11-14T09:02:00.000Z', userId: OTHER },
+    ]) {
+      const r = await h.request('POST', '/v2/journal/messages', bad, { ...auth(h), 'Idempotency-Key': id(3) });
+      assert.deepEqual([r.status, code(r.body)], [400, 'invalid_request'], JSON.stringify(bad));
+    }
+  }, { models: fake.models });
+});
+
+test('a message of 20,000 characters is stored', () => withDoors(async (h) => {
+  const r = await journal(h, 1, 'a'.repeat(20_000), '2026-11-14T09:00:00.000Z');
+  assert.equal(r.status, 201);
+}));
+
+// ── Named threads and reading ───────────────────────────────────────────────
+
+test('named thread: the side list\'s new thread is manual; another person\'s thread is 404; order is the server\'s', () => withDoors(async (h) => {
+  const T = id(500);
+  const send = (n: number, text: string, seq: number, user = USER) => h.request('POST', `/v2/threads/${T}/messages`,
+    { clientMessageId: id(n), kind: 'typed', text, createdAt: '2026-11-14T09:00:00.000Z', clientSeq: seq }, { ...auth(h, user), 'Idempotency-Key': id(n) });
+  const a = await send(1, 'one', 1);
+  assert.equal(a.status, 201);
+  assert.deepEqual([data<Sent>(a).thread.id, data<Sent>(a).thread.break.reason], [T, 'manual']);
+  for (let i = 2; i <= 6; i++) assert.equal((await send(i, `m${i}`, i)).status, 201);
+  const theirs = await send(7, 'not yours', 1, OTHER);
+  assert.deepEqual([theirs.status, code(theirs.body)], [404, 'not_found']);
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [OTHER])).rows.length, 0, 'nothing stored for them');
+
+  const g = await h.request('GET', `/v2/threads/${T}`, undefined, auth(h));
+  assert.equal(g.status, 200);
+  const got = GetResponse.parse(data(g));
+  assert.deepEqual(got.messages.map((m) => [m.position, m.clientSeq]), [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]]);
+  assert.equal(got.thread.break.reason, 'manual');
+  const page = GetResponse.parse(data(await h.request('GET', `/v2/threads/${T}?before=4&limit=2`, undefined, auth(h))));
+  assert.deepEqual(page.messages.map((m) => m.position), [2, 3], 'the newest two before position 4, oldest first');
+  const notMine = await h.request('GET', `/v2/threads/${T}`, undefined, auth(h, OTHER));
+  assert.deepEqual([notMine.status, code(notMine.body)], [404, 'not_found']);
+
+  const l = ListResponse.parse(data(await h.request('GET', '/v2/threads', undefined, auth(h))));
+  assert.deepEqual(l.threads.map((t) => [t.id, t.messageCount, t.break.reason]), [[T, 6, 'manual']]);
+  assert.equal(l.nextCursor, null);
+}));
+
+// ── The reply ───────────────────────────────────────────────────────────────
+
+const brainOk = (reply = 'Was it the late coffee again?') => () => ({ status: 200, body: { intent: 'question', reply, used: [{ kind: 'item', id: '00000000-0000-4000-8000-000000000101' }], cut: [{ sentence: 'secret cut', reason: 'x' }] } });
+const ask = (h: Harness, thread: string, message: string, user = USER) =>
+  h.request('POST', `/v2/threads/${thread}/messages/${message}/reply`, {}, { ...auth(h, user), 'Idempotency-Key': message });
+
+test('the reply is stored as a Retro message, never in raw_content; the brain gets the entry and the thread; N asks are one call', () => withDoors(async (h) => {
+  h.setAgent({ 'POST /conversation': brainOk() });
+  await journal(h, 1, 'I slept badly again.', '2026-11-14T09:00:00.000Z');
+  await journal(h, 2, 'Neighbours had a party.', '2026-11-14T09:01:00.000Z');
+  const rawBefore = (await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [USER])).rows.length;
+  const r = await ask(h, id(1), id(2));
+  assert.equal(r.status, 200);
+  const reply = ReplyResponse.parse(data(r)).reply!;
+  assert.deepEqual([reply.role, reply.position, reply.replyTo, reply.text, reply.intent], ['retro', 3, id(2), 'Was it the late coffee again?', 'question']);
+  assert.deepEqual(reply.used, [{ kind: 'entry', id: '00000000-0000-4000-8000-000000000101' }]);
+  assert.ok(!JSON.stringify(r.body).includes('secret cut'));
+  const calls = h.agentCalls.filter((c) => c.path === '/conversation');
+  assert.equal(calls.length, 1);
+  const sent = calls[0]!.body as { userId: string; text: string; rawContentId: string; thread: { id: string; beforePosition: number } };
+  const entry = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(2)])).rows[0]!.id;
+  assert.deepEqual([sent.userId, sent.text, sent.rawContentId, sent.thread.id, sent.thread.beforePosition], [USER, 'Neighbours had a party.', entry, id(1), 2]);
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [USER])).rows.length, rawBefore, 'Retro\'s words never become a raw_content row');
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE content = 'Was it the late coffee again?'`)).rows.length, 0);
+  for (let i = 0; i < 3; i++) assert.deepEqual(data(await ask(h, id(1), id(2))), data(r));
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, 1, 'one brain call for four asks');
+  // The thread now reads: two messages of yours, then Retro's reply.
+  const g = GetResponse.parse(data(await h.request('GET', `/v2/threads/${id(1)}`, undefined, auth(h))));
+  assert.deepEqual(g.messages.map((m) => [m.position, m.role, m.replyState ?? null]), [[1, 'person', 'none'], [2, 'person', 'done'], [3, 'retro', null]]);
+  // Someone else asking about my message: not found, no brain call.
+  const theirs = await ask(h, id(1), id(2), OTHER);
+  assert.deepEqual([theirs.status, code(theirs.body)], [404, 'not_found']);
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, 1);
+}));
+
+test('the reply\'s Idempotency-Key, when sent, must name the message', () => withDoors(async (h) => {
+  await journal(h, 1, 'Just sending this.', '2026-11-14T09:00:00.000Z');
+  const r = await h.request('POST', `/v2/threads/${id(1)}/messages/${id(1)}/reply`, {}, { ...auth(h), 'Idempotency-Key': id(2) });
+  assert.deepEqual([r.status, code(r.body)], [400, 'invalid_request']);
+  assert.equal(h.agentCalls.length, 0);
+}));
+
+test('a silent reply is null and stores nothing; a spend 429 resets so the next ask calls again', () => withDoors(async (h) => {
+  await journal(h, 1, 'Just sending this.', '2026-11-14T09:00:00.000Z');
+  h.setAgent({ 'POST /conversation': () => ({ status: 429, body: { error: 'spend_limited' } }) });
+  const capped = await ask(h, id(1), id(1));
+  assert.deepEqual([capped.status, code(capped.body)], [429, 'spend_limited']);
+  h.setAgent({ 'POST /conversation': () => ({ status: 200, body: { intent: 'fyi', reply: '', used: [] } }) });
+  const silent = await ask(h, id(1), id(1));
+  assert.deepEqual(data(silent), { reply: null });
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, 2);
+  assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE role = 'retro'`)).rows.length, 0);
+}));
+
+test('recovery after a lost answer finds the reply by entry id, not by text: two identical messages get their own replies', () => withDoors(async (h) => {
+  await journal(h, 1, 'same words', '2026-11-14T09:00:00.000Z');
+  await journal(h, 2, 'same words', '2026-11-14T09:01:00.000Z');
+  const entry = async (n: number) => (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(n)])).rows[0]!.id;
+  // The brain answered message 1 but the phone never heard; message 2 never landed.
+  h.setAgent({ 'POST /conversation': () => 'hang' });
+  const lost = await ask(h, id(1), id(2));
+  assert.equal(code(lost.body), 'upstream_timeout');
+  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'same words', $2, $3), ($1, 'companion', 'the reply to message one', NULL, $4)`,
+    [USER, await entry(1), new Date(T0).toISOString(), new Date(T0 + 1).toISOString()]);
+  // Still in flight: the brain is not called again.
+  const busy = await ask(h, id(1), id(2));
+  assert.equal(code(busy.body), 'upstream_timeout');
+  // Past the in-flight window: message 2's entry has no turn, so the brain is asked again (by entry id, the
+  // same words under message 1's entry don't count as landed).
+  h.clock.now = T0 + 80_000;
+  h.setAgent({ 'POST /conversation': brainOk('the reply to message two') });
+  const callsBefore = h.agentCalls.filter((c) => c.path === '/conversation').length;
+  const two = ReplyResponse.parse(data(await ask(h, id(1), id(2)))).reply!;
+  assert.equal(two.text, 'the reply to message two');
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, callsBefore + 1);
+}));
+
+test('recovery: a stale attempt whose turn landed is answered from the brain\'s table with no call', () => withDoors(async (h) => {
+  await journal(h, 1, 'Did the brain hear this?', '2026-11-14T09:00:00.000Z');
+  const entry = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
+  h.setAgent({ 'POST /conversation': () => 'hang' });
+  await ask(h, id(1), id(1));
+  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'Did the brain hear this?', $2, $3), ($1, 'companion', 'It did.', NULL, $4)`,
+    [USER, entry, new Date(T0).toISOString(), new Date(T0 + 1).toISOString()]);
+  h.clock.now = T0 + 80_000;
+  const calls = h.agentCalls.filter((c) => c.path === '/conversation').length;
+  const r = ReplyResponse.parse(data(await ask(h, id(1), id(1)))).reply!;
+  assert.equal(r.text, 'It did.');
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, calls, 'no second brain call');
+}));
+
+// ── The door suite ──────────────────────────────────────────────────────────
+
+const SUITE_THREAD = id(900);
+const suiteMessage = { clientMessageId: id(901), kind: 'typed', text: 'A suite message.', createdAt: '2026-11-14T09:00:00.000Z' };
+async function seedSuite(): Promise<void> {
+  await reset();
+  await store().send({
+    userId: USER, threadId: SUITE_THREAD, messageId: id(901), contentType: 'journal_entry', text: 'A suite message.', contentDateIso: '2026-11-14T09:00:00.000Z',
+    requestHash: (await import('../src/services/content-insert.js')).requestHash('journal_entry', 'A suite message.'), appVersion: null, zone: null, nowIso: new Date(T0).toISOString(),
+    clientSeq: null, origin: 'journal', extra: null, types: ['journal_entry'], breakInfo: { reason: 'first', detail: {} },
+  });
+  await store().send({
+    userId: OTHER, threadId: id(950), messageId: id(951), contentType: 'journal_entry', text: 'theirs', contentDateIso: '2026-11-14T09:00:00.000Z',
+    requestHash: 'h', appVersion: null, zone: null, nowIso: new Date(T0).toISOString(), clientSeq: null, origin: 'journal', extra: null, types: ['journal_entry'], breakInfo: null,
+  });
+}
+const suiteStores = () => ({ threads: store(), startIngest: () => undefined });
+
+doorSuite({
+  method: 'POST', path: '/v2/journal/messages', bucket: 'write', now: T0,
+  validBody: suiteMessage, headers: { 'Idempotency-Key': id(901) },
+  invalid: { body: { ...suiteMessage, userId: OTHER } },
+  setup: () => seedSuite(),
+  expect: (_u, d) => SendResponse.parse(d),
+  stores: suiteStores,
+});
+
+doorSuite({
+  method: 'POST', path: `/v2/threads/${SUITE_THREAD}/messages`, bucket: 'write', now: T0,
+  validBody: suiteMessage, headers: { 'Idempotency-Key': id(901) },
+  invalid: { body: { ...suiteMessage, kind: 'conversation' } },
+  pathFor: (u) => (u === USER ? `/v2/threads/${SUITE_THREAD}/messages` : `/v2/threads/${id(960)}/messages`),
+  setup: () => seedSuite(),
+  expect: (_u, d) => SendResponse.parse(d),
+  stores: suiteStores,
+});
+
+doorSuite({
+  method: 'GET', path: '/v2/threads', bucket: 'read', now: T0,
+  invalid: { query: 'userId=someone' },
+  setup: () => seedSuite(),
+  expect: (_u, d) => ListResponse.parse(d),
+  stores: suiteStores,
+});
+
+doorSuite({
+  method: 'GET', path: `/v2/threads/${SUITE_THREAD}`, bucket: 'read', now: T0,
+  invalid: { query: 'limit=abc' },
+  otherUsersThing: () => `/v2/threads/${id(950)}`,
+  pathFor: (u) => (u === USER ? `/v2/threads/${SUITE_THREAD}` : `/v2/threads/${id(950)}`),
+  setup: () => seedSuite(),
+  expect: (_u, d) => GetResponse.parse(d),
+  stores: suiteStores,
+});
+
+doorSuite({
+  method: 'POST', path: `/v2/threads/${SUITE_THREAD}/messages/${id(901)}/reply`, bucket: 'expensive', now: T0,
+  validBody: {},
+  invalid: { body: { text: 'no body allowed' } },
+  agent: { route: 'POST /conversation', ok: brainOk() },
+  otherUsersThing: () => `/v2/threads/${id(950)}/messages/${id(951)}/reply`,
+  pathFor: (u) => (u === USER ? `/v2/threads/${SUITE_THREAD}/messages/${id(901)}/reply` : `/v2/threads/${id(950)}/messages/${id(951)}/reply`),
+  setup: () => seedSuite(),
+  expect: (_u, d) => ReplyResponse.parse(d),
+  stores: suiteStores,
+  agentTimer: quickTimer,
+});

@@ -1,0 +1,176 @@
+/**
+ * Migration 041 (journal threads; changes 6 and 36, F120 and F137), on a
+ * database built the way staging is. Cases 1 to 15 of
+ * pipeline/state/research/threads-14nov.md §10, plus the change-36 update:
+ * a thread records why and when it began, the journal's tail is readable for
+ * break detection, and the brain's thread context marks whose words each turn is.
+ * Written, never applied by an agent.
+ */
+import assert from 'node:assert/strict';
+import test, { before } from 'node:test';
+import { asServiceRole, freshDatabase, insertUser, type PGlite } from './support/database.js';
+
+let db: PGlite; let alice: string; let bob: string;
+const TYPES = ['journal_entry', 'voice_journal', 'conversation', 'shared_link'];
+const T1 = '10000000-0000-4000-8000-000000000001';
+const M = (n: number) => `20000000-0000-4000-8000-00000000000${n}`;
+const NOW = '2026-11-14T10:00:00.000Z';
+const q = async <T = any>(sql: string, args: unknown[]) => asServiceRole(db, async () => (await db.query<{ r: T }>(sql, args)).rows[0]!.r);
+const send = (user: string, thread: string, id: string, text: string, seq: number, now = NOW, hash = text) =>
+  q(`SELECT thread_send($1,$2,$3,'journal_entry',$4,$5,$6,NULL,'UTC',$5,$7,'journal',NULL,$8) AS r`, [user, thread, id, text, now, hash, seq, TYPES]);
+
+before(async () => { db = await freshDatabase(); alice = await insertUser(db); bob = await insertUser(db); });
+
+test('send, replay, mismatch, other thread, other person', async () => {
+  const a = await send(alice, T1, M(1), 'first', 1);
+  assert.equal(a.outcome, 'created'); assert.equal(a.message.position, 1); assert.equal(a.message.id, M(1));
+  const again = await send(alice, T1, M(1), 'first', 1);
+  assert.equal(again.outcome, 'replayed'); assert.equal(again.message.position, 1);
+  assert.equal((await send(alice, T1, M(1), 'other words', 1)).outcome, 'mismatch');
+  assert.equal((await send(alice, '10000000-0000-4000-8000-000000000002', M(1), 'first', 1)).outcome, 'mismatch');
+  assert.equal((await send(bob, T1, M(9), 'hi', 1)).outcome, 'not_found');
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [bob])).rows.length, 0, 'nothing stored for the refused send');
+  const b = await send(alice, T1, M(2), 'second', 2);
+  assert.equal(b.message.position, 2);
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [alice])).rows.length, 2);
+});
+
+test('reply: begin, pending, finish once, done; silent', async () => {
+  const b = await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [alice, T1, M(1), NOW]);
+  assert.equal(b.outcome, 'new'); assert.equal(b.text, 'first');
+  assert.equal((await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [alice, T1, M(1), NOW])).outcome, 'pending');
+  assert.equal((await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [alice, T1, M(1), '2026-11-14T10:02:00.000Z'])).outcome, 'stale');
+  const f = await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [alice, T1, M(1), JSON.stringify({ text: 'A reply.', intent: 'chat', used: [] }), NOW]);
+  assert.equal(f.reply.position, 3); assert.equal(f.reply.role, 'retro'); assert.equal(f.reply.reply_to, M(1));
+  const f2 = await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [alice, T1, M(1), JSON.stringify({ text: 'Another.', intent: 'chat', used: [] }), NOW]);
+  assert.equal(f2.reply.text, 'A reply.');
+  assert.equal((await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [alice, T1, M(1), NOW])).outcome, 'done');
+  await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [alice, T1, M(2), NOW]);
+  const s = await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [alice, T1, M(2), JSON.stringify({ text: '', intent: 'fyi', used: [] }), NOW]);
+  assert.equal(s.reply, null);
+  assert.equal((await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [bob, T1, M(1), NOW])).outcome, 'not_found');
+});
+
+test('get and list; legacy entry is a one-message thread and is adopted on send', async () => {
+  const g = await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [alice, T1, TYPES]);
+  assert.deepEqual(g.messages.map((m: any) => [m.position, m.role]), [[1, 'person'], [2, 'person'], [3, 'retro']]);
+  assert.equal((await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [bob, T1, TYPES])).outcome, 'not_found');
+  const old = (await db.query<{ id: string }>(`INSERT INTO raw_content (user_id, content_type, content, created_at, metadata) VALUES ($1,'journal_entry','an old entry','2026-10-01T09:00:00Z','{"client_entry_id":"30000000-0000-4000-8000-000000000001"}') RETURNING id`, [alice])).rows[0]!.id;
+  await db.query(`INSERT INTO raw_content (user_id, content_type, content, created_at) VALUES ($1,'conversation','an old entry','2026-10-01T09:00:02Z')`, [alice]);
+  const l = await q(`SELECT threads_list($1,$2,'UTC',50,NULL,NULL) AS r`, [alice, TYPES]);
+  assert.deepEqual(l.threads.map((t: any) => [t.id, t.legacy, Number(t.messages)]), [[T1, false, 3], [old, true, 1]], 'the twin is not listed');
+  const page2 = await q(`SELECT threads_list($1,$2,'UTC',50,$3,$4) AS r`, [alice, TYPES, l.threads[0].at_us, l.threads[0].id]);
+  assert.deepEqual(page2.threads.map((t: any) => t.id), [old]);
+  assert.equal((await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [alice, old, TYPES])).messages.length, 1);
+  const s = await send(alice, old, M(3), 'more on that', 1);
+  assert.equal(s.outcome, 'created'); assert.equal(s.message.position, 2);
+  const l2 = await q(`SELECT threads_list($1,$2,'UTC',50,NULL,NULL) AS r`, [alice, TYPES]);
+  assert.equal(l2.threads.length, 2);
+  assert.equal(await q(`SELECT thread_rename($1,$2,$3,'Old thing','person',$4) AS r`, [alice, old, TYPES, NOW]), true);
+  assert.equal(await q(`SELECT thread_rename($1,$2,$3,'Auto title','auto',$4) AS r`, [alice, old, TYPES, NOW]), false);
+});
+
+test('forgetting an entry takes its message and its reply; deleting a thread refuses late sends', async () => {
+  const raw = (await db.query<{ id: string }>(`SELECT raw_content_id AS id FROM journal_messages WHERE id = $1`, [M(1)])).rows[0]!.id;
+  await db.query(`DELETE FROM raw_content WHERE id = $1`, [raw]);
+  const g = await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [alice, T1, TYPES]);
+  assert.deepEqual(g.messages.map((m: any) => m.position), [2]);
+  const d = await q(`SELECT thread_delete_begin($1,$2,$3,$4) AS r`, [alice, T1, TYPES, NOW]);
+  assert.equal(d.outcome, 'deleting'); assert.equal(d.entries.length, 1);
+  assert.equal(await q(`SELECT thread_delete_finish($1,$2) AS r`, [alice, T1]), false);
+  assert.equal((await send(alice, T1, M(4), 'late', 3)).outcome, 'deleted');
+  await db.query(`DELETE FROM raw_content WHERE id = $1`, [d.entries[0]]);
+  assert.equal(await q(`SELECT thread_delete_finish($1,$2) AS r`, [alice, T1]), true);
+  assert.equal((await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [alice, T1, TYPES])).outcome, 'not_found');
+  assert.equal((await q(`SELECT thread_delete_begin($1,$2,$3,$4) AS r`, [alice, T1, TYPES, NOW])).outcome, 'deleted');
+});
+
+const tail = (user: string, message: string, n = 3) => q(`SELECT journal_tail($1,$2,$3) AS r`, [user, message, n]);
+const sendWithBreak = (user: string, thread: string, id: string, text: string, seq: number, brk: unknown, now = NOW) =>
+  q(`SELECT thread_send($1,$2,$3,'journal_entry',$4,$5,$6,NULL,'UTC',$5,$7,'journal',NULL,$8,$9) AS r`, [user, thread, id, text, now, text, seq, TYPES, brk === null ? null : JSON.stringify(brk)]);
+
+test('change 36: a new thread records why and when it began; numbers only', async () => {
+  const carol = await insertUser(db);
+  const T = '10000000-0000-4000-8000-0000000000c1';
+  const first = await sendWithBreak(carol, T, '20000000-0000-4000-8000-0000000000c1', 'morning words', 1,
+    { reason: 'topic', detail: { gapSeconds: 120, distance: 0.61, judge: 'new', rule: 'judge' } }, '2026-11-14T08:00:00.000Z');
+  assert.equal(first.outcome, 'created');
+  const row = (await db.query<{ break_reason: string; broke_at: Date; break_detail: Record<string, unknown> }>(`SELECT break_reason, broke_at, break_detail FROM journal_threads WHERE id = $1`, [T])).rows[0]!;
+  assert.equal(row.break_reason, 'topic');
+  assert.equal(new Date(row.broke_at).toISOString(), '2026-11-14T08:00:00.000Z', 'the person\'s moment on the first message');
+  assert.deepEqual(row.break_detail, { gapSeconds: 120, distance: 0.61, judge: 'new', rule: 'judge' });
+  // A second message never rewrites how the thread began.
+  await sendWithBreak(carol, T, '20000000-0000-4000-8000-0000000000c2', 'more', 2, { reason: 'gap', detail: {} }, '2026-11-14T08:01:00.000Z');
+  assert.equal((await db.query<{ break_reason: string }>(`SELECT break_reason FROM journal_threads WHERE id = $1`, [T])).rows[0]!.break_reason, 'topic');
+  // No break given: a thread made by a named send is 'manual'; an unknown reason is not stored.
+  const T2 = '10000000-0000-4000-8000-0000000000c2';
+  await sendWithBreak(carol, T2, '20000000-0000-4000-8000-0000000000c3', 'side list thread', 1, { reason: 'made-up' });
+  assert.equal((await db.query<{ break_reason: string }>(`SELECT break_reason FROM journal_threads WHERE id = $1`, [T2])).rows[0]!.break_reason, 'manual');
+  // thread_get and threads_list carry the reason and the moment.
+  const g = await q(`SELECT thread_get($1,$2,$3,'UTC',100,NULL) AS r`, [carol, T, TYPES]);
+  assert.equal(g.thread.break_reason, 'topic');
+  const l = await q(`SELECT threads_list($1,$2,'UTC',50,NULL,NULL) AS r`, [carol, TYPES]);
+  assert.deepEqual(l.threads.map((t: any) => t.break_reason).sort(), ['manual', 'topic']);
+  // The detail must be an object.
+  await assert.rejects(db.query(`UPDATE journal_threads SET break_detail = '[]'::jsonb WHERE id = $1`, [T]));
+});
+
+test('change 36: journal_tail reads the latest thread, its last moment and the person\'s recent words; a replay finds its thread', async () => {
+  const dan = await insertUser(db);
+  assert.deepEqual(await tail(dan, '20000000-0000-4000-8000-0000000000d9'), { existing: null, tail: null });
+  const TA = '10000000-0000-4000-8000-0000000000d1';
+  const TB = '10000000-0000-4000-8000-0000000000d2';
+  const D = (n: number) => `20000000-0000-4000-8000-0000000000d${n}`;
+  await sendWithBreak(dan, TA, D(1), 'a1', 1, { reason: 'first' }, '2026-11-14T08:00:00.000Z');
+  await sendWithBreak(dan, TB, D(2), 'b1', 1, { reason: 'gap' }, '2026-11-14T09:00:00.000Z');
+  for (const [i, text] of ['b2', 'b3', 'b4'].entries()) await sendWithBreak(dan, TB, D(3 + i), text, 2 + i, null, `2026-11-14T09:0${1 + i}:00.000Z`);
+  // A reply is in the thread but is not the person's words.
+  await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [dan, TB, D(5), '2026-11-14T09:04:00.000Z']);
+  await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [dan, TB, D(5), JSON.stringify({ text: 'Retro says this.', intent: 'chat', used: [] }), '2026-11-14T09:04:00.000Z']);
+  const t = await tail(dan, D(9));
+  assert.equal(t.existing, null);
+  assert.equal(t.tail.thread_id, TB);
+  assert.deepEqual(t.tail.recent, ['b2', 'b3', 'b4'], 'the person\'s last three, oldest first; never Retro\'s words');
+  assert.equal(new Date(t.tail.last_at).toISOString(), '2026-11-14T09:04:00.000Z');
+  assert.deepEqual((await tail(dan, D(1))).existing, { thread_id: TA }, 'a replay of an older message finds its own thread');
+  // Someone else's message id is not "existing" for me.
+  assert.equal((await tail(bob, D(1))).existing, null);
+});
+
+test('BR1: thread_context gives the brain each turn with whose words it is, before the message being answered', async () => {
+  const erin = await insertUser(db);
+  const T = '10000000-0000-4000-8000-0000000000e1';
+  const E = (n: number) => `20000000-0000-4000-8000-0000000000e${n}`;
+  await sendWithBreak(erin, T, E(1), 'I slept badly', 1, { reason: 'first' });
+  await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [erin, T, E(1), NOW]);
+  await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [erin, T, E(1), JSON.stringify({ text: 'Was it the late coffee?', intent: 'question', used: [] }), NOW]);
+  await sendWithBreak(erin, T, E(2), 'no, the neighbours', 2, null);
+  const began = await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [erin, T, E(2), NOW]);
+  assert.equal(began.position, 3, 'reply_begin says where the message sits');
+  const c = await q(`SELECT thread_context($1,$2,$3,50) AS r`, [erin, T, began.position]);
+  assert.deepEqual(c.turns.map((x: any) => [x.position, x.role, x.text]), [[1, 'person', 'I slept badly'], [2, 'retro', 'Was it the late coffee?']]);
+  assert.equal((await q(`SELECT thread_context($1,$2,NULL,1) AS r`, [erin, T])).turns.length, 1, 'newest within the limit');
+  assert.deepEqual(await q(`SELECT thread_context($1,$2,NULL,50) AS r`, [bob, T]), { outcome: 'not_found' }, 'never another person\'s thread');
+  // Retro's words never become a raw_content row (the brain reads that table as the person's evidence).
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1 AND content = 'Was it the late coffee?'`, [erin])).rows.length, 0);
+});
+
+test('the new functions are closed to anon and authenticated', async () => {
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`SET ROLE ${role}`);
+    try {
+      await assert.rejects(db.query(`SELECT journal_tail($1,$2,3)`, [bob, M(1)]), /permission denied/);
+      await assert.rejects(db.query(`SELECT thread_context($1,$2,NULL,5)`, [bob, T1]), /permission denied/);
+    } finally {
+      await db.exec('RESET ROLE');
+    }
+  }
+});
+
+test('only the functions reach the tables; deleting the person deletes everything', async () => {
+  await assert.rejects(asServiceRole(db, () => db.query(`SELECT * FROM journal_messages`)));
+  await db.query(`DELETE FROM users WHERE id = $1`, [alice]);
+  assert.equal((await db.query(`SELECT 1 FROM journal_threads WHERE user_id = $1`, [alice])).rows.length, 0);
+  assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE user_id = $1`, [alice])).rows.length, 0);
+  assert.ok((await db.query(`SELECT 1 FROM journal_messages`)).rows.length > 0, 'other people\'s rows stay');
+});

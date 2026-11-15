@@ -89,6 +89,8 @@ export async function startHarness(opts: {
   corrections?: AppDeps['corrections'];
   you?: AppDeps['you'];
   conversation?: AppDeps['conversation'];
+  threads?: AppDeps['threads'];
+  breakModels?: AppDeps['breakModels'];
   sources?: AppDeps['sources'];
   oauthStates?: AppDeps['oauthStates'];
   goals?: AppDeps['goals'];
@@ -164,6 +166,8 @@ export async function startHarness(opts: {
     corrections: opts.corrections ?? notConfigured<NonNullable<AppDeps['corrections']>>('corrections'),
     you: opts.you ?? notConfigured<NonNullable<AppDeps['you']>>('you'),
     conversation: opts.conversation ?? notConfigured<NonNullable<AppDeps['conversation']>>('conversation'),
+    threads: opts.threads ?? notConfigured<NonNullable<AppDeps['threads']>>('threads'),
+    breakModels: opts.breakModels ?? null,
   });
   const appServer = createServer(app);
   const url = await listen(appServer);

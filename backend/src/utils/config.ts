@@ -119,6 +119,12 @@ export const config = {
   // brain with /titles is deployed; until then nothing is asked and nothing is spent.
   journal: {
     titlesEnabled: optionalEnv('JOURNAL_TITLES_ENABLED', 'false') === 'true',
+    // Change 36: a new thread on a clear change of topic (an embedding gate, then one small-model check).
+    // Off until the eval passes its bar on the production models (scripts/eval-thread-breaks.ts);
+    // the gap and first-thread rules run either way.
+    topicBreaksEnabled: optionalEnv('THREAD_TOPIC_BREAKS', 'false') === 'true',
+    // The embedding distance below which no model is asked. Model-specific: set from the eval's result.
+    topicBreakGate: Number(optionalEnv('THREAD_TOPIC_BREAK_GATE', '0.45')),
   },
 
   admin: {
