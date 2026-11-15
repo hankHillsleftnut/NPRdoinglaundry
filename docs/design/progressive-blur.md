@@ -6,14 +6,17 @@ The one source of truth for every progressive blur in the app. It supersedes the
 
 Paper can't draw a true variable blur. On the boards, every blurred edge is approximated: either a backdrop blur at one radius faded in with a mask, or (in older boards) a second blurred copy of the content. **Build the intent described here, never the Paper layers.**
 
+**Founder, 14 Nov (F138):** picked "B1 material steps ×5" on his iPhone Air: 120 fps and no hitch on every scroll but one (3 ms/s). That is the build below. The research, the options and the phone numbers are in `pipeline/state/research/progressive-blur-perf-14nov.md`.
+
 ## What it is
 
-A progressive blur is one blur whose **radius** grows smoothly from 0 to its maximum across a band at the edge of a scrolling area. Content sliding into the band softens gradually, with no visible line where the blur starts. It is not:
+A progressive blur is a blur whose **strength** grows smoothly from none to its maximum across a band at the edge of a scrolling area. Content sliding into the band softens gradually: text goes soft before it fades, with no visible line where the blur starts. It is not:
 
-- a colour fade or gradient overlay on its own (that greys the content out);
+- a colour fade or gradient overlay on its own (sharp text fading out is a fade, not a blur);
 - a material plate with a hard top edge (the system tab-bar plate);
-- several bands stacked at fixed radii (you can see the steps);
-- a blurred second copy of the content (it doubles text mid-ramp, costs twice the layout, and goes out of sync while scrolling).
+- one full-strength material faded in by a mask (sharp cross-fades to very blurred: it reads as a fade);
+- a blurred second copy of the content (it doubles text mid-ramp, costs twice the layout, and goes out of sync while scrolling);
+- anything that redraws the scrolling content inside the app on each frame (a SwiftUI `layerEffect` shader ran at 2 to 5 fps on the phone, f085).
 
 ## Where it's used, and its values
 
@@ -22,38 +25,69 @@ A progressive blur is one blur whose **radius** grows smoothly from 0 to its max
 | Player transcript (PC-2, ON-11 tease, JR-2 brief) | top | 96 / 64 pt | 8 pt | sheet colour (`background.raised`), 0 → 100% over the top 30% of the band | the spoken line always sits in the clear middle; on SE the column scrolls so it does |
 | Player transcript | bottom, into the transport | 140 / 80 pt | 8 pt | sheet colour, solid for the bottom 15%, easing out by the top | never covers "correct this part" or the scrubber |
 | Tab screens (journal, podcasts, goals, you) | bottom, above the tab bar | **~70 / 60 pt** (shortened 20 Oct, c-81biud) | 14 pt, saturation ×1.5 | canvas, opacity.disabled, only the bottom ~56 pt | must keep colour (never grey); under the tab bar itself the page is opaque canvas |
-| The shell's tab bar (every tab page inside the shell; TABBAR.blend, founder 27 Oct) | bottom, from the bar's top, running under the page's own bottom chrome (the journal's composer, the mini-player) | **90 / 72 pt** (`blur.tabBlend.rise`, tab-bar.md "starts 90pt above the tabs") | 14 pt, saturation ×1.5 (the tab screens') | canvas, 0 → **100%** on `gradient.fadeToCanvas` across the whole band; the bar sits on the shell's canvas with no plate | replaces the tab screens' edge inside the shell (`\.rShellTabEdge`), so there is one edge; content dissolves into the bar's canvas, never a hard cut, and the composer / mini-player float over it; the last row rests clear of the band (a bottom content margin of the band less the chrome); drawn with the masked material on every iOS (a band above a bar is not a scroll view's inset, where the system edge lives) |
+| A tab page's bottom edge inside the shell (`tabBarBlend`; founder's pick 14 Nov, F160 and F177) | bottom, **anchored to the screen's bottom edge** | from 24 pt above whatever floats over the page's end (the mini-player, the journal's box; the tab bar when nothing does) down to the screen's edge; the ramp is **64 pt** (`blur.edge.ramp`), then it holds | 14 pt, saturation ×1.5 (the tab screens') | canvas, 0 → **85%** (`blur.edge.peak`) on `gradient.fadeToCanvas` over the ramp, then 85% to the screen's edge. Never solid | replaces the tab screens' edge inside the shell (`\.rShellTabEdge`), so there is one edge; rows stay faintly visible behind the mini-player and the tabs; the last row rests clear of the band |
 | Journal (JR-1) | top, under the bar | grows with scroll, up to ~80 pt | 8 pt | canvas | appears only once content has scrolled under the bar |
+| Page top (`pageTop`: podcasts, goals, you, sign-in; F160 and F177) | top, **anchored to the screen's top edge** | from the status bar down to 12 pt below the title (`blur.edge.clearTop`); the ramp is **64 pt**, then it holds to the top | 14 pt | the page's surface, 0 → **85%** over the ramp, then 85% to the top; none on a wash | at rest the first row sits just below the band, so the page is crisp; rows pass under the title, softening, and are strongest at the status bar |
 | Drawer (JR-3) | bottom, under the foot | 56 pt | 6 pt | canvas | |
 
-The radius ramp is eased, not linear: blur(t) = max × t² across the band (t = 0 at the inner edge, 1 at the outer edge), so the first third stays almost sharp.
+"Max blur" is the strength at the outer edge. "Saturation ×1.5" is kept on the presets as the intent (the edge must keep colour, never grey); the material brings its own colour boost, and no extra filter is put over the steps, because a filter on a view above a material switches its blur off. The steps are tuned at 14 pt (`blur.tab.max`); a lighter edge (8 or 6) draws every step lighter in proportion.
 
-## How to build it (SwiftUI)
+**A page's edges are anchored to the screen (F160, F177).** The founder's first note on the prototype ("the readable area is too small") was built as shorter bands; that was a misread (f111). What he wanted, and picked on his phone from ramps of 64, 96 and 128: the blur sits at the screen's own edges. The top band is strongest at the status bar and fades down past the title; the bottom band is strongest behind the tabs and fades up to just above the mini-player. Each goes from clear to its strongest over 64 pt (`blur.edge.ramp`) and is **never solid** (the page colour peaks at 85%, `blur.edge.peak`), so content stays faintly visible through it.
 
-**iOS 26 and later:** use the system soft scroll edge (`.scrollEdgeEffectStyle(.soft, for: .bottom)` on the scroll view; `.top` where listed). It is a true variable blur, tracks scrolling for free, and matches the platform. Add the tint in the table as a separate gradient on top if the system edge doesn't carry it.
+For this the page must let its rows reach the screen's edges: the title bar is drawn above the scroll view (`zIndex`), and the scroll view is left unclipped (`scrollClipDisabled`). Podcasts, goals and you do this. The band's height is measured from the screen (`REdgeAnchor`), not set by a token.
 
-**iOS 17–18 fallback: one masked backdrop blur.**
+The journal's top edge (`journalTop`) is still a band under its brief card that grows with the scroll, over the first 64 pt of travel (`blur.steps.wake`); the brief card is pinned there, so there is nothing to pass under. Its bottom edge is anchored like every other page's.
 
-1. Over the edge band, place a single `UIVisualEffectView` with a blur effect, wrapped for SwiftUI. Use the thinnest material, with its tint/vibrancy removed, so it only blurs.
-2. Mask it with a `CAGradientLayer` (clear → opaque) using the eased ramp above, so the blur's strength rises across the band. This gives the progressive look from one blur, with no copy of the content.
-3. Put the tint gradient above it, per the table.
-4. Keep the content in one scroll view underneath, and never duplicate it.
+## How it's built: material steps
+
+The same build on every iOS we support. All of it lives in `RProgressBlur.swift` and `RBlurSteps.swift`; screens only ever call `.rProgressiveBlur(<preset>)`.
+
+1. **Five materials per edge.** Each step is one `UIVisualEffectView` that only blurs.
+   - **Light:** the thinnest system material (`systemUltraThinMaterialLight`), the one picked on the phone.
+   - **Dark:** the older dark blur (`UIBlurEffect(style: .dark)`) with its colour plate cleared (`RPlainBlurView`). The thin material can't be used in dark: it carries a filter that lifts dark colours, and five of them turned the canvas (17) into a grey stripe (41) above the mini-player (f098). Nothing public switches that filter off. The older blur is blur plus a colour boost only. In light it is the other way round: the older blur turns the warm canvas yellow, the thin material leaves it alone. **Dark is not the build that was measured on the phone.**
+2. **Each drawn smaller, so it blurs less.** A step is laid out at 1/s of its place and drawn back down with a plain `transform` of s. Its blur on screen shrinks by s. The scales are tokens:
+
+   | Token | Value | Looks like |
+   |---|---|---|
+   | `blur.steps.scale1` | 0.08 | text just softens |
+   | `blur.steps.scale2` | 0.12 | |
+   | `blur.steps.scale3` | 0.18 | |
+   | `blur.steps.scale4` | 0.26 | |
+   | `blur.steps.scale5` | 0.36 | text dissolves |
+
+   No step is ever drawn below `scale1`: it is the smallest one proven on a phone.
+3. **Each fades in.** A step starts a little further out than the last and fades in over 1.6 step spacings (`blur.steps.feather`) on a smoothstep, through the effect view's own `mask`. UIKit keeps a copy of a mask view, so it is set again after every size change. **Never mask a view above an effect view** (a SwiftUI `.mask`, `.opacity` under 1, or a layer mask on a parent): the blur switches off (f076).
+4. **They overlap towards the outer edge**, so the blur adds up there. Where the colour turns solid, every step runs on 8 pt past that point (`blur.steps.overscan`), so no step ends in sight.
+5. **The colour ramp goes on top**, per the table. It is not optional: where five steps overlap with no colour over them the material leaves a faint grey. An edge with no tint (sign-in's wash) shows it faintly. Where the colour never turns solid (a page's edges), the steps run on to the band's outer end.
+6. **The system's own scroll edge is switched off** on the scroll views inside (`scrollEdgeEffectHidden`), or iOS 26 and later would draw theirs over ours. On iOS 27 Apple's edge only blurs inside a scroll view's own bars, and it changes between releases.
+
+Every step is a backdrop layer drawn by the system's compositor. Nothing runs in the app while a page scrolls, which is why it holds 120 fps.
+
+**If the trick stops working.** Scaling a material's blur with a transform is public API but not documented behaviour. If a future iOS stops doing it, each step draws the plain material and the edge becomes a soft fade into one blur: plainer, never broken (`RBlurStepsTests.degradesToAFade`). To take the blur out altogether, set `\.rForceBlurFallback` at the root: every edge becomes the colour ramp alone. Probe the edge on each new iOS (f090: the old paused-animator trick died silently on iOS 26).
 
 **Do not:**
 
-- use the private `CAFilter` "variableBlur" (App Review risk);
-- stack several fixed-radius blurs;
-- blur a second copy of the content (what the older Paper boards do).
+- use the private `CAFilter` "variableBlur", by any route, including copying filters off a public effect view's layer. It is what Telegram and the open-source variable-blur libraries ship, and it would be the cheapest true ramp, but it is private API: App Review risk, and it can break in any release. It needs the founder's explicit OK even for a prototype (f073);
+- blur with a SwiftUI shader (`layerEffect`), `drawingGroup`, Core Image or a snapshot: all of them redraw the content in the app each frame;
+- hold a material at part strength with a paused `UIViewPropertyAnimator`: ignored since iOS 26 (f090);
+- blur a second copy of the content (what the older Paper boards do);
+- reach into an effect view's layer to change its filters (the thin material's grey lift in dark could be removed that way: it is the same private route);
+- add steps per row or per card. One stack per edge.
 
 ## Accessibility and performance
 
 - **Reduce Transparency on:** drop the blur and keep only the tint gradient, ending fully opaque at the outer edge so text never sits on blurred noise.
 - **Reduce Motion:** no change (the blur doesn't move by itself).
-- **Performance:** one blur view per edge, never per row. Pause it (set the effect to nil) when the scroll view is at rest at the top and there's nothing under the band.
+- **Reduce Transparency, tested:** `RBlurStepsTests.colourOnly` (the views stay, every material is dropped).
+- **Performance:** one stack of five steps per edge, never per row. A bottom edge is switched off (`active: false`, every effect nil) when its page doesn't overflow. A page's top edge is always in place (its clear end is where the first row rests), so nothing pops as a scroll starts. The bar is 120 fps with hitches under 5 ms/s on the founder's phone, with before/after numbers for any change here.
+- **120 Hz:** the app's Info.plist sets `CADisableMinimumFrameDurationOnPhone`, without which an iPhone caps every app at 60 (f082). `RBlurStepsTests.highRefresh` pins it.
 - **Contrast:** text that is fully inside the band is decorative (it's leaving). The interactive elements next to the band (the tab bar, transport, correct pill) must pass contrast on the tinted end of the band.
 
 ## Checking it in the app
 
-1. Scroll slowly through each surface. There must be no visible line where the blur starts, and no doubled glyphs mid-ramp.
+1. Scroll slowly through each surface. There must be no visible line where the blur starts, no stair between steps, no grey band, and no doubled glyphs mid-ramp.
 2. At the strongest end, colour must still read: artwork stays warm and blue, never grey.
 3. On SE, the spoken line or the last row must still be in the clear area.
+4. At rest at the top of a page, the first row is crisp: nothing blurred or greyed before a scroll.
+5. In dark, over strongly coloured artwork, look at the status bar: the dark blur deepens colour, and with the colour at 85% a warm cast can show there.
+6. Film it (light, dark, the largest text, Reduce Transparency) and check the strip frame by frame. Films of this build: `pipeline-work/videos/strips/E.blur-steps/`.

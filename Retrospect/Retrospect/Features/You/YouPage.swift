@@ -39,6 +39,8 @@ struct YouPage: View {
                 title: "you",
                 trailing: .content(!model.nodeRefs.isEmpty ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))])
             ))
+            // rows pass under the title on their way to the status bar's edge
+            .zIndex(1)
             ScrollView {
                 VStack(alignment: .leading, spacing: model.answer == nil ? RDimension.space6 : RDimension.space8) {
                     if model.showsAsk {
@@ -71,6 +73,9 @@ struct YouPage: View {
                 .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.onlyCertain)
             }
             .scrollDismissesKeyboard(.interactively)
+            // rows run on under the title and the tabs, where the page's edges soften them
+            .scrollClipDisabled()
+            .rProgressiveBlur(.pageTop())
             .rProgressiveBlur(.tabEdge)
         }
         .background(RColor.backgroundCanvas)

@@ -59,7 +59,7 @@ struct ShellTabBlendTests {
             #expect(layout.offset == inset)
             #expect(layout.height - layout.offset == RDimension.blurTabBlendRise)
             let covered = RProgressiveBlurStyle.tabBarBlend.coveringBottomInset(inset)
-            #expect(covered.tint?.endOpacity == 1)
+            #expect(covered.tint?.endOpacity == RNumber.blurEdgePeak)
             let fadeEnd = try #require(covered.tint?.solidFrom.resolved(in: layout.height)) * layout.height
             #expect(abs(fadeEnd - RDimension.blurTabBlendRise) < 0.001)
             let lastRowBottom = -layout.restMargin - RDimension.space6
@@ -70,21 +70,16 @@ struct ShellTabBlendTests {
         }
     }
 
-    @Test("the blend rises 90 above the bar (72 on a short phone) to the tab screens' blur, colour kept")
+    @Test("the blend is anchored to the screen's bottom, over the 64 ramp, at the tab screens' blur, colour kept (F177)")
     func rise() {
         let blend = RProgressiveBlurStyle.tabBarBlend
         #expect(blend.edge == .bottom)
-        #expect(blend.band == RDimension.blurTabBlendRise)
-        #expect(RDimension.blurTabBlendRise == 90)
-        #expect(blend.bandCompact == RDimension.blurTabBlendRiseCompact)
-        #expect(RDimension.blurTabBlendRiseCompact == 72)
+        #expect(blend.anchorsToScreen)
+        #expect(blend.band == RDimension.blurEdgeRamp)
         #expect(blend.maxRadius == RDimension.blurTabMax)
         #expect(blend.saturation == RNumber.blurTabSaturation)
         #expect(blend.saturation > 1, "the edge must keep colour, never grey")
-        #expect(blend.maskedBlur, "the blur sits above the bar, where the system scroll edge can't draw it")
         #expect(blend.underPageInsets, "the composer and the mini-player float over the band")
-        #expect(blend.band(compact: false) == 90)
-        #expect(blend.band(compact: true) == 72)
     }
 
     @Test("inside the shell the tab edge becomes the shell's; nothing else does, and outside it stays itself")
@@ -99,13 +94,14 @@ struct ShellTabBlendTests {
         #expect(tweaked.inShell(.tabBarBlend) == tweaked, "a page's own variant of the edge is its own")
     }
 
-    @Test("the canvas eases in over the whole band and is opaque at the bar, in light and dark alike")
+    @Test("the canvas eases in and is never solid, so rows stay faintly visible behind the bar")
     func tint() throws {
         let tint = try #require(RProgressiveBlurStyle.tabBarBlend.tint)
         #expect(tint.start == RColor.backgroundCanvas)
         #expect(tint.end == RColor.backgroundCanvas)
         #expect(tint.startOpacity == 0)
-        #expect(tint.endOpacity == 1, "nothing may read through the bar's labels")
+        #expect(tint.endOpacity == RNumber.blurEdgePeak)
+        #expect(tint.endOpacity < 1)
         #expect(tint.from.resolved(in: RDimension.blurTabBlendRise) == 0)
         #expect(tint.solidFrom.resolved(in: RDimension.blurTabBlendRise) == 1)
         #expect(tint.curve == .fadeToCanvas)

@@ -1,0 +1,361 @@
+//
+//  RBlurSteps.swift
+//  The progressive blur's build (docs/design/progressive-blur.md, "How it's built"): Apple's
+//  thinnest material in five steps per edge. Each step is one UIVisualEffectView laid out larger
+//  than its place and drawn back down with a plain transform, which shrinks its blur on screen by
+//  the same share; each fades in through the effect view's own mask (a mask on any view above an
+//  effect view switches the blur off). The steps overlap towards the outer edge, so the blur adds
+//  up there. Public API only. The private variable-blur filter stays banned.
+//
+//  If a future iOS stops shrinking the blur with the transform, every step draws the plain
+//  material and the edge becomes a soft fade into one blur: plainer, never broken.
+//
+import SwiftUI
+import UIKit
+
+/// The numbers behind one edge's steps. Pure, so tests pin the count, the scales and the layout.
+struct RBlurSteps: Equatable, Sendable {
+    struct Step: Equatable, Sendable {
+        /// The share of its size the material is drawn at; its blur shrinks by the same share.
+        var scale: CGFloat
+        /// Where the step starts, as a share of the blur zone from its inner side.
+        var start: CGFloat
+        /// Where its fade-in is over, on the same measure.
+        var solid: CGFloat
+
+        /// Where the fade-in is over, as a share of the step's own length.
+        var feather: CGFloat {
+            start < 1 ? min(max((solid - start) / (1 - start), 0), 1) : 1
+        }
+    }
+
+    let steps: [Step]
+
+    /// `blur.steps.scale1…5`: the founder's pick, tuned at `blur.tab.max`.
+    static let tunedScales: [CGFloat] = [
+        RNumber.blurStepsScale1,
+        RNumber.blurStepsScale2,
+        RNumber.blurStepsScale3,
+        RNumber.blurStepsScale4,
+        RNumber.blurStepsScale5,
+    ].map { CGFloat($0) }
+
+    /// The steps for an edge whose strongest blur is `maxRadius`: the tuned scales, lighter in
+    /// proportion for a lighter edge. No blur asked for, no steps.
+    init(maxRadius: CGFloat) {
+        guard maxRadius.isFinite, maxRadius > 0 else {
+            steps = []
+            return
+        }
+        let strength = maxRadius / RDimension.blurTabMax
+        let count = CGFloat(Self.tunedScales.count)
+        // each step fades in over `feather` spacings, and the last is solid exactly at the zone's end
+        let feather = max(CGFloat(RNumber.blurStepsFeather), 1)
+        let spacing = 1 / (count + feather - 1)
+        steps = Self.tunedScales.enumerated().map { index, tuned in
+            Step(
+                scale: Self.scale(tuned * strength),
+                start: CGFloat(index) * spacing,
+                solid: min(1, (CGFloat(index) + feather) * spacing)
+            )
+        }
+    }
+
+    /// A drawable scale: never smaller than the lightest tuned step (the smallest one proven on a
+    /// phone), never larger than full size. Anything unusable is full size: the plain material.
+    static func scale(_ asked: CGFloat) -> CGFloat {
+        guard asked.isFinite, let floor = tunedScales.first else { return 1 }
+        return min(max(asked, floor), 1)
+    }
+
+    /// Each step's frame in a band of `size`. The blur zone is the inner `zone` share of the band;
+    /// every step runs from its start to just past the zone's end (`blur.steps.overscan`), where
+    /// the colour is already solid, so no step ends in sight.
+    /// `through`: the colour never turns solid, so every step runs on to the band's outer end.
+    func frames(in size: CGSize, edge: VerticalEdge, zone: CGFloat, through: Bool = false) -> [CGRect] {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0, zone.isFinite else {
+            return steps.map { _ in .zero }
+        }
+        let share = min(max(zone, 0), 1)
+        let length = min(size.height, size.height * share + RDimension.blurStepsOverscan)
+        let end = through ? size.height : length
+        return steps.map { step in
+            let near = step.start * length
+            let height = end - near
+            return CGRect(
+                x: 0,
+                y: edge == .bottom ? near : size.height - end,
+                width: size.width,
+                height: height
+            )
+        }
+    }
+
+    /// Where each step's fade-in is over, as a share of its own frame from `frames(...)`.
+    func feathers(in size: CGSize, zone: CGFloat, through: Bool = false) -> [CGFloat] {
+        let frames = frames(in: size, edge: .bottom, zone: zone, through: through)
+        let share = min(max(zone.isFinite ? zone : 0, 0), 1)
+        let length = min(size.height, size.height * share + RDimension.blurStepsOverscan)
+        return zip(steps, frames).map { step, frame in
+            frame.height > 0 ? min(max((step.solid - step.start) * length / frame.height, 0), 1) : 1
+        }
+    }
+
+    /// How far a scroll has travelled for a top edge's wake, held to `blur.steps.wake` so the value
+    /// stops changing once the edge is awake.
+    static func travel(offset: CGFloat) -> CGFloat {
+        guard !offset.isNaN else { return 0 }
+        return min(max(offset, 0), RDimension.blurStepsWake)
+    }
+
+    /// 0 at rest to 1 awake, in step with the scroll: the edge grows as fast as the page moves
+    /// under it, like the thing it is tied to.
+    static func wake(travel: CGFloat) -> CGFloat {
+        min(max((travel.isNaN ? 0 : travel) / RDimension.blurStepsWake, 0), 1)
+    }
+
+    /// Smoothstep: 0 to 1, flat at both ends.
+    static func ease(_ share: CGFloat) -> CGFloat {
+        let t = min(max(share.isNaN ? 0 : share, 0), 1)
+        return t * t * (3 - 2 * t) // literal-ok: smoothstep
+    }
+}
+
+/// One edge's steps. The stack is built once per edge and strength; switching the blur off only
+/// clears each step's effect, so nothing is rebuilt as a band activates.
+final class RStepBlurView: UIView {
+    private(set) var stepViews: [RBlurStepView] = []
+    private let stack = UIView()
+    private var steps = RBlurSteps(maxRadius: 0)
+    private var edge: VerticalEdge = .bottom
+    private var maxRadius: CGFloat = 0
+    private var zone: CGFloat = 1
+    private var active = false
+    private var through = false
+    private var configured = false
+
+    /// How far the steps sit out past the band's outer edge, in points: a top edge asleep is slid
+    /// out in full and slides in as it wakes. The band clips them.
+    var slide: CGFloat = 0 {
+        didSet {
+            if slide != oldValue {
+                placeStack()
+            }
+        }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        clipsToBounds = true
+        stack.isUserInteractionEnabled = false
+        addSubview(stack)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("RStepBlurView is built in code")
+    }
+
+    func configure(edge: VerticalEdge, maxRadius: CGFloat, zone: CGFloat, active: Bool, through: Bool = false) {
+        if through != self.through {
+            self.through = through
+            setNeedsLayout()
+        }
+        if !configured || edge != self.edge || maxRadius != self.maxRadius {
+            configured = true
+            self.edge = edge
+            self.maxRadius = maxRadius
+            rebuild()
+        }
+        if zone != self.zone {
+            self.zone = zone
+            setNeedsLayout()
+        }
+        if active != self.active {
+            self.active = active
+            stepViews.forEach { $0.blurs = active }
+        }
+    }
+
+    private func rebuild() {
+        stepViews.forEach { $0.removeFromSuperview() }
+        steps = RBlurSteps(maxRadius: maxRadius)
+        stepViews = steps.steps.map { step in
+            let view = RBlurStepView(scale: step.scale, edge: edge, feather: step.feather)
+            view.blurs = active
+            stack.addSubview(view)
+            return view
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeStack()
+        let frames = steps.frames(in: bounds.size, edge: edge, zone: zone, through: through)
+        let feathers = steps.feathers(in: bounds.size, zone: zone, through: through)
+        for (index, view) in stepViews.enumerated() {
+            view.feather = feathers[index]
+            if view.frame != frames[index] {
+                view.frame = frames[index]
+            }
+        }
+    }
+
+    private func placeStack() {
+        let offset = slide.isFinite ? max(slide, 0) : 0
+        stack.frame = bounds.offsetBy(dx: 0, dy: edge == .top ? -offset : offset)
+    }
+}
+
+/// One step: the material, drawn smaller, fading in.
+final class RBlurStepView: UIView {
+    let effectView: UIVisualEffectView = RPlainBlurView(effect: nil)
+    let scale: CGFloat
+    private let featherView: RBlurFeatherView
+    /// Where the fade-in is over, as a share of this step's length.
+    var feather: CGFloat {
+        didSet {
+            if abs(feather - oldValue) > 0.0001 { // literal-ok: float noise
+                featherView.solidAt = feather
+                effectView.mask = nil
+                effectView.mask = featherView
+            }
+        }
+    }
+
+    var blurs = false {
+        didSet {
+            if blurs != oldValue {
+                apply()
+            }
+        }
+    }
+
+    init(scale: CGFloat, edge: VerticalEdge, feather: CGFloat) {
+        self.scale = RBlurSteps.scale(scale)
+        self.feather = feather
+        featherView = RBlurFeatherView(edge: edge, solidAt: feather)
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        addSubview(effectView)
+        effectView.mask = featherView
+        // light and dark are made of different materials
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RBlurStepView, _: UITraitCollection) in
+            view.apply()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("RBlurStepView is built in code")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Laid out 1/scale times its place and drawn back down: the blur on screen shrinks by `scale`.
+        let inner = CGRect(x: 0, y: 0, width: bounds.width / scale, height: bounds.height / scale)
+        effectView.transform = .identity
+        effectView.bounds = inner
+        effectView.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        effectView.transform = CGAffineTransform(scaleX: scale, y: scale)
+        if featherView.frame != inner {
+            // UIKit keeps its own copy of a mask view: size the original, then set it again.
+            featherView.frame = inner
+            effectView.mask = nil
+            effectView.mask = featherView
+        }
+    }
+
+    /// Which of Apple's materials a step is made of. Light: the thinnest system material, the one
+    /// picked on the phone. Dark: that material lifts dark colours towards grey (17 became 41 on
+    /// the canvas: a clear grey stripe above the mini-player), and nothing public switches that off,
+    /// so dark uses the older dark blur, which only blurs and deepens colour once its plate is cleared.
+    static func material(for style: UIUserInterfaceStyle) -> UIBlurEffect.Style {
+        style == .dark ? .dark : .systemUltraThinMaterialLight
+    }
+
+    private func apply() {
+        effectView.effect = blurs ? UIBlurEffect(style: Self.material(for: traitCollection.userInterfaceStyle)) : nil
+        setNeedsLayout()
+    }
+}
+
+/// A material that only blurs. Its colour plates sit above its backdrop and would turn the edge
+/// grey (a clear grey stripe in dark), so they are cleared; the material puts them back whenever
+/// it rebuilds itself (a new effect, light to dark), so they are cleared again each time it does.
+final class RPlainBlurView: UIVisualEffectView {
+    override init(effect: UIVisualEffect?) {
+        super.init(effect: effect)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RPlainBlurView, _: UITraitCollection) in
+            view.clearPlates()
+            // the material restyles itself after this call returns: clear once more behind it
+            DispatchQueue.main.async { [weak view] in view?.clearPlates() }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("RPlainBlurView is built in code")
+    }
+
+    override var effect: UIVisualEffect? {
+        didSet { clearPlates() }
+    }
+
+    override func didAddSubview(_ subview: UIView) {
+        super.didAddSubview(subview)
+        clearPlates()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        clearPlates()
+    }
+
+    private func clearPlates() {
+        for subview in subviews.dropFirst() where subview.backgroundColor != .clear {
+            subview.backgroundColor = .clear
+        }
+    }
+}
+
+/// A step's fade-in, for `UIVisualEffectView.mask`: clear at the step's inner side, eased to
+/// solid by `solidAt` (a share of its length), solid from there to its outer side.
+final class RBlurFeatherView: UIView {
+    /// Samples along the ease: enough that no stair shows across a 140pt band.
+    private static let samples = 12 // literal-ok: mask resolution, not a size
+
+    override static var layerClass: AnyClass {
+        CAGradientLayer.self
+    }
+
+    private let edge: VerticalEdge
+    var solidAt: CGFloat {
+        didSet { draw() }
+    }
+
+    init(edge: VerticalEdge, solidAt: CGFloat) {
+        self.edge = edge
+        self.solidAt = solidAt
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        draw()
+    }
+
+    private func draw() {
+        guard let ramp = layer as? CAGradientLayer else { return }
+        let end = min(max(solidAt.isFinite ? solidAt : 1, 0), 1)
+        let eased = (0 ... Self.samples).map { CGFloat($0) / CGFloat(Self.samples) }
+        ramp.colors = eased.map { UIColor.black.withAlphaComponent(RBlurSteps.ease($0)).cgColor } + [UIColor.black.cgColor]
+        ramp.locations = eased.map { NSNumber(value: Double(end * $0)) } + [1]
+        ramp.startPoint = CGPoint(x: 0.5, y: edge == .bottom ? 0 : 1)
+        ramp.endPoint = CGPoint(x: 0.5, y: edge == .bottom ? 1 : 0)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("RBlurFeatherView is built in code")
+    }
+}

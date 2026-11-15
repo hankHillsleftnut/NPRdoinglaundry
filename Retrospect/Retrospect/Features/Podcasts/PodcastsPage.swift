@@ -25,6 +25,8 @@ struct PodcastsPage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(title: "podcasts", trailing: .none))
+                // rows pass under the title on their way to the status bar's edge
+                .zIndex(1)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -134,15 +136,17 @@ struct PodcastsPage: View {
                     .padding(.bottom, RDimension.space8)
             }
             .modifier(OwnBottomInset(length: inShell ? nil : proxy.safeAreaInsets.bottom))
-            // the cards' shadows may spill sideways past the margins, but the cards never draw over
-            // the title bar while they scroll
+            // the cards' shadows may spill sideways past the margins, and the cards run on under the
+            // title and the tabs, where the page's edges soften them
             .scrollClipDisabled()
-            .mask { Rectangle().padding(.horizontal, -RDimension.spaceScreenMargin) }
+            .mask { Rectangle().padding(.horizontal, -RDimension.spaceScreenMargin).padding(.vertical, -proxy.size.height) }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height > geometry.containerSize.height
             } action: { _, now in
                 overflows = now
             }
+            // the cards soften as they pass under the title, strongest at the status bar
+            .rProgressiveBlur(.pageTop(), active: overflows)
             .rProgressiveBlur(.tabEdge, active: overflows)
             .ignoresSafeArea(.container, edges: inShell ? [] : .bottom)
         }
