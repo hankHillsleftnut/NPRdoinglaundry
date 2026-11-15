@@ -16,9 +16,6 @@ const PLACEHOLDERS: Record<string, string> = {
   AGENT_SERVICE_URL: 'http://127.0.0.1:9',
   INTERNAL_API_SECRET: 'test-only-not-a-key',
   INVITE_CODE_KEY: 'test-only-not-a-key',
-  // F254: production's default is 0; the existing invite tests cover the referral path, so they run with 3
-  // (tests/invite-referrals-off.test.ts covers 0)
-  MEMBER_INVITES_PER_PERSON: '3',
   // Integration providers, so their contract tests see configured providers.
   GOOGLE_OAUTH_CLIENT_ID: 'test-google-client', GOOGLE_OAUTH_CLIENT_SECRET: 'test-google-secret',
   SPOTIFY_CLIENT_ID: 'test-spotify-client', SPOTIFY_CLIENT_SECRET: 'test-spotify-secret',
@@ -33,7 +30,9 @@ const PLACEHOLDERS: Record<string, string> = {
  * Cleared, so a key exported in the shell never reaches a test. (config.ts
  * skips its .env file entirely when NODE_ENV is "test".)
  */
-const EMPTY = ['ADMIN_SECRET', 'SENTRY_DSN', 'ELEVENLABS_API_KEY', 'PERPLEXITY_API_KEY', 'APPLE_PRIVATE_KEY', 'DAILY_BRIEF_UTC_TIME', 'APPLE_REVOKE_ENABLED', 'TOKEN_ENCRYPTION_KEY', 'INVITE_CODE_LENGTH'];
+const EMPTY = ['ADMIN_SECRET', 'SENTRY_DSN', 'ELEVENLABS_API_KEY', 'PERPLEXITY_API_KEY', 'APPLE_PRIVATE_KEY', 'DAILY_BRIEF_UTC_TIME', 'APPLE_REVOKE_ENABLED', 'TOKEN_ENCRYPTION_KEY', 'INVITE_CODE_LENGTH',
+  // the shipped default (3, F262); tests/invite-short-codes.test.ts covers 0 (referrals off)
+  'MEMBER_INVITES_PER_PERSON'];
 
 // Tests run with these values, whatever the shell or a local .env holds.
 for (const [key, value] of Object.entries(PLACEHOLDERS)) process.env[key] = value;

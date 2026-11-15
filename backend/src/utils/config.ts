@@ -95,7 +95,7 @@ export const config = {
      * type an 8-character code is on every tester's phone; setting it back to 13 is safe.
      */
     codeLength: inviteCodeLength(process.env.INVITE_CODE_LENGTH),
-    /** F254: codes minted for a person when they are let in; 0 (the default) until referrals are on. */
+    /** Codes minted for a person when they are let in; 3 by default (F262), 0 turns referrals off. */
     perPerson: memberInvitesPerPerson(process.env.MEMBER_INVITES_PER_PERSON),
   },
 

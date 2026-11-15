@@ -5,7 +5,7 @@ struct LiveSettingsRoot: View {
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var path: [SettingsRoute] = []
     @State private var inviting = false
-    /// F254: whether this person has a code to pass on; the invite row is hidden until then.
+    /// Whether this person was given codes (F262: everyone let in is, unless referrals are off); the row waits for it.
     @State private var hasInvites = false
 
     var body: some View {

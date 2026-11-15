@@ -96,7 +96,7 @@ export interface AppDeps {
   invites: InviteStore;
   /** The one count of wrong invite codes every invite door shares (change 51); built here unless a test passes its own. */
   inviteAttempts?: InviteAttempts;
-  /** F254: codes a person gets to pass on when let in; MEMBER_INVITES_PER_PERSON by default (0 for now). */
+  /** Codes a person gets to pass on when let in; MEMBER_INVITES_PER_PERSON by default (3, F262; 0 turns referrals off). */
   memberInvitesPerPerson?: number;
   /** How long new invite codes are; INVITE_CODE_LENGTH by default (tests pass 8). */
   inviteCodeLength?: CodeLength;
@@ -286,7 +286,7 @@ export function createApp(deps: AppDeps): express.Express {
     invites: {
       access: deps.access, invites: deps.invites, limiter, attempts: inviteAttempts, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl,
       codeLength: inviteCodeLength,
-      // F254: codes a person gets to pass on when let in (0 for now)
+      // codes a person gets to pass on when let in (3 by default, F262; 0 turns referrals off)
       invitesEach: deps.memberInvitesPerPerson ?? config.invites.perPerson,
     },
     briefs: {

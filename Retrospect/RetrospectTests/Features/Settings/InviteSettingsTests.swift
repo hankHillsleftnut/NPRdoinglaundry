@@ -151,15 +151,23 @@ struct InviteSettingsTests {
         #expect(root.text.contains("LiveInvitePage { inviting = false }"))
     }
 
-    @Test("F254: the invite row shows only while the person has a code to pass on")
-    func inviteRowOnlyWithCodes() throws {
+    @Test("F262: the invite row shows when the person has codes; with referrals off (never given any) it hides")
+    func inviteRowWithCodes() throws {
         let link = try #require(URL(string: "https://example.invalid/i/A"))
-        #expect(SettingsHubV0Page.showsInvite(.content([InviteOffer(id: "a", link: link)])))
+        #expect(SettingsHubV0Page.showsInvite(.content([InviteOffer(id: "a", link: link)])), "three codes: the row")
         #expect(SettingsHubV0Page.showsInvite(.notReady))
-        #expect(!SettingsHubV0Page.showsInvite(.noneYet), "no codes: no row, never an empty '0 invites'")
-        #expect(!SettingsHubV0Page.showsInvite(.noneLeft))
-        #expect(!SettingsHubV0Page.showsInvite(.loading))
-        #expect(!SettingsHubV0Page.showsInvite(.offline))
-        #expect(!SettingsHubV0Page.showsInvite(.failed(nil)))
+        #expect(SettingsHubV0Page.showsInvite(.noneLeft), "all three sent: the row stays, the page says none left")
+        #expect(SettingsHubV0Page.showsInvite(.offline), "offline: the row stays, the page says so")
+        #expect(SettingsHubV0Page.showsInvite(.failed(nil)))
+        #expect(!SettingsHubV0Page.showsInvite(.noneYet), "MEMBER_INVITES_PER_PERSON at 0: no row, never an empty '0 invites'")
+        #expect(!SettingsHubV0Page.showsInvite(.loading), "no row until the door answers, so it never shows and vanishes")
+    }
+
+    @Test("F262: the three codes from the door show the row; an empty list (referrals off) hides it")
+    func inviteRowFromTheDoor() throws {
+        let link = try #require(URL(string: "https://example.invalid/i/A"))
+        let three = InviteListState.content((1 ... 3).map { InviteOffer(id: "\($0)", link: link) })
+        #expect(SettingsHubV0Page.showsInvite(three))
+        #expect(!SettingsHubV0Page.showsInvite(InviteListState.from(Session.InvitesMine(invites: []))))
     }
 }

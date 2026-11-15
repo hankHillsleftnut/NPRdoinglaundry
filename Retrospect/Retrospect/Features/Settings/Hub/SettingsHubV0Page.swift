@@ -13,8 +13,8 @@ struct SettingsHubV0Page: View {
     /// The kept account, for the value the brief row shows.
     var account: Flows.Account?
     let open: (SettingsRoute) -> Void
-    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route. F254: nil while
-    /// the person has no codes to pass on (the founder is the only one giving out codes for now): no row at all.
+    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route. Nil only while the
+    /// person was never given codes (the server's MEMBER_INVITES_PER_PERSON at 0, referrals off): no row at all.
     var openInvite: (() -> Void)?
     let back: () -> Void
 
@@ -37,11 +37,13 @@ struct SettingsHubV0Page: View {
         }
     }
 
-    /// F254: the invite row shows only when there is a code to send (an unused invite, with or without its link yet).
+    /// F262 (supersedes F254): everyone let in has their three codes, and the row stays for them, used up or not
+    /// (the page says which). It hides only when the door says the person was never given any (referrals off), and
+    /// until the first answer, so it never shows and then vanishes; offline or failing, it shows and the page says so.
     static func showsInvite(_ state: InviteListState) -> Bool {
         switch state {
-        case .content, .notReady: true
-        case .loading, .noneYet, .noneLeft, .offline, .failed: false
+        case .content, .notReady, .noneLeft, .offline, .failed: true
+        case .loading, .noneYet: false
         }
     }
 

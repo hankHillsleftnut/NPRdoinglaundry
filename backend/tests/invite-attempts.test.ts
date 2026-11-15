@@ -126,6 +126,17 @@ test('IPv6 addresses count by their /56; IPv4-mapped addresses count as IPv4 (re
   assert.notEqual(addressKey('2001:db8:1:100::1'), addressKey('2001:db8:1:200::1'), 'two /56s');
   assert.equal(addressKey('2001:db8::1'), 'ip6:2001:db8:0:00::/56');
   assert.equal(addressKey(undefined), 'ip:unknown');
+  // third review, L3: every spelling of a mapped IPv4 is the IPv4, never one shared IPv6 key
+  assert.equal(addressKey('::FFFF:203.0.113.7'), 'ip:203.0.113.7');
+  assert.equal(addressKey('::ffff:cb00:7107'), 'ip:203.0.113.7', 'hex form');
+  assert.equal(addressKey('0:0:0:0:0:ffff:203.0.113.7'), 'ip:203.0.113.7', 'full form');
+  assert.equal(addressKey('0000:0000:0000:0000:0000:ffff:cb00:7107'), 'ip:203.0.113.7', 'full hex form');
+  assert.equal(addressKey('64:ff9b::203.0.113.7'), 'ip:203.0.113.7', 'NAT64 well-known prefix');
+  assert.equal(addressKey('64:ff9b::cb00:7107'), 'ip:203.0.113.7');
+  assert.notEqual(addressKey('::ffff:c000:201'), addressKey('::1'), 'a mapped address no longer shares the loopback key');
+  assert.equal(addressKey('::1'), 'ip6:0:0:0:00::/56');
+  assert.equal(addressKey('::ffff:999.0.0.1'), 'ip:::ffff:999.0.0.1', 'not an address: its own key');
+  assert.equal(addressKey('1::2::3'), 'ip:1::2::3');
 });
 
 test('1,000 addresses inside one /56 share one per-address cap', () => {

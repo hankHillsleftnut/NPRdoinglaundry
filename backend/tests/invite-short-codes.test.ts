@@ -19,8 +19,9 @@ import { pgliteRpc } from './support/pglite-rpc.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { supabaseAccessStore, type AccessState, type AccessStore } from '../src/access/store.js';
 import { supabaseInviteStore, type InviteStore } from '../src/invites/store.js';
-import { type CodeLength, displayCode, hashCode, memberInvitesPerPerson, MINT_ATTEMPTS, newCode, normaliseCode, openCode, sealCode } from '../src/invites/codes.js';
-import { MemoryInviteAttempts } from '../src/invites/attempts.js';
+import { type CodeLength, displayCode, hashCode, INVITES_EACH, memberInvitesPerPerson, MINT_ATTEMPTS, newCode, normaliseCode, openCode, sealCode } from '../src/invites/codes.js';
+import { addressKey, MemoryInviteAttempts } from '../src/invites/attempts.js';
+import { config } from '../src/utils/config.js';
 import { DOOR_LIMITS } from '../src/doors/limits.js';
 
 const KEY = process.env.INVITE_CODE_KEY ?? '';
@@ -539,7 +540,24 @@ test('no code and no hash reaches a log: not from a wrong guess, a lockout, the 
   }
 });
 
-test('F254: with MEMBER_INVITES_PER_PERSON at 0 (the default), being let in gives the person no codes to pass on', async () => {
+test('F262: by default (MEMBER_INVITES_PER_PERSON unset), being let in gives the person three codes to pass on', async () => {
+  assert.equal(config.invites.perPerson, INVITES_EACH, 'the shipped default is the one constant');
+  assert.equal(INVITES_EACH, 3);
+  const { h } = await harness();
+  try {
+    const code = await invite();
+    const sam = await person(h, 'waitlisted', 'sam');
+    assert.equal((await redeem(h, sam, code)).status, 200, 'let in');
+    const owned = await db.query<{ n: number }>(`SELECT count(*)::int n FROM invites WHERE owner_user_id = $1`, [sam]);
+    assert.equal(owned.rows[0]!.n, 3, 'three codes minted for them');
+    const mine = await h.request('GET', '/v2/invites/mine', undefined, as(h, sam));
+    assert.equal(data<{ invites: unknown[] }>(mine.body).invites.length, 3, 'and "your invites" lists three');
+  } finally {
+    await h.close();
+  }
+});
+
+test('the switch: with MEMBER_INVITES_PER_PERSON at 0, being let in gives the person no codes to pass on', async () => {
   const { h } = await harness({ memberInvites: 0 });
   try {
     const code = await invite();
@@ -554,12 +572,38 @@ test('F254: with MEMBER_INVITES_PER_PERSON at 0 (the default), being let in give
   }
 });
 
-test('F254: the setting reads 0 unless it is a whole number from 0 to 10', () => {
-  assert.equal(memberInvitesPerPerson(undefined), 0);
-  assert.equal(memberInvitesPerPerson(''), 0);
+test('the setting: unset or empty is 3 (F262); a whole number from 0 to 10 as is; anything else 0, never more than meant', () => {
+  assert.equal(memberInvitesPerPerson(undefined), 3);
+  assert.equal(memberInvitesPerPerson(''), 3);
+  assert.equal(memberInvitesPerPerson('  '), 3);
   assert.equal(memberInvitesPerPerson('3'), 3);
   assert.equal(memberInvitesPerPerson(' 0 '), 0);
   assert.equal(memberInvitesPerPerson('-1'), 0);
   assert.equal(memberInvitesPerPerson('2.5'), 0);
   assert.equal(memberInvitesPerPerson('99'), 0);
+  assert.equal(memberInvitesPerPerson('three'), 0);
+});
+
+test('M2: the signed-in per-address limits count one /56 (and one IPv4, mapped or not) as one caller', async () => {
+  const { h } = await harness();
+  h.app.set('trust proxy', true);
+  try {
+    const sam = await person(h, 'waitlisted', 'sam');
+    const from = (ip: string) => ({ ...as(h, sam), 'X-Forwarded-For': ip });
+    // fill the redeem bucket from one address in 2001:db8:1:200::/56
+    const max = DOOR_LIMITS.buckets.redeemAddress[0]!.max;
+    for (let i = 0; i < max; i++) assert.equal(h.limiter.take(addressKey('2001:db8:1:201::1'), 'redeemAddress', h.clock.now).ok, true);
+    const sibling = await h.request('POST', '/v2/invites/redeem', { code: nextCode() }, from('2001:db8:1:2ff::9'));
+    assert.equal(sibling.status, 429, 'another /64 in the same /56 shares the bucket');
+    assert.equal(errorCode(sibling.body), 'rate_limited');
+    const elsewhere = await h.request('POST', '/v2/invites/redeem', { code: nextCode() }, from('2001:db8:1:300::9'));
+    assert.notEqual(elsewhere.status, 429, 'the next /56 is its own caller');
+    // the check bucket: a mapped IPv4 counts as its IPv4
+    const checkMax = DOOR_LIMITS.buckets.inviteCheckAddress[0]!.max;
+    for (let i = 0; i < checkMax; i++) assert.equal(h.limiter.take(addressKey('203.0.113.7'), 'inviteCheckAddress', h.clock.now).ok, true);
+    const mapped = await h.request('POST', '/v2/invites/check', { code: nextCode() }, from('::ffff:203.0.113.7'));
+    assert.equal(mapped.status, 429, '::ffff:203.0.113.7 is 203.0.113.7');
+  } finally {
+    await h.close();
+  }
 });

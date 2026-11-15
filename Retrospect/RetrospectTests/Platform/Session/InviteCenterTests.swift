@@ -104,6 +104,11 @@ struct InviteCenterTests {
     // MARK: A code typed signed out (change 39)
 
     /// Nobody signed in, nothing waiting.
+    /// Every request to the public preview door, by prefix (a path match on a code that can't be one can never hit).
+    private func previews(_ h: SessionHarness) -> Int {
+        StubProtocol.requests(on: h.session).filter { $0.url?.path.hasPrefix("/public/invites") == true }.count
+    }
+
     private func signedOutHarness() throws -> (SessionHarness, Session.InviteCenter) {
         let h = try SessionHarness(stored: nil)
         let center = Session.InviteCenter(store: h.store, client: h.client, session: h.manager, log: h.recorder, makeKey: { Self.key })
@@ -144,9 +149,10 @@ struct InviteCenterTests {
         #expect(center.previewFace == nil)
 
         // (merge with change 51: "nonsense" is 8 Crockford characters, N0NSENSE, so it now *is* a code's shape)
+        let previewsBefore = previews(h)
         await center.type(code: "not a code!")
         #expect(center.ticket == .refused(nil, .invalid))
-        #expect(h.requests(to: "/public/invites/not a code!").isEmpty)
+        #expect(previews(h) == previewsBefore, "nothing more is sent to the public door, whatever its path")
         #expect(h.requests(to: "/v2/invites/check").isEmpty)
     }
 

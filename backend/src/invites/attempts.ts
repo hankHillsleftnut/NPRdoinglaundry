@@ -169,23 +169,45 @@ export class MemoryInviteAttempts implements InviteAttempts {
 
 /**
  * The key one caller's address is counted under (review finding 2). IPv4 as is; an IPv4-mapped IPv6 address
- * (`::ffff:a.b.c.d`) as its IPv4; any other IPv6 by its /56, the block one customer is usually handed,
+ * (`::ffff:a.b.c.d` in any spelling: dotted or hex, short or full, and the NAT64 well-known prefix `64:ff9b::/96`)
+ * as its IPv4 (third review, L3); any other IPv6 by its /56, the block one customer is usually handed,
  * so one caller can't spread guesses over a whole delegation. Anything unreadable keeps its own key.
  */
 export function addressKey(ip: string | undefined): string {
   const raw = (ip ?? 'unknown').trim().toLowerCase();
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw);
-  if (mapped) return `ip:${mapped[1]}`;
   if (!raw.includes(':')) return `ip:${raw}`;
-  const bare = raw.split('%')[0] ?? raw;
-  const [head = '', tail] = bare.split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail !== undefined && tail !== '' ? tail.split(':') : [];
-  const missing = tail !== undefined ? 8 - left.length - right.length : 0;
-  const groups = [...left, ...Array.from({ length: Math.max(missing, 0) }, () => '0'), ...right];
-  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return `ip:${raw}`;
+  const groups = ipv6Groups(raw.split('%')[0] ?? raw);
+  if (!groups) return `ip:${raw}`;
+  const n = groups.map((g) => parseInt(g, 16));
+  const mapped = n.slice(0, 5).every((x) => x === 0) && n[5] === 0xffff;
+  const nat64 = n[0] === 0x64 && n[1] === 0xff9b && n.slice(2, 6).every((x) => x === 0);
+  if (mapped || nat64) {
+    const [hi = 0, lo = 0] = n.slice(6);
+    return `ip:${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+  }
   // the /56: three whole groups and the high byte of the fourth (second review, finding 6: hosts and
   // tunnel brokers hand one customer a /56 or a /48, so a /64 key still let one person look like 256)
   const high = (groups[3] ?? '0').padStart(4, '0').slice(0, 2);
   return `ip6:${groups.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}:${high}::/56`;
+}
+
+/** The eight hex groups of an IPv6 address (a dotted IPv4 tail becomes the last two), or null when it isn't one. */
+function ipv6Groups(address: string): string[] | null {
+  let text = address;
+  const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+  if (dotted) {
+    const bytes = dotted.slice(2, 6).map(Number);
+    if (bytes.some((b) => b > 255)) return null;
+    const [a = 0, b = 0, c = 0, d = 0] = bytes;
+    text = `${dotted[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const [head = '', tail] = halves;
+  const left = head ? head.split(':') : [];
+  const right = tail !== undefined && tail !== '' ? tail.split(':') : [];
+  const missing = tail !== undefined ? 8 - left.length - right.length : 0;
+  if (tail !== undefined && missing < 1) return null;
+  const groups = [...left, ...Array.from({ length: missing }, () => '0'), ...right];
+  return groups.length === 8 && groups.every((g) => /^[0-9a-f]{1,4}$/.test(g)) ? groups : null;
 }

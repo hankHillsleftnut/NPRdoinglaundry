@@ -28,21 +28,27 @@ export function codeSpace(length: CodeLength): number {
   return CROCKFORD.length ** length;
 }
 
+/** Each person who gets in receives this many single-use invites (founder, 21 Oct; kept by F262, 14 Nov). */
+export const INVITES_EACH = 3;
+
+/**
+ * How many codes a person gets to pass on when they are let in: MEMBER_INVITES_PER_PERSON. Unset or empty is
+ * INVITES_EACH (3; F262 supersedes F254: "people have three invite codes if I send it to them. That's fine").
+ * 0 turns referrals off. A whole number 0–10 is used as is; anything else unreadable is 0, so a typo in the
+ * setting can never hand out more codes than the founder meant. Only new redeems get codes.
+ */
+export function memberInvitesPerPerson(setting: string | undefined): number {
+  const text = setting?.trim() ?? '';
+  if (text === '') return INVITES_EACH;
+  const value = Number(text);
+  return Number.isInteger(value) && value >= 0 && value <= 10 ? value : 0;
+}
+
 /**
  * The length of new codes from the INVITE_CODE_LENGTH setting: 8 only when it
  * says exactly "8". Unset, empty, "13" or anything unreadable is 13, so a typo
  * in the setting can never make codes shorter than the founder meant.
  */
-/**
- * How many codes a person gets to pass on when they are let in (F254: the founder is the only one giving out
- * codes for now). MEMBER_INVITES_PER_PERSON, a whole number 0–10; anything else (unset included) is 0. Set 3 to
- * turn referrals back on; only new redeems get codes, nobody is given codes after the fact.
- */
-export function memberInvitesPerPerson(setting: string | undefined): number {
-  const value = Number(setting?.trim());
-  return Number.isInteger(value) && value >= 0 && value <= 10 ? value : 0;
-}
-
 export function inviteCodeLength(setting: string | undefined): CodeLength {
   return setting?.trim() === '8' ? 8 : DEFAULT_MINT_LENGTH;
 }

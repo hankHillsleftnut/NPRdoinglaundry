@@ -5,8 +5,8 @@ import { DoorError, sendError } from '../doors/errors.js';
 import type { Limiter } from '../doors/limits.js';
 import type { AccessStore } from '../access/store.js';
 import { localDay } from '../services/dedup-key.js';
-import type { InviteAttempts } from './attempts.js';
-import { type CodeLength, DEFAULT_MINT_LENGTH, hashCode, inviteLink, mintCodes, normaliseCode, openCode, withFreshCodes } from './codes.js';
+import { addressKey, type InviteAttempts } from './attempts.js';
+import { type CodeLength, DEFAULT_MINT_LENGTH, hashCode, INVITES_EACH, inviteLink, mintCodes, normaliseCode, openCode, withFreshCodes } from './codes.js';
 import type { InviteFace, InviteStore } from './store.js';
 
 /**
@@ -37,15 +37,12 @@ export interface InviteDoorDeps {
   baseUrl: string;
   /** How long new codes are (INVITE_CODE_LENGTH); 13 when not given. */
   codeLength?: CodeLength;
-  /** F254: how many codes a person gets to pass on when let in (MEMBER_INVITES_PER_PERSON; 0 for now). */
+  /** How many codes a person gets to pass on when let in (MEMBER_INVITES_PER_PERSON); INVITES_EACH (3) when not given, 0 turns referrals off. */
   invitesEach?: number;
 }
 
 /** Answers that mean the code was not a live one: these stay counted as wrong guesses. Every other answer gives the try back. */
 const WRONG_CODE: ReadonlySet<string> = new Set(['invalid', 'used', 'expired']);
-
-/** Each person who gets in receives this many single-use invites (founder, 21 Oct). */
-export const INVITES_EACH = 3;
 
 /**
  * The link for a sealed code, or null when it can't be opened: a code sealed
@@ -126,9 +123,10 @@ export function mountInviteDoors(router: Router, door: DoorFactory, deps: Invite
 
   // Per address as well as per person: one device can't try codes faster by
   // signing in as several people. Check and redeem count in separate buckets,
-  // so looking at a code never uses up the tear's tries.
+  // so looking at a code never uses up the tear's tries. Keyed like the public doors (addressKey: IPv4, mapped
+  // IPv4 as its IPv4, IPv6 by /56), so one machine can't rotate through its block (third review, M2).
   const perAddress = (bucket: 'redeemAddress' | 'inviteCheckAddress') => (req: Request, res: Response, next: NextFunction) => {
-    const taken = deps.limiter.take(`ip:${req.ip ?? 'unknown'}`, bucket, deps.now());
+    const taken = deps.limiter.take(addressKey(req.ip), bucket, deps.now());
     if (!taken.ok) {
       sendError(res, new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds }));
       return;
@@ -198,7 +196,7 @@ export function mountInviteDoors(router: Router, door: DoorFactory, deps: Invite
       if (!code) throw new DoorError('invite_invalid');
       const codeKey = deps.codeKey;
       if (!codeKey) throw new Error('invites.redeem: INVITE_CODE_KEY is not set');
-      // The person's own invites (F254: none for now, MEMBER_INVITES_PER_PERSON) are minted first, so the redeem
+      // The person's own invites (MEMBER_INVITES_PER_PERSON, 3 by default, F262) are minted first, so the redeem
       // is one transaction; if one clashes with a code that exists, the whole redeem is tried again with new ones
       // (the refused try left nothing behind).
       const result = await counted(ctx.userId, ctx.now, () => withFreshCodes(
