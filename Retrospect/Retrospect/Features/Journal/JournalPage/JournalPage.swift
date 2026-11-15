@@ -329,6 +329,12 @@ struct JournalPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        // the brief docking or rising changes the thread's own height, which the anchor above doesn't
+        // follow: a thread resting at its end stays at its end (f193)
+        .onChange(of: model.briefCollapsed) {
+            guard model.scrollSteps <= 1 else { return }
+            threadPosition.scrollTo(edge: .bottom)
+        }
         // the distance to the bottom anchor, in 8pt steps, so scrolling never re-renders per frame
         .onScrollGeometryChange(for: Int.self) { geometry in
             // at rest the thread sits on its bottom anchor; the measured viewport
@@ -376,24 +382,58 @@ struct JournalPage: View {
     }
 
     /// Lazy: a long day's entries (each measuring itself to fold) lay out only as they scroll in.
+    /// A day this long lays its rows out lazily (each measuring itself to fold); a usual day lays them all out
+    /// at once, so the thread's first height is exact and it opens at its end (f193: a lazy first estimate
+    /// with a topic line in it opened the thread scrolled past its end).
+    static let lazyThreadFrom = 60 // literal-ok: rows, far past a usual day
+
+    @ViewBuilder
     private var threadItems: some View {
-        LazyVStack(spacing: RDimension.space8) {
-            ForEach(model.thread) { item in
-                switch item {
-                case let .mine(entry):
-                    JournalEntryRow(entry: entry, model: model)
-                        .transition(.rSetDown(reduceMotion: reduceMotion))
-                case let .guess(guess):
-                    RGuessCard(
-                        question: guess.question,
-                        from: JournalViewModel.sourceLine(count: guess.restsOn.count),
-                        sureness: guess.framework.name,
-                        phase: JournalViewModel.phase(guess),
-                        answer: { verdict in await model.answer(guess, verdict) }
-                    )
-                    .accessibilityIdentifier("journal.guess")
-                }
+        let items = model.thread
+        // F159 pick 5: the earlier topic steps back behind the thread's last "new topic" line
+        let earlier = JournalViewModel.earlierTopic(items)
+        // the line rides on the entry it opens, in one row with it
+        let opens = JournalViewModel.opensTopic(items)
+        let rows = items.filter { !$0.isTopicBreak }
+        if rows.count >= Self.lazyThreadFrom {
+            LazyVStack(spacing: RDimension.space8) {
+                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
             }
+        } else {
+            VStack(spacing: RDimension.space8) {
+                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
+            }
+        }
+    }
+
+    private func threadRow(_ item: JournalViewModel.Item, opens: Set<String>, earlier: Set<String>) -> some View {
+        VStack(spacing: RDimension.space8) {
+            if opens.contains(item.id) {
+                JournalTopicBreak()
+                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
+            }
+            threadItem(item)
+                .opacity(earlier.contains(item.id) ? RNumber.opacityPending : 1)
+        }
+    }
+
+    @ViewBuilder
+    private func threadItem(_ item: JournalViewModel.Item) -> some View {
+        switch item {
+        case .topicBreak:
+            EmptyView()
+        case let .mine(entry):
+            JournalEntryRow(entry: entry, model: model)
+                .transition(.rSetDown(reduceMotion: reduceMotion))
+        case let .guess(guess):
+            RGuessCard(
+                question: guess.question,
+                from: JournalViewModel.sourceLine(count: guess.restsOn.count),
+                sureness: guess.framework.name,
+                phase: JournalViewModel.phase(guess),
+                answer: { verdict in await model.answer(guess, verdict) }
+            )
+            .accessibilityIdentifier("journal.guess")
         }
     }
 

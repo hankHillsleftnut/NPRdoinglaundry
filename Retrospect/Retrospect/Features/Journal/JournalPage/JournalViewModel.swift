@@ -24,11 +24,22 @@ final class JournalViewModel {
         case mine(Journal.Entry)
         /// A guess, after your last acknowledged entry (founder question 1's lean).
         case guess(Journal.Guess)
+        /// B.topic-break (change 36): the "new topic" line before the entry with this id.
+        case topicBreak(before: String)
+
+        var isTopicBreak: Bool {
+            if case .topicBreak = self {
+                true
+            } else {
+                false
+            }
+        }
 
         var id: String {
             switch self {
             case let .mine(entry): entry.id
             case let .guess(guess): "guess-\(guess.id)"
+            case let .topicBreak(before): "topic-\(before)"
             }
         }
     }
@@ -48,6 +59,9 @@ final class JournalViewModel {
     let today: String
 
     var draft = ""
+    /// Where the thread turns to a new topic (change 36): the phone's stopgap rule until the server's
+    /// break detector feeds this seam.
+    @ObservationIgnored var topicBreaks: any Flows.TopicBreakSource = Flows.GapTopicBreaks()
     var composerMode: RVoiceComposer.Mode = .muted
     /// The writing page is open (J2): a tap on "new journal" opens it; only done or discard closes it.
     var pageOpen = false
@@ -152,7 +166,10 @@ final class JournalViewModel {
     /// The thread, oldest first; empty while loading or failed.
     var thread: [Item] {
         guard case let .loaded(entries) = data.today else { return [] }
-        return Self.items(entries: entries, acknowledgement: data.retroLine(for:), guess: data.guesses.first, newest: arrival)
+        return Self.items(
+            entries: entries, acknowledgement: data.retroLine(for:), guess: data.guesses.first, newest: arrival,
+            opensTopic: topicBreaks.opensTopic(entries)
+        )
     }
 
     var briefCard: BriefCard? {
@@ -441,31 +458,6 @@ final class JournalViewModel {
     private struct Awaited {
         let words: String
         let before: Set<String>
-    }
-
-    /// The thread from today's entries: your journals, each carrying its own date and time, and
-    /// the one guess after your last acknowledged entry, but never after `newest`, the journal you
-    /// just completed, which stays last so you see it land. Nothing answers an entry in the thread:
-    /// the acknowledgement stays in the data, and only places the guess.
-    static func items(
-        entries: [Journal.Entry],
-        acknowledgement: (String) -> String?,
-        guess: Journal.Guess?,
-        newest: String? = nil
-    ) -> [Item] {
-        var items: [Item] = []
-        var lastAcknowledged: Int?
-        for entry in entries {
-            items.append(.mine(entry))
-            if entry.delivery == .sent, let id = entry.clientEntryId, acknowledgement(id) != nil {
-                lastAcknowledged = entry.id == newest ? items.count - 1 : items.count
-            }
-        }
-        // A declined guess stays for the session, dimmed (C28); an expired or unknown one is gone.
-        if let guess, guess.status == .offered || guess.status == .confirmed || guess.status == .declined, let at = lastAcknowledged {
-            items.insert(.guess(guess), at: at)
-        }
-        return items
     }
 
     /// The guess card's source line: "from 3 things", "from 1 thing".

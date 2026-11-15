@@ -27,7 +27,16 @@ struct JournalViewModelTests {
             }
         }.count
         #expect(mine == SampleJournalContent.todayEntries.count)
-        #expect(items.count == mine + 1, "only your entries and the one guess: no reply, no day label")
+        let breaks = items.filter {
+            if case .topicBreak = $0 {
+                return true
+            } else {
+                return false
+            }
+        }.count
+        // the sample's day has one quiet gap over three hours (13:02 → 18:40): one "new topic" line (change 36)
+        #expect(breaks == 1)
+        #expect(items.count == mine + breaks + 1, "only your entries, the topic line and the one guess: no reply, no day label")
         if case .guess = items.last {} else {
             Issue.record("the guess sits after the last acknowledged entry")
         }
