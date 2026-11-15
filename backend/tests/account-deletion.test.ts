@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import test, { before } from 'node:test';
 import {
-  BRAIN_SWEEP_TIMEOUT_MS, LEASE_SECONDS, MAX_RUNS, createAccountDeletion, createBrainSweep, deletionLogLine, startDeletionSweeper,
-  type AccountDeletion, type BrainSweep, type BrainSweepResult, type DeletionLogLine,
+  BRAIN_SWEEP_TIMEOUT_MS, GRANTS_GIVE_UP_RUNS, LEASE_SECONDS, MAX_RUNS, createAccountDeletion, createBrainSweep, deletionLogLine, startDeletionSweeper,
+  supabaseGrantCheck, type AccountDeletion, type BrainSweep, type BrainSweepResult, type DeletionLogLine,
 } from '../src/account/deletion.js';
 import { supabaseDeletionStore, type DeletionStore } from '../src/account/store.js';
 import { userLookupWith, type UserRowsClient } from '../src/middleware/auth.js';
@@ -90,6 +90,8 @@ interface World {
 
 async function world(opts: {
   appleOn?: boolean; apple?: ReturnType<typeof fakeApple>; brain?: ReturnType<typeof fakeBrain>; store?: DeletionStore;
+  /** The person's stored OAuth grants (integration_credentials); none by default. */
+  grants?: { live(userId: string): Promise<number> };
 } = {}): Promise<World> {
   const store = opts.store ?? supabaseDeletionStore(pgliteRpc(db));
   const apple = opts.apple ?? fakeApple();
@@ -104,6 +106,7 @@ async function world(opts: {
     store,
     ...(tools ? { apple: tools } : {}),
     brain: brain.brain,
+    grants: opts.grants ?? { live: async () => 0 },
     diagnostics: { deleteFor: async (id) => { diagnosticsCalls.push(id); return 2; } },
     now: () => clock.now,
     sleep: async () => undefined,
@@ -478,6 +481,91 @@ test('a brain sweep failing every time never blocks the users-row delete, and is
   }
 });
 
+/** A brain that answers from a mutable reply and records whether the users row existed at each call. */
+function scriptedBrain(reply: BrainSweepResult) {
+  const script = { reply };
+  const calls: { userId: string; userRowExisted: boolean }[] = [];
+  const brain: BrainSweep = {
+    async sweep(userId: string) {
+      const { rows } = await db.query<{ n: number }>('SELECT count(*)::int n FROM users WHERE id = $1', [userId]);
+      calls.push({ userId, userRowExisted: rows[0]!.n === 1 });
+      return script.reply;
+    },
+  };
+  return { script, calls, brain };
+}
+const stepsOf = (w: World) => w.lines.map((l) => { const j = JSON.parse(l) as { step: string; result: string }; return `${j.step}:${j.result}`; });
+
+test('P5: with Google grants still stored and the brain down, the users row (and the grant) is kept and the sweep retried', async () => {
+  const b = scriptedBrain({ kind: 'retry', grantsFailed: 0, objectsSkipped: 0 });
+  const live = { n: 1 };
+  const w = await world({ brain: { brain: b.brain, calls: b.calls }, grants: { live: async () => live.n } });
+  try {
+    const alice = await person();
+    await del(w, alice.auth);
+    const id = String((await row(alice.id))!.id);
+    for (let i = 0; i < MAX_RUNS + 5; i++) {
+      assert.equal(await w.deletion.runNow(id), 'deferred');
+      w.clock.now += 7 * 60 * 60 * 1000;
+    }
+    assert.ok(await userRow(alice.id), 'the users row (and so the stored grant) is kept past MAX_RUNS');
+    assert.equal((await row(alice.id))!.state, 'requested');
+    assert.equal((await row(alice.id))!.sweep_before, null, 'the sweep before is not settled while a grant may be live');
+    assert.ok(stepsOf(w).includes('user_row:deferred'), 'the hold is logged');
+    assert.ok(b.calls.every((c) => c.userRowExisted), 'every sweep so far had the grant to revoke');
+
+    // The brain is back: it revokes the grant, and only then does the users row go.
+    b.script.reply = { kind: 'ok', grantsFailed: 0, objectsSkipped: 0 };
+    live.n = 0;
+    assert.equal(await w.deletion.runNow(id), 'finished');
+    assert.equal(await userRow(alice.id), null);
+    assert.equal((await row(alice.id))!.sweep_before, 'ok');
+    const lastWithRow = b.calls.map((c) => c.userRowExisted).lastIndexOf(true);
+    assert.ok(b.calls.slice(0, lastWithRow + 1).every((c) => c.userRowExisted), 'the successful revoke ran before the row delete');
+  } finally {
+    await w.close();
+  }
+});
+
+test('P5: an ok sweep that still counts failed grants keeps the row too; no stored grant lets it go at MAX_RUNS', async () => {
+  const b = scriptedBrain({ kind: 'retry', grantsFailed: 1, objectsSkipped: 0 });
+  const w = await world({ brain: { brain: b.brain, calls: b.calls }, grants: { live: async () => 0 } });
+  try {
+    const alice = await person();
+    await del(w, alice.auth);
+    const id = String((await row(alice.id))!.id);
+    for (let i = 0; i < MAX_RUNS; i++) {
+      await w.deletion.runNow(id);
+      w.clock.now += 7 * 60 * 60 * 1000;
+    }
+    assert.equal(await userRow(alice.id), null, 'nothing stored to lose: the row goes at MAX_RUNS as before');
+  } finally {
+    await w.close();
+  }
+});
+
+test('P5: a grant check that fails is read as live (kept), and after GRANTS_GIVE_UP_RUNS it is given up with a logged reason', async () => {
+  const b = scriptedBrain({ kind: 'misconfigured' });
+  const w = await world({ brain: { brain: b.brain, calls: b.calls }, grants: { live: async () => { throw new Error('integration_credentials lookup failed (42P01)'); } } });
+  try {
+    const alice = await person();
+    await del(w, alice.auth);
+    const id = String((await row(alice.id))!.id);
+    let runs = 0;
+    while (runs < GRANTS_GIVE_UP_RUNS + 2 && (await w.deletion.runNow(id)) === 'deferred' && (await userRow(alice.id))) {
+      runs++;
+      w.clock.now += 7 * 60 * 60 * 1000;
+    }
+    assert.equal(runs + 1, GRANTS_GIVE_UP_RUNS, 'held until the give-up run');
+    assert.equal(await userRow(alice.id), null, 'then the deletion goes on');
+    assert.ok(stepsOf(w).includes('sweep_before:given_up'), 'the give-up is logged with its reason');
+    assert.ok(w.alerts.some((a) => a.startsWith('account.delete.sweep_before') && a.includes('grants')), 'and alerted');
+    assert.equal((await row(alice.id))!.sweep_before, 'failed');
+  } finally {
+    await w.close();
+  }
+});
+
 test('a brain 400 is our bug: alerted, not retried, and the deletion goes on', async () => {
   const brain = fakeBrain([{ kind: 'bug' }, { kind: 'ok', grantsFailed: 0, objectsSkipped: 0 }]);
   const w = await world({ brain });
@@ -619,4 +707,15 @@ test('the brain sweep: the request, and how each answer is read', async () => {
   const before = sent.length;
   assert.deepEqual(await sweep.sweep('../../etc'), { kind: 'bug' }, 'a non-UUID is never sent');
   assert.equal(sent.length, before);
+});
+
+test('P5: the grant check reads one integration_credentials row by person, and reports a database error by code only', async () => {
+  const asked: string[] = [];
+  const client = (data: unknown, error: { code?: string } | null) => ({
+    from: (t: string) => ({ select: (c: string) => ({ eq: (k: string, v: string) => ({ limit: async (n: number) => { asked.push(`${t}.${c} ${k}=${v} limit ${n}`); return { data, error }; } }) }) }),
+  });
+  assert.equal(await supabaseGrantCheck(client([{ connection_id: 'x' }], null)).live('u1'), 1);
+  assert.equal(await supabaseGrantCheck(client([], null)).live('u1'), 0);
+  await assert.rejects(supabaseGrantCheck(client(null, { code: '42P01' })).live('u1'), /\(42P01\)$/);
+  assert.deepEqual(asked[0], 'integration_credentials.connection_id user_id=u1 limit 1');
 });
