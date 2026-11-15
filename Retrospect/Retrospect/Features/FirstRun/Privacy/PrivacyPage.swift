@@ -272,11 +272,16 @@ struct PrivacyOrb: View {
                 }
             }
             .overlay {
-                Image("privacy-lock")
-                    .renderingMode(.template)
-                    .resizable()
-                    .foregroundStyle(RColor.glowPrimaryForeground)
-                    .frame(width: Self.lock, height: Self.lock)
+                if DesignV2.inkIcons {
+                    // the hero: the shackle drops shut once as the page appears (PLAN.md §2.8)
+                    RIcon(.lock, size: Self.lock, tint: RColor.glowPrimaryForeground, arrives: true)
+                } else {
+                    Image("privacy-lock")
+                        .renderingMode(.template)
+                        .resizable()
+                        .foregroundStyle(RColor.glowPrimaryForeground)
+                        .frame(width: Self.lock, height: Self.lock)
+                }
             }
     }
 
