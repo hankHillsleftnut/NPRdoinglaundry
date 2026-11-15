@@ -21,6 +21,8 @@ struct YouNavRow: View {
     var prominent = false
     /// F256: the subline isn't known yet: the row keeps its place and height, the subline a quiet bar.
     var pending = false
+    /// Lines whose intrinsic height this subline keeps while its data arrives. Hidden and never read.
+    var reservedSublines: [String] = []
 
     var body: some View {
         if information {
@@ -39,11 +41,17 @@ struct YouNavRow: View {
                 Text(title)
                     .rText(prominent ? .bodyMedium : .textMdMedium)
                     .foregroundStyle(RColor.textPrimary)
-                Text(subline)
-                    .rText(prominent ? .textMd : .metaLine)
-                    .foregroundStyle(prominent ? RColor.textSecondary : RColor.textLabel)
-                    .redacted(reason: pending ? .placeholder : [])
-                    .accessibilityHidden(pending)
+                ZStack(alignment: .topLeading) {
+                    ForEach(reservedSublines, id: \.self) { line in
+                        sublineText(line)
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                    sublineText(subline)
+                        .redacted(reason: pending ? .placeholder : [])
+                        .accessibilityHidden(pending)
+                }
+                .foregroundStyle(prominent ? RColor.textSecondary : RColor.textLabel)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .multilineTextAlignment(.leading)
@@ -61,5 +69,11 @@ struct YouNavRow: View {
         .padding(.horizontal, RDimension.space4)
         .frame(maxWidth: .infinity, minHeight: RDimension.sizeRowDefault)
         .contentShape(Rectangle())
+    }
+
+    private func sublineText(_ line: String) -> some View {
+        Text(line)
+            .rText(prominent ? .textMd : .metaLine)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

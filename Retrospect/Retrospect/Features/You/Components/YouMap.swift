@@ -18,6 +18,9 @@ struct YouMap: View {
     @Environment(\.rCompactHeight) private var compact
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG
+    @Environment(\.youMapLabelFrame) private var reportLabelFrame
+    #endif
 
     /// As on the splash: 0.78 on a short phone (build notes), 0.6 at accessibility sizes so the rows
     /// under it keep their room; the 44 targets never shrink.
@@ -53,11 +56,15 @@ struct YouMap: View {
                     Text(label)
                         .rText(.mapName)
                         .foregroundStyle(RColor.textSecondary)
-                        .fixedSize()
                         .padding(.vertical, RDimension.sizeBorderRing)
                         .padding(.horizontal, RDimension.space1)
+                        .frame(width: (Self.window.width - corner.x) * scale, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .dynamicTypeSize(.large)
                         .offset(x: corner.x * scale, y: corner.y * scale)
+                        #if DEBUG
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportLabelFrame?(label, $0) }
+                        #endif
                         .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationSlow)))
                 }
             }
@@ -86,3 +93,10 @@ struct YouMap: View {
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: areaLabels)
     }
 }
+
+#if DEBUG
+extension EnvironmentValues {
+    /// The complete annotation bounds before the map clips them; observed only by hosted layout tests.
+    @Entry var youMapLabelFrame: ((String, CGRect) -> Void)?
+}
+#endif

@@ -136,6 +136,19 @@ struct YouPage: View {
     /// The width the pending sources line takes (redacted, never read).
     static let sourcesPlaceholder = "4 connected · 4 need you"
 
+    /// Reserve the longest canonical source lines at the row's actual width and text size. The
+    /// hidden copies share its font and never enter the accessibility tree.
+    static func sourcesRow(_ subline: String?) -> some View {
+        YouNavRow(
+            title: "your sources",
+            subline: subline ?? sourcesPlaceholder,
+            information: true,
+            prominent: true,
+            pending: subline == nil,
+            reservedSublines: [sourcesPlaceholder, "0 connected · 1 needs you", sourcesLine([])]
+        )
+    }
+
     /// The sources row, counted the way the sources page counts it: connected (or syncing) are "connected",
     /// the ones that stopped working are "need you", and a source that was never connected is not counted.
     static func sourcesLine(_ sources: [Flows.SourceSummary]) -> String {
@@ -190,13 +203,7 @@ struct YouPage: View {
                             prominent: true
                         )
                     case let .sources(subline):
-                        YouNavRow(
-                            title: "your sources",
-                            subline: subline ?? Self.sourcesPlaceholder,
-                            information: true,
-                            prominent: true,
-                            pending: subline == nil
-                        )
+                        Self.sourcesRow(subline)
                     case let .question(about):
                         // The sample keeps Paper's waiting row; live data invents no question.
                         YouNavRow(title: "one question waiting", subline: "about \(about)", prominent: true)
