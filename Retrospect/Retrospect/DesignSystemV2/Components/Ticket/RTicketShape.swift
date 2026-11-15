@@ -18,7 +18,7 @@ struct TicketGeometry: Equatable {
     static let holeRowHeight = RDimension.space5
 
     var meshHeight: CGFloat {
-        compact ? 104 : 132
+        104 // change 41 · F187: a shorter band gives the face ("a place in retrospect…") its room
     } // literal-ok: board 2HXR-0, 104 on SE
     /// The perforation's centre line.
     var perforationY: CGFloat {
@@ -40,7 +40,8 @@ struct RTicketShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         let big = RDimension.radiusCard
-        let small = RDimension.radiusSmall
+        // change 41 · F200: the halves meet square at the seam, so each torn half keeps its half-notches
+        let small = RDimension.space0
         let seam = geometry.perforationY
         let base: Path = switch part {
         case .whole:
@@ -58,8 +59,24 @@ struct RTicketShape: Shape {
             let radius = TicketGeometry.notchRadius
             cuts.addEllipse(in: CGRect(x: x - radius, y: seam - radius, width: radius * 2, height: radius * 2))
         }
+        // change 41 · F206: the perforation is real holes through the paper, so the page shows through, the
+        // shadow and the edge follow each hole, and each torn half keeps a half-hole at every one
+        for x in Self.holeCentres(width: rect.width) {
+            let hole = Self.holeRadius
+            cuts.addEllipse(in: CGRect(x: rect.minX + x - hole, y: seam - hole, width: hole * 2, height: hole * 2))
+        }
         return base.subtracting(cuts)
     }
+
+    /// Where RTicketHoles laid its dots: 21, space-between, 20 in from each side.
+    static func holeCentres(width: CGFloat) -> [CGFloat] {
+        let dot = RDimension.sizeStepDot
+        let span = width - 2 * RDimension.space5 - dot
+        let count = TearMath.holeCount
+        return (0 ..< count).map { RDimension.space5 + dot / 2 + span * CGFloat($0) / CGFloat(count - 1) }
+    }
+
+    static let holeRadius = (RDimension.sizeStepDot + RDimension.sizeBorderDefault) / 2
 }
 
 extension View {
@@ -68,20 +85,27 @@ extension View {
     func rTicketSurface(_ shape: RTicketShape, shadowed: Bool = true) -> some View {
         // a stroke twice the inset's width, clipped to the shape, leaves the inset half inside
         let inset = RDimension.sizeBorderDefault * 2
-        return background(RColor.backgroundRaised, in: shape)
-            .overlay {
-                ZStack(alignment: .top) {
-                    shape.stroke(RColor.depthStrokeInner, lineWidth: inset).clipShape(shape)
-                    shape.stroke(RColor.depthStrokeInnerTop, lineWidth: inset)
-                        .clipShape(shape)
-                        .mask(alignment: .top) { Rectangle().frame(height: RDimension.sizeBorderDefault) }
-                    // the rim: light mode's warm hairline; on night a faint light edge, so the paper never
-                    // sinks into the canvas where its shadow can't show (TEAR.motion, founder 27 Oct)
-                    shape.stroke(RTicketRim.color, lineWidth: RDimension.sizeBorderHairline)
-                }
-                .mask { RTicketSeamGap(shape: shape, band: inset * 1.5) } // literal-ok: the strokes' reach either side of the edge
+        return background {
+            // change 41 · F207: the paper has a fine fibre grain, drawn once from a cached tile
+            ZStack {
+                RColor.backgroundRaised
+                RPaperGrain()
             }
-            .modifier(RTicketShadow(amount: shadowed ? 1 : 0))
+            .clipShape(shape)
+        }
+        .overlay {
+            ZStack(alignment: .top) {
+                shape.stroke(RColor.depthStrokeInner, lineWidth: inset).clipShape(shape)
+                shape.stroke(RColor.depthStrokeInnerTop, lineWidth: inset)
+                    .clipShape(shape)
+                    .mask(alignment: .top) { Rectangle().frame(height: RDimension.sizeBorderDefault) }
+                // the rim: light mode's warm hairline; on night a faint light edge, so the paper never
+                // sinks into the canvas where its shadow can't show (TEAR.motion, founder 27 Oct)
+                shape.stroke(RTicketRim.color, lineWidth: RDimension.sizeBorderHairline)
+            }
+            .mask { RTicketSeamGap(shape: shape, band: inset * 1.5) } // literal-ok: the strokes' reach either side of the edge
+        }
+        .modifier(RTicketShadow(amount: shadowed ? 1 : 0))
     }
 
     func rTicketShadow(enabled: Bool) -> some View {
@@ -140,5 +164,55 @@ enum RTicketRim {
         }
         #endif
         return RColor.depthStrokeRim
+    }
+}
+
+/// Proto F207: a fine, low-contrast paper grain. One 96 px tile of soft noise and short fibres, made once
+/// and tiled; darkens a touch in light mode and lifts a touch in dark, never enough to look dirty.
+struct RPaperGrain: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private static let tile: UIImage = {
+        let side = 96 // literal-ok: tile size in pixels
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func next() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 11) / Double(1 << 53)
+        }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
+            let cg = context.cgContext
+            for y in 0 ..< side {
+                for x in 0 ..< side {
+                    let alpha = next() * 0.5 // literal-ok: per-pixel grain strength
+                    cg.setFillColor(UIColor(white: next() < 0.5 ? 0 : 1, alpha: alpha).cgColor) // literal-ok: grain is black or white noise
+                    cg.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+            // a few short fibres
+            cg.setLineWidth(0.6) // literal-ok: fibre width in pixels
+            for _ in 0 ..< 40 { // literal-ok: fibres per tile
+                let start = CGPoint(x: next() * Double(side), y: next() * Double(side))
+                let angle = next() * .pi
+                let length = 3 + next() * 7 // literal-ok: fibre length in pixels
+                cg.setStrokeColor(UIColor(white: next() < 0.5 ? 0 : 1, alpha: 0.35).cgColor) // literal-ok: fibre strength
+                cg.move(to: start)
+                cg.addLine(to: CGPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length))
+                cg.strokePath()
+            }
+        }
+        // one tile pixel per screen pixel (3x): a fine grain, not a coarse one
+        return image.cgImage.map { UIImage(cgImage: $0, scale: 3, orientation: .up) } ?? image // literal-ok: screen scale
+    }()
+
+    var body: some View {
+        Image(uiImage: Self.tile)
+            .resizable(resizingMode: .tile)
+            .opacity(contrast == .increased ? 0 : (scheme == .dark ? 0.05 : 0.07)) // literal-ok: grain strength per scheme
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

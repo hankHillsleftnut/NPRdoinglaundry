@@ -212,7 +212,8 @@ final class InviteStageController {
     }
 
     private func commit() {
-        withAnimation(RMotion.snappy) { tearProgress = 1 }
+        // change 41 · F216: the rest of the stub peels on a softer, smoother ease before it falls
+        withAnimation(RMotion.settle) { tearProgress = 1 }
         Task { await model.commitTear() }
     }
 

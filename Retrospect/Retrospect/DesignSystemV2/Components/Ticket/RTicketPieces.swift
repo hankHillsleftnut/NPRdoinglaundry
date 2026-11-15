@@ -94,7 +94,7 @@ struct RTicketHoles: View {
                     Spacer(minLength: 0)
                 }
                 Circle()
-                    .fill(RColor.backgroundSunken)
+                    .fill(Color.clear) // change 41 · F206: the shape cuts the real hole; nothing painted
                     .overlay(Circle().strokeBorder(
                         contrast == .increased ? RColor.borderControl : RColor.depthStrokeOuter,
                         lineWidth: contrast == .increased ? RDimension.sizeBorderDefault : RDimension.sizeBorderHairline
@@ -105,6 +105,7 @@ struct RTicketHoles: View {
         }
         .padding(.horizontal, RDimension.space5)
         .frame(height: TicketGeometry.holeRowHeight)
+        .opacity(0) // change 41 · F206: the holes are cut in RTicketShape; the painted row only keeps its room
         .accessibilityHidden(true)
     }
 }
@@ -121,7 +122,8 @@ struct RTicketBody: View {
         let shape = RTicketShape(part: .body, geometry: geometry)
         ZStack(alignment: .topLeading) {
             VStack(spacing: RDimension.space0) {
-                RTicketGift(width: geometry.width, height: geometry.meshHeight)
+                // change 41 · F149: today's vivid band, made the person's own by a seed from their invitation
+                RTicketGift(width: geometry.width, height: geometry.meshHeight, seed: "\(face?.from ?? "")\(face?.serial ?? 0)")
                 faceText
             }
             RTicketHoles(hidden: hiddenHoles)
@@ -147,8 +149,8 @@ struct RTicketBody: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.top, RDimension.space5)
-        .padding(.horizontal, RDimension.space5)
+        .padding(.top, RDimension.space6)
+        .padding(.horizontal, RDimension.space6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentTransition(.interpolate)
         .animation(RMotion.standard(RNumber.motionDurationBase), value: face)
@@ -170,7 +172,7 @@ struct RTicketStubColumn<Tiles: View>: View {
 
     /// The tile row's width: the stub's, inside its padding.
     static func rowWidth(_ geometry: TicketGeometry) -> CGFloat {
-        geometry.width - 2 * RDimension.space5 // literal-ok: the stub's padding, both sides
+        geometry.width - 2 * RDimension.space6 // literal-ok: the stub's padding, both sides
     }
 
     var body: some View {
@@ -192,7 +194,7 @@ struct RTicketStubColumn<Tiles: View>: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.top, RDimension.space3)
-        .padding(.horizontal, RDimension.space5)
+        .padding(.horizontal, RDimension.space6)
         .padding(.bottom, RDimension.space5)
         .frame(width: geometry.width, alignment: .top)
         .offset(y: geometry.perforationY + TicketGeometry.holeRowHeight / 2)

@@ -20,6 +20,7 @@ struct InviteScreen: View {
 
     @State private var stage: InviteStageController
     @State private var toast: RToastItem?
+    @State private var whoosh = TicketWhoosh()
     /// The page's bottom safe-area inset as laid out (see `bottomPadding`).
     @State private var bottomInset: CGFloat = 0
     @FocusState private var typing: Bool
@@ -35,7 +36,7 @@ struct InviteScreen: View {
     static let ticketSpace = "ticket"
     private static let promiseBlockShare: CGFloat = 300.0 / 874.0 // literal-ok: Paper T1 `2IGY-0`
     /// Paper T-alt `2ISE-0` / T5 `2IN3-0`: the ticket's top edge, from the screen's top.
-    private static let ticketTop: CGFloat = 104 // literal-ok: Paper stage padding-top 104
+    static let ticketTop: CGFloat = 104 // literal-ok: Paper stage padding-top 104
 
     init(model: InviteModel, sampleTaps: Bool = false, printStill: CGFloat? = nil, tear: CGFloat = 0) {
         self.model = model
@@ -80,13 +81,17 @@ struct InviteScreen: View {
         .animation(RMotion.standard(RNumber.motionDurationSlow), value: model.phase)
         .animation(RMotion.standard(RNumber.motionDurationBase), value: model.notice)
         .animation(RMotion.standard(RNumber.motionDurationBase), value: model.waitlist)
-        .sensoryFeedback(RHaptic.select, trigger: stage.ticks)
+        // change 41 · F214: a paper click per hole as the finger runs the perforation
+        .sensoryFeedback(RHaptic.tearTick, trigger: stage.ticks)
+        // the crisper snap as the stub separates (the redeem answered: the tear is real)
+        .sensoryFeedback(RHaptic.rip, trigger: model.rips)
         .sensoryFeedback(RHaptic.select, trigger: stage.landings)
         // TEAR.motion: a paper click per hole, the rip on the snap frame, a soft tap as the stub lands
         .sensoryFeedback(RHaptic.tearTick, trigger: stage.clicks)
         .sensoryFeedback(RHaptic.rip, trigger: stage.rips)
         .sensoryFeedback(RHaptic.tearLand, trigger: stage.stubLandings)
-        .sensoryFeedback(RHaptic.reveal, trigger: model.reveals)
+        // change 41 · F214: "you're in" is a calm success
+        .sensoryFeedback(RHaptic.confirm, trigger: model.reveals)
         .sensoryFeedback(RHaptic.warning, trigger: model.warnings)
         .sensoryFeedback(RHaptic.confirm, trigger: model.confirms)
         .onChange(of: model.phase, initial: true) { old, new in
@@ -106,6 +111,9 @@ struct InviteScreen: View {
             if new == .promise, old == .typed {
                 // a code typed signed out is live (change 39): the page is new, and says who kept the place
                 announce("code accepted. \(model.promiseTitle) \(model.promiseLine)")
+            }
+            if new == .torn {
+                whoosh.play() // change 41 (F214): the ticket rises and the stub lands
             }
             if new == .youreIn, old == .torn || old == .sealing {
                 announce("it's yours. you're in.")
@@ -233,12 +241,17 @@ struct InviteScreen: View {
         let underStub = TicketStage.wordsGap(geometry(page: page.size.width))
         return VStack(spacing: RDimension.space0) {
             ticketStage(width: page.size.width)
-                // Paper T-alt/T5 `2ISE-0`/`2IN3-0`: the ticket's top is 104 from the screen's top edge
-                .padding(.top, compact ? RDimension.space8 : max(Self.ticketTop - page.safeAreaInsets.top, RDimension.space8))
+                .padding(.top, Self.ticketTopPadding(
+                    phase: model.phase, fallen: fallen, compact: compact, safeTop: page.safeAreaInsets.top,
+                    spare: page.size.height - geometry(page: page.size.width).height
+                ))
             if hasCaption {
                 // under a fallen stub ("it's yours.") the words start where "you're in" will: clear of its low corner
                 captionBlock
                     .padding(.top, fallen ? underStub : RDimension.space6)
+                    // change 41: the words make way for the curling stub (transform only), never under the paper
+                    .offset(y: model.phase == .ready || model.phase == .sealing
+                        ? TicketStage.hang(geometry(page: page.size.width), progress: stage.tearProgress) : 0)
             }
             if fallen {
                 youreInWords
@@ -321,15 +334,19 @@ struct InviteScreen: View {
 
     private var captionBlock: some View {
         VStack(spacing: RDimension.space1) {
-            if let caption = model.caption {
-                Text(caption)
-                    .rText(.body)
-                    .foregroundStyle(RColor.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .id(caption)
-                    .rBlurReplace()
-                    .accessibilityIdentifier("invite.caption")
+            // change 41: one slot for the caption, the old line gone before the new one comes ("it's yours
+            // to take" and "keep going." no longer print over each other as the tear starts)
+            ZStack {
+                if let caption = model.caption {
+                    Text(caption)
+                        .rText(.body)
+                        .foregroundStyle(RColor.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .id(caption)
+                        .transition(Self.handOver)
+                        .accessibilityIdentifier("invite.caption")
+                }
             }
             if let sub = model.subcaption {
                 Text(sub)
@@ -342,7 +359,7 @@ struct InviteScreen: View {
             if let hint = model.hint {
                 // Paper T-alt `2ISF-0`: caption and hint 4 apart (the block's own gap)
                 hintPill(hint)
-                    .rBlurReplace()
+                    .transition(Self.handOver)
             }
             if model.offersCheckBySignIn {
                 // f190: the code stays on the tiles; signing in lets the real check decide
