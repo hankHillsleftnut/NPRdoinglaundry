@@ -53,6 +53,8 @@ struct SetupRecapCard: View {
         .contentShape(RShape.rect(RDimension.radiusCard))
         // a tap anywhere on the card opens You; VoiceOver's button is the body under the header
         .onTapGesture { openYou?() }
+        // change 50 (F231): the lit-blue seal pressed onto the card's corner as it arrives
+        .overlay(alignment: .topTrailing) { FirstDaySeal() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("firstHome.recap")
     }

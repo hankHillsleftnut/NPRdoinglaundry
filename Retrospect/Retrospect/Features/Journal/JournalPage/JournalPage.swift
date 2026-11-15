@@ -117,6 +117,7 @@ struct JournalPage: View {
                 }
                 VStack(spacing: RDimension.space0) {
                     briefCard
+                        .zIndex(Self.briefLayer)
                     thread
                 }
                 .accessibilityHidden(model.isWriting)
@@ -220,6 +221,11 @@ struct JournalPage: View {
 
     // MARK: - The brief
 
+    /// Change 50: the brief card's room below it, the same on the first day as on any day.
+    static let briefBottomPadding = RDimension.space3
+    /// Change 50: the brief draws above the thread, so the thread's top never cuts its shadow.
+    static let briefLayer: Double = 1
+
     @ViewBuilder
     private var briefCard: some View {
         if let firstDay = model.firstDay {
@@ -232,6 +238,9 @@ struct JournalPage: View {
             )
             .padding(.horizontal, margin)
             .padding(.top, RDimension.space3)
+            // change 50 (F155): room for the card's shadow, drawn above the thread so nothing cuts it
+            .padding(.bottom, Self.briefBottomPadding)
+            .zIndex(Self.briefLayer)
             .accessibilityIdentifier("journal.brief")
         } else if let card = model.briefCard {
             Group {
@@ -366,6 +375,8 @@ struct JournalPage: View {
             VStack(spacing: RDimension.space5) {
                 SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou)
                 threadItems
+                // change 50 (F155): the dotted arrow down to the box
+                FirstDayPointer()
             }
         } else if model.thread.isEmpty {
             REmptyLine(line: "nothing yet. write anything.", subline: "your journals show up here, by day", symbol: "doc.text")
