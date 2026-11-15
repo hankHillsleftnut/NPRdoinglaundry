@@ -27,10 +27,10 @@ struct ConnectPage: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RProgressHairline(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from))
-                .padding(.horizontal, margin)
-                .accessibilityIdentifier("connect.progress")
-            topBar
+            // the quiet back chevron and the progress line on one row; nothing on the right (screen-rules 6). Paper 21C7-0
+            RFlowTopRow(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from), id: "connect", margin: margin) {
+                model.back()
+            }
             ScrollView {
                 column
             }
@@ -60,22 +60,6 @@ struct ConnectPage: View {
             }
         }
         .accessibilityIdentifier("screen.ON-6")
-    }
-
-    // MARK: - Top bar
-
-    /// The quiet back chevron (a 32 wash circle in its 44 hit area, on the margin); nothing on the
-    /// right (screen-rules 6). Paper 21C7-0.
-    private var topBar: some View {
-        HStack(spacing: RDimension.space0) {
-            RIconButton.onboardingBack { model.back() }
-                .accessibilityIdentifier("connect.back")
-            Spacer(minLength: RDimension.space0)
-        }
-        // Paper draws the 32 circle on the margin at the 44 box's leading edge; ours is centred in it
-        .padding(.horizontal, margin - (RDimension.sizeTouchTarget - RDimension.sizeControlSmall) / 2)
-        .frame(minHeight: RDimension.sizeNavBar)
-        .padding(.top, compactHeight ? RDimension.space2 : RDimension.space4)
     }
 
     // MARK: - The column (Paper 2196-0)

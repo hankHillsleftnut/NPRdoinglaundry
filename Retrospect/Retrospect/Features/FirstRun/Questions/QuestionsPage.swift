@@ -1,9 +1,10 @@
 //
 //  QuestionsPage.swift
 //  P02.min, ON-3–9: the onboarding questions (Paper "05 · the app in order" `col · ON-3–9`,
-//  frame ON-4a; offline from 05b ON-4a "offline (answer kept)"). The progress hairline under
-//  the status bar (3pt surface.track, ink fill creeping forward each question, never a count;
-//  VoiceOver reads "step 3 of 9"); a quiet back chevron top-left and nothing on the right (no
+//  frame ON-4a; offline from 05b ON-4a "offline (answer kept)"). One top row (`RFlowTopRow`, change 37):
+//  a quiet back chevron on the left and the progress hairline filling the rest of the same line (3pt
+//  surface.track, ink fill creeping forward each question, further for the early ones, never a count;
+//  VoiceOver reads "step 3 of 9"); nothing on the right (no
 //  skip, founder rule; Paper still draws one); Retro's question in the inky title face; your
 //  words under it once sent, inky at 2xl in text.secondary; the offline line under them when a
 //  send wasn't kept; the voice composer pinned at the bottom with no mic (typing only; the
@@ -86,8 +87,7 @@ struct QuestionsPage: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            progressBar
-            topBar
+            topRow
             ScrollView {
                 question
                     .padding(.horizontal, margin)
@@ -135,45 +135,19 @@ struct QuestionsPage: View {
         .accessibilityIdentifier("screen.ON-3")
     }
 
-    // MARK: - Progress and the bar
+    // MARK: - The top row
 
-    /// The one global progress bar: 3pt, ink creeping forward over the track.
-    private var progressBar: some View {
-        RColor.surfaceTrack
-            .frame(height: RDimension.sizeProgress)
-            .overlay(alignment: .leading) {
-                GeometryReader { proxy in
-                    RColor.inkDefault
-                        .frame(width: proxy.size.width * model.progress)
-                }
-            }
-            .clipShape(RShape.rect(RDimension.radiusSmall))
-            .animation(motion, value: model.progress)
-            .padding(.horizontal, margin)
-            .accessibilityElement()
-            .accessibilityLabel(model.stepLabel)
-            .accessibilityIdentifier("questions.progress")
-    }
-
-    /// The quiet back chevron; nothing on the right.
-    private var topBar: some View {
-        HStack(spacing: RDimension.space0) {
-            // Paper c:top-bar/onboarding: the chevron in a 32 wash circle inside a 44 hit area
-            RIconButton.onboardingBack {
-                withAnimation(motion) {
-                    model.back()
-                }
-            }
-            .opacity(model.canGoBack ? 1 : 0)
-            .allowsHitTesting(model.canGoBack)
-            .accessibilityHidden(!model.canGoBack)
-            .accessibilityIdentifier("questions.back")
-            Spacer(minLength: RDimension.space0)
-        }
-        // the 44 hit area is centred on its 32 circle; the circle's edge sits on the margin, as in Paper
-        .padding(.horizontal, margin - (RDimension.sizeControlDefault - RDimension.sizeControlSmall) / 2)
-        .frame(minHeight: RDimension.sizeNavBar)
-        .padding(.top, RDimension.space4)
+    /// The quiet back chevron and the one global progress bar on one line (3pt, ink creeping forward over the
+    /// track, further for the early answers); nothing on the right. On the first question the chevron is
+    /// hidden and keeps its space.
+    private var topRow: some View {
+        RFlowTopRow(
+            fraction: model.progress,
+            id: "questions",
+            margin: margin,
+            barLabel: model.stepLabel,
+            back: model.canGoBack ? { withAnimation(motion) { model.back() } } : nil
+        )
     }
 
     // MARK: - The question

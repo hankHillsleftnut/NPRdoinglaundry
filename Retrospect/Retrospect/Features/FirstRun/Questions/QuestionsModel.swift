@@ -175,11 +175,16 @@ final class QuestionsModel {
     static let flowProgress: ClosedRange<Double> = 0.14 ... 0.41
 
     /// How far the whole-flow bar is filled on question `index` of `count`: the range's start on
-    /// the first question, its end on the last, even steps between.
+    /// the first question, exactly its end on the last, and front-loaded between (change 38, F142):
+    /// 1 - (1 - step/total)^n with `motion.progress.frontLoad` as n, so the first answers move the bar
+    /// a lot and the later ones less.
     static func progress(index: Int, count: Int, in range: ClosedRange<Double> = flowProgress) -> Double {
-        guard count > 1 else { return range.lowerBound }
-        let step = Double(min(max(index, 0), count - 1)) / Double(count - 1)
-        return range.lowerBound + (range.upperBound - range.lowerBound) * step
+        guard count > 1, index > 0 else { return range.lowerBound }
+        // the last question is the range's end itself, with no rounding left over
+        guard index < count - 1 else { return range.upperBound }
+        let step = Double(index) / Double(count - 1)
+        let eased = 1 - pow(1 - step, RNumber.motionProgressFrontLoad)
+        return range.lowerBound + (range.upperBound - range.lowerBound) * eased
     }
 
     /// The composer after a send that wasn't kept: the failed words, then anything typed since.

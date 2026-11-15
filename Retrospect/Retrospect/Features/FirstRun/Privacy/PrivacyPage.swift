@@ -48,10 +48,10 @@ struct PrivacyPage: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RProgressHairline(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from))
-                .padding(.horizontal, margin)
-                .accessibilityIdentifier("privacy.progress")
-            topBar
+            // the quiet back chevron and the progress line on one row; nothing on the right (screen-rules 6)
+            RFlowTopRow(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from), id: "privacy", margin: margin) {
+                model.back()
+            }
             GeometryReader { proxy in
                 ScrollView {
                     column
@@ -82,22 +82,6 @@ struct PrivacyPage: View {
             }
         }
         .accessibilityIdentifier("screen.ON-5")
-    }
-
-    // MARK: - Top bar
-
-    /// The quiet back chevron (a 32 wash circle in its 44 hit area, on the margin); nothing on the
-    /// right (screen-rules 6).
-    private var topBar: some View {
-        HStack(spacing: RDimension.space0) {
-            RIconButton.onboardingBack { model.back() }
-                .accessibilityIdentifier("privacy.back")
-            Spacer(minLength: RDimension.space0)
-        }
-        // Paper draws the 32 circle on the margin at the 44 box's leading edge; ours is centred in it
-        .padding(.horizontal, margin - (RDimension.sizeTouchTarget - RDimension.sizeControlSmall) / 2)
-        .frame(minHeight: RDimension.sizeNavBar)
-        .padding(.top, compactHeight ? RDimension.space2 : RDimension.space4)
     }
 
     // MARK: - The column

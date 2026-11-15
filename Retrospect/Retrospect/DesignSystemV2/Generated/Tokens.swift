@@ -1008,6 +1008,8 @@ public enum RNumber {
     public static let motionScrollLagMaxTilt: Double = 1.5
     /// Stagger at most this many items; the rest arrive together.
     public static let motionStaggerMax: Double = 6
+    /// The onboarding questions fill their part of the progress bar as 1 - (1 - step/total)^n, so early answers move it a lot and later ones less. 1 would be even steps.
+    public static let motionProgressFrontLoad: Double = 1.8
     /// A release past this share of the perforation commits the tear.
     public static let motionTearThreshold: Double = 0.62
     /// A rightward flick faster than this (points a second) commits the tear.
