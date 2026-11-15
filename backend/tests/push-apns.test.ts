@@ -5,10 +5,10 @@
  */
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { createServer, type Http2Server, type IncomingHttpHeaders } from 'node:http2';
+import { constants as h2, createServer, type Http2Server, type IncomingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import test, { after, before } from 'node:test';
-import { APNS_HOSTS, apnsSettingsFrom, classify, createApnsClient, liveActivityPayload, providerToken, pushSendEnabled, topicFor, type ApnsSettings } from '../src/push/apns.js';
+import { APNS_HOSTS, apnsSettingsFrom, classify, createApnsClient, liveActivityPayload, notProcessedByGoaway, providerToken, pushSendEnabled, topicFor, type ApnsSettings } from '../src/push/apns.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const pem = (privateKey.export({ type: 'pkcs8', format: 'pem' }) as string).trim();
@@ -194,5 +194,62 @@ test('L4: many failed sends on one connection leave no listeners behind', async 
   } finally {
     client.close();
     process.off('warning', onWarning);
+  }
+});
+
+// ---- review 2, N2 ----
+async function fake(onStream: (stream: ServerHttp2Stream, n: number) => void): Promise<{ origin: string; connections: () => number; close: () => void }> {
+  const srv = createServer();
+  let n = 0, connections = 0;
+  srv.on('session', () => { connections++; });
+  srv.on('stream', (stream) => { stream.on('error', () => {}); onStream(stream, ++n); });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  return { origin: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, connections: () => connections, close: () => srv.close() };
+}
+
+test('N2: a refused stream is "retry" (HTTP/2 says it was not processed), never "unknown"; so is a GOAWAY that stops before our request', async () => {
+  const refusing = await fake((stream) => stream.close(h2.NGHTTP2_REFUSED_STREAM));
+  const client = createApnsClient(settings, { now: () => 1_800_000_000_000, hosts: { sandbox: refusing.origin, production: refusing.origin }, timeoutMs: 400 });
+  try {
+    assert.deepEqual(await client.send({ token: TOKEN, environment: 'sandbox' }, note), { outcome: 'retry', status: 0, reason: 'refused' });
+  } finally {
+    client.close();
+    refusing.close();
+  }
+  // Node's own HTTP/2 server always names the newest stream in its GOAWAY, so the "stopped before ours" case
+  // cannot be played here; the rule itself is one line and is held on its own.
+  assert.equal(notProcessedByGoaway(3, 1), true, 'our stream came after the last one the server took');
+  assert.equal(notProcessedByGoaway(1, 0), true);
+  assert.equal(notProcessedByGoaway(1, 1), false, 'the server may have acted on ours: not safe to resend');
+  assert.equal(notProcessedByGoaway(1, 5), false);
+  assert.equal(notProcessedByGoaway(undefined, 0), false);
+});
+
+test('N2: when Apple\'s status arrived, that is the answer, even if the rest of the reply never does', async () => {
+  const half = await fake((stream) => { stream.respond({ ':status': 200 }); /* and never ends */ });
+  const client = createApnsClient(settings, { now: () => 1_800_000_000_000, hosts: { sandbox: half.origin, production: half.origin }, timeoutMs: 200 });
+  try {
+    assert.deepEqual(await client.send({ token: TOKEN, environment: 'sandbox' }, note), { outcome: 'sent', status: 200, reason: null });
+  } finally {
+    client.close();
+    half.close();
+  }
+});
+
+test('N2: a connection that has sat idle for a minute is not reused: the next send connects afresh', async () => {
+  const srv = await fake((stream) => { stream.respond({ ':status': 200 }); stream.end(); });
+  let now = 1_800_000_000_000;
+  const client = createApnsClient(settings, { now: () => now, hosts: { sandbox: srv.origin, production: srv.origin } });
+  try {
+    await client.send({ token: TOKEN, environment: 'sandbox' }, note);
+    now += 30_000;
+    await client.send({ token: TOKEN, environment: 'sandbox' }, note);
+    assert.equal(srv.connections(), 1, 'reused inside a minute');
+    now += 61_000;
+    assert.equal((await client.send({ token: TOKEN, environment: 'sandbox' }, note)).outcome, 'sent');
+    assert.equal(srv.connections(), 2, 'a fresh connection after a minute idle');
+  } finally {
+    client.close();
+    srv.close();
   }
 });

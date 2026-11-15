@@ -1,7 +1,7 @@
 /**
  * The APNs client (change 52, F157): token auth (.p8, ES256) over HTTP/2, with
  * nothing but Node's own modules. One long-lived connection per Apple host,
- * reopened when Apple closes it; one provider token, renewed every 50 minutes
+ * reopened when Apple closes it or when it has sat idle for a minute; one provider token, renewed every 50 minutes
  * (Apple: no more often than every 20, never older than 60).
  *
  * Off unless configured: `apnsSettingsFrom` answers null until APNS_KEY,
@@ -16,7 +16,7 @@
  * person's: neither appears in a result, an error or a log line.
  */
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto';
-import { connect, constants, type ClientHttp2Session } from 'node:http2';
+import { connect, constants, type ClientHttp2Session, type ClientHttp2Stream } from 'node:http2';
 
 export interface ApnsSettings { key: string; keyId: string; teamId: string; topic: string }
 export type ApnsEnvironment = 'sandbox' | 'production';
@@ -36,8 +36,9 @@ export interface ApnsNote {
 }
 /**
  * sent: Apple took it. remove: this token will never work again, delete it.
- * retry: NOT delivered, try again later (Apple said so, or the connection was
- * never made). unknown: the request went out on a live connection and no
+ * retry: NOT delivered, try again later (Apple said so, the connection was
+ * never made, or HTTP/2 says the request was not processed: a refused stream,
+ * a GOAWAY before it). unknown: the request went out on a live connection and no
  * answer came back; it may have arrived, so it must never be sent again.
  * auth: our provider token was refused. config: our request is wrong (topic,
  * payload); deleting tokens would not help.
@@ -54,6 +55,8 @@ export const TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 export const MIN_TOKEN_AGE_MS = 20 * 60 * 1000;
 export const MAX_PAYLOAD_BYTES = 4096;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** A connection unused for this long is closed and a new one made for the next send. */
+export const IDLE_CLOSE_MS = 60_000;
 
 /** The .p8 as PEM text, or null. Only what Apple accepts: an EC key on P-256 (ES256). */
 function readKey(raw: string): string | null {
@@ -132,6 +135,14 @@ export function classify(status: number, reason: string | null): ApnsOutcome {
   return 'retry';
 }
 
+/**
+ * Pure: a GOAWAY names the last stream the server may have acted on. A request on a later stream was
+ * certainly not processed (RFC 9113 section 6.8) and may be sent again; one at or before it may have been.
+ */
+export function notProcessedByGoaway(streamId: number | undefined, lastStreamId: number): boolean {
+  return streamId !== undefined && streamId > lastStreamId;
+}
+
 export interface ApnsDeps {
   now: () => number;
   /** Test seam: where each environment's requests go. */
@@ -145,7 +156,7 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
   const hosts = deps.hosts ?? APNS_HOSTS;
   const timeoutMs = deps.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const key = createPrivateKey(settings.key);
-  const sessions = new Map<string, ClientHttp2Session>();
+  const sessions = new Map<string, { s: ClientHttp2Session; lastUsed: number }>();
   let token: { value: string; at: number } | null = null;
 
   const bearer = (): string => {
@@ -154,16 +165,30 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
     return token.value;
   };
 
+  /**
+   * One connection per host, but never one that has sat idle: a path that died quietly in between
+   * (a NAT timeout, a middlebox) would swallow the next request, and silence after a request has
+   * left can only be called "unknown". A send after a pause starts with a fresh connect instead,
+   * where failure is a clean "not delivered" (review 2, N2).
+   */
   const session = (origin: string): ClientHttp2Session => {
     const open = sessions.get(origin);
-    if (open && !open.closed && !open.destroyed) return open;
+    if (open && !open.s.closed && !open.s.destroyed) {
+      if (now() - open.lastUsed <= IDLE_CLOSE_MS && now() >= open.lastUsed) {
+        open.lastUsed = now();
+        return open.s;
+      }
+      sessions.delete(origin);
+      open.s.close();
+    }
     const s = connect(origin);
-    const drop = () => { if (sessions.get(origin) === s) sessions.delete(origin); };
+    const drop = () => { if (sessions.get(origin)?.s === s) sessions.delete(origin); };
     s.on('error', drop);
     s.on('close', drop);
+    // Apple retires connections with GOAWAY as a matter of routine: no new request rides this one.
     s.on('goaway', () => { drop(); s.close(); });
     s.unref();
-    sessions.set(origin, s);
+    sessions.set(origin, { s, lastUsed: now() });
     return s;
   };
 
@@ -176,13 +201,35 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
       return new Promise<ApnsResult>((resolve) => {
         let settled = false;
         let s: ClientHttp2Session | undefined;
+        let status = 0;
+        const chunks: Buffer[] = [];
         // A request that left on a live connection may have reached Apple even when no answer comes back.
         let mayHaveArrived = false;
-        const lost = () => done(mayHaveArrived ? { outcome: 'unknown', status: 0, reason: 'no answer' } : { outcome: 'retry', status: 0, reason: 'connection' });
+        const onItsWay = () => { if (!settled) mayHaveArrived = true; };
+        const answer = (): ApnsResult => {
+          let reason: string | null = null;
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as { reason?: unknown };
+            reason = typeof parsed.reason === 'string' && /^[A-Za-z]{1,60}$/.test(parsed.reason) ? parsed.reason : null;
+          } catch { /* a body that is not JSON carries no reason */ }
+          const outcome = classify(status, reason);
+          // A refused provider token is replaced, but never sooner than Apple allows a new one (20 minutes):
+          // signing again at once would only add TooManyProviderTokenUpdates to a wrong key id or team id.
+          if (outcome === 'auth' && token && now() - token.at >= MIN_TOKEN_AGE_MS) token = null;
+          return { outcome, status, reason };
+        };
+        // Apple's status is its answer, even when the rest of the reply never comes.
+        const lost = () => done(status ? answer() : mayHaveArrived ? { outcome: 'unknown', status: 0, reason: 'no answer' } : { outcome: 'retry', status: 0, reason: 'connection' });
+        // HTTP/2 guarantees these were not processed: a refused stream, or a GOAWAY that names an earlier stream as its last.
+        const notProcessed = () => done(status ? answer() : { outcome: 'retry', status: 0, reason: 'refused' });
+        const onGoaway = (_code: number, lastStreamID: number) => { if (notProcessedByGoaway(req?.id, lastStreamID)) notProcessed(); };
+        let req: ClientHttp2Stream | undefined;
         const done = (r: ApnsResult) => {
           if (settled) return;
           settled = true;
           s?.removeListener('error', lost);
+          s?.removeListener('connect', onItsWay);
+          s?.removeListener('goaway', onGoaway);
           resolve(r);
         };
         try {
@@ -191,7 +238,8 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
           return lost();
         }
         s.once('error', lost);
-        const req = s.request({
+        s.on('goaway', onGoaway);
+        req = s.request({
           [constants.HTTP2_HEADER_METHOD]: 'POST',
           [constants.HTTP2_HEADER_PATH]: `/3/device/${device.token}`,
           authorization: `bearer ${bearer()}`,
@@ -203,34 +251,22 @@ export function createApnsClient(settings: ApnsSettings, deps: Partial<ApnsDeps>
           'content-type': 'application/json',
           'content-length': String(body.length),
         });
-        let status = 0;
-        const chunks: Buffer[] = [];
-        req.setTimeout(timeoutMs, () => { lost(); req.close(constants.NGHTTP2_CANCEL); });
-        req.on('response', (h) => { status = Number(h[constants.HTTP2_HEADER_STATUS]) || 0; });
-        req.on('data', (c: Buffer) => chunks.push(c));
-        req.on('error', lost);
-        req.on('close', () => { if (!status) lost(); });
-        req.on('end', () => {
-          if (!status) return lost();
-          let reason: string | null = null;
-          try {
-            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as { reason?: unknown };
-            reason = typeof parsed.reason === 'string' && /^[A-Za-z]{1,60}$/.test(parsed.reason) ? parsed.reason : null;
-          } catch { /* a body that is not JSON carries no reason */ }
-          const outcome = classify(status, reason);
-          // A refused provider token is replaced, but never sooner than Apple allows a new one (20 minutes):
-          // signing again at once would only add TooManyProviderTokenUpdates to a wrong key id or team id.
-          if (outcome === 'auth' && token && now() - token.at >= MIN_TOKEN_AGE_MS) token = null;
-          done({ outcome, status, reason });
-        });
-        req.end(body);
+        const stream = req;
+        const refused = () => stream.rstCode === constants.NGHTTP2_REFUSED_STREAM;
+        stream.setTimeout(timeoutMs, () => { lost(); stream.close(constants.NGHTTP2_CANCEL); });
+        stream.on('response', (h) => { status = Number(h[constants.HTTP2_HEADER_STATUS]) || 0; });
+        stream.on('data', (c: Buffer) => chunks.push(c));
+        // An error is always followed by close, and only then is the reset code known: decide there.
+        stream.on('error', (err: Error) => { if (/REFUSED_STREAM/.test(err.message)) notProcessed(); });
+        stream.on('close', () => (refused() ? notProcessed() : lost()));
+        stream.on('end', () => (status ? done(answer()) : lost()));
+        stream.end(body);
         // From here on, once the connection is up, the request is on its way: silence is no longer "not delivered".
-        const onItsWay = () => { if (!settled) mayHaveArrived = true; };
         if (s.connecting) s.once('connect', onItsWay); else onItsWay();
       });
     },
     close() {
-      for (const s of sessions.values()) s.close();
+      for (const { s } of sessions.values()) s.close();
       sessions.clear();
     },
   };
