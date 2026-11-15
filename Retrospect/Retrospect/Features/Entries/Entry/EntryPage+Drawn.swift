@@ -94,6 +94,9 @@ struct EntryDrawnPresentation: ViewModifier {
         if let drawn {
             @Bindable var drawn = drawn
             content
+                // Keep the page's AX boundary stable when it leaves and re-enters the modal's reach;
+                // an implicit group can give a restored child button the whole page's frame.
+                .accessibilityElement(children: .contain)
                 // the page behind the dialog is out of VoiceOver's reach while it asks (modal)
                 .accessibilityHidden(drawn.hidesPageFromVoiceOver)
                 .rDialog(isPresented: $drawn.showsDelete) {
