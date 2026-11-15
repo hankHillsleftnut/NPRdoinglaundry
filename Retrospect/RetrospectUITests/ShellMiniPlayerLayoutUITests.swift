@@ -48,8 +48,16 @@ final class ShellMiniPlayerLayoutUITests: XCTestCase {
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
         XCTAssertTrue(app.buttons["dialog.confirm"].waitForExistence(timeout: 5), "tapping the delete row must open its confirmation")
         app.buttons["dialog.cancel"].tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
+        // The row exists underneath the modal throughout dismissal; existence alone does not
+        // mean its original button can receive the next tap after the scrim's exit transition.
+        let dismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: app.buttons["dialog.confirm"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed, "cancel must dismiss the confirmation")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "the row must receive touches again after cancel")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["dialog.confirm"].waitForExistence(timeout: 5), "the row's centre must also activate the original button")
     }
 }
