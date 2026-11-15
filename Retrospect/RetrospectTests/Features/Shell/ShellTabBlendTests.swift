@@ -10,7 +10,7 @@ import UIKit
 /// Tokens are additive: the tab screens' own edge is unchanged for the pages outside the shell.
 @MainActor
 struct ShellTabBlendTests {
-    @Test("the thread clips overflowing rows above the header but keeps the bottom composer region")
+    @Test("F258: the thread is never cut: rows pass under the header and under the tabs, where the page edges soften them")
     func threadClipsHeader() throws {
         let top = RDimension.space8
         let height = RDimension.sizeTouchTarget * 3
@@ -42,11 +42,11 @@ struct ShellTabBlendTests {
             context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
             return Array(pixel.prefix(3))
         }
-        #expect(try rgb(at: top / 2) == [255, 255, 255], "older rows cannot paint over the header")
+        #expect(try rgb(at: top / 2) == [255, 0, 0], "older rows run on under the header (no hard cut)")
         #expect(try rgb(at: top + height / 2) == [255, 0, 0])
         #expect(try rgb(at: top + height + RDimension.space2) == [255, 0, 0], "the bottom is not clipped at the composer top")
         #expect(try rgb(at: top + height + inset - JournalPage.composerBottomPadding - RDimension.space2) == [0, 0, 255])
-        #expect(try rgb(at: top + height + inset + top / 2) == [255, 255, 255], "rows stop at the tabs")
+        #expect(try rgb(at: top + height + inset + top / 2) == [255, 0, 0], "rows run on under the tabs (no hard cut)")
     }
 
     @Test("the journal fade spans the composer inset to the tabs and the last reply rests above it")

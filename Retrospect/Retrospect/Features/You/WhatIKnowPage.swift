@@ -11,6 +11,8 @@ import SwiftUI
 struct WhatIKnowPage: View {
     let model: WhatIKnowModel
     let back: () -> Void
+    /// Opens a row's belief (live); nil leaves the rows as drawn.
+    var open: ((Flows.NodeRef) -> Void)?
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -19,19 +21,25 @@ struct WhatIKnowPage: View {
                 .zIndex(1)
             ScrollView {
                 switch model.state {
-                case .loading: REmptyLine(line: "loading…")
+                case .loading: REmptyLine(line: "loading…").rEmptyPage()
                 case let .content(known): content(known)
                 case let .offline(known):
-                    REmptyLine(line: "you're offline. try again when you're connected.")
-                    RTryAgainPill { Task { await model.load() } }
+                    VStack(spacing: RDimension.space0) {
+                        REmptyLine(line: "you're offline. try again when you're connected.")
+                        RTryAgainPill { Task { await model.load() } }
+                    }
+                    .rEmptyPage(when: known == nil)
                     if let known {
                         content(known)
                     }
                 case let .failed(failure):
-                    REmptyLine(line: "couldn't load this. try again.")
-                    if failure.isRetryable {
-                        RTryAgainPill { Task { await model.load() } }
+                    VStack(spacing: RDimension.space0) {
+                        REmptyLine(line: "couldn't load this. try again.")
+                        if failure.isRetryable {
+                            RTryAgainPill { Task { await model.load() } }
+                        }
                     }
+                    .rEmptyPage()
                 }
             }
             .rPageEdges()
@@ -48,7 +56,7 @@ struct WhatIKnowPage: View {
             }
             // an area with nothing to say is left out, never an orphan title
             ForEach(known.areas.filter { !$0.answers.isEmpty || $0.quietLine != nil }) { area in
-                AreaBlock(area: area)
+                AreaBlock(area: area, open: open)
             }
         }
         .padding(.top, RDimension.space4)
@@ -89,6 +97,7 @@ private struct MovedThisWeekRow: View {
 /// One area: its name in the inky card face, 12 above its answers or its quiet line (1T0J-0, 1SZZ-0).
 private struct AreaBlock: View {
     let area: Flows.KnownArea
+    let open: ((Flows.NodeRef) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
@@ -105,7 +114,7 @@ private struct AreaBlock: View {
                 }
             } else {
                 REvidenceGroup {
-                    ForEach(area.answers) { AnswerRow(answer: $0) }
+                    ForEach(area.answers) { AnswerRow(answer: $0, open: open) }
                 }
             }
         }

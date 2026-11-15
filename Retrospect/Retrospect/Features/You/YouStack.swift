@@ -23,6 +23,14 @@ enum YouRoute: Hashable {
 @Observable
 final class YouNavigator {
     var path: [YouRoute]
+    /// A belief picked on a pushed page (YO-5); the tab page opens it in its sheet and clears this.
+    var pendingNode: Flows.NodeRef?
+
+    /// Back to the tab page, which opens `ref` in `NodeSheet`.
+    func openBelief(_ ref: Flows.NodeRef) {
+        pendingNode = ref
+        path = []
+    }
 
     init(path: [YouRoute] = []) {
         self.path = path
@@ -60,6 +68,8 @@ struct YouStack<Root: View>: View {
     /// Pages under the root may push another group's page (`.app`): only where the host gives those
     /// pages their data (the demo). Off: your picture and the rest stay inert, as drawn (YO-D14).
     var joinsApp = false
+    /// Rows that carry a real belief open it in the tab page's sheet (live); off, they stay as drawn.
+    var opensBeliefs = false
     @ViewBuilder let root: () -> Root
 
     @Environment(\.appRouter) private var router
@@ -70,7 +80,7 @@ struct YouStack<Root: View>: View {
                 .rPushedPage()
                 .shellMiniPlayerRoom()
                 .navigationDestination(for: YouRoute.self) { route in
-                    YouDestination(route: route, data: data, navigator: navigator)
+                    YouDestination(route: route, data: data, navigator: navigator, opensBeliefs: opensBeliefs)
                         .rPushedPage()
                         .shellMiniPlayerRoom()
                 }
@@ -93,11 +103,12 @@ private struct YouDestination: View {
     let route: YouRoute
     let data: any YouData
     let navigator: YouNavigator
+    var opensBeliefs = false
 
     var body: some View {
         switch route {
         case .whatIKnow:
-            WhatIKnowDestination(data: data, back: navigator.pop)
+            WhatIKnowDestination(data: data, back: navigator.pop, open: opensBeliefs ? { navigator.openBelief($0) } : nil)
         case let .source(id):
             YouSourceScreen(sourceID: id, data: data, navigator: navigator)
         case let .app(route):
@@ -124,14 +135,16 @@ private struct YouAppDestination: View {
 private struct WhatIKnowDestination: View {
     @State private var model: WhatIKnowModel
     let back: () -> Void
+    let open: ((Flows.NodeRef) -> Void)?
 
-    init(data: any YouData, back: @escaping () -> Void) {
+    init(data: any YouData, back: @escaping () -> Void, open: ((Flows.NodeRef) -> Void)?) {
         _model = State(initialValue: WhatIKnowModel(data: data))
         self.back = back
+        self.open = open
     }
 
     var body: some View {
-        WhatIKnowPage(model: model, back: back)
+        WhatIKnowPage(model: model, back: back, open: open)
     }
 }
 

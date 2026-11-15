@@ -12,6 +12,7 @@ struct YouSearchProgressTests {
         private let lock = NSLock()
         private var waiting: [CheckedContinuation<Void, any Error>] = []
         private(set) var asked: [Duration] = []
+        private var cancelled = 0
 
         func pause(_ duration: Duration) async throws {
             try await withCheckedThrowingContinuation { continuation in
@@ -20,10 +21,18 @@ struct YouSearchProgressTests {
                     waiting.append(continuation)
                 }
             }
+            if Task.isCancelled {
+                lock.withLock { cancelled += 1 }
+                throw CancellationError()
+            }
         }
 
         var count: Int {
             lock.withLock { waiting.count }
+        }
+
+        var cancellations: Int {
+            lock.withLock { cancelled }
         }
 
         /// Lets the oldest pause end.
@@ -155,9 +164,10 @@ struct YouSearchProgressTests {
         await settle()
         #expect(model.search?.found == nil)
         #expect(model.search?.line == "looking through your notes…")
-        data.reply(at: 1, SampleYou.sleepAnswer)
         data.reply(at: 0, SampleYou.nothingFound)
         await first.value
+        #expect(model.search?.line == "looking through your notes…", "the old cancelled submission cannot clear the current search")
+        data.reply(at: 1, SampleYou.sleepAnswer)
         await second.value
         // the second question's list arrives after its answer landed
         data.find(at: 1, SampleYou.moveFound)
@@ -195,12 +205,53 @@ struct YouSearchProgressTests {
         #expect(model.phase == .failed(.offline, previous: SampleYou.sleepAnswer))
         stages.stop()
     }
+
+    @Test("cancelling or stopping a held search ends its progress and side tasks without a replacement question", arguments: [false, true])
+    func terminatedSearch(stopped: Bool) async {
+        let data = SteppedYou()
+        data.hasFastList = true
+        let stages = Stages()
+        let model = YouModel(data: data, pause: { try await stages.pause($0) })
+        model.query = "held question"
+        let asking = Task { await model.ask() }
+        await data.waitForPending(1)
+        await data.waitForFinding(1)
+        await waitFor(stages, 1)
+        if stopped {
+            data.isStopped = true
+        } else {
+            asking.cancel()
+        }
+        data.reply(at: 0, SampleYou.sleepAnswer)
+        await asking.value
+        #expect(model.search == nil)
+        #expect(model.phase == .rest)
+        #expect(!model.showsResults)
+        // Release both held side tasks: cancellation must already have reached each one.
+        data.find(at: 0, SampleYou.moveFound)
+        stages.tick()
+        await settle()
+        #expect(data.foundCancelled == 1)
+        #expect(stages.cancellations == 1)
+        #expect(stages.count == 0)
+        #expect(stages.asked.count == 1)
+        #expect(model.search == nil)
+        #expect(data.questions == ["held question"])
+        stages.stop()
+    }
 }
 
 /// Numbers by first use (Y.live-steps): the brain numbers by rank; the page numbers as you read.
 struct YouSearchNumberingTests {
     private func source(_ n: Int, via: Backend.You.Via = .document) -> Backend.You.Search.Source {
-        var source = Backend.You.Search.Source(n: n, source: .init(kind: .entry, id: "id-\(n)", label: nil), via: via, date: "2025-03-14", snippet: "line \(n)", matches: [])
+        var source = Backend.You.Search.Source(
+            n: n,
+            source: .init(kind: .entry, id: "id-\(n)", label: nil),
+            via: via,
+            date: "2025-03-14",
+            snippet: "line \(n)",
+            matches: []
+        )
         source.title = "Title \(n)"
         source.kindLabel = "doc"
         return source

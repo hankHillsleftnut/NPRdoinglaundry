@@ -35,6 +35,10 @@ export const ConversationBody = z.object({
   clientTurnId: z.string().uuid(),
   // ISO 8601 UTC with a Z; an offset is invalid_request. Not part of the idempotency fingerprint.
   createdAt: z.string().datetime(),
+  // The journal entry these words already are (1P review H1): the brain uses that entry instead of saving a
+  // second copy, and stamps the turns with it, so deleting the entry removes the words, the reply and what
+  // was learned from them. Absent for words that are not an entry. Not part of the fingerprint.
+  entryId: z.string().uuid().optional(),
 }).strict();
 export type ConversationBody = z.infer<typeof ConversationBody>;
 
@@ -126,7 +130,9 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
       // Ours to send: the brain is called once, with the token's person only.
       let brain: BrainReply;
       try {
-        brain = await ctx.agent.post<BrainReply>('/conversation', { userId: ctx.userId, text: body.text }, { timeoutMs: BRAIN_TIMEOUT_MS, retry: 'none' });
+        brain = await ctx.agent.post<BrainReply>('/conversation', {
+          userId: ctx.userId, text: body.text, ...(body.entryId ? { rawContentId: body.entryId.toLowerCase() } : {}),
+        }, { timeoutMs: BRAIN_TIMEOUT_MS, retry: 'none' });
       } catch (err) {
         const f = err instanceof AgentCallError ? err.failure : null;
         if (f?.kind === 'http' && f.status === 429) {

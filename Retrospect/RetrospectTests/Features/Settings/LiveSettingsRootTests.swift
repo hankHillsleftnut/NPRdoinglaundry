@@ -8,7 +8,7 @@ struct LiveSettingsRootTests {
     @Test func accountAndSheetNameTheActualProvider() {
         for provider in [Backend.Account.SignedInWith.google, .apple] {
             let flow = SampleSignOutFlow(unsent: 0)
-            let page = AccountSettingsPage(plan: nil, signedInWith: provider, flow: flow, delete: nil, back: {})
+            let page = AccountSettingsPage(plan: nil, signedInWith: provider, flow: flow, deletion: nil, back: {})
             let sheet = SignOutSheet(flow: flow, provider: page.provider, dismiss: {})
             #expect(page.signOutCaption.contains(provider.rawValue))
             #expect(sheet.body(for: .asking(unsent: 0)).contains(provider.rawValue))
@@ -23,7 +23,7 @@ struct LiveSettingsRootTests {
             let fallback = AccountSettingsPage(account: nil, signedInWith: provider, flow: flow, back: {})
             #expect(fallback.signOutCaption == live.signOutCaption)
         }
-        let unknown = AccountSettingsPage(plan: nil, flow: SampleSignOutFlow(unsent: 0), delete: nil, back: {})
+        let unknown = AccountSettingsPage(plan: nil, flow: SampleSignOutFlow(unsent: 0), deletion: nil, back: {})
         #expect(!unknown.signOutCaption.contains("apple"))
     }
 
@@ -36,8 +36,8 @@ struct LiveSettingsRootTests {
         #expect(SettingsHubV0Page.row(for: .sources)?.identifier == "settings.row.sources")
         #expect(SettingsHubV0Page.row(for: .account)?.identifier == "settings.row.account")
         #expect(!AccountSettingsPage.showsPlan(account: nil))
-        #expect(!AccountSettingsPage.showsDelete(delete: nil))
-        #expect(AccountSettingsPage.showsDelete(delete: {}))
+        #expect(!AccountSettingsPage.showsDelete(deletion: nil))
+        #expect(AccountSettingsPage.showsDelete(deletion: .sample()))
         #expect(AccountSettingsPage.provider(for: .apple) == "apple")
         #expect(AccountSettingsPage.provider(for: .unknown) == nil)
         #expect(SettingsRoutes.darkFolders.isEmpty)
@@ -76,7 +76,7 @@ struct LiveSettingsRootTests {
         let pages = [
             AccountSettingsPage(account: nil, flow: flow, back: {}),
             AccountSettingsPage(account: account, flow: flow, back: {}),
-            AccountSettingsPage(plan: nil, flow: flow, delete: nil, back: {}),
+            AccountSettingsPage(plan: nil, flow: flow, deletion: nil, back: {}),
         ]
         for page in pages {
             #expect(page.provider == nil)
@@ -133,7 +133,7 @@ struct LiveSettingsRootTests {
             $0.path == "Features/Account/LiveAccountPage.swift"
         })
         let code = ReleaseRouteTableTests.stripped(file.text)
-        let outerModifier = #/\}\s*\}\s*\.toolbar\(\.hidden, for: \.navigationBar\)/#
+        let outerModifier = #/\)\s*\.toolbar\(\.hidden, for: \.navigationBar\)/#
         #expect(code.firstMatch(of: outerModifier) != nil)
     }
 

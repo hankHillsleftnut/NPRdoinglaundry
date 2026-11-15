@@ -67,6 +67,36 @@ struct REmptyLine: View {
     }
 }
 
+/// G.empty-centred (change 27, F91; Paper "6 · Settings", frame 3): where a page's empty state sits. When the empty
+/// line is all a page has to say, it sits dead centre in what the page shows, on every page, the same way: it takes
+/// the height of the scroll view it's in (or the page, outside one), less the padding the page puts around it
+/// (`around`, so nothing scrolls by those few points), and centres in it. `when` keeps it in the flow when the page
+/// also shows content under it (an offline line over kept content). One rule, so no page floats its own.
+private struct REmptyPagePlacement: ViewModifier {
+    let around: CGFloat
+    let when: Bool
+
+    func body(content: Content) -> some View {
+        if when {
+            content
+                .frame(maxWidth: .infinity)
+                .containerRelativeFrame(.vertical, alignment: .center) { length, _ in
+                    max(length - around, RDimension.space0)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// A page's empty state (REmptyLine, with its pill when it has one), centred in the page (change 27, F91).
+    /// `around`: the vertical padding the page adds around it inside its scroll view.
+    func rEmptyPage(around: CGFloat = RDimension.space0, when: Bool = true) -> some View {
+        modifier(REmptyPagePlacement(around: around, when: when))
+    }
+}
+
 #if DEBUG
 /// Lab page "empty": the drawer's first day, search with no results, a one-line state, and one
 /// with an action. `-DesignLabAutoplay` re-inserts the first so the stagger can be recorded.

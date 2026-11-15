@@ -91,6 +91,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `color.background.raised` | Anything that floats above the page: mini-player, sheets, floating pills. | {palette.paper.50} | {palette.night.800} | paywall |
 | `color.background.sunken` | Wells you type or search into. | {palette.paper.150} | {palette.night.950} | to set |
 | `color.background.underlay` | What sits behind something lifted over it: the page behind a sheet, the journal drawer behind its sliding page, a segmented track behind its thumb. The same as surface.control in light; below the canvas in dark, so the thing on top reads as raised. | {palette.paper.200} | {palette.night.950} | M12 dark recalibration, 20 Oct (was surface.control, which is lighter than the canvas in dark) |
+| `color.background.gutter` | The desk under the journal's two pages while the drawer turns (B3-L1): darker than the drawer page in both modes, so the ramp runs canvas, then the drawer, then the gutter. Light is surface.wash laid over background.underlay (the F2 soft wash); dark is background.underlay two veils deeper, the deepest tone. | #DEDBD7 | #070706 | founder picks F167 F172 F194 F204, 14 Nov (journal B3-L1 prototype) |
 | `color.background.inverse` | The rare block that flips light and dark. | {palette.paper.950} | {palette.paper.100} | to set |
 | `color.background.scrim` | Dims the page behind a sheet or dialog. | {palette.alpha.ink40} | {palette.alpha.black60} | lime |
 | `color.background.field` | The fill of a text field or composer. | {palette.paper.0} | {palette.night.850} | to set: Lime coverage |
@@ -558,6 +559,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.scale.popoverFrom` | Where a menu grows from (and shrinks back to), anchored at its source. | 0.86 |  | to set: from the title-menu recording (20 Oct) |
 | `motion.scale.pressSmall` | Press scale for small controls (pills, icon buttons); large things use press (0.98). | 0.94 |  | motion-and-transitions.md · Touch |
 | `motion.scale.nudge` | The barely visible nudge of the lit plan when the paywall mini-player's play is tapped (1.0 → nudge → 1.0, settles on snappy). Founder 26 Oct night: "very, very subtle". | 1.02 |  | founder 26 Oct (night), screens/DECISIONS.md; scopes/PW.paywall.md §6a |
+| `motion.scale.lyricLine` | The line being read grows to this, a subtle lift over the other lines of the read-along (founder F247, 14 Nov: "around 1.04–1.08×, not a big jump"). | 1.06 |  | founder F247 |
 | `motion.stagger` | Delay between elements arriving in sequence. | 60ms |  | to set |
 | `motion.reduced` | What every motion becomes with Reduce Motion on. | opacity-only, 140ms |  | to set |
 | `motion.spring.map` | Nodes settling after a drag or a zoom. | {"response":0.45,"dampingFraction":0.8} |  | to set: app need |

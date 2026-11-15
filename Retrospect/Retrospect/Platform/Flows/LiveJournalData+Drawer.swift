@@ -3,8 +3,9 @@
 //  PL3.1d: the drawer's reads (contracts/PL3.1.md §1): every entry the person sent, newest first,
 //  a page at a time, searchable, and one entry opened. The phone's own unsent entries come first
 //  on the first page and match a search too; the server's list follows, de-duplicated; offline the
-//  drawer still shows the phone's entries and today's, never an error. Editing and deleting wait
-//  for BE1.5b (after Beta 1): they fail at once and the drawer hides the controls. After `stop()`
+//  drawer still shows the phone's entries and today's, never an error. Deleting is live (JR.edit-delete.a,
+//  in `LiveJournalData.delete`); editing still fails at once and the page hides the control until
+//  JR.edit-delete.b. After `stop()`
 //  both reads answer `signedOut`, even a list already on its way. `LiveEntriesData` (at the bottom)
 //  is the `EntriesData` face the drawer and the entry page read over this data (JR.live.drawer).
 //
@@ -48,7 +49,7 @@ extension LiveJournalData {
             let listed = try await repository.listEntries(cursor: cursor, search: search)
             // the person signed out while the list was on its way: it lands nowhere
             guard !stopped else { return .failure(.signedOut) }
-            let server = listed.entries.map { entry in
+            let server = withoutDeleted(listed.entries).map { entry in
                 entry.replacingMatches(entry.matches?.filter { Self.valid($0, in: entry.text) })
             }
             return .success(Flows.Page(items: Self.deduplicated(phone + server), nextCursor: listed.nextCursor))
@@ -58,7 +59,7 @@ extension LiveJournalData {
             guard cursor == nil, failure.flowFailure.kind == .network else { return .failure(failure.flowFailure) }
             let today = await repository.cachedToday(day: repository.localDay()) ?? []
             guard !stopped else { return .failure(.signedOut) }
-            let kept = today.reversed().compactMap { Self.matching($0, search) }
+            let kept = withoutDeleted(today).reversed().compactMap { Self.matching($0, search) }
             return .success(Flows.Page(items: Self.deduplicated(phone + kept), nextCursor: nil))
         } catch {
             return .failure(stopped ? .signedOut : Flows.Failure(.unknown))
@@ -188,6 +189,10 @@ final class LiveEntriesData: EntriesData {
 
     func retry(clientEntryId: String) async {
         await journal.retry(clientEntryId: clientEntryId)
+    }
+
+    func delete(id: String) async -> Flows.Journal.WriteOutcome {
+        await journal.delete(id: id)
     }
 
     var isOffline: Bool {

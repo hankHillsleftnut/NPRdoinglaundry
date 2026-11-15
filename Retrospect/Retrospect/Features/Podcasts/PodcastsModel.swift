@@ -21,6 +21,8 @@ struct EpisodeHero: Equatable, Identifiable {
     /// Up to three chapter titles ("mornings, the standup, sleep"); nil for a legacy episode.
     let subline: String?
     let art: EpisodeArt
+    /// A brief's own art (change 15, F104); nil wears `art`'s recipe.
+    var briefArt: BriefArt?
 }
 
 /// One square under "earlier" (Paper 1FUE-0 …).
@@ -30,6 +32,8 @@ struct EpisodeSquare: Equatable, Identifiable {
     /// "tue 21 oct · 4 min".
     let meta: String
     let art: EpisodeArt
+    /// A brief's own art (change 15, F104); nil wears `art`'s recipe.
+    var briefArt: BriefArt?
 }
 
 /// The worded library.
@@ -60,11 +64,23 @@ final class PodcastsModel {
     static let notAvailableYet = "not available yet"
 
     private let data: any Flows.PodcastsData
-    private let words: EpisodeWords
+    /// The words, worded against the day they were last looked at (F104: never the day the tab was made).
+    private var words: EpisodeWords
+    /// "Now", read again whenever the page loads or comes back; nil keeps the given words' day (the sample).
+    @ObservationIgnored private let clock: (() -> Date)?
 
-    init(data: any Flows.PodcastsData, words: EpisodeWords = EpisodeWords()) {
+    /// Words fixed to one day (the sample, the launcher and the tests).
+    init(data: any Flows.PodcastsData, words: EpisodeWords) {
         self.data = data
         self.words = words
+        clock = nil
+    }
+
+    /// Words that follow the clock: the live tab, which stays alive across midnight (F104).
+    init(data: any Flows.PodcastsData, calendar: Calendar = .current, clock: @escaping () -> Date = { .now }) {
+        self.data = data
+        words = EpisodeWords(now: clock(), calendar: calendar)
+        self.clock = clock
     }
 
     var viewState: ViewState {
@@ -72,11 +88,22 @@ final class PodcastsModel {
     }
 
     func load() async {
+        rewordForToday()
         await data.library()
     }
 
     func retry() async {
+        rewordForToday()
         await data.refresh()
+    }
+
+    /// The day turned since the words were made (the app stayed open overnight, or came back the next
+    /// morning): word the library against today, so yesterday's brief stops saying "today's".
+    func rewordForToday() {
+        guard let clock else { return }
+        let now = clock()
+        guard !words.calendar.isDate(now, inSameDayAs: words.now) else { return }
+        words = EpisodeWords(now: now, calendar: words.calendar)
     }
 
     #if DEBUG
@@ -150,7 +177,8 @@ struct EpisodeWords {
             label: brief.durationSeconds.map { "\(when) · \(minutes($0))" } ?? when,
             title: briefTitle(date),
             subline: nil,
-            art: .brief
+            art: .brief,
+            briefArt: BriefArt(topic: brief.title, date: brief.date)
         )
     }
 
@@ -179,18 +207,25 @@ struct EpisodeWords {
         case let .brief(brief):
             guard let date = Self.isoDay(brief.date, calendar: calendar) else { return nil }
             let meta = brief.durationSeconds.map { "\(day(date)) · \(minutes($0))" } ?? day(date)
-            return EpisodeSquare(id: brief.id, title: briefTitle(date), meta: meta, art: .brief)
+            return EpisodeSquare(
+                id: brief.id, title: briefTitle(date), meta: meta, art: .brief,
+                briefArt: BriefArt(topic: brief.title, date: brief.date)
+            )
         case .unknown:
             return nil
         }
     }
 
-    /// "today's brief", or the weekday's ("monday's brief").
+    /// "today's brief"; the weekday's within the last week ("monday's brief"); older, its date
+    /// ("brief · tue 14 oct"), since a weekday would then name two days. Worded against `now`.
     func briefTitle(_ date: Date) -> String {
         if calendar.isDate(date, inSameDayAs: now) {
             return "today's brief"
         }
-        return "\(weekdayFormatter.string(from: date).lowercased())'s brief"
+        if let weekAgo = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)), date >= weekAgo {
+            return "\(weekdayFormatter.string(from: date).lowercased())'s brief"
+        }
+        return "brief · \(day(date))"
     }
 
     /// "tue 21 oct".

@@ -16,6 +16,8 @@ public enum RColor {
     public static let backgroundSunken = dynamic(UIColor(red: 0.9373, green: 0.9255, blue: 0.9059, alpha: 1), UIColor(red: 0.0588, green: 0.0549, blue: 0.051, alpha: 1))
     /// What sits behind something lifted over it: the page behind a sheet, the journal drawer behind its sliding page, a segmented track behind its thumb. The same as surface.control in light; below the canvas in dark, so the thing on top reads as raised.
     public static let backgroundUnderlay = dynamic(UIColor(red: 0.9176, green: 0.9059, blue: 0.8902, alpha: 1), UIColor(red: 0.0588, green: 0.0549, blue: 0.051, alpha: 1))
+    /// The desk under the journal's two pages while the drawer turns (B3-L1): darker than the drawer page in both modes, so the ramp runs canvas, then the drawer, then the gutter. Light is surface.wash laid over background.underlay (the F2 soft wash); dark is background.underlay two veils deeper, the deepest tone.
+    public static let backgroundGutter = dynamic(UIColor(red: 0.8706, green: 0.8588, blue: 0.8431, alpha: 1), UIColor(red: 0.0275, green: 0.0275, blue: 0.0235, alpha: 1))
     /// The rare block that flips light and dark.
     public static let backgroundInverse = dynamic(UIColor(red: 0.0706, green: 0.0706, blue: 0.0706, alpha: 1), UIColor(red: 0.9569, green: 0.949, blue: 0.9333, alpha: 1))
     /// Dims the page behind a sheet or dialog.
@@ -1002,6 +1004,8 @@ public enum RNumber {
     public static let motionScalePressSmall: Double = 0.94
     /// The barely visible nudge of the lit plan when the paywall mini-player's play is tapped (1.0 → nudge → 1.0, settles on snappy). Founder 26 Oct night: "very, very subtle".
     public static let motionScaleNudge: Double = 1.02
+    /// The line being read grows to this, a subtle lift over the other lines of the read-along (founder F247, 14 Nov: "around 1.04–1.08×, not a big jump").
+    public static let motionScaleLyricLine: Double = 1.06
     /// Delay between elements arriving in sequence.
     public static let motionStagger: Double = 0.06
     /// Points per second that count as a flick down.

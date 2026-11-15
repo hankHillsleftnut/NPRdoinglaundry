@@ -55,7 +55,7 @@ test('the fast list matches search.sources.json: real names, kind words, no numb
   assert.deepEqual(h.agentCalls.map((c) => [c.method, c.path, c.body]), [['POST', '/search/sources', { userId: USER, q: request.query }]]);
 }));
 
-test('no model is called and nothing is spent: the answer route is never touched, and it needs no idempotency key', () => withDoor(async (h, auth) => {
+test('the answer route is never touched and no idempotency key is needed; embedding spend belongs to the brain', () => withDoor(async (h, auth) => {
   await h.request('POST', PATH, request, auth);
   await h.request('POST', PATH, request, auth);
   assert.deepEqual(h.agentCalls.map((c) => c.path), ['/search/sources', '/search/sources']);
@@ -110,7 +110,7 @@ test('mapFound: at most 15, a full timestamp becomes a day, unknowns are counted
 doorSuite({
   method: 'POST',
   path: PATH,
-  bucket: 'read',
+  bucket: 'write',
   validBody: request,
   invalid: { body: { query: '', clientSearchId: request.clientSearchId } },
   agent: { route: ROUTE, ok: () => ({ status: 200, body: hits() }) },

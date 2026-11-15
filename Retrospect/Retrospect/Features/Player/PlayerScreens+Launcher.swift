@@ -15,6 +15,8 @@ enum PlayerScenario: String, CaseIterable {
     case teaseStill = "tease-still"
     case teasePaused = "tease-paused"
     case teaseEnded = "tease-ended"
+    /// P.lyrics: the 3B brief playing from 0:00, a line every few seconds (the lyrics strip).
+    case lyrics
 
     var playback: Flows.PlaybackScenario {
         switch self {
@@ -22,6 +24,7 @@ enum PlayerScenario: String, CaseIterable {
         case .teaseStill: .teaseStill
         case .teasePaused: .teasePaused
         case .teaseEnded: .teaseEnded
+        case .lyrics: .tease
         }
     }
 }
@@ -69,11 +72,16 @@ struct PlayerLaunch: View {
     }
 
     private func makeModel() -> PlayerSheetModel {
-        PlayerSheetModel(
-            playback: SamplePlayback(scenario: scenario.playback, clock: ContinuousClock()),
-            transcript: SampleTranscript.tease,
-            onCollapse: { collapsed = true }
-        )
+        let playback = SamplePlayback(scenario: scenario.playback, clock: ContinuousClock())
+        guard scenario == .lyrics else {
+            return PlayerSheetModel(playback: playback, transcript: SampleTranscript.tease, onCollapse: { collapsed = true })
+        }
+        // the lyrics brief on the same sample player: loaded, then played from 0:00
+        Task {
+            await playback.load(SampleTranscript.lyricsItem)
+            playback.play()
+        }
+        return PlayerSheetModel(playback: playback, transcript: SampleTranscript.lyrics, onCollapse: { collapsed = true })
     }
 }
 #endif
