@@ -173,11 +173,14 @@ struct RCheckpointBar: View {
         return small + (big - small) * into + big * crest * sin(.pi * into)
     }
 
+    /// The fraction held to 0...1.
+    private static func unit(_ value: Double) -> Double { min(max(value, .zero), 1) }
+
     var body: some View {
         RCheckpointFill(front: shown, lean: lean, stops: stops)
             .frame(height: Self.big * 2) // literal-ok: a circle's diameter
             .onChange(of: fraction, initial: true) { old, new in
-                let target = CGFloat(new.clamped01)
+                let target = CGFloat(Self.unit(new))
                 guard !reduceMotion else {
                     withAnimation(RMotion.standard(RNumber.motionDurationFast)) { shown = target }
                     return
@@ -190,7 +193,7 @@ struct RCheckpointBar: View {
             }
             .accessibilityElement()
             .accessibilityLabel(label ?? "progress")
-            .accessibilityValue(label == nil ? "\(Int((fraction.clamped01 * 100).rounded())) percent" : "")
+            .accessibilityValue(label == nil ? "\(Int((Self.unit(fraction) * 100).rounded())) percent" : "")
     }
 }
 
