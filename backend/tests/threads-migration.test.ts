@@ -229,6 +229,38 @@ test('H1b: a reply citing an entry forgotten (or tombstoned) while it was writte
   assert.equal((await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [hal, T, H(7), JSON.stringify({ text: 'x', intent: 'chat', used: [{ kind: 'entry', id: theirs }] }), NOW])).reply, null);
 });
 
+test('H2: a reply citing a fact, answer or pattern the brain\'s forget deleted is stored as silent; live claims are stored', async () => {
+  const kim = await insertUser(db);
+  // The brain's claim tables, as far as the check reads them (owned by brain migrations 111, 121 and earlier).
+  await db.exec(`CREATE TABLE IF NOT EXISTS assertions (id UUID PRIMARY KEY, user_id UUID NOT NULL);
+                 CREATE TABLE IF NOT EXISTS question_answers (id UUID PRIMARY KEY, user_id UUID NOT NULL);
+                 CREATE TABLE IF NOT EXISTS behavior_patterns (id UUID PRIMARY KEY, user_id UUID NOT NULL)`);
+  const live = { fact: '40000000-0000-4000-8000-000000000001', answer: '40000000-0000-4000-8000-000000000002', pattern: '40000000-0000-4000-8000-000000000003' };
+  await db.query(`INSERT INTO assertions VALUES ($1, $2)`, [live.fact, kim]);
+  await db.query(`INSERT INTO question_answers VALUES ($1, $2)`, [live.answer, kim]);
+  await db.query(`INSERT INTO behavior_patterns VALUES ($1, $2)`, [live.pattern, kim]);
+  const theirsFact = '40000000-0000-4000-8000-000000000009';
+  await db.query(`INSERT INTO assertions VALUES ($1, $2)`, [theirsFact, bob]);
+  const T = '13000000-0000-4000-8000-000000000001';
+  const K = (n: number) => `23000000-0000-4000-8000-00000000000${n}`;
+  await sendWithBreak(kim, T, K(1), 'M1', 1, { reason: 'first' });
+  for (let n = 2; n <= 6; n++) await sendWithBreak(kim, T, K(n), `M${n}`, n, null);
+  const finish = async (n: number, used: unknown[]) => {
+    await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [kim, T, K(n), NOW]);
+    return (await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [kim, T, K(n), JSON.stringify({ text: 'You feel bad about Sam.', intent: 'chat', used }), NOW])).reply;
+  };
+  const gone = '40000000-0000-4000-8000-0000000000ff';
+  assert.equal(await finish(1, [{ kind: 'fact', id: gone }]), null, 'a deleted fact: silent');
+  assert.equal(await finish(2, [{ kind: 'answer', id: gone }]), null, 'a deleted answer: silent');
+  assert.equal(await finish(3, [{ kind: 'pattern', id: gone }]), null, 'a deleted pattern: silent');
+  assert.equal(await finish(4, [{ kind: 'fact', id: theirsFact }]), null, 'someone else\'s fact is not mine to cite');
+  assert.equal((await finish(5, [{ kind: 'fact', id: live.fact.toUpperCase() }, { kind: 'answer', id: live.answer }, { kind: 'pattern', id: live.pattern }])).text, 'You feel bad about Sam.');
+  // A fact the forget deletes after the reply was stored: brain 160's forget_entry sweeps journal_messages by
+  // every id it deletes (retrospect-agent tests/forget-entry.test.ts "H2"); journal_replies_forget repeats the entry part.
+  await db.exec(`DROP TABLE assertions; DROP TABLE question_answers; DROP TABLE behavior_patterns`);
+  assert.equal((await finish(6, [{ kind: 'fact', id: gone }])).text, 'You feel bad about Sam.', 'where the brain\'s tables are absent the claim check is skipped, never an error');
+});
+
 test('L9: journal_replies_forget returns how many replies it deleted', async () => {
   const ida = await insertUser(db);
   const T = '12000000-0000-4000-8000-000000000001';

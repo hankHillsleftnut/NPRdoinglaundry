@@ -364,12 +364,18 @@ $$;
 
 -- Saving the reply as a message in the thread, once. An empty text is a silent reply: no row, the
 -- message is marked 'silent'. A message that was forgotten while the brain was thinking is not_found
--- and the reply is not kept anywhere. A reply that cites an entry forgotten while it was being
--- written (no longer a live raw_content row of the person, or tombstoned by 034: the door writes the
--- tombstone before the brain's forget) is stored as silent: it would repeat words the person took
--- back, and journal_replies_forget has already run (review H1b). So is a reply citing a 'turn' (an
--- id no forget can ever match; review M3). The thread lock is held, so a forget's sweep that runs
--- after this commits finds the stored reply by its `used`.
+-- and the reply is not kept anywhere. A reply that cites something forgotten while it was being
+-- written is stored as silent: it would repeat words the person took back, and the forget's sweep
+-- has already run (reviews H1b, 3 H2). Forgotten means: an entry that is no longer a live
+-- raw_content row of the person or is tombstoned by 034 (the door writes the tombstone before the
+-- brain's forget); a fact, answer or pattern no longer in the brain's assertions, question_answers
+-- or behavior_patterns (checked only where that table exists); or a 'turn' (an id no forget can
+-- ever match; review M3).
+-- Serialized with the brain's forget_entry (review 3 L11): this takes the same per-person advisory
+-- lock forget_entry holds for its whole transaction, before reading anything. So either the forget
+-- committed first (this check sees the rows gone) or it waits for this commit, and its sweep of
+-- journal_messages (brain 160) then finds the stored reply by its `used`. The thread lock only
+-- orders replies within the thread.
 --   { outcome: 'done', reply }  |  { outcome: 'not_found' }
 CREATE OR REPLACE FUNCTION thread_reply_finish(p_user UUID, p_thread UUID, p_message UUID, p_reply JSONB, p_now TIMESTAMPTZ)
 RETURNS JSONB
@@ -383,8 +389,14 @@ DECLARE
     v_reply journal_messages%ROWTYPE;
     v_text TEXT;
     v_pos BIGINT;
+    v_used JSONB;
+    v_kind TEXT;
+    v_table TEXT;
+    v_claim_gone BOOLEAN := FALSE;
 BEGIN
     v_zone := resolve_zone(p_user, NULL);
+    -- forget_entry's lock first (it takes no thread lock, so the two orders can't cross).
+    PERFORM pg_advisory_xact_lock(hashtextextended('forget_entry:' || p_user::text, 0));
     PERFORM pg_advisory_xact_lock(hashtext('journal_thread'), hashtext(p_thread::text));
     SELECT m.* INTO v_msg FROM journal_messages m JOIN journal_threads t ON t.id = m.thread_id
      WHERE m.id = p_message AND m.thread_id = p_thread AND m.user_id = p_user AND m.role = 'person' AND t.state = 'active'
@@ -396,8 +408,19 @@ BEGIN
         SELECT * INTO v_reply FROM journal_messages WHERE reply_to = p_message;
         RETURN jsonb_build_object('outcome', 'done', 'reply', CASE WHEN FOUND THEN thread_message_json(v_reply, v_zone) END);
     END IF;
+    v_used := CASE WHEN jsonb_typeof(p_reply->'used') = 'array' THEN p_reply->'used' ELSE '[]'::jsonb END;
+    -- A cited claim the brain's forget deleted (the brain's tables; skipped where one is absent).
+    FOR v_kind, v_table IN SELECT k, t FROM (VALUES ('fact', 'assertions'), ('answer', 'question_answers'), ('pattern', 'behavior_patterns')) x(k, t) LOOP
+        EXIT WHEN v_claim_gone;
+        IF to_regclass('public.' || v_table) IS NOT NULL THEN
+            EXECUTE format($q$SELECT EXISTS (SELECT 1 FROM jsonb_array_elements($1) u
+                                 WHERE u->>'kind' = $2
+                                   AND NOT EXISTS (SELECT 1 FROM %I c WHERE c.user_id = $3 AND c.id::text = lower(u->>'id')))$q$, v_table)
+               INTO v_claim_gone USING v_used, v_kind, p_user;
+        END IF;
+    END LOOP;
     v_text := btrim(COALESCE(p_reply->>'text', ''));
-    IF v_text = '' OR (jsonb_typeof(p_reply->'used') = 'array' AND EXISTS (
+    IF v_text = '' OR v_claim_gone OR (jsonb_typeof(p_reply->'used') = 'array' AND EXISTS (
             SELECT 1 FROM jsonb_array_elements(p_reply->'used') u
              WHERE u->>'kind' = 'turn'
                 OR (u->>'kind' = 'entry' AND (
@@ -644,8 +667,10 @@ $$;
 
 -- After an entry is forgotten: a reply anywhere that cited it can repeat its words, so it goes too
 -- (the same rule brain 158 applies to conversation_turns.used). The reply that answered the entry
--- has already gone by the reply_to cascade. Replies that cited a FACT deleted with the entry are
--- swept inside the brain's forget_entry (its next migration; see the design note), which knows the ids.
+-- has already gone by the reply_to cascade. Replies that cited a fact, answer, pattern or why
+-- deleted with the entry are swept inside the brain's forget_entry (brain 160, review 3 H2), in the
+-- forget's own transaction, since only it knows those ids. This repeats the entry part after the
+-- forget commits (and covers a brain before 160).
 -- Returns how many replies it deleted (counted from the DELETE itself; review L9).
 CREATE OR REPLACE FUNCTION journal_replies_forget(p_user UUID, p_raw UUID)
 RETURNS INTEGER

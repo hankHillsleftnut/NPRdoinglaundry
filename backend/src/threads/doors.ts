@@ -380,7 +380,9 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
         }
         if (f?.kind === 'http' && f.status === 400) {
           await threads.replyForgetAttempt({ userId: ctx.userId, messageId });
-        } else if (f?.kind === 'network') {
+        } else if (f?.kind === 'network' || (f?.kind === 'http' && f.status === 503)) {
+          // A 503 is the brain refusing before it wrote (thread_unreadable, review 3 L13) or a gateway with
+          // no brain behind it. Either way, if no turn landed, the attempt is given back and the next ask calls again.
           const landed = await threads.findLanded({ userId: ctx.userId, entryId: began.entryId, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString(), nowIso });
           // Nothing reached the brain: the next ask calls again. Otherwise it stays pending and resolves from its turns.
           if (landed.state === 'none') await threads.replyForgetAttempt({ userId: ctx.userId, messageId });

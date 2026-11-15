@@ -404,6 +404,55 @@ test('a silent reply is null and stores nothing; a spend 429 resets so the next 
   assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE role = 'retro'`)).rows.length, 0);
 }));
 
+test('L13: a brain 503 (thread unreadable, nothing written) gives the attempt back: the next ask calls again at once', () => withDoors(async (h) => {
+  await journal(h, 1, 'Just sending this.', '2026-11-14T09:00:00.000Z');
+  h.setAgent({ 'POST /conversation': () => ({ status: 503, body: { error: 'thread_context unavailable', code: 'thread_unreadable' } }) });
+  const first = await ask(h, id(1), id(1));
+  assert.equal(code(first.body), 'upstream_unavailable');
+  h.setAgent({ 'POST /conversation': brainOk('Got it.') });
+  await citedEntryLives();
+  const second = await ask(h, id(1), id(1));
+  assert.equal(second.status, 200, 'not held for the in-flight window');
+  assert.equal(ReplyResponse.parse(data(second)).reply!.text, 'Got it.');
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, 2);
+}));
+
+test('L13: a 503 after the brain\'s turn landed stays pending (the brain may still be writing)', () => withDoors(async (h) => {
+  await journal(h, 1, 'Landed then 503.', '2026-11-14T09:00:00.000Z');
+  const entry = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
+  h.setAgent({ 'POST /conversation': async () => {
+    await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'Landed then 503.', $2, $3)`, [USER, entry, new Date(T0).toISOString()]);
+    return { status: 503, body: {} };
+  } });
+  await ask(h, id(1), id(1));
+  const again = await ask(h, id(1), id(1));
+  assert.equal(code(again.body), 'upstream_timeout', 'still in flight: no second call');
+  assert.equal(h.agentCalls.filter((c) => c.path === '/conversation').length, 1);
+}));
+
+test('H2: a fact the reply cites is deleted by the brain\'s forget while the reply is in flight: stored as silent, never served', async () => {
+  await db.exec(`CREATE TABLE IF NOT EXISTS assertions (id UUID PRIMARY KEY, user_id UUID NOT NULL)`);
+  const fact = '40000000-0000-4000-8000-0000000000a1';
+  try {
+    await withDoors(async (h) => {
+      await db.query(`INSERT INTO assertions VALUES ($1, $2) ON CONFLICT DO NOTHING`, [fact, USER]);
+      await journal(h, 1, 'M1: Sam again.', '2026-11-14T09:00:00.000Z');
+      await journal(h, 2, 'M2: anyway.', '2026-11-14T09:01:00.000Z');
+      h.setAgent({ 'POST /conversation': async () => {
+        await db.query(`DELETE FROM assertions WHERE id = $1`, [fact]); // forget_entry deleted the fact learned from M1
+        return { status: 200, body: { intent: 'chat', reply: 'You feel bad about Sam.', used: [{ kind: 'fact', id: fact }] } };
+      } });
+      assert.equal(ReplyResponse.parse(data(await ask(h, id(1), id(2)))).reply, null);
+      assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE role = 'retro'`)).rows.length, 0);
+      const g = GetResponse.parse(data(await h.request('GET', `/v2/threads/${id(1)}`, undefined, auth(h))));
+      assert.ok(!JSON.stringify(g).includes('Sam about') && !JSON.stringify(g).includes('feel bad'));
+      assert.equal(g.messages.find((m) => m.id === id(2))!.replyState, 'silent');
+    });
+  } finally {
+    await db.exec(`DROP TABLE IF EXISTS assertions`);
+  }
+});
+
 test('recovery after a lost answer finds the reply by entry id, not by text: two identical messages get their own replies', () => withDoors(async (h) => {
   await citedEntryLives();
   await journal(h, 1, 'same words', '2026-11-14T09:00:00.000Z');
