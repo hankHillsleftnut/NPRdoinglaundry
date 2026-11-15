@@ -771,7 +771,8 @@ extension LiveYouDataTests {
         await outbox.drain(reason: .manual)
         #expect(outbox.queuedVerdicts().isEmpty, "the row is delivered")
         network.set(online: false)
-        let offline = await data.node(node.ref)
+        // the same node read again (by the map's ref it was opened with), the server out of reach
+        let offline = await data.node(Flows.NodeRef(kind: "answer", id: "claim"))
         #expect(offline.value?.confirmed == true, "the person's delivered word stays on the offline copy: \(offline)")
     }
 
