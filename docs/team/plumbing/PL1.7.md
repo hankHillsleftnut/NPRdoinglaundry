@@ -28,7 +28,7 @@ Spec:
       }
   }
   ```
-- Code normalisation: uppercase, strip spaces and dashes, Crockford base32 (no I, L, O, U ambiguity handling: map `I`/`L` → `1`, `O` → `0`), exactly 13 characters, else `.invalid` without a request.
+- Code normalisation: uppercase, strip spaces and dashes, Crockford base32 (no I, L, O, U ambiguity handling: map `I`/`L` → `1`, `O` → `0`), exactly 8 characters (codes made from F161 on) or 13 (every older code, which keeps working), else `.invalid` without a request.
 - **Auto-apply:** `received(code:)` stores the normalised code in `Session.Store.setPendingInviteCode` (survives relaunch). After sign-in (`afterSignIn`, called by the sign-in completion), if `access == .waitlisted` and a pending code exists, redeem it automatically; on success, clear it, set `access = .approved`, publish `.youreIn(invitedBy:)`; on `used`/`expired`/`invalid`, clear it and publish the outcome (the invite screen shows it); on `offline`/`rateLimited`, keep it and retry on the next `.active`. A code received while already `approved`/`member` is discarded with `.alreadyIn`.
 - Associated domains: add `com.apple.developer.associated-domains` with `applinks:<invite domain>` to `Retrospect/Retrospect.entitlements` (founder supplies the domain; until then the router still handles the code when it arrives some other way).
 - The code is never logged, never put in analytics, never in a URL the app builds.

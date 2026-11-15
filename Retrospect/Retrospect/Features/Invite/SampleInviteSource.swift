@@ -41,12 +41,13 @@ final class SampleInviteSource: InviteSource, SignInCoordinating {
         script.afterSignIn
     }
 
-    /// The sample code is usable; anything else is not a code.
+    /// The sample codes (the 13-character one and the 8-character one) are usable; anything else is not a code.
     func type(code: String) async -> Session.Ticket {
         if script.typedNeverFinishes {
             await Self.forever()
         }
-        let usable = script.acceptsAnyCode || Session.InviteCode.normalise(code) == SampleInvite.code
+        let whole = Session.InviteCode.normalise(code)
+        let usable = whole != nil && (script.acceptsAnyCode || whole == SampleInvite.code || whole == SampleInvite.shortCode)
         guard usable else { return .refused(nil, .invalid) }
         return script.signedOut ? .promised(SampleInvite.face) : .printing(SampleInvite.face)
     }
@@ -100,6 +101,8 @@ struct InviteSetup {
     var hasCode = true
     /// Nobody signed in: the invite-first ticket (change 39).
     var signedOut = false
+    /// The printed code is the 8-character one.
+    var shortCode = false
 
     static func of(_ scenario: InviteScenario) -> Self {
         table[scenario] ?? Self()
@@ -124,6 +127,8 @@ struct InviteSetup {
         .typedSignedOutOffline: Self(
             phase: .typed, face: nil, firstName: nil, notice: .typeOffline, tiles: SampleInvite.code, hasCode: false, signedOut: true
         ),
+        .typedLong: Self(phase: .typed, tiles: String(SampleInvite.code.prefix(10)), hasCode: false),
+        .readyShort: Self(shortCode: true),
         .rateLimited: Self(phase: .typed, notice: .rateLimited, locked: true, hasCode: false),
         .waitlistSheet: Self(phase: .typed, waitlist: .sheet, hasCode: false),
         .waitlisted: Self(phase: .typed, waitlist: .joined, hasCode: false),

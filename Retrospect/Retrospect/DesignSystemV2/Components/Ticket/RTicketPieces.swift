@@ -2,7 +2,7 @@
 //  RTicketPieces.swift
 //  C41.2–C41.5: the ticket's two halves, each drawn in the ticket's full frame so they can be
 //  moved apart without re-laying anything out. The body is the gift band and the words; the stub
-//  is "admits one", the 13 code tiles and the date. Both carry the perforation's holes, so a torn
+//  is "admits one", the code tiles (`RTicketTiles`) and the date. Both carry the perforation's holes, so a torn
 //  half keeps its half-bites. Values: board `2HXP-0` (anatomy), read 21 Oct.
 //
 import SwiftUI
@@ -109,74 +109,6 @@ struct RTicketHoles: View {
     }
 }
 
-// MARK: - Tiles
-
-/// The 13 code tiles in groups of 4 · 4 · 4 · 1 (board `2HYN-0`): 20 × 28, `surface.control`, the
-/// sunken shade, mono 14. Printed codes don't scale with Dynamic Type. In typed mode the next
-/// empty tile carries the caret and the tiles not yet reached sit back.
-struct RTicketTiles: View {
-    var tiles: String
-    var typed = false
-    var caretOn = true
-    var dimmed = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private static let tileWidth = RDimension.space5
-    private static let tileHeight = RDimension.fontSize2xl
-
-    var body: some View {
-        HStack(spacing: RDimension.space0) {
-            ForEach(0 ..< 4, id: \.self) { group in
-                if group > 0 {
-                    Spacer(minLength: RDimension.space2)
-                }
-                HStack(spacing: 3) { // literal-ok: board 2HYN-0, tiles 3 apart inside a group
-                    ForEach(groupRange(group), id: \.self) { index in
-                        tile(index)
-                    }
-                }
-            }
-        }
-        .opacity(dimmed ? RNumber.opacityDisabled : 1)
-        .dynamicTypeSize(.large)
-    }
-
-    private func groupRange(_ group: Int) -> Range<Int> {
-        let start = group * 4
-        return start ..< min(start + 4, TicketCode.length)
-    }
-
-    private func tile(_ index: Int) -> some View {
-        let characters = Array(tiles)
-        let filled = index < characters.count
-        let isCaret = typed && index == characters.count
-        return ZStack {
-            Text(filled ? String(characters[index]) : "")
-                .rText(.ticketTile)
-                .foregroundStyle(RColor.textPrimary)
-                .transition(.blurReplace)
-        }
-        .frame(width: Self.tileWidth, height: Self.tileHeight)
-        .rSunken(RDimension.radiusSmall)
-        .overlay {
-            if contrast == .increased {
-                RShape.rect(RDimension.radiusSmall).strokeBorder(RColor.borderControl, lineWidth: RDimension.sizeBorderDefault)
-            }
-        }
-        .overlay {
-            if isCaret {
-                RShape.rect(RDimension.radiusSmall)
-                    .strokeBorder(RColor.textPrimary, lineWidth: RDimension.sizeBorderRing - RDimension.sizeBorderHairline) // literal-ok: 1.5 ring
-                    .padding(-RDimension.sizeBorderDefault)
-                    .opacity(caretOn || reduceMotion ? 1 : 0)
-            }
-        }
-        .opacity(typed && index > characters.count ? 0.6 : 1) // literal-ok: board 2IT1-0, tiles not yet reached
-        .animation(RMotion.standard(RNumber.motionDurationFast), value: filled)
-    }
-}
-
 // MARK: - Body
 
 /// The gift band and the words, in the ticket's full frame, clipped to the body's cut.
@@ -225,13 +157,56 @@ struct RTicketBody: View {
 
 // MARK: - Stub
 
+/// The stub's three rows ("admits one", the tiles, the date) where they sit in the ticket's full frame. The
+/// stub draws it whole; the typed ticket's live tiles (`InviteCodeEntry`) lay the same column over it with
+/// only the tiles showing, so the two can never drift apart.
+struct RTicketStubColumn<Tiles: View>: View {
+    let geometry: TicketGeometry
+    var date: String
+    var label: RTicketStubLabel = .admitsOne
+    /// False for the live layer: the words keep their room and draw nothing.
+    var words = true
+    @ViewBuilder var tiles: Tiles
+
+    /// The tile row's width: the stub's, inside its padding.
+    static func rowWidth(_ geometry: TicketGeometry) -> CGFloat {
+        geometry.width - 2 * RDimension.space5 // literal-ok: the stub's padding, both sides
+    }
+
+    var body: some View {
+        VStack(spacing: RDimension.space3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label.words).rText(.labelMedium).foregroundStyle(RColor.textPrimary)
+                    .rBlurReplace()
+                Spacer(minLength: RDimension.space2)
+                Text("one use · yours alone").rText(.ticketSmall).foregroundStyle(RColor.textLabel)
+            }
+            .opacity(words ? 1 : 0)
+            tiles
+            HStack(alignment: .firstTextBaseline) {
+                Text(date).rText(.ticketFigure).foregroundStyle(RColor.textTertiary)
+                Spacer(minLength: RDimension.space2)
+                Text("retrospect").rText(.ticketSmallMedium).foregroundStyle(RColor.textLabel)
+            }
+            .opacity(words ? 1 : 0)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.top, RDimension.space3)
+        .padding(.horizontal, RDimension.space5)
+        .padding(.bottom, RDimension.space5)
+        .frame(width: geometry.width, alignment: .top)
+        .offset(y: geometry.perforationY + TicketGeometry.holeRowHeight / 2)
+    }
+}
+
 struct RTicketStubPiece: View {
     let geometry: TicketGeometry
     var tiles: String
     var date: String
     var label: RTicketStubLabel = .admitsOne
-    var typed = false
-    var caretOn = true
+    /// The typed ticket: the tiles are drawn live over the stub (`InviteCodeEntry`), so a keystroke never
+    /// redraws the paper or its shadow. The stub keeps the row's room and draws nothing in it.
+    var liveTiles = false
     var hiddenHoles = 0
 
     var body: some View {
@@ -239,26 +214,19 @@ struct RTicketStubPiece: View {
         ZStack(alignment: .topLeading) {
             RTicketHoles(hidden: hiddenHoles)
                 .offset(y: geometry.perforationY - TicketGeometry.holeRowHeight / 2)
-            VStack(spacing: RDimension.space3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(label.words).rText(.labelMedium).foregroundStyle(RColor.textPrimary)
-                        .rBlurReplace()
-                    Spacer(minLength: RDimension.space2)
-                    Text("one use · yours alone").rText(.ticketSmall).foregroundStyle(RColor.textLabel)
-                }
-                RTicketTiles(tiles: tiles, typed: typed, caretOn: caretOn, dimmed: label != .admitsOne)
-                HStack(alignment: .firstTextBaseline) {
-                    Text(date).rText(.ticketFigure).foregroundStyle(RColor.textTertiary)
-                    Spacer(minLength: RDimension.space2)
-                    Text("retrospect").rText(.ticketSmallMedium).foregroundStyle(RColor.textLabel)
+            RTicketStubColumn(geometry: geometry, date: date, label: label) {
+                // the hand-over from the live tiles is a cut, in one frame: the same tiles in the same place
+                if liveTiles {
+                    Color.clear.frame(height: RTicketTileRow.height)
+                        .transition(.identity)
+                } else {
+                    RTicketTiles(
+                        tiles: tiles, slots: TicketCode.slots(for: tiles.count), width: RTicketStubColumn<EmptyView>.rowWidth(geometry),
+                        dimmed: label != .admitsOne
+                    )
+                    .transition(.identity)
                 }
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .padding(.top, RDimension.space3)
-            .padding(.horizontal, RDimension.space5)
-            .padding(.bottom, RDimension.space5)
-            .frame(width: geometry.width, alignment: .top)
-            .offset(y: geometry.perforationY + TicketGeometry.holeRowHeight / 2)
             .animation(RMotion.standard(RNumber.motionDurationBase), value: label)
         }
         .frame(width: geometry.width, height: geometry.height, alignment: .topLeading)

@@ -28,7 +28,7 @@ Spec:
   ```
 - `Platform/Routing/Parser.swift`: `static func parse(_ url: URL, inviteHost: String?) -> Destination?`, a pure function:
   - `retrospect://start-recording`, `stop-recording`, `integration-connected?provider=…&status=…`, `brief[/<id>]`, `entry/<id>`, `episode/<id>`, `guess/<id>`, `settings[/<page>]`.
-  - `https://<inviteHost>/i/<code>` → `.invite` with the code normalised as PL1.7 (13 Crockford characters after normalising; otherwise nil). Any other path on that host → nil (the site handles it).
+  - `https://<inviteHost>/i/<code>` → `.invite` with the code normalised as PL1.7 (8 or 13 Crockford characters after normalising; otherwise nil). Any other path on that host → nil (the site handles it).
   - Ids must be UUIDs; anything else → nil. Unknown hosts → nil and logged `routeUnknown(kind:)` with the host only for `retrospect://`, never the path or query.
   - The Google sign-in callback (`com.googleusercontent.apps.…`) is not a destination: `Routing.Router.open(_:)` hands it to `Session.GoogleSignIn.handle(url)` first.
 - `Platform/Routing/Router.swift`: `@MainActor @Observable final class Router { private(set) var pending: Destination?; func open(_ url: URL); func open(_ destination: Destination); func consume() -> Destination? }`. Destinations that need a signed-in, onboarded app wait in `pending` until the root says it's ready (the old `shouldStartVoiceRecordingFromShortcut` pattern, made general); `.invite` goes to `Session.InviteCenter.received(code:)` at once and is never pending.

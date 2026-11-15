@@ -36,6 +36,7 @@
       "typed",
       "typedWrong",
       "typedFilled",
+      "typedLong",
       "used",
       "expired",
       "offline",
@@ -63,6 +64,7 @@
       "youreIn",
       "youreInStatic",
       "noName",
+      "readyShort",
       "reduceMotion.ready"
     ]
   },
