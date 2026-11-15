@@ -786,6 +786,16 @@ public enum RDimension {
     public static let blurTabBlendRise: CGFloat = 90
     /// The shell's tab bar on short phones (SE): the dissolve above the bar.
     public static let blurTabBlendRiseCompact: CGFloat = 72
+    /// A page's edge: how far the band takes to go from clear to its strongest. Past that it holds to the screen's edge.
+    public static let blurEdgeRamp: CGFloat = 64
+    /// A page's top edge: how far below the title the band is clear (where the first row rests).
+    public static let blurEdgeClearTop: CGFloat = 12
+    /// A page's bottom edge: how far above the mini-player, the journal's box or the tabs the band is clear.
+    public static let blurEdgeClearBottom: CGFloat = 24
+    /// Material steps: how far the steps run on under the solid colour past the blur zone, so no step ends in sight.
+    public static let blurStepsOverscan: CGFloat = 8
+    /// A top edge grows in over this much scroll travel from rest, so a page at rest is crisp.
+    public static let blurStepsWake: CGFloat = 64
     /// The widest a reading column gets (the transcript).
     public static let layoutReadingWidth: CGFloat = 326
     /// The width of grouped transport controls.
@@ -1074,6 +1084,20 @@ public enum RNumber {
     public static let blurTranscriptBottomTint: Double = 0.15
     /// Player transcript, bottom: the words ease from sharp at the band's inner edge to soft in full this fraction of the way into the band (point by point down a line; the line being read never softens).
     public static let blurTranscriptBottomLineSolid: Double = 0.55
+    /// A page's edge: the page colour at the band's strongest. Under 1, so content stays faintly visible through it.
+    public static let blurEdgePeak: Double = 0.85
+    /// Material steps: step 1 of 5 (the lightest: text just softens). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
+    public static let blurStepsScale1: Double = 0.08
+    /// Material steps: step 2 of 5 (the second). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
+    public static let blurStepsScale2: Double = 0.12
+    /// Material steps: step 3 of 5 (the middle). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
+    public static let blurStepsScale3: Double = 0.18
+    /// Material steps: step 4 of 5 (the fourth). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
+    public static let blurStepsScale4: Double = 0.26
+    /// Material steps: step 5 of 5 (the heaviest, at the outer edge). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
+    public static let blurStepsScale5: Double = 0.36
+    /// Material steps: how far each step fades in, measured in step spacings, so no step has a visible start.
+    public static let blurStepsFeather: Double = 1.6
     /// The page.
     public static let layerBase: Double = 0
     /// The floating player.

@@ -428,7 +428,8 @@
       "blend",
       "blendPlayer",
       "journalMini",
-      "journalBriefMini"
+      "journalBriefMini",
+      "everyPlayer"
     ]
   }
 ]

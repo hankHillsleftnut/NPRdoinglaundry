@@ -23,12 +23,17 @@ struct GoalsPage: View {
         VStack(spacing: RDimension.space0) {
             // Paper's "+" (1G3K-0) opens an add sheet that isn't drawn: hidden (GL-D1)
             RTopBar(variant: .title(title: "goals", trailing: .none))
+                // rows pass under the title on their way to the status bar's edge
+                .zIndex(1)
             ScrollView {
                 if let overview = model.overview {
                     column(overview)
                 }
             }
             .scrollIndicators(.hidden)
+            // cards run on under the title and the tabs, where the page's edges soften them
+            .scrollClipDisabled()
+            .rProgressiveBlur(.pageTop())
             .rProgressiveBlur(.tabEdge)
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
