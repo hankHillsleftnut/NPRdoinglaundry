@@ -273,6 +273,7 @@ struct RDialogGallery: View {
 
     private let title = "delete this entry?"
     private let line = "this removes it and what retro learned only from it. past briefs and episodes stay as they are. it can't be undone."
+        + "\nretro will remember you removed this."
 
     var body: some View {
         ScrollView {
