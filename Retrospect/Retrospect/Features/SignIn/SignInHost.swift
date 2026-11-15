@@ -23,6 +23,8 @@ struct SignInHost: View {
             }
         }
         .task {
+            // B.signin-retry: the server may be asleep; wake it while the person reads the page, before any tap
+            platform.signIn.warm()
             if model == nil {
                 let made = SignInModel(look: returning ? .returning : .splash, coordinator: LiveSignIn(platform.signIn))
                 made.onNewHere = backToGate

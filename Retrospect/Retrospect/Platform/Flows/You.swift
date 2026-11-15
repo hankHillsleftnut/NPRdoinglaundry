@@ -94,6 +94,9 @@ protocol YouData: AnyObject {
     func atRest() async -> Flows.YouState<Flows.YouAtRest>
     /// YO-2: what asking about yourself finds (or that nothing answers it).
     func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure>
+    /// YO-2, while the answer is written (Y.live-steps): the sources found so far, quickly. Nil: not known
+    /// (it failed, or this seam has no fast list); the page then says only what stage it is at.
+    func found(_ question: String) async -> [Flows.SourceResult]?
     /// YO-4: a named node of the map.
     func node(_ ref: Flows.NodeRef) async -> Flows.YouState<Flows.Node>
     /// Your answer to a node's sheet.
@@ -107,6 +110,10 @@ protocol YouData: AnyObject {
 extension YouData {
     var isStopped: Bool {
         false
+    }
+
+    func found(_: String) async -> [Flows.SourceResult]? {
+        nil
     }
 }
 
@@ -310,6 +317,10 @@ extension Backend {
                 let date: String?
                 let snippet: String
                 let matches: [SearchMatch]
+                /// The source's name (Y.source-names). Nil from a server older than the change.
+                var title: String?
+                /// "doc", "your note", "mail": the kind word. Nil from an older server.
+                var kindLabel: String?
             }
 
             let id: String
@@ -318,6 +329,22 @@ extension Backend {
             let sentences: [Sentence]
             let guessCount: Int
             let abstain: Abstain?
+            let sources: [Source]
+        }
+
+        /// The sources found so far (Y.live-steps): the door's fast list, shown while the answer is written.
+        struct Found: Decodable, Sendable, Equatable {
+            struct Source: Decodable, Sendable, Equatable {
+                let source: SourceRef
+                let via: Via
+                let date: String?
+                let title: String
+                let kindLabel: String
+            }
+
+            let id: String
+            /// How many the search returned (at most 15): the one real number the page may show while it waits.
+            let count: Int
             let sources: [Source]
         }
 
@@ -340,6 +367,8 @@ extension Backend {
             let body: String
             let url: String?
             let yourReason: String?
+            /// "doc", "mail", "saved link" (Y.source-names). Nil from an older server.
+            var kindLabel: String?
         }
 
         enum SourceStatus: String, Flows.ContractEnum {
@@ -479,6 +508,35 @@ extension Backend.Endpoints {
 
         var timeout: Duration {
             .seconds(30)
+        }
+
+        var retry: Backend.RetryPolicy {
+            .never
+        }
+    }
+
+    /// Y.live-steps: what the search has found so far. A read with no model call: short, one try, no key.
+    struct SearchSourcesYou: Backend.Endpoint {
+        struct Found: Decodable, Sendable, Equatable {
+            let found: Backend.You.Found
+        }
+
+        typealias Response = Found
+        let body: Backend.You.Search.Body?
+        init(body: Backend.You.Search.Body) {
+            self.body = body
+        }
+
+        var method: Backend.Method {
+            .post
+        }
+
+        var path: Backend.PathTemplate {
+            .youSearchSources
+        }
+
+        var timeout: Duration {
+            .seconds(8)
         }
 
         var retry: Backend.RetryPolicy {

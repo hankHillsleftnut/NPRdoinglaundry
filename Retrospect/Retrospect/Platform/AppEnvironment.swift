@@ -74,17 +74,35 @@ extension Platform {
         // `person` is observed, so a view reading one follows the stack opening and closing.
 
         /// The outbox, once the person's store is open (sign-in, PL1.5 / PL2.3). The scene-phase and background-task bridges drain it.
-        var outbox: Store.Outbox? { person?.outbox }
+        var outbox: Store.Outbox? {
+            person?.outbox
+        }
+
         /// The signed-in person's journal data (PL3.1a).
-        var journalData: LiveJournalData? { person?.journalData }
+        var journalData: LiveJournalData? {
+            person?.journalData
+        }
+
         /// Where the player gets a brief's audio file (PL3.1b).
-        var mediaSource: Platform.Media.Source? { person?.mediaSource }
+        var mediaSource: Platform.Media.Source? {
+            person?.mediaSource
+        }
+
         /// The one player (PLP.1a): plays today's brief from `mediaSource`.
-        var playback: Platform.Media.LivePlayback? { person?.playback }
+        var playback: Platform.Media.LivePlayback? {
+            person?.playback
+        }
+
         /// The person's small flags ("you're in" seen, INVITE-FLAGS).
-        var personFlags: Store.PersonFlags? { person?.personFlags }
+        var personFlags: Store.PersonFlags? {
+            person?.personFlags
+        }
+
         /// The first run's live seam (FR.b1.data): answers through the outbox.
-        var firstRun: LiveFirstRunData? { person?.firstRun }
+        var firstRun: LiveFirstRunData? {
+            person?.firstRun
+        }
+
         /// True once the backend has said this version is too old (PL1.6); never false again.
         var updateRequired: Bool {
             floor.updateRequired
@@ -105,7 +123,8 @@ extension Platform {
             outboxSender: (any Store.OutboxSending)? = nil,
             firstAuthorization: any Session.FirstAuthorizationKeeping = Session.MemoryFirstAuthorization(),
             pendingInviteCode: @escaping @Sendable () async -> String? = { nil },
-            diagnostics: Platform.Diagnostics.Recorder? = nil
+            diagnostics: Platform.Diagnostics.Recorder? = nil,
+            serverWake: Session.ServerWake? = nil
         ) {
             self.unsentSource = unsentSource
             self.launch = launch
@@ -126,11 +145,13 @@ extension Platform {
                 Session.GoogleSignIn(
                     client: client,
                     installer: session,
-                    authorization: Session.SystemGoogleAuthorization(configuration: $0)
+                    authorization: Session.SystemGoogleAuthorization(configuration: $0),
+                    log: log,
+                    wake: serverWake
                 )
             }
             signIn = Session.SignInCoordinator(
-                apple: Session.AppleSignIn(client: client, installer: session, log: log, keeper: firstAuthorization),
+                apple: Session.AppleSignIn(client: client, installer: session, log: log, keeper: firstAuthorization, wake: serverWake),
                 log: log, google: google
             )
             self.backgroundTasks = backgroundTasks
@@ -190,7 +211,9 @@ extension Platform {
                 unsentSource: unsentSource,
                 firstAuthorization: store,
                 pendingInviteCode: { try? await store.pendingInviteCode() },
-                diagnostics: diagnostics
+                diagnostics: diagnostics,
+                // B.signin-retry: the sign-in doors wake the server as their sheet opens (live only: previews and tests send nothing)
+                serverWake: Session.ServerWake(ping: Backend.HealthPing.live(baseURL: configuration.baseURL), log: log)
             )
         }
 

@@ -46,6 +46,14 @@ extension Platform.Log {
         case unknownErrorCode(path: Backend.PathTemplate)
         /// Someone signed in (PL1.4): which provider, and whether the account is new.
         case signedIn(provider: Session.Provider, isNew: Bool)
+        /// The wake call sent as a sign-in sheet opens answered (B.signin-retry): its status (0 when nothing came back) and time.
+        case serverWoken(status: Int, ms: Int)
+        /// A sign-in call got no real answer and was sent once more (B.signin-retry): which door, and why.
+        case signInRetried(provider: Session.Provider, code: Store.FailureCode)
+        /// Apple's sheet ended without a credential (B.signin-retry): Apple's error code, and whether it means "dismissed".
+        case appleSheetEnded(code: Int, dismissed: Bool)
+        /// A sign-in ended with nothing shown (B.signin-retry): which door, and why.
+        case signInEndedQuietly(provider: Session.Provider, reason: Session.QuietEnd)
         /// The system couldn't make random bytes for a sign-in nonce (PL1.4), so
         /// the sign-in was not sent; `status` is what `SecRandomCopyBytes` returned.
         case nonceUnavailable(status: OSStatus)
@@ -127,6 +135,8 @@ extension Platform.Log {
             case .refreshRetried, .refreshFailed, .sessionRevoked, .signedOut, .requestReplayed, .keychainWriteFailed, .signedIn,
                  .nonceUnavailable:
                 recordSession(event)
+            case .serverWoken, .signInRetried, .appleSheetEnded, .signInEndedQuietly:
+                recordSignIn(event)
             case .installChecked, .installCheckFailed, .installCheckErrored, .sessionLocked, .sessionNotConnected, .appleCredentialRevoked,
                  .legacyRefresh, .stagingResolvedToLocal, .diagnosticsWriteFailed:
                 recordDevice(event)
@@ -182,6 +192,8 @@ extension Platform.Log {
             case .sessionActivate: logger.error("player: the audio session could not be activated")
             case .itemFailed: logger.error("player: the audio could not be played")
             case .couldNotLoad: logger.error("player: the audio could not be loaded")
+            // P.load-audio: why there was no audio; fixed words per cause, so they are safe to show in the log
+            default: logger.error("player: no audio, \(trouble.noAudioWords, privacy: .public)")
             }
         }
 
@@ -253,7 +265,7 @@ extension Platform.Log {
         /// One fixed line per door: the template is never interpolated.
         private func record(sent path: Backend.PathTemplate, status: Int, ms: Int) {
             switch path {
-            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(sentYou: path, status: status, ms: ms)
             case .meta: logger.info("request /v2/meta: status \(status), \(ms) ms")
             case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
@@ -331,7 +343,7 @@ extension Platform.Log {
 
         private func record(unknownCodeFrom path: Backend.PathTemplate) {
             switch path {
-            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(unknownCodeFromYou: path)
             case .meta: logger.error("unknown error code from /v2/meta")
             case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
@@ -420,7 +432,7 @@ extension Platform.Log {
 
         private func record(replayed path: Backend.PathTemplate) {
             switch path {
-            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+            case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(replayedYou: path)
             case .meta: logger.info("401 on /v2/meta: refreshed and replayed once")
             case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
@@ -451,7 +463,7 @@ extension Platform.Log {
             case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
                  .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
-                 .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: break
+                 .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources: break
             }
         }
 
@@ -589,6 +601,7 @@ extension Platform.Log.SystemSink {
         case .youNodeByKindByID: logger.info("request /v2/you/nodes/:kind/:id: status \(status), \(ms) ms")
         case .youClaimVerdict: logger.info("request /v2/you/claims/:kind/:id/verdict: status \(status), \(ms) ms")
         case .youSearch: logger.info("request /v2/you/search: status \(status), \(ms) ms")
+        case .youSearchSources: logger.info("request /v2/you/search/sources: status \(status), \(ms) ms")
         case .youSourceByKindByID: logger.info("request /v2/you/sources/:kind/:id: status \(status), \(ms) ms")
         case .sources: logger.info("request /v2/sources: status \(status), \(ms) ms")
         default: break
@@ -602,6 +615,7 @@ extension Platform.Log.SystemSink {
         case .youNodeByKindByID: logger.error("unknown error code from /v2/you/nodes/:kind/:id")
         case .youClaimVerdict: logger.error("unknown error code from /v2/you/claims/:kind/:id/verdict")
         case .youSearch: logger.error("unknown error code from /v2/you/search")
+        case .youSearchSources: logger.error("unknown error code from /v2/you/search/sources")
         case .youSourceByKindByID: logger.error("unknown error code from /v2/you/sources/:kind/:id")
         case .sources: logger.error("unknown error code from /v2/sources")
         default: break
@@ -615,6 +629,7 @@ extension Platform.Log.SystemSink {
         case .youNodeByKindByID: logger.info("401 on /v2/you/nodes/:kind/:id: refreshed and replayed once")
         case .youClaimVerdict: logger.info("401 on /v2/you/claims/:kind/:id/verdict: refreshed and replayed once")
         case .youSearch: logger.info("401 on /v2/you/search: refreshed and replayed once")
+        case .youSearchSources: logger.info("401 on /v2/you/search/sources: refreshed and replayed once")
         case .youSourceByKindByID: logger.info("401 on /v2/you/sources/:kind/:id: refreshed and replayed once")
         case .sources: logger.info("401 on /v2/sources: refreshed and replayed once")
         default: break

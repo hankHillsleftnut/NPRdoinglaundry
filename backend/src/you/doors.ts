@@ -9,7 +9,7 @@ import { forgetPortrait, portraitCache as cache } from './portrait-cache.js';
 import { BrainPortrait, mapPortrait, type Portrait, type PortraitCounts } from './portrait-map.js';
 import { forgetUnderstanding, understandingCache } from './understanding-cache.js';
 import { BrainUnderstanding, mapUnderstanding, type Understanding } from './understanding-map.js';
-import { BrainSearch, entryIds, mapSearch, type Search, type SearchCounts } from './search-map.js';
+import { BrainFound, BrainSearch, entryIds, foundEntryIds, mapFound, mapSearch, type Found, type Search, type SearchCounts } from './search-map.js';
 import { searchReplay } from './search-replay.js';
 import type { YouStore } from './store.js';
 
@@ -17,10 +17,11 @@ import type { YouStore } from './store.js';
  * The You doors (contract 05). Today:
  *   GET /v2/you/portrait   { portrait }   what Retro knows, as the seven slots (§4; BE5.know)
  *   GET /v2/you/understanding   { understanding }   by area (§7; BE5.understand)
- *   GET /v2/you/sources/:kind/:id   { source }   one owned source (§6; BE5.source)
+ *   GET /v2/you/sources/:kind/:id   { source }   one owned source, with its real title and kind (§6; BE5.source, Y.source-names)
  *   GET /v2/you/nodes/:kind/:id   { node }   one belief and the evidence under it (§3; BE5.node)
  *   POST /v2/you/claims/:kind/:id/verdict   { confirmed, rejected }   "still true" or "not right" (§3; BE5.node)
  *   POST /v2/you/search    { search }     ask Retro (§6; BE5.ask)
+ *   POST /v2/you/search/sources   { found }   the sources found so far, in about a second, while the answer is written (§6; Y.live-steps)
  *
  * The portrait is a read over the brain's `GET /portrait/:userId` (no model
  * call, no store), always under the token's user: the request is the empty
@@ -47,6 +48,8 @@ const SearchRequest = z.object({ query: z.string().trim().min(1).max(200), clien
 const SEARCH_AGENT = { timeoutMs: 30_000, retry: 'none' } as const; // a retry would pay twice
 
 interface SearchResult { search: Search; counts: SearchCounts; replayed: boolean }
+/** The fast list is a read with no model call: one try, and short, because the page is already showing staged words if it fails. */
+const FOUND_AGENT = { timeoutMs: 8_000, retry: 'none' } as const;
 const NO_SEARCH_COUNTS = (search: Search): SearchCounts => ({
   sources: search.sources.length, sentences: search.sentences.length, outcome: search.outcome === 'abstained' ? 'abstained' : 'found',
   reason: search.abstain?.reason ?? '', droppedSentences: 0, droppedSources: 0, unknownSourceKinds: 0, unknownVia: 0, dropped: 0,
@@ -92,7 +95,7 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
       const answer = await ctx.agent.get<unknown>(`/search/${ctx.userId}/source/${brainKind}/${req.id}`, AGENT);
       const brain = BrainSourceResponse.safeParse(answer);
       if (!brain.success) throw new Error('you.source: the brain answered an unexpected shape');
-      return mapSource(brain.data, req.kind, req.id, owner.content_type);
+      return mapSource(brain.data, req.kind, req.id, { contentType: owner.content_type, storedTitle: owner.title ?? owner.subject });
     },
     map: (r) => r,
     logCounts: (r) => ({ sizeBytes: Buffer.byteLength(r.source.body), ...(r.source.via === 'unknown' ? { dropped: 1 } : {}) }),
@@ -169,6 +172,29 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
     logCounts: (r) => (r.counts.dropped > 0 ? { dropped: r.counts.dropped } : {}),
   }));
 
+  // Y.live-steps (change 17, F110): what the search has found so far, from the brain's fast route (no model call, not counted
+  // against the spend cap), so the page can show real rows while the answer is written. A POST because the question travels
+  // only in a body, never in a URL (contract 05 §6). Its rows carry no numbers: numbers belong to the answer.
+  router.post('/you/search/sources', door({
+    name: 'you.search.sources',
+    bucket: 'read',
+    request: SearchRequest,
+    call: async (ctx, req): Promise<{ found: Found; dropped: number }> => {
+      const answer = await ctx.agent.post<unknown>('/search/sources', { userId: ctx.userId, q: req.query }, FOUND_AGENT);
+      const brain = BrainFound.safeParse(answer);
+      // No content in the message, as on the search door.
+      if (!brain.success) throw new Error('you.search.sources: the brain answered an unexpected shape');
+      const ids = foundEntryIds(brain.data);
+      const [contentTypes, storedTitles] = ids.length
+        ? await Promise.all([store().contentTypes(ctx.userId, ids), store().storedTitles?.(ctx.userId, ids) ?? new Map<string, string>()])
+        : [new Map<string, string | null>(), new Map<string, string>()];
+      return mapFound(brain.data, { clientSearchId: req.clientSearchId.toLowerCase(), contentTypes, storedTitles });
+    },
+    map: (r) => ({ found: r.found }),
+    // Counts only: never the query or a title.
+    logCounts: (r) => (r.dropped > 0 ? { dropped: r.dropped } : {}),
+  }));
+
   // The search is idempotent on its key (contract 05 §6): the key must equal the body's clientSearchId, as on /v2/diagnostics.
   router.post('/you/search', (req, res, next) => {
     // Compared without case: the phone sends the header lowercased and the body as Swift encodes a UUID, uppercase.
@@ -196,8 +222,10 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
       // Our bug or the brain's, never a half-mapped answer: the kit answers `internal` and reports it. No content in the message.
       if (!brain.success) throw new Error('you.search: the brain answered an unexpected shape');
       const ids = entryIds(brain.data);
-      const contentTypes = ids.length ? await store().contentTypes(ctx.userId, ids) : new Map<string, string | null>();
-      const { search, counts } = mapSearch(brain.data, { clientSearchId, query: req.query, contentTypes });
+      const [contentTypes, storedTitles] = ids.length
+        ? await Promise.all([store().contentTypes(ctx.userId, ids), store().storedTitles?.(ctx.userId, ids) ?? new Map<string, string>()])
+        : [new Map<string, string | null>(), new Map<string, string>()];
+      const { search, counts } = mapSearch(brain.data, { clientSearchId, query: req.query, contentTypes, storedTitles });
       searchReplay.set(ctx.userId, clientSearchId, search, ctx.now);
       return { search, counts, replayed: false };
     },

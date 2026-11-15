@@ -19,6 +19,9 @@ struct SignInCoordinatorTests {
         /// Waits until the calling task is cancelled, as a real server call would.
         var hangsUntilCancelled = false
 
+        private(set) var warms = 0
+
+        func warm() { warms += 1 }
         func prepare(_: ASAuthorizationAppleIDRequest) { prepares += 1 }
 
         func complete(_: Result<ASAuthorization, any Error>) async throws -> Session.SignInOutcome {
@@ -40,8 +43,10 @@ struct SignInCoordinatorTests {
 
     private struct AppleBroke: Error {}
 
+    private let recorder = Platform.Log.Recorder()
+
     private func coordinator(_ apple: SlowApple) -> Session.SignInCoordinator {
-        Session.SignInCoordinator(apple: apple, log: Platform.Log.Recorder())
+        Session.SignInCoordinator(apple: apple, log: recorder)
     }
 
     private func settle(_ condition: () -> Bool) async {
@@ -93,6 +98,47 @@ struct SignInCoordinatorTests {
 
         #expect(c.phase == .idle)
         #expect(c.outcome == nil)
+        // B.signin-retry: quiet on screen, never in the log
+        #expect(recorder.events == [.signInEndedQuietly(provider: .apple, reason: .sheetDismissed)])
+    }
+
+    @Test("the page appearing warms the server through Apple's door, and changes nothing else")
+    func warming() {
+        let apple = SlowApple()
+        let c = coordinator(apple)
+
+        c.warm()
+
+        #expect(apple.warms == 1)
+        #expect(apple.prepares == 0 && apple.completes == 0)
+        #expect(c.phase == .idle)
+        #expect(recorder.events.isEmpty)
+    }
+
+    @Test("a request cancelled under a caller who is still waiting is a real failure with words, never a silent return to rest")
+    func aCancelTheCallerDidNotCauseIsAFailure() async {
+        let apple = SlowApple()
+        // what the client throws when URLSession reports the request cancelled, while this task carries on
+        apple.answer = .failure(CancellationError())
+        let c = coordinator(apple)
+
+        let done = await c.complete(.failure(AppleBroke()))
+
+        #expect(done == .failed(Flows.Failure(.network)))
+        #expect(c.phase == .failed(Flows.Failure(.network)))
+        #expect(LiveSignIn.result(of: done) == .failed, "the screen shows the try-again line")
+        #expect(recorder.events.isEmpty, "a failure is shown, so it is not a quiet ending")
+    }
+
+    @Test("what a cancellation means depends on who was cancelled")
+    func cancellationByWhom() {
+        #expect(Session.SignInCoordinator.phase(after: CancellationError(), callerCancelled: true) == .idle)
+        #expect(Session.SignInCoordinator.phase(after: CancellationError(), callerCancelled: false) == .failed(Flows.Failure(.network)))
+        // a dismissed sheet is quiet either way; a real failure is a failure either way
+        for cancelled in [true, false] {
+            #expect(Session.SignInCoordinator.phase(after: Session.SignInError.cancelled, callerCancelled: cancelled) == .idle)
+            #expect(Session.SignInCoordinator.phase(after: Backend.Failure(.timedOut), callerCancelled: cancelled) == .failed(Flows.Failure(.network)))
+        }
     }
 
     @Test("failures: the server's words pass through, a refused save asks to unlock, the rest is a plain try again; a new try starts clean")
@@ -184,6 +230,7 @@ struct SignInCoordinatorTests {
 
         #expect(c.phase == .idle)
         #expect(done == .cancelled)
+        #expect(recorder.events == [.signInEndedQuietly(provider: .apple, reason: .taskCancelled)])
     }
 
     @Test("a second tap while the first is running does nothing and reports alreadyRunning, so a screen shows no false failure")
@@ -198,6 +245,7 @@ struct SignInCoordinatorTests {
 
         #expect(second == .alreadyRunning)
         #expect(c.phase == .signingIn, "the first attempt carries on")
+        #expect(recorder.events == [.signInEndedQuietly(provider: .apple, reason: .alreadyRunning)])
         apple.release()
         let done = await first.value
         if case .signedIn = done {} else {

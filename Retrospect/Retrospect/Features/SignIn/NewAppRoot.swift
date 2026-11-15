@@ -267,6 +267,10 @@ struct NewAppRoot: View {
             }
         }
         .task { await platform.pendingInvite.refresh() }
+        #if DEBUG
+        // B.test-signin: a debug launch that asks for it (`-TestSignIn`) signs in a test account; otherwise nothing.
+        .task { _ = await Session.TestSignIn.runIfAsked(on: platform) }
+        #endif
         .task(id: flagsIdentity) {
             let identity = flagsIdentity
             // a different store (or none): the last person's values go first, so nobody is routed on them; then both

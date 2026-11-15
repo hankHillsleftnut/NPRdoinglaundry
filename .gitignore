@@ -78,3 +78,7 @@ iOSInjectionProject/
 # Report cluster files (DG.7.reader): one person's activity trail each; never commit
 pipeline/reports/*
 !pipeline/reports/README.md
+
+# B.test-signin: the filled-in test sign-in credentials never belong in the repo (the example file is committed).
+test-signin.env
+*.local.env

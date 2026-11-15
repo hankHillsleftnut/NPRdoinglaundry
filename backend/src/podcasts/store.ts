@@ -55,10 +55,27 @@ export interface EpisodeDetailRow extends EpisodeRow {
   timings: Timings | null;
 }
 
-/** An episode with its private audio link (null: no audio, or storage refused). */
+/**
+ * Why an episode answers without an audio link (P.load-audio, F113/B7). The three look the same to the app
+ * (words only) and are told apart here, for the log:
+ *   `no_file`       the row has no audio path: the brain made the episode without storing audio (data);
+ *   `path_refused`  the row's path is not `podcasts/<owner>/<file>`: never signed (data, or a brain bug);
+ *   `not_signed`    storage would not sign the path: the object is missing, or the bucket or the service key
+ *                   is wrong (data or environment; the signer logs storage's status code beside it).
+ */
+export type NoAudioReason = 'no_file' | 'path_refused' | 'not_signed';
+
+/** An episode with its private audio link (null: no audio, and `noAudio` says which way). */
 export interface EpisodeFound {
   row: EpisodeDetailRow;
   audio: SignedLink | null;
+  /** Set exactly when `audio` is null. Optional so stores written before it (tests' fakes) still fit. */
+  noAudio?: NoAudioReason;
+}
+
+/** The one log line for an episode without a link: the reason's code, never an id, a path or a title. */
+export function noAudioLogLine(reason: NoAudioReason): string {
+  return `[podcasts] episode answered without audio (${reason})`;
 }
 
 export type FirstEpisode = { state: 'making' } | { state: 'quiet' } | { state: 'none' };
@@ -172,8 +189,9 @@ function podcastSigner(db: PodcastDbClient): SignAudio {
 }
 
 /** `signAudio` defaults to signing in `podcast-audio` with `db`'s own storage (supabase-js); tests pass their own. */
-export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: SignAudio } = {}): PodcastStore {
+export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: SignAudio; log?: (line: string) => void } = {}): PodcastStore {
   const sign = opts.signAudio ?? podcastSigner(db);
+  const log = opts.log ?? ((line: string) => console.warn(line));
   return {
     async firstEpisode(userId, nowMs) {
       let user = await db.from('users').select('access').eq('id', userId).maybeSingle();
@@ -233,11 +251,14 @@ export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: Si
       const raw = r.data as Record<string, unknown>;
       const row = toDetail(raw);
       const path = audioPathOf(raw);
-      if (path && !inOwnFolder(path, userId)) {
-        console.warn('[podcasts] audio link not signed (path outside the owner folder)');
-        return { row, audio: null };
-      }
-      return { row, audio: path ? await sign(path, nowMs) : null };
+      const without = (noAudio: NoAudioReason): EpisodeFound => {
+        log(noAudioLogLine(noAudio));
+        return { row, audio: null, noAudio };
+      };
+      if (!path) return without('no_file');
+      if (!inOwnFolder(path, userId)) return without('path_refused');
+      const audio = await sign(path, nowMs);
+      return audio ? { row, audio } : without('not_signed');
     },
   };
 }

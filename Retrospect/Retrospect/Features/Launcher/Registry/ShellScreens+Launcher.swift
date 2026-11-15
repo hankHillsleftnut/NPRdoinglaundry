@@ -40,11 +40,14 @@ enum ShellScenario: String, CaseIterable {
     case blendPlayer
     case journalMini
     case journalBriefMini
+    /// E.blur-steps (F144, test state, not shipped): all four tabs on their samples with the
+    /// mini-player up, opened on podcasts, to film the bottom edge and the mini-player on every page.
+    case everyPlayer
 
     var tab: RTab {
         switch self {
         case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini: .journal
-        case .blend, .blendPlayer: .podcasts
+        case .blend, .blendPlayer, .everyPlayer: .podcasts
         }
     }
 
@@ -53,6 +56,7 @@ enum ShellScenario: String, CaseIterable {
         switch self {
         case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini: [.journal]
         case .blend, .blendPlayer: [.journal, .podcasts]
+        case .everyPlayer: Set(RTab.allCases)
         }
     }
 }
@@ -73,11 +77,13 @@ struct ShellLaunch: View {
     var body: some View {
         ShellPage(model: model, miniPlayer: miniPlayer) { tab, _ in
             switch tab {
-            case .journal where scenario == .journalMini: AnyView(ShellMountedJournalLaunch(briefMini: false))
+            case .journal where scenario == .journalMini || scenario == .everyPlayer: AnyView(ShellMountedJournalLaunch(briefMini: false))
             case .journal where scenario == .journalBriefMini: AnyView(ShellMountedJournalLaunch(briefMini: true))
             case .journal: AnyView(ShellJournalLaunch())
             // the blend test state only; otherwise not built yet (inert in the bar): the podcasts lane adds PC-1
             case .podcasts where scenario.pages.contains(.podcasts): AnyView(PodcastsLaunch(scenario: .rest))
+            case .goals where scenario == .everyPlayer: AnyView(ShellGoalsLaunch())
+            case .you where scenario == .everyPlayer: AnyView(ShellYouLaunch())
             // not built yet (inert in the bar): their lanes add PC-1, GL-1 and YO-1 here
             case .podcasts, .goals, .you: nil
             }
@@ -87,7 +93,7 @@ struct ShellLaunch: View {
     private var miniPlayer: AnyView? {
         switch scenario {
         case .tabs, .blend: nil
-        case .miniPlayer, .blendPlayer, .journalMini, .journalBriefMini: AnyView(ShellMiniPlayerLaunch(playerShown: false))
+        case .miniPlayer, .blendPlayer, .journalMini, .journalBriefMini, .everyPlayer: AnyView(ShellMiniPlayerLaunch(playerShown: false))
         case .sheet: AnyView(ShellMiniPlayerLaunch(playerShown: true))
         case .page: AnyView(ShellMiniPlayerLaunch(playerShown: true, detent: .page))
         }
@@ -112,6 +118,25 @@ private struct ShellJournalLaunch: View {
                     // a cover is a new presentation: the account page keeps its own sheet host
                     .environment(\.rSheetHostAbove, false)
             }
+    }
+}
+
+/// GL-1 on its sample, as a page of the shell (no bar of its own).
+private struct ShellGoalsLaunch: View {
+    @State private var model = GoalsModel(data: SampleGoals())
+
+    var body: some View {
+        GoalsPage(model: model)
+    }
+}
+
+/// YO-1 on its sample, as a page of the shell (no bar of its own).
+private struct ShellYouLaunch: View {
+    @State private var navigator = YouNavigator()
+    @State private var model = YouModel(data: SampleYou(), nodeRefs: ["maya": SampleYou.priya.ref])
+
+    var body: some View {
+        YouPage(model: model, navigator: navigator)
     }
 }
 

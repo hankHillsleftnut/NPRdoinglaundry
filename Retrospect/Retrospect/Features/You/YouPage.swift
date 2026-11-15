@@ -3,7 +3,9 @@
 //  V2.you · the You tab (Paper YO-1 1G5Y-0 at rest, YO-2 1G8E-0 searched; slots 16IK-0, 16IQ-0). One page:
 //  the title bar ("you" + your picture, 1G7X-0), then 20 down on the 24 margins, the search field, and
 //  either the map (1G6Z-0) and the two rows (1G6L-0), 24 apart, or, once you ask, what was found, its
-//  sources and "only what's certain" (1G9Y-0, 1G97-0, 1G91-0), 32 apart. The change is in place: the map
+//  sources and "only what's certain" (1G9Y-0, 1G97-0, 1G91-0), 32 apart. While the answer is being written
+//  (change 17) the same column shows one line saying what is happening, the place the answer will land,
+//  and the sources found so far (`results`). The change is in place: the map
 //  gives way with the blur replace (Reduce Motion: a cross-fade). "list" (1G81-0) and your picture are
 //  drawn as Paper in the launcher. The live tab hides the list, and its picture is information
 //  (YO.mount); settings lives at the drawer foot. The page ends at the tab bar's progressive blur.
@@ -39,8 +41,10 @@ struct YouPage: View {
                 title: "you",
                 trailing: .content(!model.nodeRefs.isEmpty ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))])
             ))
+            // rows pass under the title on their way to the status bar's edge
+            .zIndex(1)
             ScrollView {
-                VStack(alignment: .leading, spacing: model.answer == nil ? RDimension.space6 : RDimension.space8) {
+                VStack(alignment: .leading, spacing: model.showsResults ? RDimension.space8 : RDimension.space6) {
                     if model.showsAsk {
                         RSearchField(
                             placeholder: "ask anything about yourself",
@@ -56,8 +60,8 @@ struct YouPage: View {
                                 line: failure.searchLine,
                                 action: failure.canRetrySearch ? .init(title: "try again") { Task { await model.retry() } } : nil
                             )
-                        } else if let answer = model.answer {
-                            found(answer)
+                        } else if model.showsResults {
+                            results
                         } else {
                             rest
                         }
@@ -67,10 +71,15 @@ struct YouPage: View {
                 .padding(.top, RDimension.space5)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.bottom, RDimension.space8)
-                .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.answer)
-                .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.onlyCertain)
+                // one clock for everything a search moves: the line, the card landing, the rows taking their
+                // numbers and their places. `gentle`: a large layout change, calm, no overshoot.
+                .rAnimation(RMotion.gentle, value: model.step)
+                .rAnimation(RMotion.snappy, value: model.onlyCertain)
             }
             .scrollDismissesKeyboard(.interactively)
+            // rows run on under the title and the tabs, where the page's edges soften them
+            .scrollClipDisabled()
+            .rProgressiveBlur(.pageTop())
             .rProgressiveBlur(.tabEdge)
         }
         .background(RColor.backgroundCanvas)
@@ -192,24 +201,47 @@ struct YouPage: View {
         }
     }
 
-    // MARK: YO-2 found
+    // MARK: YO-2 searching and found
 
-    private func found(_ answer: Flows.Answer) -> some View {
+    /// One column for the whole of a search, so nothing is rebuilt between its moments: the line while
+    /// a question is out, then the card's place (its outline, then the card), then the rows (found so
+    /// far, then the answer's).
+    private var results: some View {
         VStack(alignment: .leading, spacing: RDimension.space8) {
-            if answer.kind == .abstained, let reason = answer.abstainReason {
-                REmptyLine(line: reason.words)
-            } else {
-                AnswerCard(answer: answer, secondLine: model.secondLine)
+            VStack(alignment: .leading, spacing: RDimension.space5) {
+                if let search = model.search {
+                    SearchStatusLine(line: search.line)
+                        .transition(.rBlurReplace(reduceMotion: reduceMotion))
+                }
+                ZStack(alignment: .top) {
+                    if let answer = model.shownAnswer {
+                        Group {
+                            if answer.kind == .abstained, let reason = answer.abstainReason {
+                                REmptyLine(line: reason.words)
+                            } else {
+                                AnswerCard(answer: answer, secondLine: model.secondLine)
+                            }
+                        }
+                        .transition(.rBlurReplace(reduceMotion: reduceMotion))
+                    } else {
+                        AnswerSkeleton()
+                            .transition(.rBlurReplace(reduceMotion: reduceMotion))
+                    }
+                }
             }
-            if !model.sources.isEmpty {
-                SourceList(sources: model.sources) { destination in
+            if !model.rows.isEmpty {
+                // found so far, then the answer's: the list settles as a whole when the answer lands (rows
+                // changing places one by one cross over each other and print double for a few frames)
+                SourceList(label: model.search == nil ? "sources" : "sources so far", sources: model.rows) { destination in
                     switch destination {
                     case let .entry(id): navigator.push(.app(.entry(id: id)))
                     case let .source(kind, id): navigator.push(.source(kind + ":" + id))
                     }
                 }
+                .id(model.search == nil)
+                .transition(.rBlurReplace(reduceMotion: reduceMotion))
             }
-            if model.offersOnlyCertain {
+            if model.search == nil, model.offersOnlyCertain {
                 OnlyCertainRow(isOn: $model.onlyCertain)
                     .padding(.top, RDimension.space2) // Paper 1G91-0: 8 more than the 32
             }

@@ -19,6 +19,9 @@ How a page waits and how it looks with nothing in it.
 - **skeleton**: bars in the exact shape of the content (`surface.skeleton`, radius 6), a shine sweeping left to right (`surface.skeletonShine`, `motion.duration.shimmer` 1400ms). Only after 400ms.
 - **empty**: one serif line saying what will be here and how it fills ("your episodes appear here every sunday."), and at most one action. No illustration.
 
+## On a raised surface
+On `background.raised` (a sheet, the player) the bars are `surface.wash` and the shine is `background.raised` itself: `RSkeleton(bars:surface: .raised)`. *Because* `surface.skeleton` in dark is the same colour as `background.raised`, so its bars cannot be seen there. Never put a box of another colour under the bars to make them show.
+
 ## Rules
 1. **NEVER** show a spinner for page content; skeletons keep the layout still.
 2. **NEVER** show a loading indicator for under 400ms. *Because* a flash of loading is a visual distraction.

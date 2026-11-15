@@ -126,6 +126,7 @@ extension Platform.Diagnostics {
         case youNodesByKindById = "/v2/you/nodes/:kind/:id"
         case youPortrait = "/v2/you/portrait"
         case youSearch = "/v2/you/search"
+        case youSearchSources = "/v2/you/search/sources"
         case youSourcesByKindById = "/v2/you/sources/:kind/:id"
         case youUnderstanding = "/v2/you/understanding"
     }

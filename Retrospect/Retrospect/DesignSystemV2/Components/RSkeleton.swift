@@ -14,8 +14,20 @@ import SwiftUI
 // MARK: - Bars
 
 struct RSkeleton: View {
+    /// What the bars are drawn on. `surface.skeleton` is made for the page: in dark it is the very colour of
+    /// `background.raised`, so on a raised surface (a sheet, the player) its bars cannot be seen (P.load-box).
+    enum Surface {
+        /// `background.canvas`: `surface.skeleton` under `surface.skeletonShine`, as drawn (20M-0).
+        case page
+        /// `background.raised`: the bars are `surface.wash` (a tint of whatever is under it, so it shows in both
+        /// modes) and the shine is the surface's own colour passing over them, which is what the page's shine
+        /// already is in light.
+        case raised
+    }
+
     /// One bar per line of the content it stands for: a width in points, or nil for the full width.
     let bars: [CGFloat?]
+    var surface: Surface = .page
 
     @ScaledMetric(relativeTo: .body) private var barHeight = RDimension.sizeSkeletonBar
     @ScaledMetric(relativeTo: .body) private var gap = RDimension.sizeSkeletonGap
@@ -24,12 +36,16 @@ struct RSkeleton: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        shapes(RColor.surfaceSkeleton)
+        shapes(fill)
+            // on a raised surface the fill is see-through, so the bars themselves breathe (a second layer would double it)
+            .opacity(reduceMotion && surface == .raised && phase != 0 ? RNumber.opacitySkeletonPulseFloor : 1)
             .overlay {
                 if reduceMotion {
-                    // Reduce Motion: no shine; the bars breathe instead
-                    shapes(contrast == .increased ? RColor.surfaceSkeletonContrast : RColor.surfaceSkeleton)
-                        .opacity(phase == 0 ? 1 : RNumber.opacitySkeletonPulseFloor)
+                    if surface == .page {
+                        // Reduce Motion: no shine; the bars breathe instead
+                        shapes(contrast == .increased ? RColor.surfaceSkeletonContrast : RColor.surfaceSkeleton)
+                            .opacity(phase == 0 ? 1 : RNumber.opacitySkeletonPulseFloor)
+                    }
                 } else {
                     shine.mask { shapes(RColor.surfaceSkeleton) }
                 }
@@ -41,6 +57,20 @@ struct RSkeleton: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("loading")
+    }
+
+    private var fill: Color {
+        switch surface {
+        case .page: RColor.surfaceSkeleton
+        case .raised: RColor.surfaceWash
+        }
+    }
+
+    private var shineColor: Color {
+        switch surface {
+        case .page: RColor.surfaceSkeletonShine
+        case .raised: RColor.backgroundRaised
+        }
     }
 
     /// Half a gap above the first bar and below the last, so each bar sits centred on its line.
@@ -66,7 +96,7 @@ struct RSkeleton: View {
     private var shine: some View {
         GeometryReader { proxy in
             LinearGradient(
-                colors: [RColor.surfaceSkeletonShine.opacity(0), RColor.surfaceSkeletonShine, RColor.surfaceSkeletonShine.opacity(0)],
+                colors: [shineColor.opacity(0), shineColor, shineColor.opacity(0)],
                 startPoint: .leading,
                 endPoint: .trailing
             )

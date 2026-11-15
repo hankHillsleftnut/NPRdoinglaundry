@@ -1,13 +1,15 @@
 //
 //  RProgressBlur.swift
 //  UI0.1: the progressive blur at scroll edges (docs/design/progressive-blur.md, which wins over
-//  Paper: Paper fakes it with stacked copies). One blur whose strength rises across a band at
-//  the edge, so content softens as it leaves, with no line where the blur starts and no grey.
+//  Paper: Paper fakes it with stacked copies). Content softens as it leaves, with no line where
+//  the blur starts, under the page's own colour.
 //
-//  iOS 26: the system's soft scroll edge, plus the preset's tint on top.
-//  iOS 18: one UIVisualEffectView with its tint removed, masked by an eased ramp (t²), plus the
-//  tint. Never the private variable-blur filter, stacked bands or a blurred copy of the content.
-//  Reduce Transparency: no blur; the tint only, opaque at the outer edge.
+//  Material steps (founder's pick, F138): five of Apple's thinnest materials per edge, each drawn
+//  smaller with a plain transform so it blurs less, each fading in through its own mask, so the
+//  blur adds up towards the edge. The colour ramp sits on top. Every step is a backdrop layer the
+//  system draws: nothing runs in the app while a page scrolls. Public API only; never the private
+//  variable-blur filter, a shader, or a blurred copy of the content.
+//  Reduce Transparency: no blur; the colour ramp only, opaque at the outer edge.
 //
 import SwiftUI
 import UIKit
@@ -72,19 +74,31 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     var maxRadius: CGFloat
     var saturation: Double
     var tint: RBlurTint?
-    /// Draws the blur with the masked material on every iOS, never the system soft edge. For a band
-    /// that must sit above a bar: the system edge draws only inside a scroll view's own inset, and a
-    /// page that ends at the bar's top has none there.
+    /// Kept for the presets that set it. Every edge is drawn with the material steps on every iOS
+    /// now (the system soft edge only blurs inside a scroll view's own bars), so it switches nothing.
     var maskedBlur = false
-    /// The band is anchored at the page's end and runs under the page's own bottom inset (the
-    /// journal's composer, the mini-player's room), so that chrome floats over the dissolving content
-    /// as Paper draws it; the scroll content gets a bottom margin of the band less that inset, so the
-    /// last row is clear of the band at rest (system bars: content scrolls under, but ends above).
+    /// The band belongs to a page with floating chrome over its end (the journal's composer, the
+    /// mini-player's room). The fade ends at that chrome's top and the colour stays solid behind it
+    /// down to the page's end, so nothing shows around it; the scroll content gets a bottom margin
+    /// of the band, so the last row is clear of the fade at rest.
     var underPageInsets = false
 
     /// The band on this screen (`layout.compactHeight` takes the compact one).
     func band(compact: Bool) -> CGFloat {
         compact ? (bandCompact ?? band) : band
+    }
+
+    /// A page's edge (founder's pick, 14 Nov, F160 and F177): the band is anchored to the screen's
+    /// own edge. It runs from the status bar (or from behind the tabs) to just past the chrome
+    /// that floats there, ramps over `blur.edge.ramp` from clear to its strongest and holds that
+    /// to the screen's edge. Its height comes from the screen, not from `band`.
+    var anchorsToScreen = false
+
+    /// How much of the band the blur covers, from its inner edge: up to where the colour ramp turns
+    /// solid, as nothing shows through past that. A ramp that never turns solid leaves the whole band.
+    func blurZone(in band: CGFloat) -> CGFloat {
+        guard let tint else { return 1 }
+        return max(tint.from.resolved(in: band), tint.solidFrom.resolved(in: band))
     }
 
     /// The tab edge inside the shell is the shell's; every other style is its own.
@@ -99,33 +113,33 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
         return covered
     }
 
-    /// The shell's tab bar (TABBAR.blend, founder 27 Oct: content must never be cut by the bar; it
-    /// dissolves into it like the system's bars; tab-bar.md: "starts 90pt above the tabs"). Over
-    /// `blur.tabBlend.rise` above the bar's top the blur ramps t² to `blur.tab.max` (colour kept:
-    /// `blur.tab.saturation`) while the canvas eases in on `gradient.fadeToCanvas` to opaque, the
-    /// canvas the bar sits on. The band runs under the page's own bottom chrome (the journal's
-    /// composer, the mini-player), which floats over it, and the last row rests clear of it. In the
-    /// shell every page's `.tabEdge` becomes this (`\.rShellTabEdge`): one edge, the shell's.
+    /// The shell's tab bar: every tab page's bottom edge inside the shell (`\.rShellTabEdge`).
+    /// Anchored to the screen's bottom: clear `blur.edge.clearBottom` above whatever floats over the
+    /// page's end (the mini-player, the journal's box), ramping over `blur.edge.ramp` to its
+    /// strongest (`blur.tab.max`, the canvas at `blur.edge.peakBottom`) and holding that behind the
+    /// tabs to the screen's edge. Never solid: rows stay barely visible behind the bar (F241). The
+    /// last row rests clear of it.
     static let tabBarBlend = Self(
         edge: .bottom,
-        band: RDimension.blurTabBlendRise,
-        bandCompact: RDimension.blurTabBlendRiseCompact,
+        band: RDimension.blurEdgeRamp,
+        bandCompact: nil,
         maxRadius: RDimension.blurTabMax,
         saturation: RNumber.blurTabSaturation,
         tint: RBlurTint(
             start: RColor.backgroundCanvas,
             startOpacity: 0,
             end: RColor.backgroundCanvas,
-            endOpacity: 1,
+            endOpacity: RNumber.blurEdgePeakBottom,
             from: .fraction(0),
             solidFrom: .fraction(1),
             curve: .fadeToCanvas
         ),
         maskedBlur: true,
-        underPageInsets: true
+        underPageInsets: true,
+        anchorsToScreen: true
     )
 
-    /// Tab screens: above the tab bar. Colour must survive (saturation up), the canvas tint
+    /// Tab screens: above the tab bar. The blur keeps colour as it is (no saturation boost, F241), the canvas tint
     /// covers only the bottom of the band, and under the bar itself the page is opaque canvas.
     static let tabEdge = Self(
         edge: .bottom,
@@ -160,21 +174,31 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
         )
     )
 
-    /// The status-bar edge of any scroll page (Soft Edge `pageTop`, interaction-patterns.md; founder walk
-    /// W10: a title scrolled up ran under the clock with no fade). The journal top's band and blur
-    /// (`blur.journalTop`), with the page's own surface as the tint: pass `tint: nil` for a page whose
-    /// surface is not one colour (a wash), so no mismatched strip shows. Pair it with `active:` the page
-    /// overflows, so a page that fits is left alone.
+    /// A page's top edge (Soft Edge `pageTop`, interaction-patterns.md). Anchored to the screen's
+    /// top: strongest at the status bar (`blur.tab.max`, the page's surface at `blur.edge.peak`),
+    /// ramping over `blur.edge.ramp` to clear `blur.edge.clearTop` below the title, where the first
+    /// row rests, so a page at rest is crisp. Rows pass under the title: the page draws its title
+    /// above its scroll view and leaves the scroll unclipped. Pass `tint: nil` for a page whose
+    /// surface is not one colour (a wash), so no mismatched strip shows.
     static func pageTop(tint surface: Color? = RColor.backgroundCanvas) -> Self {
         Self(
             edge: .top,
-            band: RDimension.blurJournalTopBand,
+            band: RDimension.blurEdgeRamp,
             bandCompact: nil,
-            maxRadius: RDimension.blurJournalTopMax,
+            maxRadius: RDimension.blurTabMax,
             saturation: 1,
             tint: surface.map {
-                RBlurTint(start: $0, startOpacity: 0, end: $0, endOpacity: 1, from: .fraction(0), solidFrom: .fraction(1))
-            }
+                RBlurTint(
+                    start: $0,
+                    startOpacity: 0,
+                    end: $0,
+                    endOpacity: RNumber.blurEdgePeak,
+                    from: .fraction(0),
+                    solidFrom: .fraction(1),
+                    curve: .fadeToCanvas
+                )
+            },
+            anchorsToScreen: true
         )
     }
 
@@ -236,11 +260,13 @@ struct RBottomBlurLayout {
 
 extension View {
     /// A progressive blur at one edge of this view, usually a scroll view's container.
-    /// `active: false` disables the material blur and system soft edge. The tint and content
-    /// margins remain in place; scroll geometry can drive blur activity without changing layout.
+    /// `active: false` switches the blur off. The tint and content margins remain in place; scroll
+    /// geometry can drive blur activity without changing layout. A page's edges (`pageTop`,
+    /// the shell's tab edge) are anchored to the screen's own edges (REdgeAnchor.swift); a band at the
+    /// view's own top edge (the journal's) wakes with the scroll inside, over `blur.steps.wake`.
     /// `bottomInset` reserves measured floating chrome: the fade ends above it and covers down to the tabs.
     func rProgressiveBlur(_ style: RProgressiveBlurStyle, active: Bool = true, bottomInset: CGFloat? = nil) -> some View {
-        modifier(RProgressiveBlurModifier(style: style, active: active, bottomInset: bottomInset))
+        modifier(REdgeSwitch(style: style, active: active, bottomInset: bottomInset))
     }
 
     /// Spelled out, for a surface without a preset.
@@ -273,11 +299,30 @@ extension View {
 extension EnvironmentValues {
     /// A short screen (iPhone SE): compact bands and tighter rhythm. Set by `rReadsScreenHeight()`.
     @Entry var rCompactHeight = false
-    /// Forces the iOS 18 path on iOS 26, so the two can be compared side by side (the gallery).
+    /// Draws every edge below as the colour ramp alone, as Reduce Transparency does: for comparing
+    /// the two side by side, and the switch to reach for if a future iOS breaks the material steps.
     @Entry var rForceBlurFallback = false
     /// Set by the shell: what a page's `.tabEdge` draws inside it (the shell's `tabBarBlend`, which
     /// ends opaque at the bar). nil outside the shell, where `.tabEdge` is itself.
     @Entry var rShellTabEdge: RProgressiveBlurStyle?
+}
+
+/// Picks how an edge is drawn: anchored to the screen (a page's edges), or a band at the view's own edge.
+private struct REdgeSwitch: ViewModifier {
+    let style: RProgressiveBlurStyle
+    let active: Bool
+    let bottomInset: CGFloat?
+
+    @Environment(\.rShellTabEdge) private var shellTabEdge
+
+    func body(content: Content) -> some View {
+        let resolved = style.inShell(shellTabEdge ?? (bottomInset == nil ? nil : .tabBarBlend))
+        if resolved.anchorsToScreen {
+            content.modifier(REdgeAnchoredModifier(style: resolved, active: active, bottomInset: bottomInset))
+        } else {
+            content.modifier(RProgressiveBlurModifier(style: style, active: active, bottomInset: bottomInset))
+        }
+    }
 }
 
 private struct RProgressiveBlurModifier: ViewModifier {
@@ -299,6 +344,9 @@ private struct RProgressiveBlurModifier: ViewModifier {
     /// The page's own bottom inset under the band (the journal's composer, the mini-player's room),
     /// read when the band runs under it.
     @State private var bottomInset: CGFloat = 0
+    /// How far the scroll inside has travelled from rest, up to `blur.steps.wake` (a top edge only).
+    /// Past that the value holds still, so a scroll re-renders nothing here.
+    @State private var travel: CGFloat = 0
 
     private var style: RProgressiveBlurStyle {
         requested.inShell(shellTabEdge ?? (explicitBottomInset == nil ? nil : .tabBarBlend))
@@ -308,33 +356,39 @@ private struct RProgressiveBlurModifier: ViewModifier {
         style.band(compact: compact)
     }
 
-    private var systemEdgeAvailable: Bool {
-        if #available(iOS 26, *) {
-            return true
-        }
-        return false
-    }
-
     func body(content: Content) -> some View {
-        let blurs = active && !reduceTransparency
-        let usesSystemEdge = systemEdgeAvailable && !forceFallback && !style.maskedBlur
+        let colourOnly = reduceTransparency || forceFallback
+        let wakes = style.edge == .top
         let underInsets = style.underPageInsets && style.edge == .bottom
         let explicitLayout = underInsets ? explicitBottomInset.map { RBottomBlurLayout(band: band, inset: $0) } : nil
+        // Floating chrome the page didn't measure itself (the mini-player's room): the same shape. The
+        // fade ends at the chrome's top and the colour is solid behind it down to the tabs, so rows
+        // read until just above the mini-player and nothing shows around it (F141, F144).
+        let measuredLayout = underInsets && explicitLayout == nil && bottomInset > 0
+            ? RBottomBlurLayout(band: band, inset: bottomInset)
+            : nil
+        let layout = explicitLayout ?? measuredLayout
         content
-            .modifier(SystemSoftEdge(edge: style.edge, shown: blurs && usesSystemEdge))
+            .modifier(SystemEdgeHidden(edge: style.edge))
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                RBlurSteps.travel(offset: wakes ? geometry.contentOffset.y + geometry.contentInsets.top : .infinity)
+            } action: { _, now in
+                travel = now
+            }
             // at rest, and at the end of the scroll, the last row sits clear of the band
-            .modifier(RestMargin(length: explicitLayout?.restMargin ?? (underInsets ? max(0, band - bottomInset) : nil)))
+            .modifier(RestMargin(length: layout?.restMargin ?? (underInsets ? band : nil)))
             .overlay(alignment: style.edge == .top ? .top : .bottom) {
                 RBlurBand(
-                    style: explicitLayout.map { style.coveringBottomInset($0.offset) } ?? style,
-                    band: explicitLayout?.height ?? band,
-                    blur: blurs && !usesSystemEdge,
-                    reduceTransparency: reduceTransparency
+                    style: layout.map { style.coveringBottomInset($0.offset) } ?? style,
+                    band: layout?.height ?? band,
+                    blur: active && !colourOnly,
+                    colourOnly: colourOnly,
+                    wake: wakes ? RBlurSteps.wake(travel: travel) : 1
                 )
-                // The measured composer inset is explicit: move the band down to the tabs
-                // and grow it through that inset, rather than relying on safe-area expansion.
-                .modifier(UnderBottomInset(on: underInsets && explicitLayout == nil))
-                .offset(y: explicitLayout?.offset ?? RDimension.space0)
+                // The inset is known (given, or measured): move the band down to the tabs and grow
+                // it through that inset, rather than relying on safe-area expansion.
+                .modifier(UnderBottomInset(on: underInsets && layout == nil))
+                .offset(y: layout?.offset ?? RDimension.space0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
@@ -349,7 +403,7 @@ private struct RProgressiveBlurModifier: ViewModifier {
 }
 
 /// A bottom content margin for the scroll views inside, only when there is one to set.
-private struct RestMargin: ViewModifier {
+struct RestMargin: ViewModifier {
     let length: CGFloat?
 
     func body(content: Content) -> some View {
@@ -375,47 +429,60 @@ private struct UnderBottomInset: ViewModifier {
     }
 }
 
-/// iOS 26's own soft edge on the scroll views inside. The style is always applied and only
-/// shown or hidden, so the content's identity (and its scroll position) never changes.
-private struct SystemSoftEdge: ViewModifier {
+/// iOS 26's own scroll edge, switched off on the scroll views inside: the edge is ours (the
+/// material steps), and left alone the system would draw its own over it.
+struct SystemEdgeHidden: ViewModifier {
     let edge: VerticalEdge
-    let shown: Bool
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            let edges: Edge.Set = edge == .top ? .top : .bottom
-            content
-                .scrollEdgeEffectStyle(.soft, for: edges)
-                .scrollEdgeEffectHidden(!shown, for: edges)
+            content.scrollEdgeEffectHidden(true, for: edge == .top ? .top : .bottom)
         } else {
             content
         }
     }
 }
 
-/// The band itself: the masked blur (iOS 18 path) under the tint. The blur view stays in place
-/// and only switches its effect off, so nothing is rebuilt as the band activates.
-private struct RBlurBand: View {
+/// The band itself: the material steps under the tint. The blur views stay in place and only
+/// switch their effect off, so nothing is rebuilt as the band activates.
+struct RBlurBand: View {
     let style: RProgressiveBlurStyle
     let band: CGFloat
     let blur: Bool
-    let reduceTransparency: Bool
+    /// Reduce Transparency (or the fallback switch): the tint carries the edge alone.
+    let colourOnly: Bool
+    /// 0 asleep (a top edge with nothing scrolled under it) to 1 awake: the share of the band that shows.
+    let wake: CGFloat
 
     var body: some View {
-        ZStack {
-            RMaskedBlur(edge: style.edge, maxRadius: style.maxRadius, active: blur)
-                .saturation(blur ? style.saturation : 1)
+        // Waking, the edge grows out of the fixed thing it sits under: the colour ramp is squeezed
+        // into the part that has woken, so its outer end is solid from the first point of scroll and
+        // a row is never cut by a line; the steps slide in from the same side. Nothing is faded:
+        // a material at part opacity stops blurring.
+        let awake = band * wake
+        ZStack(alignment: style.edge == .top ? .top : .bottom) {
+            RStepBlur(
+                edge: style.edge,
+                maxRadius: style.maxRadius,
+                zone: style.blurZone(in: band),
+                active: blur,
+                // a colour that never turns solid shows content to the band's end: blur it all the way
+                through: (style.tint?.endOpacity ?? 0) < 1,
+                slide: band - awake
+            )
+            .frame(height: band)
             if let tint = tintForBand {
-                tintGradient(tint)
+                tintGradient(tint, in: awake)
+                    .frame(height: awake)
             }
         }
-        .frame(height: band)
+        .frame(height: band, alignment: style.edge == .top ? .top : .bottom)
         .frame(maxWidth: .infinity)
     }
 
-    /// With Reduce Transparency the tint carries the edge alone, so it must end fully opaque.
+    /// Carrying the edge alone, the tint must end fully opaque.
     private var tintForBand: RBlurTint? {
-        guard reduceTransparency else { return style.tint }
+        guard colourOnly else { return style.tint }
         var tint = style.tint ?? RBlurTint(
             start: RColor.backgroundCanvas,
             startOpacity: 0,
@@ -428,7 +495,7 @@ private struct RBlurBand: View {
         return tint
     }
 
-    private func tintGradient(_ tint: RBlurTint) -> some View {
+    private func tintGradient(_ tint: RBlurTint, in band: CGFloat) -> some View {
         let from = tint.from.resolved(in: band)
         let solidFrom = max(from, tint.solidFrom.resolved(in: band))
         // Stops run from the band's inner edge (0) to its outer edge (1); between `from` and
@@ -454,121 +521,21 @@ private struct RBlurBand: View {
     }
 }
 
-/// One blur view, masked by the eased ramp blur(t) = max × t², so the first third of the band
-/// stays almost sharp. The material's own tint and vibrancy are cleared so it only blurs
-/// (a tinted material turns the edge grey, which the founder flagged as wrong).
-private struct RMaskedBlur: UIViewRepresentable {
+/// The material steps, for SwiftUI.
+private struct RStepBlur: UIViewRepresentable {
     let edge: VerticalEdge
     let maxRadius: CGFloat
+    let zone: CGFloat
     let active: Bool
+    let through: Bool
+    let slide: CGFloat
 
-    func makeUIView(context _: Context) -> RMaskedBlurView {
-        RMaskedBlurView()
+    func makeUIView(context _: Context) -> RStepBlurView {
+        RStepBlurView()
     }
 
-    func updateUIView(_ view: RMaskedBlurView, context _: Context) {
-        view.configure(edge: edge, maxRadius: active ? maxRadius : 0)
-    }
-}
-
-final class RMaskedBlurView: UIView {
-    /// The radius the thinnest material blurs at in full, **assumed** (not measured; the gallery
-    /// checks it against the spec). A paused animator scales the effect down to `maxRadius` from
-    /// it: public API, unlike the private variable-blur filter.
-    private static let materialRadius: CGFloat = 30 // literal-ok: assumed material strength
-    /// Ramp samples for the mask: enough that no step shows across a 140pt band.
-    private static let rampSteps = 12 // literal-ok: mask resolution, not a size
-
-    private let effectView = UIVisualEffectView(effect: nil)
-    private let ramp = CAGradientLayer()
-    private var animator: UIViewPropertyAnimator?
-    private var edge: VerticalEdge = .bottom
-    private var maxRadius: CGFloat = 0
-    private var configured = false
-    private var foregroundObserver: NSObjectProtocol?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        effectView.frame = bounds
-        effectView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(effectView)
-        layer.mask = ramp
-        // Paused animators are dropped when the app goes to the background; arm it again.
-        foregroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.arm() }
-        }
-        // Light and dark rebuild the material's layers, tint included: clear it again.
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RMaskedBlurView, _: UITraitCollection) in
-            view.arm()
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("RMaskedBlurView is built in code")
-    }
-
-    deinit {
-        if let foregroundObserver {
-            NotificationCenter.default.removeObserver(foregroundObserver)
-        }
-        animator?.stopAnimation(true)
-    }
-
-    func configure(edge: VerticalEdge, maxRadius: CGFloat) {
-        guard !configured || edge != self.edge || maxRadius != self.maxRadius else { return }
-        configured = true
-        self.edge = edge
-        self.maxRadius = maxRadius
-
-        // t from the band's inner edge (0) to its outer edge (1); strength t².
-        let steps = (0 ... Self.rampSteps).map { CGFloat($0) / CGFloat(Self.rampSteps) }
-        ramp.colors = steps.map { UIColor.black.withAlphaComponent($0 * $0).cgColor }
-        ramp.locations = steps.map { NSNumber(value: Double($0)) }
-        ramp.startPoint = CGPoint(x: 0.5, y: edge == .bottom ? 0 : 1)
-        ramp.endPoint = CGPoint(x: 0.5, y: edge == .bottom ? 1 : 0)
-        arm()
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil {
-            arm()
-        }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        ramp.frame = bounds
-        clearMaterialTint()
-    }
-
-    /// Sets the blur's strength: a paused animator at `maxRadius / materialRadius`, or no
-    /// effect at all when the band is inactive.
-    private func arm() {
-        animator?.stopAnimation(true)
-        animator = nil
-        effectView.effect = nil
-        guard maxRadius > 0 else { return }
-        // The animator never plays: it's paused at a fraction, which sets the blur's strength.
-        let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) { [effectView] in // literal-ok: paused
-            effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
-        }
-        animator.pausesOnCompletion = true
-        animator.fractionComplete = min(1, maxRadius / Self.materialRadius)
-        self.animator = animator
-        clearMaterialTint()
-    }
-
-    /// The material's colour layers sit above its backdrop: clear them so only the blur remains.
-    private func clearMaterialTint() {
-        for subview in effectView.subviews.dropFirst() {
-            subview.backgroundColor = .clear
-        }
+    func updateUIView(_ view: RStepBlurView, context _: Context) {
+        view.configure(edge: edge, maxRadius: maxRadius, zone: zone, active: active, through: through)
+        view.slide = slide
     }
 }

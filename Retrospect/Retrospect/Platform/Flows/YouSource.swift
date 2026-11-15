@@ -32,10 +32,13 @@ extension Flows {
     struct SourceEntry: Identifiable, Hashable, Sendable {
         let id: String
         let words: String
-        /// "tue 14 oct · 7:40 · written · read"
+        /// "tue 14 oct · 7:40 · written · read", or for a document "doc · dec 2023"
         let meta: String
         /// Retro has read it: a ✓ after the meta line.
         let read: Bool
         let supports: [Supported]
+        /// A document's or record's name, drawn above its text (change 22). Nil: your own words, which
+        /// have no title and are drawn in the inky face.
+        var title: String?
     }
 }

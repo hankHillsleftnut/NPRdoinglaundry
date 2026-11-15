@@ -19,6 +19,9 @@ const NETWORK_OK = (rel) => rel.startsWith('Platform/Backend/') || rel === 'Plat
 const PATHS_WRITTEN_HERE = new Set([
   'Platform/Backend/Endpoint.swift',
   'Platform/Diagnostics/DiagnosticsIds.generated.swift',
+  // B.test-signin: the debug-only test door. Its path must NOT be a PathTemplate (that would ship it in Release);
+  // scripts/check-test-signin-debug-only.mjs fails unless the whole file is inside #if DEBUG.
+  'Platform/Backend/TestSignInDoor.swift',
 ]);
 // A path on its own ("/v2/x") or at the end of a written-out address ("https://host/auth/signin").
 const PATH_LITERAL = /"(?:https?:\/\/[^"\/\s]+)?(\/(?:v2|api|auth|public)(?:\/[^"\s]*)?)"/g;

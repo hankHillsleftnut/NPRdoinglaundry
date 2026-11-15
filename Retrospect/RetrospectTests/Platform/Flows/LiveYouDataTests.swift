@@ -227,8 +227,10 @@ struct LiveYouDataTests {
         #expect(await data.node(ref) == .failed(.gone))
         try serve("source.record")
         let source = try #require(await data.source(kind: "entry", id: "record").value)
-        #expect(source.words == "board prep until 8")
-        #expect(source.meta == "calendar · 20 oct")
+        // Y.source-names: the record's one line is its name, so it is not said twice
+        #expect(source.title == "board prep until 8")
+        #expect(source.words.isEmpty)
+        #expect(source.meta == "calendar · oct 2026")
         #expect(source.supports.isEmpty)
     }
 

@@ -99,7 +99,8 @@ struct AppleSignInTests {
     }
 
     private func signIn(installer: any Session.Installing, nonce: @escaping @Sendable () throws -> Session.Nonce) -> Session.AppleSignIn {
-        Session.AppleSignIn(client: client(), installer: installer, log: recorder, makeNonce: nonce)
+        // no real pause before the one retry (B.signin-retry): these tests never wait on a clock
+        Session.AppleSignIn(client: client(), installer: installer, log: recorder, pause: { _ in }, makeNonce: nonce)
     }
 
     /// A sign-in whose nonce is the fixture's, so bodies compare to the fixtures.
@@ -293,6 +294,8 @@ struct AppleSignInTests {
 
         #expect(StubProtocol.requests(on: session).isEmpty)
         #expect(installer.installed.isEmpty)
+        // B.signin-retry: the dismissal is logged with Apple's code (1001), never silently
+        #expect(recorder.events.contains(.appleSheetEnded(code: ASAuthorizationError.canceled.rawValue, dismissed: true)))
     }
 
     @Test("another Apple failure carries only its code")
@@ -305,6 +308,8 @@ struct AppleSignInTests {
         )
 
         await #expect(throws: Session.SignInError.appleFailed(code: ASAuthorizationError.failed.rawValue)) { _ = try await signIn.complete(.failure(failed)) }
+        // B.signin-retry: the code is logged; the words never are
+        #expect(recorder.events.contains(.appleSheetEnded(code: ASAuthorizationError.failed.rawValue, dismissed: false)))
         #expect(Session.AppleSignIn.signInError(for: URLError(.badURL)) == .appleFailed(code: URLError.badURL.rawValue))
     }
 
@@ -368,6 +373,34 @@ struct AppleSignInTests {
         #expect(StubProtocol.requests(on: session).count == 1)
     }
 
+    // MARK: B.signin-retry (change 24): the first tap works
+
+    @Test("a first send that times out is sent once more with the same body and nonce, and the person is signed in")
+    func aTimeoutIsSentOnceMore() async throws {
+        defer { StubProtocol.clear(session) }
+        let answer = try Fixtures.data("00", "auth.response")
+        let sends = Platform.Box(0)
+        StubProtocol.register(on: session) { request in
+            let first = sends.exchange(1) == 0
+            if first {
+                throw URLError(.timedOut)
+            }
+            return (HTTPURLResponse.stub(request), answer)
+        }
+        let signIn = fixtureSignIn()
+        signIn.prepare(request())
+
+        let outcome = try await signIn.signIn(with: later)
+
+        let sent = StubProtocol.requests(on: session)
+        #expect(sent.count == 2)
+        #expect(sent.first?.httpBody == sent.last?.httpBody)
+        #expect(try sentBody()["rawNonce"] as? String == fixtureRaw)
+        #expect(installer.installed.count == 1)
+        #expect(outcome.userID == installer.installed.first?.userID)
+        #expect(recorder.events.contains(.signInRetried(provider: .apple, code: .timedOut)))
+    }
+
     @Test("offline, the failure is offline and nothing is installed")
     func offlineInstallsNothing() async throws {
         defer { StubProtocol.clear(session) }
@@ -378,6 +411,70 @@ struct AppleSignInTests {
         await #expect(throws: Backend.Failure(.offline)) { _ = try await signIn.signIn(with: first) }
 
         #expect(installer.installed.isEmpty)
+        // B.signin-retry: a dropped connection is tried once more, and never a third time
+        #expect(StubProtocol.requests(on: session).count == 2)
+    }
+
+    @Test("a refused sign-in is never sent again: one request, the server's answer as it came")
+    func aRefusalIsSentOnce() async throws {
+        defer { StubProtocol.clear(session) }
+        try serve(status: 401, Fixtures.data("00", "error.invalid_credentials"))
+        let signIn = fixtureSignIn()
+        signIn.prepare(request())
+
+        await #expect(throws: Backend.Failure(.invalidCredentials)) { _ = try await signIn.signIn(with: later) }
+
+        #expect(StubProtocol.requests(on: session).count == 1)
+        #expect(installer.installed.isEmpty)
+    }
+
+    @Test("opening the sheet wakes the server: prepare starts one wake call, before anything is sent to the sign-in door")
+    func prepareWakesTheServer() async {
+        let pings = Platform.Box(0)
+        let wake = Session.ServerWake(
+            ping: {
+                pings.value += 1
+                return Backend.HealthPing.Answer(status: 200, ms: 5)
+            },
+            log: recorder
+        )
+        let signIn = Session.AppleSignIn(client: client(), installer: installer, log: recorder, wake: wake, pause: { _ in })
+
+        signIn.prepare(request())
+
+        for _ in 0 ..< 500 where pings.value == 0 {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(pings.value == 1)
+        #expect(StubProtocol.requests(on: session).isEmpty)
+    }
+
+    @Test("the page appearing wakes the server too, with no nonce made and nothing sent to the sign-in door")
+    func warmWakesTheServer() async {
+        let pings = Platform.Box(0)
+        let nonces = Platform.Box(0)
+        let wake = Session.ServerWake(
+            ping: {
+                pings.value += 1
+                return Backend.HealthPing.Answer(status: 200, ms: 5)
+            },
+            log: recorder
+        )
+        let signIn = Session.AppleSignIn(client: client(), installer: installer, log: recorder, wake: wake, pause: { _ in }, makeNonce: {
+            nonces.value += 1
+            return try Session.Nonce.make()
+        })
+
+        signIn.warm()
+
+        for _ in 0 ..< 500 where pings.value == 0 {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(pings.value == 1)
+        #expect(nonces.value == 0)
+        #expect(StubProtocol.requests(on: session).isEmpty)
+        // a sign-in with no wake at all (previews, tests) warms nothing and still works
+        fixtureSignIn().warm()
     }
 
     @Test("an installer that refuses fails the sign-in and logs no sign-in")

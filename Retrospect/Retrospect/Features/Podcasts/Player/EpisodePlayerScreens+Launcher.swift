@@ -8,6 +8,7 @@
 //  registered from `PodcastsScreens` and nowhere in the release root.
 //
 #if DEBUG
+import Observation
 import SwiftUI
 
 /// PC-2's launcher states: Paper draws it playing only (founder 27 Oct: key drawn states only; paused,
@@ -27,8 +28,11 @@ enum EpisodePlayerScenario: String, CaseIterable {
 
 extension ScreenRegistry {
     static let podcastsPlayerScreens: [LaunchableScreen] = [
-        LaunchableScreen(id: "PC-2", states: EpisodePlayerScenario.allCases.map(\.rawValue)) { arguments in
-            AnyView(EpisodePlayerLaunch(scenario: EpisodePlayerScenario(rawValue: arguments.state) ?? .playingStill))
+        LaunchableScreen(id: "PC-2", states: EpisodePlayerScenario.allCases.map(\.rawValue) + EpisodeOpenPace.allCases.map(\.rawValue)) { arguments in
+            if let pace = EpisodeOpenPace(rawValue: arguments.state) {
+                return AnyView(EpisodeOpenLaunch(pace: pace))
+            }
+            return AnyView(EpisodePlayerLaunch(scenario: EpisodePlayerScenario(rawValue: arguments.state) ?? .playingStill))
         },
     ]
 }
@@ -102,5 +106,120 @@ struct EpisodePlayerLaunch: View {
     }
 }
 
+// MARK: - Opening (P.load-box)
+
+/// PC-2 rising over the library the way the app opens it (the shell's sheet host, the page detent), on a
+/// sample episode that takes a while to answer: `opening` answers after 1.6s (the loading lines show),
+/// `opening-fast` after 0.2s (under the 400ms rule: no loading lines at all), `loading` never answers
+/// (the held loading frame; "still working" after 8s). Filmed for the open → loading → content strip.
+enum EpisodeOpenPace: String, CaseIterable {
+    case opening
+    case openingFast = "opening-fast"
+    case loading
+
+    /// How long the sample episode takes to answer; nil never answers.
+    var answersAfter: Duration? {
+        switch self {
+        case .opening: .milliseconds(1600)
+        case .openingFast: .milliseconds(200)
+        case .loading: nil
+        }
+    }
+}
+
+/// The sample library with one episode that answers late.
+@MainActor
+@Observable
+final class SlowSamplePodcasts: Flows.PodcastsData {
+    let state: Flows.Podcasts.LibraryState = SamplePodcastsData.state(for: .rest)
+    private let answersAfter: Duration?
+
+    init(answersAfter: Duration?) {
+        self.answersAfter = answersAfter
+    }
+
+    func library() async -> Flows.Podcasts.LibraryState { state }
+    func refresh() async {}
+
+    func episode(id _: String) async -> Result<Flows.Podcasts.Episode, Flows.Failure> {
+        guard let answersAfter else {
+            // never answers: held until the launch goes away
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3600))
+            }
+            return .failure(Flows.Failure(.unknown))
+        }
+        try? await Task.sleep(for: answersAfter)
+        return .success(Self.weekly)
+    }
+
+    /// The sample weekly episode (PC-2's item and Paper's five lines) in the server's shape.
+    static var weekly: Flows.Podcasts.Episode {
+        let item = SamplePlayback.item(for: .weeklyEpisode)
+        return Flows.Podcasts.Episode(
+            id: item.id, kind: .weekly, number: 3, title: item.title, about: nil, durationSeconds: item.durationSeconds ?? 0,
+            timing: .measured, createdAt: .distantPast, coversFrom: nil, coversTo: nil, hasAudio: true, madeFrom: [],
+            chapters: item.parts.map { .init(index: $0.id, title: $0.title ?? "", startSeconds: $0.startSeconds, claimId: nil) },
+            lines: SampleEpisodeTranscript.weekly.lines.map {
+                .init(index: $0.id, text: $0.text, chapterIndex: -1, startSeconds: $0.startSeconds, register: .craft, claimId: nil)
+            },
+            description: nil, claims: [], audio: nil, feedback: nil
+        )
+    }
+}
+
+/// The library, then the episode's sheet rising over it by itself (so a recording needs no tap), loading and playing.
+struct EpisodeOpenLaunch: View {
+    let pace: EpisodeOpenPace
+    @State private var open = false
+    @State private var podcasts: SlowSamplePodcasts
+    @State private var playback = SamplePlayback(scenario: .briefPaused, clock: ContinuousClock())
+
+    init(pace: EpisodeOpenPace) {
+        self.pace = pace
+        _podcasts = State(initialValue: SlowSamplePodcasts(answersAfter: pace.answersAfter))
+    }
+
+    var body: some View {
+        RSheetHost {
+            PodcastsPage(model: PodcastsModel(data: podcasts, words: SamplePodcastsData.words))
+                .rSheet(isPresented: $open, detent: .page) {
+                    EpisodeOpenLaunchSheet(podcasts: podcasts, playback: playback) { open = false }
+                }
+        }
+        .task {
+            // a beat on the library first, so the film shows where the sheet comes from
+            try? await Task.sleep(for: .seconds(1))
+            open = true
+        }
+    }
+}
+
+/// The sheet's own state lives inside the sheet, as the app's route keeps it (`EpisodeRouteSheet`).
+private struct EpisodeOpenLaunchSheet: View {
+    let podcasts: SlowSamplePodcasts
+    let playback: SamplePlayback
+    let onCollapse: () -> Void
+    @State private var model: EpisodeSheetModel?
+
+    private static var title: String {
+        SamplePlayback.item(for: .weeklyEpisode).title
+    }
+
+    var body: some View {
+        EpisodeOpenSheet(model: model, title: Self.title, onCollapse: onCollapse)
+            .task {
+                guard model == nil else { return }
+                let made = EpisodeSheetModel(
+                    episodeID: SamplePlayback.weeklyEpisodeID, title: Self.title, podcasts: podcasts, playback: playback, onCollapse: onCollapse
+                )
+                model = made
+                await made.load()
+            }
+    }
+}
+
+#Preview("PC-2 · opening") { EpisodeOpenLaunch(pace: .opening) }
+#Preview("PC-2 · loading") { EpisodeOpenLaunch(pace: .loading) }
 #Preview("PC-2 · as drawn") { EpisodePlayerLaunch(scenario: .playingStill) }
 #endif
