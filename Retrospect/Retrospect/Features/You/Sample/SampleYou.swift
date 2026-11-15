@@ -15,6 +15,9 @@ final class SampleYou: YouData {
         case held(found: Bool)
         /// The fast list after about a second, the answer after about five: a search at a real pace.
         case paced
+        /// F256: YO-1 as the live tab opens it: no named orbs, the rows' data after 1.2 s and the
+        /// areas (the map's labels) after 1.6 s, with the founder's sources (4 connected, 4 need you).
+        case liveRest
     }
 
     private let scenario: Scenario
@@ -22,7 +25,7 @@ final class SampleYou: YouData {
 
     private func state<T>(_ value: T) -> Flows.YouState<T> {
         switch scenario {
-        case .content, .held, .paced: .content(value)
+        case .content, .held, .paced, .liveRest: .content(value)
         case .offline: .offline(nil)
         case .failed: .failed(.server)
         case .spent: .failed(.spent(retryAfter: 3600))
@@ -30,14 +33,22 @@ final class SampleYou: YouData {
     }
 
     func atRest() async -> Flows.YouState<Flows.YouAtRest> {
-        state(Flows.YouAtRest(questionAbout: "sam"))
+        guard case .liveRest = scenario else { return state(Flows.YouAtRest(questionAbout: "sam")) }
+        try? await Task.sleep(for: .milliseconds(1200))
+        return .content(Self.liveAtRest)
     }
+
+    /// F256: the live tab's rest: no waiting question, four sources connected and four needing you.
+    static let liveAtRest = Flows.YouAtRest(
+        questionAbout: nil,
+        sources: (1 ... 8).map { Flows.SourceSummary(name: "source \($0)", status: $0 <= 4 ? .connected : .needsYou) }
+    )
 
     /// "when do i sleep best?" (any case, with or without the ?) finds Paper's answer; anything else
     /// finds nothing, as K24-0 draws it.
     func ask(_ question: String) async -> Result<Flows.Answer, Flows.Failure> {
         switch scenario {
-        case .content: return .success(Self.answer(to: question))
+        case .content, .liveRest: return .success(Self.answer(to: question))
         case .offline: return .failure(.offline)
         case .failed: return .failure(.server)
         case .spent: return .failure(.spent(retryAfter: 3600))
@@ -61,7 +72,7 @@ final class SampleYou: YouData {
         case .paced:
             try? await Task.sleep(for: .milliseconds(900))
             return Task.isCancelled ? nil : (Self.asksMove(question) ? Self.moveFound : [])
-        case .content, .offline, .failed, .spent, .held: return nil
+        case .content, .offline, .failed, .spent, .held, .liveRest: return nil
         }
     }
 
@@ -157,8 +168,23 @@ final class SampleYou: YouData {
     )
 
     func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> {
-        state(Self.whatIKnow)
+        guard case .liveRest = scenario else { return state(Self.whatIKnow) }
+        try? await Task.sleep(for: .milliseconds(1600))
+        return .content(Self.liveWhatIKnow)
     }
+
+    /// F256: YO-5 in the brain's own areas (live ids), so the map's labels are the live ones.
+    static let liveWhatIKnow = Flows.WhatIKnow(
+        changedThisWeek: nil,
+        areas: [
+            Flows.KnownArea(id: "who", title: "who you are", answers: [], quietLine: "i'm still getting to know you."),
+            Flows.KnownArea(id: "want", title: "what you want", answers: Array(whatIKnow.areas[0].answers.prefix(1)), quietLine: nil),
+            Flows.KnownArea(id: "do", title: "what you do", answers: whatIKnow.areas[0].answers + whatIKnow.areas[1].answers, quietLine: nil),
+            Flows.KnownArea(id: "attention", title: "where your attention goes", answers: whatIKnow.areas[1].answers, quietLine: nil),
+            Flows.KnownArea(id: "people", title: "the people around you", answers: whatIKnow.areas[0].answers, quietLine: nil),
+            Flows.KnownArea(id: "how", title: "how you work", answers: whatIKnow.areas[0].answers, quietLine: nil),
+        ]
+    )
 
     /// YO-5 as drawn: two answers moved this week; work (two answers), health (one), family (quiet).
     static let whatIKnow = Flows.WhatIKnow(

@@ -80,6 +80,9 @@ final class YouModel {
     private(set) var search: Search?
     private(set) var restState: Flows.YouState<Flows.YouAtRest> = .loading
     private(set) var nodeState: Flows.YouState<Flows.Node> = .loading
+    /// F256: the map's orb labels, from the areas Retro already holds (YO-5), at most one per orb.
+    /// Empty until they are known; the orbs are drawn the same either way, so nothing moves.
+    private(set) var mapLabels: [String] = []
     let nodeRefs: [String: Flows.NodeRef]
     let showsAsk: Bool
     var atRest: Flows.YouAtRest {
@@ -118,10 +121,58 @@ final class YouModel {
         self.pause = pause
         self.nodeRefs = nodeRefs
         self.showsAsk = showsAsk
+        // F256: a page built again starts from what the seam already holds, so its first frame is its
+        // last: no "loading", no rows arriving under a drawn map
+        if let held = data.heldAtRest {
+            restState = .content(held)
+        }
+        if nodeRefs.isEmpty, let known = data.heldWhatIKnow {
+            mapLabels = Self.mapLabels(known)
+        }
     }
 
     func load() async {
         restState = await data.atRest()
+        // the sample's named orbs keep Paper's names; the live map is labelled by the areas Retro holds
+        guard nodeRefs.isEmpty else { return }
+        if let known = await data.whatIKnow().value {
+            mapLabels = Self.mapLabels(known)
+        }
+    }
+
+    /// The orbs on the map: how many labels it can carry.
+    static let mapOrbs = 4
+
+    /// F256: the map's labels, from real data only: the areas Retro knows most about (most answers
+    /// first, Retro's own order on a tie), each in a word or two. Areas with nothing known yet and
+    /// "other" are left out, so an orb is never labelled with something empty. Categories only:
+    /// never a person's name.
+    static func mapLabels(_ known: Flows.WhatIKnow) -> [String] {
+        let ranked = known.areas.enumerated()
+            .filter { !$0.element.answers.isEmpty }
+            .sorted { lhs, rhs in
+                lhs.element.answers.count != rhs.element.answers.count
+                    ? lhs.element.answers.count > rhs.element.answers.count
+                    : lhs.offset < rhs.offset
+            }
+        return Array(ranked.compactMap { mapLabel($0.element) }.prefix(mapOrbs))
+    }
+
+    /// A word or two for an area beside its orb (the area's full title is YO-5's heading).
+    static func mapLabel(_ area: Flows.KnownArea) -> String? {
+        switch Backend.You.AreaID(rawValue: area.id) {
+        case .who: "who you are"
+        case .want: "what you want"
+        case .do: "your days"
+        case .attention: "attention"
+        case .people: "your people"
+        case .how: "how you work"
+        case .inTheWay: "in the way"
+        case .speak: "how you speak"
+        case .unknown: nil
+        // an area the brain names that this build doesn't know: its own title, if short enough
+        case nil: area.title.count <= 14 ? area.title : nil // literal-ok: a label's longest
+        }
     }
 
     /// Only a real ref can open a node; the map door is not mounted in this bite.
