@@ -52,6 +52,22 @@ struct TicketStage: View {
         }
     }
 
+    /// How far the fallen stub's lowest point hangs below the stage's layout box. The stub is tilted about
+    /// its own centre, so its low corner (rounded, `radiusCard`) swings down past where its flat edge lay.
+    static func fallenOverhang(_ geometry: TicketGeometry) -> CGFloat {
+        let tilt = abs(fallenAngle) * .pi / 180
+        let halfWidth = geometry.width / 2
+        let halfHeight = (geometry.height - geometry.perforationY) / 2
+        let corner = RDimension.radiusCard
+        return (halfWidth - corner) * sin(tilt) + (halfHeight - corner) * cos(tilt) + corner - halfHeight
+    }
+
+    /// From the stage's layout box down to the words under a fallen stub ("you're in"): clear of the
+    /// stub's lowest point by one gap (founder, 14 Nov: the words sat on the stub's low corner).
+    static func wordsGap(_ geometry: TicketGeometry) -> CGFloat {
+        fallenOverhang(geometry) + (geometry.compact ? RDimension.spaceUnderStubCompact : RDimension.spaceUnderStub)
+    }
+
     /// The simulation's frame, when it draws the tear: from the first touch-down on, whole or torn,
     /// so the paper never swaps drawings mid-tear. A ticket that was already torn when the page
     /// opened (a relaunch at "you're in") keeps the two-state drawing.
