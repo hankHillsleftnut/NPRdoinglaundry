@@ -27,16 +27,22 @@ struct ShellSwipeTapTests {
 
     @Test("closing the open drawer, the tab swipe and a scroll all claim their lift")
     func everyOwnerClaims() {
-        let cases: [(RTab, Bool, CGSize, ShellSwipeOwner)] = [
-            (.journal, true, CGSize(width: -120, height: 4), .drawer),
-            (.goals, false, CGSize(width: -120, height: 4), .pages),
-            (.journal, false, CGSize(width: 4, height: 90), .nobody),
+        struct Case {
+            let tab: RTab
+            let open: Bool
+            let translation: CGSize
+            let owner: ShellSwipeOwner
+        }
+        let cases = [
+            Case(tab: .journal, open: true, translation: CGSize(width: -120, height: 4), owner: .drawer),
+            Case(tab: .goals, open: false, translation: CGSize(width: -120, height: 4), owner: .pages),
+            Case(tab: .journal, open: false, translation: CGSize(width: 4, height: 90), owner: .nobody),
         ]
-        for (tab, open, translation, owner) in cases {
+        for item in cases {
             let arbiter = ShellSwipeArbiter()
-            arbiter.tab = tab
-            arbiter.drawerOpen = open
-            #expect(arbiter.owner(start: pill, translation: translation, time: t0) == owner)
+            arbiter.tab = item.tab
+            arbiter.drawerOpen = item.open
+            #expect(arbiter.owner(start: pill, translation: item.translation, time: t0) == item.owner)
             #expect(!RGuessCard.answersTap(arbiter: arbiter, at: t0 + 0.05))
         }
     }
