@@ -31,6 +31,8 @@ struct WhyThisIsHerePage: View {
             .scrollClipDisabled()
             .mask { Rectangle().padding(.horizontal, -RDimension.layoutSheetInset) }
             .scrollIndicators(.hidden)
+            // F244: the sheet's own soft edges, on its surface
+            .rInsetEdges()
             .frame(maxHeight: .infinity)
             // the correction flow isn't drawn yet (G6): drawn as Paper draws it, inert
             WhyInertPill(title: "not right", symbol: "text.bubble", size: .medium)

@@ -33,13 +33,17 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .settings(title: title, back: back))
+                // F244: rows pass under the bar to the status bar, where the page's top edge softens them
+                .zIndex(1)
             if pinsDanger {
+                // G (F92) pins the danger block; A's edges (F241/F244) on the list between the bar and it
                 list
-                    .rProgressiveBlur(.tabEdge, active: overflows)
+                    .rInsetEdges(active: overflows, surface: RColor.backgroundCanvas)
                 danger
                     .padding(.bottom, RDimension.space4)
             } else {
                 list
+                    .rPageEdges()
             }
         }
         .background(RColor.backgroundCanvas)

@@ -19,6 +19,8 @@ struct YouSourcePage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .entry(.back(back: back)))
+                // F244: rows pass under the bar to the status bar, where the page's top edge softens them
+                .zIndex(1)
             ScrollView {
                 Group {
                     switch model.state {
@@ -40,6 +42,7 @@ struct YouSourcePage: View {
                     content(entry)
                 }
             }
+            .rPageEdges()
         }
         .background(RColor.backgroundCanvas)
         .task { await model.load() }

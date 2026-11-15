@@ -1074,8 +1074,8 @@ public enum RNumber {
     public static let motionTearShakeKick: Double = 28
     /// No tear spring is damped below this (pop's damping, the system's floor).
     public static let motionTearDampingFloor: Double = 0.6
-    /// Tab screens: colour boost under the blur, so the edge never greys.
-    public static let blurTabSaturation: Double = 1.5
+    /// Tab screens: the blur never changes the colour of what is under it (no saturation boost); the page colour above it keeps the edge from greying.
+    public static let blurTabSaturation: Double = 1
     /// Player transcript, top: the sheet tint rises 0 → 100% over this fraction of the band.
     public static let blurTranscriptTopTint: Double = 0.3
     /// Player transcript, top: the words are soft in full within this outer fraction of the band, easing to sharp at the band's inner edge (point by point down a line; the line being read never softens).
@@ -1084,8 +1084,10 @@ public enum RNumber {
     public static let blurTranscriptBottomTint: Double = 0.15
     /// Player transcript, bottom: the words ease from sharp at the band's inner edge to soft in full this fraction of the way into the band (point by point down a line; the line being read never softens).
     public static let blurTranscriptBottomLineSolid: Double = 0.55
-    /// A page's edge: the page colour at the band's strongest. Under 1, so content stays faintly visible through it.
-    public static let blurEdgePeak: Double = 0.85
+    /// A page's top edge: the page colour at the band's strongest, at the status bar. Under 1, so content stays barely visible through it.
+    public static let blurEdgePeak: Double = 0.95
+    /// A page's bottom edge: the page colour at the band's strongest, behind the mini-player and the tabs. Under 1, so content stays barely visible through it.
+    public static let blurEdgePeakBottom: Double = 0.97
     /// Material steps: step 1 of 5 (the lightest: text just softens). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
     public static let blurStepsScale1: Double = 0.08
     /// Material steps: step 2 of 5 (the second). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.

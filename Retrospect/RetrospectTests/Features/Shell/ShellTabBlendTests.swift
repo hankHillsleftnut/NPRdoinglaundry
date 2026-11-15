@@ -59,7 +59,7 @@ struct ShellTabBlendTests {
             #expect(layout.offset == inset)
             #expect(layout.height - layout.offset == RDimension.blurTabBlendRise)
             let covered = RProgressiveBlurStyle.tabBarBlend.coveringBottomInset(inset)
-            #expect(covered.tint?.endOpacity == RNumber.blurEdgePeak)
+            #expect(covered.tint?.endOpacity == RNumber.blurEdgePeakBottom)
             let fadeEnd = try #require(covered.tint?.solidFrom.resolved(in: layout.height)) * layout.height
             #expect(abs(fadeEnd - RDimension.blurTabBlendRise) < 0.001)
             let lastRowBottom = -layout.restMargin - RDimension.space6
@@ -70,7 +70,7 @@ struct ShellTabBlendTests {
         }
     }
 
-    @Test("the blend is anchored to the screen's bottom, over the 64 ramp, at the tab screens' blur, colour kept (F177)")
+    @Test("the blend is anchored to the screen's bottom, over the 64 ramp, at the tab screens' blur, colour unchanged (F177, F241)")
     func rise() {
         let blend = RProgressiveBlurStyle.tabBarBlend
         #expect(blend.edge == .bottom)
@@ -78,7 +78,7 @@ struct ShellTabBlendTests {
         #expect(blend.band == RDimension.blurEdgeRamp)
         #expect(blend.maxRadius == RDimension.blurTabMax)
         #expect(blend.saturation == RNumber.blurTabSaturation)
-        #expect(blend.saturation > 1, "the edge must keep colour, never grey")
+        #expect(blend.saturation == 1, "the blur never changes the colour under it (F241)")
         #expect(blend.underPageInsets, "the composer and the mini-player float over the band")
     }
 
@@ -94,13 +94,13 @@ struct ShellTabBlendTests {
         #expect(tweaked.inShell(.tabBarBlend) == tweaked, "a page's own variant of the edge is its own")
     }
 
-    @Test("the canvas eases in and is never solid, so rows stay faintly visible behind the bar")
+    @Test("the canvas eases in and is never solid, so rows stay barely visible behind the bar")
     func tint() throws {
         let tint = try #require(RProgressiveBlurStyle.tabBarBlend.tint)
         #expect(tint.start == RColor.backgroundCanvas)
         #expect(tint.end == RColor.backgroundCanvas)
         #expect(tint.startOpacity == 0)
-        #expect(tint.endOpacity == RNumber.blurEdgePeak)
+        #expect(tint.endOpacity == RNumber.blurEdgePeakBottom)
         #expect(tint.endOpacity < 1)
         #expect(tint.from.resolved(in: RDimension.blurTabBlendRise) == 0)
         #expect(tint.solidFrom.resolved(in: RDimension.blurTabBlendRise) == 1)

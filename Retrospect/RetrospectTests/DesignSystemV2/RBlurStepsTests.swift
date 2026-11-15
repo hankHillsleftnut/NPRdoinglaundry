@@ -172,7 +172,10 @@ struct RBlurStepsTests {
     @Test("a page's edge runs from the screen's edge to just past the chrome, ramps over 64 and then holds, never solid")
     func anchored() throws {
         #expect(RDimension.blurEdgeRamp == 64)
-        #expect(RNumber.blurEdgePeak == 0.85)
+        // F241: barely visible at the status bar and behind the tabs, the bottom most of all; never solid
+        #expect(RNumber.blurEdgePeak == 0.95)
+        #expect(RNumber.blurEdgePeakBottom == 0.97)
+        #expect(RNumber.blurEdgePeakBottom < 1)
         // top: 62 of status bar and 60 of title above the scroll view
         let top = REdgeAnchor(outside: 122, inset: 0)
         #expect(top.height(.top) == 122 + RDimension.blurEdgeClearTop)
@@ -201,7 +204,10 @@ struct RBlurStepsTests {
         }
         for (feather, frame) in zip(steps.feathers(in: size, zone: zone, through: true), steps.frames(in: size, edge: .top, zone: zone, through: true)) {
             #expect(feather > 0 && feather <= 1)
-            #expect(feather * frame.height <= RDimension.blurEdgeRamp + RDimension.blurStepsOverscan + 0.001, "every step is at full strength by the end of the ramp")
+            #expect(
+                feather * frame.height <= RDimension.blurEdgeRamp + RDimension.blurStepsOverscan + 0.001,
+                "every step is at full strength by the end of the ramp"
+            )
         }
     }
 
@@ -215,6 +221,59 @@ struct RBlurStepsTests {
         view.frame = CGRect(origin: .zero, size: Self.band)
         view.layoutIfNeeded()
         #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+    }
+
+    @Test("both materials only blur: no plate, no saturation boost, so the content keeps its colour (F241)")
+    func neutralColour() {
+        let window = UIWindow(frame: CGRect(origin: .zero, size: Self.band))
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            window.overrideUserInterfaceStyle = style
+            let view = RPlainBlurView(effect: UIBlurEffect(style: RBlurStepView.material(for: style)))
+            view.frame = window.bounds
+            window.addSubview(view)
+            window.isHidden = false
+            view.layoutIfNeeded()
+            let backdrop = view.subviews.first?.layer
+            let names = backdrop.map(RPlainBlurView.filterNames) ?? []
+            #expect(names.contains { $0.lowercased().contains("blur") }, "the material still blurs (\(style.rawValue): \(names))")
+            #expect(view.saturation == nil || view.saturation == 1, "no saturation boost (\(style.rawValue): \(names))")
+            #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+            // a new effect brings the boost back; it is taken out again
+            view.effect = UIBlurEffect(style: .dark)
+            view.layoutIfNeeded()
+            #expect(view.saturation == nil || view.saturation == 1)
+            view.removeFromSuperview()
+        }
+        // the legacy dark blur is known to boost: if its filter is there, it must now read 1
+        let dark = RPlainBlurView(effect: UIBlurEffect(style: .dark))
+        window.addSubview(dark)
+        dark.frame = window.bounds
+        dark.layoutIfNeeded()
+        let names = dark.subviews.first.map { RPlainBlurView.filterNames($0.layer) } ?? []
+        print("RPlainBlurView dark backdrop filters:", names, "saturation:", dark.saturation as Any)
+        #expect(names.contains(RPlainBlurView.saturateFilter), "the dark blur's saturation filter is found (\(names))")
+        #expect(dark.saturation == 1)
+    }
+
+    @Test("every page and sheet edge has the same ramp and strength on its own surface (F244)")
+    func everyEdge() throws {
+        let bottom = RProgressiveBlurStyle.pageBottom()
+        #expect(bottom == .tabBarBlend, "a pushed page's foot is the shell's edge")
+        let underlay = try #require(RProgressiveBlurStyle.pageBottom(tint: RColor.backgroundUnderlay).tint)
+        #expect(underlay.start == RColor.backgroundUnderlay && underlay.end == RColor.backgroundUnderlay)
+        #expect(RProgressiveBlurStyle.pageBottom(tint: RColor.backgroundUnderlay).anchorsToScreen)
+        for (style, peak) in [(RProgressiveBlurStyle.insetTop(), RNumber.blurEdgePeak), (.insetBottom(), RNumber.blurEdgePeakBottom)] {
+            let tint = try #require(style.tint)
+            #expect(style.band == RDimension.blurEdgeRamp)
+            #expect(style.maxRadius == RDimension.blurTabMax)
+            #expect(style.saturation == 1)
+            #expect(!style.anchorsToScreen, "a sheet doesn't reach the screen's edges")
+            #expect(tint.start == RColor.backgroundRaised && tint.end == RColor.backgroundRaised)
+            #expect(tint.endOpacity == peak && tint.endOpacity < 1)
+            #expect(tint.curve == .fadeToCanvas)
+        }
+        #expect(RProgressiveBlurStyle.insetTop().edge == .top)
+        #expect(RProgressiveBlurStyle.insetBottom().edge == .bottom)
     }
 
     @Test("the app asks for 120 Hz on iPhone")
