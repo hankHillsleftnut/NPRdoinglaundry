@@ -11,7 +11,9 @@ import { GOOGLE_SIGN_IN_MAX_DURATION_MS } from '../services/google-auth.js';
 import { isRejectedAppleToken } from '../services/apple-errors.js';
 import type { KeepAppleToken } from '../services/apple-tokens.js';
 import { startSession, type SessionStore } from './store.js';
-import { hashNonce, hashRefreshToken, issueAccessToken, newRefreshToken, openGrace, sealGrace } from './tokens.js';
+import { accessTokenSubject, hashNonce, hashRefreshToken, issueAccessToken, newRefreshToken, openGrace, sealGrace } from './tokens.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * `POST /v2/auth/apple` and `POST /v2/auth/refresh` (public) and
@@ -53,6 +55,12 @@ export interface SessionRouteDeps {
    * the code is dropped and nothing calls Apple. Never fails a sign-in.
    */
   keepAppleToken?: KeepAppleToken;
+  /**
+   * Whether the person has an account deletion under way or done (migration 044's account_deletion_exists):
+   * a refresh refused for that reason answers `account_deleted`, the app's proof the delete landed (1P review M2).
+   * Absent in older tests: then every refusal is `session_revoked`, as before.
+   */
+  deletions?: { exists(userId: string): Promise<boolean> };
 }
 
 export const GoogleBody = z.object({
@@ -85,7 +93,12 @@ export const AuthResponse = z.object({
 }).strict();
 
 /** 32 random bytes, base64url: 43 characters. Anything far longer isn't one of ours. */
-export const RefreshBody = z.object({ refreshToken: z.string().min(1).max(128) }).strict();
+export const RefreshBody = z.object({
+  refreshToken: z.string().min(1).max(128),
+  // The last access token, expired or not (1P review M2): names the person when the refresh token no longer can
+  // (its row went with the users row), so a deleted account answers `account_deleted`. Never logged.
+  accessToken: z.string().min(1).max(4096).optional(),
+}).strict();
 
 /**
  * The database's error code from a store failure (`<fn> failed (<code>)`, see check() in store.ts), or
@@ -242,15 +255,25 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       if (!parsed.success) throw new DoorError('invalid_request');
       const tokenHash = hashRefreshToken(parsed.data.refreshToken);
 
+      // A refusal because the account is being (or was) deleted says so: `account_deleted` is the app's proof that
+      // its delete landed; `session_revoked` (reuse, an expired family, a sign-out) never is. A lookup that fails
+      // throws (internal), which the app reads as "no answer", never as either.
+      const deleted = async (userId: string | null) => userId !== null && deps.deletions !== undefined && UUID.test(userId)
+        && await deps.deletions.exists(userId);
       const owner = await deps.store.ownerOf(tokenHash);
-      if (!owner) throw new DoorError('session_revoked');
+      if (!owner) {
+        // Gone with the users row: only the last access token can still name the person.
+        const subject = parsed.data.accessToken ? accessTokenSubject(parsed.data.accessToken, deps.secret) : null;
+        throw new DoorError(await deleted(subject) ? 'account_deleted' : 'session_revoked');
+      }
       ownerId = owner.userId;
       const user = await deps.users(ownerId);
-      if (!user || user.tokenVersion === undefined) throw new DoorError('session_revoked');
-      // The kill switch: a bumped token_version ends this family before any successor is minted.
+      if (!user || user.tokenVersion === undefined) throw new DoorError(await deleted(ownerId) ? 'account_deleted' : 'session_revoked');
+      // The kill switch: a bumped token_version ends this family before any successor is minted. Only the
+      // deletion lock bumps it (028), so this is a deletion, confirmed against its record.
       if (owner.tokenVersion < user.tokenVersion) {
         await deps.store.revoke(tokenHash, new Date(started).toISOString());
-        throw new DoorError('session_revoked');
+        throw new DoorError(await deleted(ownerId) ? 'account_deleted' : 'session_revoked');
       }
 
       const next = newRefreshToken();
@@ -260,7 +283,8 @@ export function createSessionRouter(deps: SessionRouteDeps): Router {
       if (result.outcome === 'revoked') {
         // A refresh token used again after its grace window: someone else may hold a copy.
         reuse = result.reuse === true;
-        throw new DoorError('session_revoked');
+        // A deletion that locked the family after the version read above (CodeRabbit on #391) still says so.
+        throw new DoorError(await deleted(ownerId) ? 'account_deleted' : 'session_revoked');
       }
 
       // A retry inside the grace window gets the same successor refresh token;

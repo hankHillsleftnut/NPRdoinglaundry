@@ -47,6 +47,7 @@ import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessi
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
 import type { AccessRpcClient } from './access/store.js';
+import { supabaseDeletionLookup } from './account/store.js';
 import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
 import { supabaseFeedbackStore, type FeedbackStore } from './podcasts/feedback.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
@@ -121,6 +122,8 @@ export interface AppDeps {
    * answers `internal`.
    */
   account?: AccountDeletion;
+  /** Whether a person has an account deletion on record (migration 044), for the refresh door's `account_deleted`. */
+  deletionLookup?: { exists(userId: string): Promise<boolean> };
   /** Account summary (BE.account.get): read-only users and deletion preparation by default. */
   accountSummary?: AccountSummary;
   /** Episodes for the podcasts library (BE3.x.lib): podcast_episodes in the shared database by default; tests pass PGlite. */
@@ -260,6 +263,7 @@ export function createApp(deps: AppDeps): express.Express {
         findOrCreateGoogleAccount(supabaseAdmin as unknown as UsersClient, 'users', googleUserId, profile)),
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
+    deletions: deps.deletionLookup ?? supabaseDeletionLookup(supabaseAdmin as unknown as RpcClient),
   }));
   const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {

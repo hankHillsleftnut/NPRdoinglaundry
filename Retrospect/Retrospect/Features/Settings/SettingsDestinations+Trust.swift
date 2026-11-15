@@ -18,7 +18,7 @@ extension SettingsDestinations {
                     plan: data.plan,
                     signedInWith: context.signedInWith,
                     flow: $0,
-                    delete: { try await data.deleteAccount() },
+                    deletion: .sample(),
                     back: context.back
                 )) }
             }

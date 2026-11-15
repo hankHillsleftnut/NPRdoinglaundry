@@ -241,4 +241,108 @@ extension YouModelTests {
         #expect(!Flows.Failure.spent(retryAfter: 3600).canRetrySearch)
         #expect(!Flows.Failure.tooLong.canRetrySearch)
     }
+
+    @Test("an answer while the sheet closes is one call; a belief that cannot be confirmed shows no pills")
+    func answerOnceAndPills() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        async let first: Void = model.answer(.notRight)
+        async let second: Void = model.answer(.notRight)
+        _ = await (first, second)
+        #expect(data.answerCount == 1)
+        #expect(data.answered[SampleYou.priya.id] == .notRight)
+        #expect(NodeSheet.showsPills(SampleYou.priya))
+        let locked = Flows.Node(
+            id: "x", ref: .init(kind: "fact", id: "x"), confirmed: false, canConfirm: false, kind: "k", name: "n", belief: "b", meta: "m",
+            restsOn: [], linked: []
+        )
+        #expect(!NodeSheet.showsPills(locked))
+    }
+
+    /// A You seam whose answer waits for the test and then says the word wasn't kept.
+    @MainActor
+    private final class HeldAnswerYou: YouData {
+        private var release: CheckedContinuation<Void, Never>?
+        var waiting: Bool { release != nil }
+
+        func atRest() async -> Flows.YouState<Flows.YouAtRest> { .loading }
+        func ask(_: String) async -> Result<Flows.Answer, Flows.Failure> { .failure(.server) }
+        func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> { .loading }
+        func source(kind _: String, id _: String) async -> Flows.YouState<Flows.SourceEntry> { .failed(.gone) }
+
+        func node(_ ref: Flows.NodeRef) async -> Flows.YouState<Flows.Node> {
+            .content(Flows.Node(
+                id: ref.id, ref: ref, confirmed: false, canConfirm: true, kind: "k", name: "n", belief: "b", meta: "m", restsOn: [], linked: []
+            ))
+        }
+
+        func answer(_: Flows.NodeAnswer, node _: String) async -> Bool {
+            await withCheckedContinuation { release = $0 }
+            return false
+        }
+
+        func finish() {
+            release?.resume()
+            release = nil
+        }
+    }
+
+    @Test("a word not kept reopens only its own sheet, never another node's the person opened and closed meanwhile")
+    func refusedAnswerReopensOnlyItsOwnSheet() async throws {
+        let data = HeldAnswerYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: .init(kind: "fact", id: "a"))
+        let answering = Task { await model.answer(.stillTrue) }
+        while !data.waiting {
+            await Task.yield()
+        }
+        #expect(!model.sheetOpen)
+        await model.openNode(ref: .init(kind: "fact", id: "b"))
+        model.sheetOpen = false // the person closes b's sheet
+        data.finish()
+        await answering.value
+        #expect(!model.sheetOpen, "a's refusal must not reopen b's sheet")
+
+        // with nothing opened meanwhile, the refused word brings its own sheet back
+        await model.openNode(ref: .init(kind: "fact", id: "c"))
+        let again = Task { await model.answer(.stillTrue) }
+        while !data.waiting {
+            await Task.yield()
+        }
+        data.finish()
+        await again.value
+        #expect(model.sheetOpen)
+    }
+
+    @Test("a kept belief can still be called wrong, but still true is not sent again")
+    func notRightOnAConfirmedBelief() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        await model.answer(.stillTrue)
+        await model.openNode(ref: SampleYou.priya.ref)
+        #expect(model.node?.confirmed == true)
+        await model.answer(.stillTrue)
+        #expect(data.answerCount == 1, "still true is not sent twice")
+        #expect(model.sheetOpen)
+        await model.answer(.notRight)
+        #expect(data.answerCount == 2)
+        #expect(data.answered[SampleYou.priya.id] == .notRight)
+    }
+
+    @Test("the sample follows the live flow: a belief called wrong reopens on its own line")
+    func sampleNotRightReopensSaid() async {
+        let data = SampleYou()
+        let model = YouModel(data: data)
+        await model.openNode(ref: SampleYou.priya.ref)
+        await model.answer(.notRight)
+        await model.openNode(ref: SampleYou.priya.ref)
+        #expect(model.node == nil)
+        guard case let .failed(failure) = model.nodeState else {
+            Issue.record("expected the said-not-right line, got \(model.nodeState)")
+            return
+        }
+        #expect(failure.isSaidNotRight)
+    }
 }

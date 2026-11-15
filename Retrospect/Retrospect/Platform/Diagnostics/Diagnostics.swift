@@ -55,6 +55,8 @@ extension Platform.Diagnostics {
         case invalidCredentials = "invalid_credentials"
         case unauthenticated
         case sessionRevoked = "session_revoked"
+        /// The refresh of an account under deletion (contract 00 §3).
+        case accountDeleted = "account_deleted"
         case inviteRequired = "invite_required"
         case suspended
         case notFound = "not_found"
@@ -373,6 +375,7 @@ extension Backend.Failure.Kind {
         case .inviteInvalid: .inviteInvalid
         case .inviteUsed: .inviteUsed
         case .inviteExpired: .inviteExpired
+        case .unknown(code: Platform.Diagnostics.ErrorCode.accountDeleted.rawValue): .accountDeleted
         case .offline, .timedOut, .decoding, .transport, .unknown: nil
         }
     }

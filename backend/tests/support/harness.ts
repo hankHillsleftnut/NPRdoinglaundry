@@ -80,6 +80,8 @@ export async function startHarness(opts: {
   brain?: AppDeps['brain'];
   keepAppleToken?: AppDeps['keepAppleToken'];
   account?: AppDeps['account'];
+  /** Deletions on record for the refresh door's account_deleted; none by default. */
+  deletionLookup?: AppDeps['deletionLookup'];
   accountSummary?: AppDeps['accountSummary'];
   podcasts?: AppDeps['podcasts'];
   episodeFeedback?: AppDeps['episodeFeedback'];
@@ -149,6 +151,7 @@ export async function startHarness(opts: {
     ...(opts.brain ? { brain: opts.brain } : {}),
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
+    deletionLookup: opts.deletionLookup ?? { exists: async () => false },
     accountSummary: opts.accountSummary ?? notConfigured<NonNullable<AppDeps['accountSummary']>>('accountSummary'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
     ...(opts.episodeFeedback ? { episodeFeedback: opts.episodeFeedback } : {}),
