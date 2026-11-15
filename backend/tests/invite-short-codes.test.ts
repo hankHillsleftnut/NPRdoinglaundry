@@ -461,13 +461,13 @@ test('C3: the preview gives the identical body for unknown, used, revoked, expir
       const res = await fetch(`${h.url}/public/invites/${encodeURIComponent(c)}`);
       assert.equal(res.status, 200, label);
       bodies.add(await res.text());
-      pages.add((await page(h, c)).replace(normaliseCode(c) ? displayCode(normaliseCode(c)!) : '\u0000', 'CODE'));
+      pages.add(normaliseCode(c) ? (await page(h, c)).replaceAll(displayCode(normaliseCode(c)!), 'CODE').replaceAll(normaliseCode(c)!, 'CODE') : await page(h, c));
     }
     // Five well-formed wrong codes on each door: 10, over the total of 9. A live code now.
     const over = await fetch(`${h.url}/public/invites/${live}`);
     assert.equal(over.status, 200, 'over the cap is not an error');
     bodies.add(await over.text());
-    pages.add((await page(h, live)).replace(displayCode(live), 'CODE'));
+    pages.add((await page(h, live)).replaceAll(displayCode(live), 'CODE').replaceAll(live, 'CODE'));
     assert.deepEqual([...bodies], [JSON.stringify(NOT_LIVE)], 'one body for all of them');
     assert.equal(pages.size, 2, 'the link page: one neutral page with the code to type, one without (not a code)');
     assert.equal([...pages].some((p) => p.includes('priya')), false);

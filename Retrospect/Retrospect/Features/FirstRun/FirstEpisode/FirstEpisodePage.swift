@@ -52,7 +52,8 @@ struct FirstEpisodePage: View {
                 } action: { _, now in
                     overflows = now
                 }
-                .rProgressiveBlur(.tabEdge, active: overflows)
+                // F244: soft edges top and bottom where the list meets the fixed controls
+                .rInsetEdges(active: overflows, surface: RColor.backgroundCanvas)
             }
             // under the scroll, never over it: the controls can't slide beneath the button
             action

@@ -28,6 +28,11 @@ services:
       # Without it /admin and /dashboard are not mounted (no default secret).
       - key: ADMIN_SECRET
         sync: false
+      # J.titles: a short title for each new journal, written by the brain (POST /titles) and stored by migration 042.
+      # Off unless this is exactly "true". Turn it on only AFTER, in this order: migration 042_entry_titles.sql is applied,
+      # the brain with /titles is deployed, this backend is deployed. On before 042, every new journal pays for a title
+      # that cannot be stored (the log says "[entry-title] store_failed").
+      # Not set here on purpose (unset means off). To turn it on, add JOURNAL_TITLES_ENABLED=true in the Render dashboard.
       - key: NODE_ENV
         value: production
       - key: PORT

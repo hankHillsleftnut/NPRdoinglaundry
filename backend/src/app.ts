@@ -27,6 +27,7 @@ import type { AccessStore } from './access/store.js';
 import type { InviteStore } from './invites/store.js';
 import { supabaseShareStore, type ShareStore, type ShareDbClient } from './shares/store.js';
 import type { EntryStore } from './entries/store.js';
+import { makeStartTitle } from './entries/title.js';
 import { handOffToAgent } from './services/agent-handoff.js';
 import { createPublicInviteRouter } from './invites/public.js';
 import { MemoryInviteAttempts, type InviteAttempts } from './invites/attempts.js';
@@ -80,6 +81,8 @@ export interface AppDeps {
   oldTokens?: boolean;
   /** Where sessions live; the database functions of migration 005 by default. */
   sessions?: SessionStore;
+  /** B.test-signin: the test sign-in's secret and account list, or null for off; from TEST_SIGNIN_SECRET and TEST_SIGNIN_KEYS by default. */
+  testSignIn?: SessionRouteDeps['testSignIn'] | null;
   /** Verifies Apple identity tokens; Apple's keys by default (tests pass a fake). */
   verifyApple?: (identityToken: string) => Promise<AppleSignIn>;
   verifyGoogle?: (idToken: string) => Promise<GoogleSignIn>;
@@ -111,6 +114,8 @@ export interface AppDeps {
   shares?: ShareStore;
   /** Starts the brain's read of a stored entry after the response; the agent's /ingest/run by default (tests record calls). */
   startIngest?: (userId: string, rawContentId: string) => void;
+  /** Starts a new entry's short title after the response (J.titles); the brain's /titles when JOURNAL_TITLES_ENABLED, else nothing. Tests pass a recorder. */
+  startTitle?: (userId: string, entryId: string, text: string) => void;
   /** The version floor, the newest version and the environment (BE0.10); from config by default. */
   versions?: AppVersions;
   /** Which commit runs and when it was built (BE.meta-sha); RENDER_GIT_COMMIT or dist/build-info.json by default. */
@@ -201,6 +206,8 @@ export function createApp(deps: AppDeps): express.Express {
     log: deps.log ?? log,
     reportBug: (err, where) => captureException(err, { door: where }),
     appUrl: config.invites.appUrl,
+    baseUrl: config.invites.baseUrl,
+    appStoreId: config.invites.appStoreId,
     teamId: config.apple.teamId,
     bundleId: config.apple.clientId,
   }));
@@ -257,6 +264,9 @@ export function createApp(deps: AppDeps): express.Express {
     settings: config.apple,
     db: supabaseAdmin as unknown as AppleTokenDb,
   });
+  // B.test-signin: null unless TEST_SIGNIN_SECRET is set; then /v2/auth/test exists, for test accounts only.
+  const testSignIn = deps.testSignIn !== undefined ? deps.testSignIn
+    : config.testSignIn.secret ? { secret: config.testSignIn.secret, keys: config.testSignIn.keys } : null;
   // Sign-in and sessions: public (refresh) or checked inside (signout), so before the /v2 auth.
   app.use('/v2/auth', createSessionRouter({
     store: deps.sessions ?? supabaseSessionStore(supabaseAdmin as unknown as RpcClient),
@@ -276,6 +286,7 @@ export function createApp(deps: AppDeps): express.Express {
         findOrCreateGoogleAccount(supabaseAdmin as unknown as UsersClient, 'users', googleUserId, profile)),
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
+    ...(testSignIn ? { testSignIn } : {}),
   }));
   const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
@@ -286,6 +297,9 @@ export function createApp(deps: AppDeps): express.Express {
       );
     });
   });
+  const startTitle = deps.startTitle ?? (config.journal.titlesEnabled
+    ? makeStartTitle({ agent: deps.agent, entries: deps.entries, log: (line) => console.warn(line) })
+    : undefined);
   app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {
@@ -309,6 +323,7 @@ export function createApp(deps: AppDeps): express.Express {
       // row's status (agent-handoff.ts). No retry here: a row the agent didn't
       // hear about stays pending for its next sweep.
       startIngest,
+      ...(startTitle ? { startTitle } : {}),
     },
     account: {
       ...(deps.account ? { deletion: deps.account } : {}),

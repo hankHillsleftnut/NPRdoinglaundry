@@ -47,7 +47,9 @@ extension Platform {
         /// The registered group of type `G`; a group asked for before it was registered is a programmer error.
         func group<G: Group>(_: G.Type) -> G {
             for candidate in groups {
-                if let found = candidate as? G { return found }
+                if let found = candidate as? G {
+                    return found
+                }
             }
             preconditionFailure("\(G.self) was not registered in PersonStack.open")
         }
@@ -140,7 +142,9 @@ extension Platform {
             firstRun.stop()
             journalData.stop()
             await accountData.stop()
-            for group in groups.reversed() { await group.close() }
+            for group in groups.reversed() {
+                await group.close()
+            }
             await repository.close()
             await outbox.stop()
             playback.unload()
@@ -157,7 +161,7 @@ extension Platform {
             if item.kind == .episode, let podcasts {
                 return try await episodeFile(for: item, rate: rate, podcasts: podcasts, source: source)
             }
-            guard item.kind == .brief else { throw Platform.Media.Source.Failure.unavailable }
+            guard item.kind == .brief else { throw Platform.Media.Source.Failure.unavailable(.notPlayable) }
             var brief = await repository.cachedBrief()?.brief
             if brief?.id != item.id {
                 do {
@@ -168,17 +172,56 @@ extension Platform {
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    brief = nil
+                    throw Platform.Media.Source.Failure.unavailable(.notFetched)
                 }
             }
-            guard let brief, brief.id == item.id else { throw Platform.Media.Source.Failure.unavailable }
+            guard let brief, brief.id == item.id else { throw Platform.Media.Source.Failure.unavailable(.notPlayable) }
             return try await source.playableFile(for: brief, rate: rate)
         }
 
-        /// An episode's file: its signed link from the podcasts data, kept under the episode's id. No audio is
-        /// unavailable, a network failure is offline, and signed-out ends the load quietly.
+        /// The download from the link the item was handed; a failure comes back as a value so the caller can decide
+        /// whether one fresh look at the episode is worth it. Cancellation still throws.
+        nonisolated private static func handedFile(
+            for item: Flows.PlaybackItem, audio: Backend.Podcasts.Audio, rate: Double, source: Platform.Media.Source,
+            renew: @Sendable () async throws -> Backend.Podcasts.Audio?
+        ) async throws -> Result<URL, Platform.Media.Source.Failure> {
+            do {
+                return try await .success(source.playableFile(
+                    id: item.id, audio: audio, durationSeconds: item.durationSeconds ?? audio.durationSeconds ?? 0, rate: rate, refetch: renew
+                ))
+            } catch let failure as Platform.Media.Source.Failure {
+                return .failure(failure)
+            }
+        }
+
+        /// An episode's file, kept under the episode's id. The item carries the link of the episode the sheet just
+        /// fetched (P.load-audio): the download starts from it and the episode is not asked for a second time.
+        /// Only when that link fails to give a file (it ran out, storage refused it), or the item has none (a failed
+        /// open, a retry), is the episode asked for. No audio is unavailable with its reason, a network failure is
+        /// offline, and signed-out ends the load quietly.
         nonisolated private static func episodeFile(
             for item: Flows.PlaybackItem, rate: Double, podcasts: any Flows.PodcastsData, source: Platform.Media.Source
+        ) async throws -> URL {
+            var handedTrouble: Platform.Media.Trouble?
+            if let handed = item.audio {
+                switch try await handedFile(for: item, audio: handed, rate: rate, source: source, renew: renewal(of: item.id, from: podcasts)) {
+                case let .success(file): return file
+                case let .failure(failure):
+                    // a new link was already asked for and not had (asking again would be the same request); offline
+                    // and sign-out are answers, not reasons to look again
+                    guard case let .unavailable(reason) = failure, reason != .linkNotRenewed else { throw failure }
+                    // the handed link gave no file: one fresh look at the episode before giving up
+                    handedTrouble = reason
+                }
+            }
+            return try await freshFile(for: item, rate: rate, podcasts: podcasts, source: source, after: handedTrouble)
+        }
+
+        /// The episode asked for now, and its file. `after` is why the handed link gave nothing, when that is what led
+        /// here: if this look fails too, that reason is the one worth keeping.
+        nonisolated private static func freshFile(
+            for item: Flows.PlaybackItem, rate: Double, podcasts: any Flows.PodcastsData, source: Platform.Media.Source,
+            after handedTrouble: Platform.Media.Trouble?
         ) async throws -> URL {
             let episode: Backend.Podcasts.Episode
             switch await podcasts.episode(id: item.id) {
@@ -191,12 +234,25 @@ extension Platform {
                 switch failure.kind {
                 case .signedOut: throw CancellationError()
                 case .network: throw Platform.Media.Source.Failure.offline
-                default: throw Platform.Media.Source.Failure.unavailable
+                default: throw Platform.Media.Source.Failure.unavailable(handedTrouble ?? .notFetched)
                 }
             }
-            guard let audio = episode.audio else { throw Platform.Media.Source.Failure.unavailable }
-            return try await source.playableFile(id: item.id, audio: audio, durationSeconds: episode.durationSeconds, rate: rate) {
-                if case let .success(again) = await podcasts.episode(id: item.id) { again.audio } else { nil }
+            guard let audio = episode.audio else { throw Platform.Media.Source.Failure.unavailable(.noAudioLink) }
+            return try await source.playableFile(
+                id: item.id, audio: audio, durationSeconds: episode.durationSeconds, rate: rate, refetch: renewal(of: item.id, from: podcasts)
+            )
+        }
+
+        /// A new signed link for the episode, for when the one in hand would run out before the audio has played.
+        nonisolated private static func renewal(
+            of id: String, from podcasts: any Flows.PodcastsData
+        ) -> @Sendable () async throws -> Backend.Podcasts.Audio? {
+            {
+                if case let .success(again) = await podcasts.episode(id: id) {
+                    again.audio
+                } else {
+                    nil
+                }
             }
         }
     }

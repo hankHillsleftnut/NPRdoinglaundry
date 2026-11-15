@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
 import { PortraitResponse } from '../src/you/portrait-map.js';
-import { SearchResponse } from '../src/you/search-map.js';
+import { FoundResponse, SearchResponse } from '../src/you/search-map.js';
 import { UnderstandingResponse } from '../src/you/understanding-map.js';
 import { SourceResponse } from '../src/you/source-map.js';
 import { NodeResponse, VerdictBody, VerdictResponse } from '../src/you/node-map.js';
@@ -35,6 +35,8 @@ const responses: Record<string, z.ZodTypeAny> = {
   'search.abstained.nothing.json': SearchResponse,
   'search.abstained.not-answered.json': SearchResponse,
   'search.abstained.closest.json': SearchResponse,
+  // Y.live-steps: the fast list of sources found so far.
+  'search.sources.json': FoundResponse,
   'understanding.json': UnderstandingResponse,
   'understanding.dayone.json': UnderstandingResponse,
   'source.record.json': SourceResponse,

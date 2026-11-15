@@ -4,6 +4,8 @@
 <dict>
 	<key>BUNDLE_ID</key>
 	<string>com.shauryanarang.Retrospect</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>CFBundleURLSchemes</key>
 	<string>com.googleusercontent.apps.554366364287-po5osj24tcqrom1lhfkitm3c4qsb3i2c</string>
 	<key>CFBundleURLTypes</key>
@@ -25,6 +27,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>RetrospectInviteDomain</key>
+	<string>$(INVITE_LINK_DOMAIN)</string>
 	<key>GoogleSignInClientIDPrefix</key>
 	<string>$(GOOGLE_SIGN_IN_CLIENT_ID_PREFIX)</string>
 	<key>GIDClientID</key>

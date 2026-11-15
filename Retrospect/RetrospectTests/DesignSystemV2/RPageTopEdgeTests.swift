@@ -2,20 +2,24 @@
 import SwiftUI
 import Testing
 
-/// Soft Edge `pageTop` (interaction-patterns.md): the status-bar edge reuses the journal top's band and blur.
+/// Soft Edge `pageTop` (interaction-patterns.md): the edge under a page's title or the status bar.
 struct RPageTopEdgeTests {
-    @Test("the page top is a top edge with the journal top's band and blur")
+    @Test("the page top is anchored to the screen's top, at the picked strength, over the 64 ramp (F177)")
     func geometry() {
         let style = RProgressiveBlurStyle.pageTop()
         #expect(style.edge == .top)
-        #expect(style.band == RDimension.blurJournalTopBand)
-        #expect(style.maxRadius == RDimension.blurJournalTopMax)
+        #expect(style.anchorsToScreen)
+        #expect(style.band == RDimension.blurEdgeRamp)
+        #expect(RDimension.blurEdgeRamp == 64)
+        #expect(style.maxRadius == RDimension.blurTabMax)
+        #expect(style.tint?.curve == .fadeToCanvas)
     }
 
-    @Test("it tints with the page's surface, ending fully opaque, or not at all for a wash")
+    @Test("it tints with the page's surface, never solid, or not at all for a wash")
     func tint() {
         let tinted = RProgressiveBlurStyle.pageTop()
-        #expect(tinted.tint?.endOpacity == 1)
+        #expect(tinted.tint?.endOpacity == RNumber.blurEdgePeak)
+        #expect(RNumber.blurEdgePeak == 0.95)
         #expect(tinted.tint?.startOpacity == 0)
         #expect(RProgressiveBlurStyle.pageTop(tint: nil).tint == nil)
     }

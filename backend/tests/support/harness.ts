@@ -80,10 +80,12 @@ export async function startHarness(opts: {
   inviteAttempts?: AppDeps['inviteAttempts']; inviteCodeLength?: AppDeps['inviteCodeLength'];
   memberInvitesPerPerson?: AppDeps['memberInvitesPerPerson'];
   startIngest?: AppDeps['startIngest'];
+  startTitle?: AppDeps['startTitle'];
   versions?: AppDeps['versions'];
   build?: AppDeps['build'];
   brain?: AppDeps['brain'];
   keepAppleToken?: AppDeps['keepAppleToken'];
+  testSignIn?: AppDeps['testSignIn'];
   account?: AppDeps['account'];
   accountSummary?: AppDeps['accountSummary'];
   podcasts?: AppDeps['podcasts'];
@@ -152,10 +154,12 @@ export async function startHarness(opts: {
     entries: opts.entries ?? notConfigured('entries'),
     shares: opts.shares ?? notConfigured<NonNullable<AppDeps['shares']>>('shares'),
     ...(opts.startIngest ? { startIngest: opts.startIngest } : {}),
+    ...(opts.startTitle ? { startTitle: opts.startTitle } : {}),
     ...(opts.versions ? { versions: opts.versions } : {}),
     ...(opts.build ? { build: opts.build } : {}),
     ...(opts.brain ? { brain: opts.brain } : {}),
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
+    ...(opts.testSignIn !== undefined ? { testSignIn: opts.testSignIn } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
     accountSummary: opts.accountSummary ?? notConfigured<NonNullable<AppDeps['accountSummary']>>('accountSummary'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),

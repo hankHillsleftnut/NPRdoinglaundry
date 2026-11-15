@@ -29,6 +29,20 @@ struct YouSourceModelTests {
         #expect(missing.state == .failed(.gone))
     }
 
+    @Test("a document's text is read into blocks before it shows; your own words are drawn as written")
+    func blocks() async {
+        let document = YouSourceModel(sourceID: SampleYou.moveNotes.id, data: SampleYou())
+        #expect(document.blocks.isEmpty)
+        await document.load()
+        #expect(document.entry == SampleYou.moveNotes)
+        // the text opens with its own name as a heading: the page draws the name once
+        #expect(document.blocks == Array(SourceText.blocks(SampleYou.moveNotesText).dropFirst()))
+        #expect(SourceText.blocks("# Other\ntext", under: "Notes") == [.heading(level: 1, text: "Other"), .paragraph("text")])
+        let words = YouSourceModel(sourceID: SampleYou.sleepEntry.id, data: SampleYou())
+        await words.load()
+        #expect(words.blocks.isEmpty)
+    }
+
     @Test("this supports: an answer opens YO-5; a goal (another group) has nothing behind it yet")
     func opener() {
         let entry = SampleYou.sleepEntry
@@ -42,6 +56,6 @@ struct YouSourceModelTests {
 
     @Test("YO-3 is registered with its drawn state")
     func registered() {
-        #expect(ScreenRegistry.screen("YO-3")?.states == ["rest"])
+        #expect(ScreenRegistry.screen("YO-3")?.states == ["rest", "document", "markdown", "long"])
     }
 }

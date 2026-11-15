@@ -5,7 +5,8 @@
 extension Platform.Diagnostics.Route {
     init(_ path: Backend.PathTemplate) {
         self = switch path {
-        case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources: Self.you(path)
+        case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID,
+             .sources: Self.you(path)
         case .meta: .meta
         case .diagnostics: .diagnostics
         case .entries: .entries
@@ -28,6 +29,7 @@ extension Platform.Diagnostics.Route {
         case .youNodeByKindByID: .youNodesByKindById
         case .youClaimVerdict: .youClaimsByKindByIdVerdict
         case .youSearch: .youSearch
+        case .youSearchSources: .youSearchSources
         case .youSourceByKindByID: .youSourcesByKindById
         case .sources: .sources
         default: preconditionFailure("not a You door")
@@ -91,7 +93,7 @@ extension Platform.Diagnostics.Route {
         case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
              .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
-             .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSourceByKindByID, .sources:
+             .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
             preconditionFailure("not a gate door: \(path.rawValue)")
         }
     }

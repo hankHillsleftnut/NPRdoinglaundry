@@ -165,6 +165,10 @@ extension Platform.Log.Event {
             case .launchOptionIgnored: [.launchOptionIgnored(.unknownValue(.data))]
             case .signedIn: [.signedIn(provider: .apple, isNew: true)]
             case .nonceUnavailable: [.nonceUnavailable(status: -4)]
+            case .serverWoken: [.serverWoken(status: 200, ms: 42000)]
+            case .signInRetried: [.signInRetried(provider: .apple, code: .timedOut)]
+            case .appleSheetEnded: [.appleSheetEnded(code: 1001, dismissed: true)]
+            case .signInEndedQuietly: [.signInEndedQuietly(provider: .apple, reason: .sheetDismissed)]
             case .installChecked: [.installChecked(.wipedLeftovers)]
             case .installCheckFailed: [.installCheckFailed(status: -25308)]
             case .installCheckErrored: [.installCheckErrored]
@@ -194,6 +198,7 @@ extension Platform.Log.Event {
 
     fileprivate enum Kind: CaseIterable {
         case listening, refreshed, outbox, requestSent, unknownErrorCode, launchOptionIgnored, signedIn, nonceUnavailable, installChecked,
+             serverWoken, signInRetried, appleSheetEnded, signInEndedQuietly,
              installCheckFailed, installCheckErrored, refreshRetried, refreshFailed, sessionRevoked, signedOut, requestReplayed,
              keychainWriteFailed, sessionLocked, sessionNotConnected, appleCredentialRevoked, legacyRefresh, stagingResolvedToLocal,
              inviteReceived, inviteChecked, inviteTorn, versionFloor, versionUnreadable, diagnosticsWriteFailed, routeUnknown, playbackTrouble,
@@ -210,6 +215,10 @@ extension Platform.Log.Event {
         case .launchOptionIgnored: .launchOptionIgnored
         case .signedIn: .signedIn
         case .nonceUnavailable: .nonceUnavailable
+        case .serverWoken: .serverWoken
+        case .signInRetried: .signInRetried
+        case .appleSheetEnded: .appleSheetEnded
+        case .signInEndedQuietly: .signInEndedQuietly
         case .installChecked: .installChecked
         case .installCheckFailed: .installCheckFailed
         case .installCheckErrored: .installCheckErrored

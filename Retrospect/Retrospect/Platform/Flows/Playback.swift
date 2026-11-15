@@ -39,14 +39,20 @@ extension Flows {
         let parts: [Part]
         /// From the contract; the player's own `duration` replaces it once audio has loaded.
         let durationSeconds: Double?
+        /// An episode's signed audio link, handed over with the episode that was just fetched (P.load-audio), so
+        /// the player downloads from it instead of asking for the episode a second time. Nil for a brief, and for
+        /// an item made without its episode (a failed open): the player then asks for the link itself.
+        /// Never logged or shown: it is a private address.
+        let audio: Backend.Podcasts.Audio?
 
         /// The title is shown (header, share, lock screen): no performance tags (F62).
-        init(id: String, kind: Kind, title: String, parts: [Part], durationSeconds: Double?) {
+        init(id: String, kind: Kind, title: String, parts: [Part], durationSeconds: Double?, audio: Backend.Podcasts.Audio? = nil) {
             self.id = id
             self.kind = kind
             self.title = title.withoutPerformanceTags
             self.parts = parts
             self.durationSeconds = durationSeconds
+            self.audio = audio
         }
     }
 

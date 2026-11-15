@@ -20,6 +20,7 @@ struct SignInRealSeamTests {
             self.credential = credential
         }
 
+        func warm() { apple.warm() }
         func prepare(_ request: ASAuthorizationAppleIDRequest) { apple.prepare(request) }
 
         func complete(_: Result<ASAuthorization, any Error>) async throws -> Session.SignInOutcome {

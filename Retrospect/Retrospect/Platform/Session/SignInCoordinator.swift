@@ -6,6 +6,8 @@ extension Session {
     /// What the coordinator needs from Sign in with Apple's two callbacks (`AppleSignIn` is the real one).
     @MainActor
     protocol AppleSigningIn: AnyObject {
+        /// The sign-in page is up: start waking the server (B.signin-retry). Sends nothing about the person.
+        func warm()
         func prepare(_ request: ASAuthorizationAppleIDRequest)
         func complete(_ result: Result<ASAuthorization, any Error>) async throws -> SignInOutcome
     }
@@ -15,7 +17,7 @@ extension Session {
     ///
     /// A screen puts `SignInWithAppleButton(onRequest: coordinator.prepare, onCompletion: { coordinator.finish($0) })`
     /// on itself and reads `phase`. The coordinator never shows anything: a cancelled sheet is quiet
-    /// (`.idle`), every other failure is `.failed` with words the screen may show as they are. On success
+    /// (`.idle`, and logged with its reason), every other failure is `.failed` with words the screen may show as they are. On success
     /// the session publishes `.signedIn`, which is what moves the app on; `outcome` says who signed in
     /// and where they stand (waitlisted, approved) for a screen that wants to react at once.
     @MainActor @Observable
@@ -57,7 +59,7 @@ extension Session {
 
         func completeGoogle() async -> Completion {
             guard let google else { return .cancelled }
-            guard phase != .signingIn else { return .alreadyRunning }
+            guard phase != .signingIn else { return alreadyRunning(.google) }
             phase = .signingIn
             outcome = nil
             do {
@@ -67,12 +69,14 @@ extension Session {
                 log.record(.signedIn(provider: .google, isNew: signedIn.isNew))
                 return .signedIn(signedIn)
             } catch {
-                phase = Self.phase(after: error)
-                switch phase {
-                case let .failed(failure): return .failed(failure)
-                default: return .cancelled
-                }
+                return ended(with: error, provider: .google)
             }
+        }
+
+        /// The sign-in page appeared: the server is woken now, so it has the longest head start before the
+        /// person's tap (B.signin-retry). Opening the sheet wakes it again if that call has already answered.
+        func warm() {
+            apple.warm()
         }
 
         /// The button's `onRequest`: asks for the name and email and binds a new nonce.
@@ -95,7 +99,7 @@ extension Session {
         /// even when the calling task is cancelled.
         @discardableResult
         func complete(_ result: Result<ASAuthorization, any Error>) async -> Completion {
-            guard phase != .signingIn else { return .alreadyRunning }
+            guard phase != .signingIn else { return alreadyRunning(.apple) }
             phase = .signingIn
             outcome = nil
             do {
@@ -104,12 +108,24 @@ extension Session {
                 phase = .idle
                 return .signedIn(signedIn)
             } catch {
-                phase = Self.phase(after: error)
-                switch phase {
-                case let .failed(failure): return .failed(failure)
-                default: return .cancelled
-                }
+                return ended(with: error, provider: .apple)
             }
+        }
+
+        /// A failed attempt's terminal phase and what the caller is told. An ending that shows nothing is
+        /// logged with its reason (B.signin-retry): the log is then the only trace of it.
+        private func ended(with error: any Error, provider: Provider) -> Completion {
+            phase = Self.phase(after: error, callerCancelled: Task.isCancelled)
+            if case let .failed(failure) = phase {
+                return .failed(failure)
+            }
+            log.record(.signInEndedQuietly(provider: provider, reason: error is CancellationError ? .taskCancelled : .sheetDismissed))
+            return .cancelled
+        }
+
+        private func alreadyRunning(_ provider: Provider) -> Completion {
+            log.record(.signInEndedQuietly(provider: provider, reason: .alreadyRunning))
+            return .alreadyRunning
         }
 
         /// The person saw the failure and moved on.
@@ -121,10 +137,14 @@ extension Session {
 
         /// What a failure means for the screen: a dismissed sheet is nothing; the server's own words pass
         /// through; a refused save is "unlock and try again"; everything else is a plain "try again".
-        nonisolated static func phase(after error: any Error) -> Phase {
+        ///
+        /// A cancellation is quiet only when the caller itself was cancelled (its screen went away). A request
+        /// that was cancelled under a caller who is still waiting is a real failure, and says so
+        /// (B.signin-retry: it used to end with nothing on screen, which read as "the tap did nothing").
+        nonisolated static func phase(after error: any Error, callerCancelled: Bool) -> Phase {
             switch error {
             case is CancellationError:
-                return .idle
+                return callerCancelled ? .idle : .failed(Flows.Failure(.network))
             case let signIn as SignInError:
                 if signIn == .cancelled {
                     return .idle

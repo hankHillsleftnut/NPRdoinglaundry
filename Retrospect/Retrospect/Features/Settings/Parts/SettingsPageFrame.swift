@@ -23,6 +23,8 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .settings(title: title, back: back))
+                // F244: rows pass under the bar to the status bar, where the page's top edge softens them
+                .zIndex(1)
             GeometryReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: RDimension.space0) {
@@ -40,6 +42,7 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .rPageEdges()
             }
         }
         .background(RColor.backgroundCanvas)

@@ -154,6 +154,10 @@ extension InviteModel {
 
     /// F178: how an existing member gets in on a new phone, a quiet link under the code boxes.
     static let memberAction = "already a member? sign in"
+    /// #39: beside the system Paste button, when a link or a code may be on the pasteboard.
+    static let pasteLead = "got your invite link?"
+    /// The Paste button's spoken name (its own label is the system's "Paste").
+    static let pasteSpoken = "paste invite"
 
     /// Only on the signed-out ticket (change 39): signed in there is nobody to sign in, and the promise has its own button.
     var offersMemberSignIn: Bool {

@@ -86,6 +86,44 @@ struct GoogleSignInTests {
         #expect(model.arrivals == 1)
     }
 
+    @Test("B.signin-retry: Google wakes the server as its sheet opens, and a first send that times out is sent once more")
+    func wakesAndSendsOnceMore() async throws {
+        let h = try SessionHarness(stored: nil)
+        let answer = try Fixtures.data("00", "auth.response")
+        h.serve(["/v2/auth/google": { count, _ in
+            if count == 0 {
+                throw URLError(.timedOut)
+            }
+            return (200, answer)
+        }])
+        let pings = Platform.Box(0)
+        let wake = Session.ServerWake(
+            ping: {
+                pings.value += 1
+                return Backend.HealthPing.Answer(status: 200, ms: 5)
+            },
+            log: h.recorder
+        )
+        let google = Session.GoogleSignIn(
+            client: h.client, installer: h.manager, authorization: FakeGoogle(), log: h.recorder, wake: wake, pause: { _ in },
+            makeNonce: { Session.Nonce(raw: "invented-google-nonce-for-tests") }
+        )
+        let live = LiveSignIn(Session.SignInCoordinator(
+            apple: Session.AppleSignIn(client: h.client, installer: h.manager, log: h.recorder), log: h.recorder, google: google
+        ))
+
+        let result = await live.google()
+
+        if case .signedIn = result {} else {
+            Issue.record("expected a sign-in after the one retry, got \(result)")
+        }
+        #expect(pings.value == 1)
+        let sent = h.requests(to: "/v2/auth/google")
+        #expect(sent.count == 2)
+        #expect(sent.first?.httpBody == sent.last?.httpBody)
+        #expect(h.recorder.events.contains(.signInRetried(provider: .google, code: .timedOut)))
+    }
+
     @Test("server refusal and a refused Keychain save both map to failed")
     func backendAndSaveFailure() async throws {
         let h = try SessionHarness(stored: nil)

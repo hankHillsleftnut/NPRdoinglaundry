@@ -31,6 +31,9 @@ final class YouSourceModel {
     }
 
     private(set) var state: State = .loading
+    /// A document's text as headings and text (change 23), read once when it arrives; empty for your
+    /// own words, which are drawn as written.
+    private(set) var blocks: [SourceText.Block] = []
     let sourceID: String
     let sourceKind: String
     private let data: any YouData
@@ -48,7 +51,13 @@ final class YouSourceModel {
         if case .content = state {
             return
         }
-        switch await data.source(kind: sourceKind, id: sourceID) {
+        let loaded = await data.source(kind: sourceKind, id: sourceID)
+        // read before it is shown, and off the main thread: a long document never holds the page
+        if let entry = loaded.value, let title = entry.title, !entry.words.isEmpty {
+            let words = entry.words
+            blocks = await Task.detached(priority: .userInitiated) { SourceText.blocks(words, under: title) }.value
+        }
+        switch loaded {
         case .loading: break
         case let .content(entry): state = .content(entry)
         case let .offline(entry): state = .offline(entry)

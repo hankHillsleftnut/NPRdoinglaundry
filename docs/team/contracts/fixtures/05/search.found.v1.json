@@ -40,6 +40,8 @@
           },
           "via": "journal",
           "date": "2026-10-20",
+          "title": "no running again, too late after board prep",
+          "kindLabel": "your note",
           "snippet": "no running again, too late after board prep",
           "matches": [
             {
@@ -56,6 +58,8 @@
           },
           "via": "calendar",
           "date": "2026-10-20",
+          "title": "board prep until 8",
+          "kindLabel": "calendar",
           "snippet": "board prep until 8",
           "matches": []
         },
@@ -67,6 +71,8 @@
           },
           "via": "other",
           "date": "2026-10-18",
+          "title": "what do you reliably avoid or skip? evening runs after work",
+          "kindLabel": "answer",
           "snippet": "what do you reliably avoid or skip? evening runs after work",
           "matches": []
         },
@@ -78,6 +84,8 @@
           },
           "via": "journal",
           "date": "2026-09-02",
+          "title": "i am going to run the half in march",
+          "kindLabel": "your note",
           "snippet": "i am going to run the half in march",
           "matches": []
         }

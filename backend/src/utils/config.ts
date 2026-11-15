@@ -18,6 +18,21 @@ function requireEnv(key: string): string {
   return value;
 }
 
+/** B.test-signin: the configured secret, or null (off) when unset or too short to be a real secret. */
+export function testSignInSecret(value: string | undefined): string | null {
+  return value !== undefined && value.length >= 32 ? value : null;
+}
+
+/**
+ * B.test-signin: which test accounts the door may open (`TEST_SIGNIN_KEYS`, comma-separated). Malformed and
+ * repeated names are dropped and at most 20 are kept; with nothing usable it is the five default names, never
+ * "any". Written out here (not imported) so this file stays free of imports from the rest of the server.
+ */
+export function testSignInKeys(value: string | undefined): string[] {
+  const named = [...new Set((value ?? '').split(',').map((key) => key.trim()).filter((key) => /^[a-z0-9-]{1,32}$/.test(key)))].slice(0, 20);
+  return named.length ? named : ['agent', 'fresh', 'day-one', 'month', 'new-user'];
+}
+
 function optionalEnv(key: string, defaultValue: string): string {
   return process.env[key] ?? defaultValue;
 }
@@ -97,8 +112,10 @@ export const config = {
   invites: {
     codeKey: process.env.INVITE_CODE_KEY || null,
     baseUrl: optionalEnv('INVITE_BASE_URL', 'https://retrospect-api.onrender.com'),
-    /** Where the link page's download button goes (TestFlight or the App Store); no button when unset. */
+    /** The link page's "join the beta" step (the TestFlight public link, later the App Store); plain words when unset. */
     appUrl: process.env.INVITE_APP_URL || null,
+    /** The App Store id (digits) for the link page's Smart App Banner; unset until the App Store release. */
+    appStoreId: process.env.INVITE_APP_STORE_ID || null,
     /**
      * How long NEW codes are: 13, or 8 when INVITE_CODE_LENGTH is exactly "8" (change 51).
      * Both lengths are always accepted. The founder sets 8 only after the app that can
@@ -118,9 +135,23 @@ export const config = {
   },
 
   // Admin
+  // J.titles: a new entry is given a short title by the brain (POST /titles) and it is stored by
+  // migration 042's entry_set_title. Off by default: turn it on only after 042 is applied and the
+  // brain with /titles is deployed; until then nothing is asked and nothing is spent.
+  journal: {
+    titlesEnabled: optionalEnv('JOURNAL_TITLES_ENABLED', 'false') === 'true',
+  },
+
   admin: {
     // No default: without ADMIN_SECRET the admin routes are not mounted.
     secret: process.env.ADMIN_SECRET || null,
+  },
+
+  // B.test-signin: POST /v2/auth/test exists only when this is set (32+ characters). Unset by default,
+  // everywhere. It signs in `dev-test-user:` accounts only (sessions/test-signin.ts).
+  testSignIn: {
+    secret: testSignInSecret(process.env.TEST_SIGNIN_SECRET),
+    keys: testSignInKeys(process.env.TEST_SIGNIN_KEYS),
   },
 
   // Agent service — the only execution path for ingestion and podcast generation.

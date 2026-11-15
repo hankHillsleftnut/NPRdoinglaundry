@@ -233,6 +233,8 @@ struct InviteScreen: View {
             ticketStage(width: page.size.width)
                 // Paper T-alt/T5 `2ISE-0`/`2IN3-0`: the ticket's top is 104 from the screen's top edge
                 .padding(.top, compact ? RDimension.space8 : max(Self.ticketTop - page.safeAreaInsets.top, RDimension.space8))
+            // #39: the system Paste button, offered when the pasteboard may hold the invite link or code
+            InvitePasteOffer(model: model)
             if hasCaption {
                 captionBlock
                     .padding(.top, RDimension.space6)

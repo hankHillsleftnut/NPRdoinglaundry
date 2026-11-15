@@ -1,0 +1,50 @@
+{
+  "success": true,
+  "data": {
+    "found": {
+      "id": "00000000-0000-4000-8000-000000000801",
+      "count": 4,
+      "sources": [
+        {
+          "source": {
+            "kind": "entry",
+            "id": "00000000-0000-4000-8000-000000000606"
+          },
+          "via": "journal",
+          "date": "2026-10-20",
+          "title": "no running again, too late after board prep",
+          "kindLabel": "your note"
+        },
+        {
+          "source": {
+            "kind": "entry",
+            "id": "00000000-0000-4000-8000-000000000611"
+          },
+          "via": "document",
+          "date": "2026-09-14",
+          "title": "Half marathon training plan",
+          "kindLabel": "doc"
+        },
+        {
+          "source": {
+            "kind": "answer",
+            "id": "00000000-0000-4000-8000-000000000702"
+          },
+          "via": "other",
+          "date": "2026-10-18",
+          "title": "what do you reliably avoid or skip? evening runs after work",
+          "kindLabel": "answer"
+        },
+        {
+          "source": {
+            "kind": "saved",
+            "id": "00000000-0000-4000-8000-000000000901"
+          },
+          "via": "saved",
+          "title": "a beginner's half marathon plan",
+          "kindLabel": "saved link"
+        }
+      ]
+    }
+  }
+}
