@@ -21,6 +21,10 @@ struct PaywallPage: View {
         _model = State(initialValue: model)
     }
 
+    @Environment(\.firstEpisodeHandOver) private var handOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var landed = false
+
     var body: some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
@@ -40,7 +44,15 @@ struct PaywallPage: View {
                 }
             }
         }
+        // change 49: pulled up behind the collapsing sheet, it lands a little low and springs up to rest
+        .offset(y: landed ? 0 : FirstEpisodeHandOver.landing(reduceMotion: reduceMotion || handOver == nil))
+        .sensoryFeedback(RHaptic.sheetSnap, trigger: landed)
         .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .task {
+            guard !landed else { return }
+            try? await Task.sleep(for: .seconds(FirstEpisodeHandOver.collapseResponse * 0.8)) // literal-ok: near the collapse's end
+            withAnimation(RMotion.pop) { landed = true }
+        }
         .task { await model.load() }
         .accessibilityIdentifier("paywall")
     }
@@ -60,6 +72,8 @@ struct PaywallPage: View {
                 wellHint: Self.playHint,
                 wellHaptic: Self.playTapPressHaptic
             )
+            // change 49: the tease's sheet collapses into this mini player (one object)
+            .firstEpisodeHandOver(handOver)
             Text(Self.headline)
                 .rText(.inkTitle)
                 .foregroundStyle(RColor.textPrimary)
