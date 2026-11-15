@@ -234,7 +234,7 @@ struct PolaroidPlayingControls: View {
                 Spacer()
                 
                 PolaroidPlayingControls(
-                    viewModel: TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared),
+                    viewModel: TranscriptViewModel(textToSpeechService: .shared),
                     geometry: geometry,
                     onStop: {}
                 )
