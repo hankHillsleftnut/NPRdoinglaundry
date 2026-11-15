@@ -58,6 +58,20 @@ extension InviteModel {
         }
     }
 
+    /// #39 (F255): the system Paste button handed over a link or a code. Only what reads as a code (the link's
+    /// `/i/<code>`, `retrospect://invite/<code>` or the bare code) goes in, as a whole paste: checked at once, by
+    /// the same counted door as typing. Anything else is dropped and the tiles stay. Returns whether it went in.
+    @discardableResult
+    func paste(_ texts: [String]) -> Bool {
+        guard phase == .typed, !codeLocked, !clearing,
+              let code = texts.lazy.compactMap(Routing.Parser.pastedInviteCode).first else { return false }
+        if !tiles.isEmpty, tiles != code {
+            setCode("") // a part typed before: the paste replaces it, and counts as one whole paste
+        }
+        setCode(code)
+        return true
+    }
+
     /// The tiles as they are now are checked: joins the check already queued or running for them, else starts
     /// one. `insisted` (the keyboard's return key) makes an 8 answer like any whole code: a "no" shakes and clears.
     func submitTyped(insisted: Bool = false) async {

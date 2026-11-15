@@ -199,6 +199,8 @@ export function createApp(deps: AppDeps): express.Express {
     log: deps.log ?? log,
     reportBug: (err, where) => captureException(err, { door: where }),
     appUrl: config.invites.appUrl,
+    baseUrl: config.invites.baseUrl,
+    appStoreId: config.invites.appStoreId,
     teamId: config.apple.teamId,
     bundleId: config.apple.clientId,
   }));

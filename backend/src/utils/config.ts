@@ -87,8 +87,10 @@ export const config = {
   invites: {
     codeKey: process.env.INVITE_CODE_KEY || null,
     baseUrl: optionalEnv('INVITE_BASE_URL', 'https://retrospect-api.onrender.com'),
-    /** Where the link page's download button goes (TestFlight or the App Store); no button when unset. */
+    /** The link page's "join the beta" step (the TestFlight public link, later the App Store); plain words when unset. */
     appUrl: process.env.INVITE_APP_URL || null,
+    /** The App Store id (digits) for the link page's Smart App Banner; unset until the App Store release. */
+    appStoreId: process.env.INVITE_APP_STORE_ID || null,
     /**
      * How long NEW codes are: 13, or 8 when INVITE_CODE_LENGTH is exactly "8" (change 51).
      * Both lengths are always accepted. The founder sets 8 only after the app that can

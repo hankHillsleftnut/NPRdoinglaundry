@@ -3,8 +3,10 @@ import Foundation
 extension Routing {
     /// Reads an address into a destination. Pure: no state, no logging.
     enum Parser {
-        /// The invite link: `<base>/i/<code>`. Only the base's own scheme, host and port count.
-        /// The code is normalised as `Session.InviteCode` does and must be exactly 8 or 13 characters.
+        /// The invite link: `<base>/i/<code>` (the path's `i` in either case, as the server and the app-link
+        /// file accept it). Only the base's own scheme, host and port count. Also `retrospect://invite/<code>`,
+        /// the link page's "open retrospect" button (#39). The code is normalised as `Session.InviteCode`
+        /// does and must be exactly 8 or 13 characters.
         static func parse(_ url: URL, inviteBase: URL?) -> Destination? {
             switch url.scheme?.lowercased() {
             case "retrospect":
@@ -41,11 +43,20 @@ extension Routing {
             case "stop-recording": return parts.isEmpty ? .stopRecording : nil
             case "integration-connected": return parts.isEmpty ? integration(url) : nil
             case "brief": return brief(parts)
-            case "entry": return id(parts).map(Destination.entry)
-            case "episode": return id(parts).map(Destination.episode)
-            case "guess": return id(parts).map(Destination.guess)
+            case "entry", "episode", "guess": return record(host, parts)
             case "settings": return settings(parts)
+            case "invite": return parts.count == 1 ? Session.InviteCode.normalise(parts[0]).map(Destination.invite) : nil
             default: return nil
+            }
+        }
+
+        /// `entry`, `episode` or `guess`, then one UUID.
+        private static func record(_ host: String, _ parts: [String]) -> Destination? {
+            guard let id = id(parts) else { return nil }
+            switch host {
+            case "entry": return .entry(id: id)
+            case "episode": return .episode(id: id)
+            default: return .guess(id: id)
             }
         }
 
@@ -89,8 +100,39 @@ extension Routing {
         private static func parseInvite(_ url: URL, base: URL?) -> Destination? {
             guard let base, sameOrigin(url, base) else { return nil }
             let parts = url.pathComponents.filter { $0 != "/" }
-            guard parts.count == 2, parts[0] == "i", let code = Session.InviteCode.normalise(parts[1]) else { return nil }
+            guard parts.count == 2, parts[0].lowercased() == "i", let code = Session.InviteCode.normalise(parts[1]) else { return nil }
             return .invite(code: code)
+        }
+
+        /// A code someone pasted on the invite gate (#39): the invite link from any host (the paste is theirs,
+        /// like typing; only the code is kept), `retrospect://invite/<code>`, the bare code, or a message with
+        /// the link inside it ("you're in → https://…/i/K7QM2XPA"). Nil otherwise. Pure: nothing is logged.
+        static func pastedInviteCode(_ text: String) -> String? {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= 500 else { return nil }
+            if let code = Session.InviteCode.normalise(trimmed) {
+                return code
+            }
+            if let url = URL(string: trimmed), let code = codeInLink(url) {
+                return code
+            }
+            let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+            let found = detector?.matches(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)) ?? []
+            return found.lazy.compactMap { $0.url.flatMap(codeInLink) }.first
+        }
+
+        private static func codeInLink(_ url: URL) -> String? {
+            switch url.scheme?.lowercased() {
+            case "retrospect":
+                if case let .invite(code) = parseApp(url) { return code }
+                return nil
+            case "https", "http":
+                let parts = url.pathComponents.filter { $0 != "/" }
+                guard url.host != nil, parts.count == 2, parts[0].lowercased() == "i" else { return nil }
+                return Session.InviteCode.normalise(parts[1])
+            default:
+                return nil
+            }
         }
 
         /// The port as the web sees it: an explicit default (`:443` for https, `:80` for http) is no port.

@@ -25,6 +25,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>RetrospectInviteDomain</key>
+	<string>$(INVITE_LINK_DOMAIN)</string>
 	<key>GoogleSignInClientIDPrefix</key>
 	<string>$(GOOGLE_SIGN_IN_CLIENT_ID_PREFIX)</string>
 	<key>GIDClientID</key>
