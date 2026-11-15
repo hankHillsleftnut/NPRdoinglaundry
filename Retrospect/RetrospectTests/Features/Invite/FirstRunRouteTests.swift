@@ -23,6 +23,13 @@ struct FirstRunRouteTests {
         #expect(route(returning, code: true) == .inviteGate, "a waiting code is the gate, as before")
     }
 
+    @Test("second review, finding 3: a code kept by 'sign in to check it' keeps the gate, whatever door was taken before")
+    func keptCodeKeepsTheGate() {
+        let new = Session.State.signedOut(hasSignedInBefore: false, reason: .none)
+        #expect(route(new, code: true, door: .member) == .inviteGate, "never welcome back for a new person with a kept code")
+        #expect(route(new, code: true, door: .waitlist) == .inviteGate)
+    }
+
     @Test("signed out with no code, the gate's two doors open sign-in: 'already a member' is welcome back (F178), the waitlist is the first-time page")
     func doors() {
         let new = Session.State.signedOut(hasSignedInBefore: false, reason: .none)
@@ -30,7 +37,10 @@ struct FirstRunRouteTests {
         #expect(route(new, door: .waitlist) == .signIn(returning: false))
         #expect(route(new, code: true, door: .member) == .inviteGate, "a code that arrives wins over a door")
         #expect(route(new, code: true, door: .waitlist) == .inviteGate)
-        #expect(route(.signedOut(hasSignedInBefore: true, reason: .none), door: .waitlist) == .signIn(returning: true), "this phone's welcome back is unchanged")
+        #expect(
+            route(.signedOut(hasSignedInBefore: true, reason: .none), door: .waitlist) == .signIn(returning: true),
+            "this phone's welcome back is unchanged"
+        )
     }
 
     private static let everyFlags: [Store.PersonFlags.FirstRun?] = [

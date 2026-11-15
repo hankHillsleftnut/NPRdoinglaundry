@@ -292,7 +292,7 @@ struct InviteShortCodeTests {
             model.setCode("")
             type(String(Self.long.prefix(count)), into: model)
             await drain()
-        clock.advance(by: .seconds(5))
+            clock.advance(by: .seconds(5))
             await drain()
         }
         #expect(source.typedCodes.isEmpty)

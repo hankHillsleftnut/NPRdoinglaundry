@@ -294,6 +294,8 @@ struct NewAppRoot: View {
         }
         .onChange(of: platform.invites.ticket) { Task { await platform.pendingInvite.refresh() } }
         .onChange(of: platform.invites.previewFace) { Task { await platform.pendingInvite.refresh() } }
+        // a code kept for the signed-in check ("sign in to check it", f190): the gate stays, whatever door was taken
+        .onChange(of: platform.invites.hasPendingCode) { Task { await platform.pendingInvite.refresh() } }
     }
 
     private func readFlags() async -> (Bool?, Store.PersonFlags.FirstRun?) {

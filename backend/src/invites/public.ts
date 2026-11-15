@@ -86,7 +86,7 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
     const done = (status: number, code?: DoorLogLine['code']) =>
       deps.log.door({ door: 'waitlist.public', userId: null, status, ...(code ? { code } : {}), ms: deps.now() - started });
     void (async () => {
-      const taken = deps.limiter.take(`ip:${req.ip ?? 'unknown'}`, 'publicWaitlist', started);
+      const taken = deps.limiter.take(addressKey(req.ip), 'publicWaitlist', started);
       if (!taken.ok) throw new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds });
       const parsed = PublicWaitlistBody.safeParse(req.body ?? {});
       if (!parsed.success) throw new DoorError('invalid_request');
@@ -122,7 +122,7 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
     // Over the address limit the lookup is skipped and the neutral page is
     // served, never a 429: a visitor can't tell "too many" from "not live",
     // and a sweep of codes learns nothing.
-    const taken = deps.limiter.take(`ip:${req.ip ?? 'unknown'}`, 'invitePage', deps.now());
+    const taken = deps.limiter.take(addressKey(req.ip), 'invitePage', deps.now());
     if (!taken.ok) {
       res.status(200).send(linkPage({ code, from: null, appUrl: deps.appUrl }));
       return;
@@ -162,7 +162,7 @@ export function createPublicInviteRouter(deps: PublicInviteDeps): Router {
       deps.log.door({ door: 'invites.preview', userId: null, status, ...(code ? { code } : {}), ms: deps.now() - started });
     res.setHeader('Cache-Control', 'no-store');
     void (async () => {
-      const taken = deps.limiter.take(`ip:${req.ip ?? 'unknown'}`, 'invitePreview', started);
+      const taken = deps.limiter.take(addressKey(req.ip), 'invitePreview', started);
       if (!taken.ok) throw new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds });
       const raw = String(req.params.code ?? '');
       const code = normaliseCode(raw);

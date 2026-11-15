@@ -63,9 +63,11 @@ struct InviteFirstTests {
         #expect(model.unconfirmedCodes == 1)
         #expect(model.tiles == SampleInvite.code, "the tiles stay")
         #expect(model.offersCheckBySignIn)
+        #expect(!model.offersMemberSignIn, "one way to sign in at a time")
         await model.checkBySignIn()
         #expect(source.keptForSignIn == [SampleInvite.code], "kept as the pending code for the signed-in check")
-        #expect(doors == [.member])
+        #expect(doors.isEmpty, "never 'welcome back': the page becomes the first-time sign-in")
+        #expect(model.phase == .promise)
     }
 
     @Test("f190: signed in, a refused code is still the wrong-code words; 'sign in to check it' is only for signed out")
@@ -78,6 +80,31 @@ struct InviteFirstTests {
         #expect(!model.offersCheckBySignIn)
     }
 
+    @Test("f216: signed out with short codes minted, a quiet 8 the preview won't confirm is unconfirmed too")
+    func quietEightUnconfirmed() async {
+        let source = ScriptedInviteSource()
+        source.typed = .refused(nil, .invalid)
+        let model = gate(source)
+        model.shortCodesMinted = true
+        model.setCode(String(SampleInvite.code.prefix(8)))
+        for _ in 0 ..< 200 where source.typedCodes.isEmpty || model.notice == nil {
+            await Task.yield()
+        }
+        #expect(source.typedCodes == [String(SampleInvite.code.prefix(8))])
+        #expect(model.caption == "we couldn't check that code yet. sign in to check it.")
+        #expect(model.offersCheckBySignIn)
+        #expect(model.tiles.count == 8, "the tiles stay")
+    }
+
+    @Test("second review, finding 8: a tear refused for too many tries says the real wait")
+    func tearRateLimited() async {
+        let source = ScriptedInviteSource()
+        source.tears = [.rateLimited(retryAfterSeconds: 3 * 3600)]
+        let model = InviteModel(phase: .ready, source: source, signIn: source, face: SampleInvite.face, firstName: "sam", sleep: Self.quickly)
+        await model.commitTear()
+        #expect(model.caption == "too many tries. try again in 3 hours.")
+    }
+
     @Test("f192: signed out with no link, the pill doesn't mention a link")
     func pillWithoutALink() {
         #expect(gate(ScriptedInviteSource()).hint == "have an invite code? type it in.")
@@ -85,8 +112,8 @@ struct InviteFirstTests {
     }
 
     @Test("F240: the lockout says the real remaining wait", arguments: [
-        (30, "a minute"), (60, "a minute"), (61, "2 minutes"), (720, "12 minutes"), (3600, "an hour"), (3601, "2 hours"), (10_800, "3 hours"),
-        (86_400, "24 hours"),
+        (30, "a minute"), (60, "a minute"), (61, "2 minutes"), (720, "12 minutes"), (3600, "an hour"), (3601, "2 hours"), (10800, "3 hours"),
+        (86400, "24 hours"),
     ])
     func waitWords(_ seconds: Int, _ words: String) {
         #expect(InviteModel.wait(seconds: seconds) == words)
@@ -98,7 +125,9 @@ struct InviteFirstTests {
         let model = gate(source)
         #expect(!model.shortCodesMinted)
         model.setCode(String(SampleInvite.code.prefix(8)))
-        for _ in 0 ..< 50 { await Task.yield() }
+        for _ in 0 ..< 50 {
+            await Task.yield()
+        }
         #expect(source.typedCodes.isEmpty)
     }
 
@@ -167,7 +196,7 @@ struct InviteFirstTests {
     // MARK: The link and the waitlist (F178)
 
     @Test("'already a member? sign in' is offered on the signed-out ticket only: not signed in, not on the promise")
-    func memberLinkWhere() async {
+    func memberLinkWhere() {
         #expect(InviteModel.memberAction == "already a member? sign in")
         #expect(gate(ScriptedInviteSource()).offersMemberSignIn)
         #expect(!gate(ScriptedInviteSource(), signedOut: false).offersMemberSignIn)
@@ -245,7 +274,7 @@ struct InviteFirstTests {
     #if DEBUG
     @Test("the launcher's signed-out states are the typed ticket, signed out, with the link")
     func sampleStates() {
-        for scenario in [InviteScenario.typedSignedOut, .typedSignedOutWrong, .typedSignedOutOffline, .typedSignedOutPlay] {
+        for scenario in [InviteScenario.typedSignedOut, .typedSignedOutUnconfirmed, .typedSignedOutOffline, .typedSignedOutPlay] {
             let model = InviteModel.sample(scenario)
             #expect(model.phase == .typed)
             #expect(model.signedOut)

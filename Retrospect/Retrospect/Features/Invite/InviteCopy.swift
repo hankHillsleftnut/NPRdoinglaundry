@@ -79,6 +79,7 @@ extension InviteModel {
         switch notice {
         case .sealOffline: "waiting for a connection. nothing was used."
         case .sealFailed: "that didn't go through. nothing was used; try again."
+        case .rateLimited: "too many tries. try again in \(Self.wait(seconds: lockSeconds))."
         default: keepGoing ? "keep going." : (firstName.map { "it's yours to take, \($0)." } ?? "it's yours to take.")
         }
     }
@@ -156,7 +157,8 @@ extension InviteModel {
 
     /// Only on the signed-out ticket (change 39): signed in there is nobody to sign in, and the promise has its own button.
     var offersMemberSignIn: Bool {
-        signedOut && phase == .typed
+        // second review, finding 9: one way to sign in at a time; "sign in to check it" wins while it shows
+        signedOut && phase == .typed && notice != .unconfirmed
     }
 
     var waitlistPlace: WaitlistPlace? {

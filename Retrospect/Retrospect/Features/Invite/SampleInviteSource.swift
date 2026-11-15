@@ -125,7 +125,9 @@ struct InviteSetup {
         .typedFilled: Self(phase: .typed, tiles: String(SampleInvite.code.prefix(7)), hasCode: false),
         .typedSignedOut: Self(phase: .typed, face: nil, firstName: nil, hasCode: false, signedOut: true),
         .typedSignedOutPlay: Self(phase: .typed, face: nil, firstName: nil, hasCode: false, signedOut: true),
-        .typedSignedOutWrong: Self(phase: .typed, face: nil, firstName: nil, notice: .wrongCode, hasCode: false, signedOut: true),
+        .typedSignedOutUnconfirmed: Self(
+            phase: .typed, face: nil, firstName: nil, notice: .unconfirmed, tiles: SampleInvite.code, hasCode: false, signedOut: true
+        ),
         .typedSignedOutOffline: Self(
             phase: .typed, face: nil, firstName: nil, notice: .typeOffline, tiles: SampleInvite.code, hasCode: false, signedOut: true
         ),

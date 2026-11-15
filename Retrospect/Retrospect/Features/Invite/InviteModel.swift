@@ -1,6 +1,3 @@
-// swiftlint:disable file_length
-// The invite gate's one model: merging change 39 (signed out) with 40 + 51 (typing) took it past 600 lines; the
-// typing half reads the class's private typing state, so it stays in this file rather than opening those up.
 //
 //  InviteModel.swift
 //  PI1 + PI2: one model for the whole invite moment, so the typed path and the link path end in
@@ -50,24 +47,27 @@ final class InviteModel {
     }
 
     private(set) var phase: Phase
-    private(set) var notice: Notice?
+    /// Set by the model and its typing extension (`InviteModel+Typing.swift`) only.
+    internal(set) var notice: Notice?
     private(set) var face: Session.TicketFace?
     private(set) var firstName: String?
     private(set) var youreIn: Session.YoureIn?
     /// The tiles, while typing (C41.4). Never logged.
-    private(set) var tiles = ""
+    internal(set) var tiles = ""
     /// True while a wrong code's tiles are clearing: the field ignores edits.
-    private var clearing = false
+    private(set) var clearing = false
     /// The row's length while a wrong code clears, so it doesn't re-flow half way through.
-    private var clearingSlots: Int?
+    private(set) var clearingSlots: Int?
     /// Review finding 4: whether a pause after 8 characters is checked (tests of the 8-character path turn it on).
     var shortCodesMinted = InviteModel.shortCodesMintedDefault
     /// How long the field is locked for after too many tries, as the server said (review finding 3).
     private(set) var lockSeconds = 60
     /// f190: one per typed code the signed-out preview couldn't confirm (said aloud).
-    private(set) var unconfirmedCodes = 0
-    /// One per 8 the server quietly refused: said aloud, never shaken (see `InviteModel+Typing`).
-    private(set) var quietRefusals = 0
+    internal(set) var unconfirmedCodes = 0
+    /// One per 8 the server quietly refused: said aloud, never shaken (see `InviteModel+Typing.swift`).
+    internal(set) var quietRefusals = 0
+    /// The typed code's checks in flight (`InviteModel+Typing.swift`).
+    @ObservationIgnored var typing = InviteTypingState()
     /// VoiceOver or Switch Control is on: keys come seconds apart, so 8 characters rest longer before the check.
     var slowKeys = false
     /// The code on a printed stub (a link's), for the tiles. Never logged.
@@ -102,22 +102,11 @@ final class InviteModel {
     /// Signed out, the person took one of the gate's doors to the sign-in page (F178, the waitlist).
     var onSignIn: (FirstRunRoute.Door) -> Void = { _ in }
 
-    @ObservationIgnored private let source: any InviteSource
+    @ObservationIgnored let source: any InviteSource
     @ObservationIgnored private let signIn: any SignInCoordinating
-    @ObservationIgnored private let sleep: @Sendable (Duration) async -> Void
+    @ObservationIgnored let sleep: @Sendable (Duration) async -> Void
     @ObservationIgnored private var tearTask: Task<Session.TearOutcome, Never>?
     @ObservationIgnored private var lockTask: Task<Void, Never>?
-    /// The typed checks, one at a time and in order: each waits for the one before it.
-    @ObservationIgnored private var typedChecks: Task<Void, Never>?
-    /// The check that is queued or running, and the tiles it is for.
-    @ObservationIgnored private var typedPending: (code: String, task: Task<Void, Never>)?
-    @ObservationIgnored private var typedTickets = 0
-    /// The rest after an 8th character, before its check.
-    @ObservationIgnored private var settling: Task<Void, Never>?
-    /// The tiles arrived whole in one edit (a paste), not key by key.
-    @ObservationIgnored private var pastedWhole = false
-    /// The last 8 the server refused: never sent a second time.
-    @ObservationIgnored private var refusedShort: String?
 
     init(
         phase: Phase,
@@ -242,11 +231,13 @@ final class InviteModel {
         signedOut && phase == .typed && notice == .unconfirmed
     }
 
-    /// "sign in to check it": the typed code is kept as pending, then sign-in; the signed-in check decides.
+    /// "sign in to check it": the typed code is kept as pending and the page becomes the promise, the first-time
+    /// sign-in (second review, finding 3: never "welcome back" for someone who has never signed in). After Sign in
+    /// with Apple the signed-in check of the kept code decides.
     func checkBySignIn() async {
         guard offersCheckBySignIn else { return }
         await source.keepForSignIn(code: tiles)
-        onSignIn(.member)
+        promise(nil)
     }
 
     /// "already a member? sign in" (F178): the signed-out ticket hands to the sign-in page.
@@ -465,7 +456,11 @@ final class InviteModel {
             warnings += 1
         case .offline:
             springBack(.sealOffline)
-        case .rateLimited, .failed, .nothingToRedeem:
+        case let .rateLimited(seconds):
+            // second review, finding 8: the real wait (F240), not "that didn't go through"
+            lockSeconds = seconds ?? 60 // literal-ok: a minute when the server says nothing
+            springBack(.rateLimited)
+        case .failed, .nothingToRedeem:
             springBack(.sealFailed)
         }
     }
@@ -533,123 +528,6 @@ final class InviteModel {
         } else {
             warnings += 1
         }
-    }
-}
-
-// MARK: A typed code
-
-/// When a typed code is checked (change 51, F161), kept out of the class body.
-extension InviteModel {
-    /// Review finding 4: until the server mints 8-character codes (`INVITE_CODE_LENGTH=8`), every real code is
-    /// 13, so a pause after 8 characters is never checked (each such check spent a counted guess). Flip this in
-    /// the same release that comes before the server switch (see the switch checklist).
-    static let shortCodesMintedDefault = false
-    /// How long 8 typed characters rest before they are checked: long enough that someone typing an older,
-    /// 13-character code straight through never triggers it (the founder's pace is 190 ms a key), short enough
-    /// that a new code feels answered at once.
-    static let settle: Duration = .milliseconds(600)
-    /// The same rest when keys come seconds apart (VoiceOver, Switch Control).
-    static let settleSlowKeys: Duration = .seconds(4)
-
-    /// Whatever the field holds now, normalised onto the tiles. When the check runs (change 51, F161):
-    /// - 13 characters: at once, as always.
-    /// - 8 characters typed key by key: after a rest with no ninth character, and quietly: a "no" keeps the
-    ///   tiles and never shakes, because these 8 may be the start of an older code.
-    /// - 8 or 13 arriving in one edit (a paste): at once.
-    /// - any other count: never.
-    func setCode(_ raw: String) {
-        guard phase == .typed, !codeLocked, !clearing else { return }
-        let next = TicketCode.tiles(from: raw)
-        guard next != tiles else { return }
-        pastedWhole = next.count - tiles.count > 1 && TicketCode.isWhole(next)
-        tiles = next
-        if notice == .wrongCode || notice == .typeFailed || notice == .typeOffline || notice == .unconfirmed {
-            notice = nil
-        }
-        settling?.cancel()
-        settling = nil
-        if next.count == TicketCode.longLength || pastedWhole {
-            enqueueCheck(next, quiet: false)
-        } else if next.count == TicketCode.shortLength, shortCodesMinted {
-            restThenCheck(next)
-        }
-    }
-
-    /// The tiles as they are now are checked: joins the check already queued or running for them, else starts
-    /// one. `insisted` (the keyboard's return key) makes an 8 answer like any whole code: a "no" shakes and clears.
-    func submitTyped(insisted: Bool = false) async {
-        guard phase == .typed, TicketCode.isWhole(tiles) else { return }
-        if let pending = typedPending, pending.code == tiles {
-            await pending.task.value
-            return
-        }
-        settling?.cancel()
-        settling = nil
-        await enqueueCheck(tiles, quiet: !insisted && isQuiet(tiles)).value
-    }
-
-    /// 8 characters typed key by key are answered quietly; a pasted 8 and every 13 are not.
-    private func isQuiet(_ code: String) -> Bool {
-        code.count == TicketCode.shortLength && !pastedWhole
-    }
-
-    private func restThenCheck(_ code: String) {
-        let rest = slowKeys ? Self.settleSlowKeys : Self.settle
-        settling = Task { [weak self, sleep] in
-            await sleep(rest)
-            guard !Task.isCancelled, let self, phase == .typed, tiles == code else { return }
-            settling = nil
-            enqueueCheck(code, quiet: true)
-        }
-    }
-
-    /// One check at a time, in order: `LiveInviteSource` reads its answer from shared state, so two checks
-    /// must never overlap. An answer only counts while the tiles still hold the code it was for.
-    @discardableResult
-    private func enqueueCheck(_ code: String, quiet: Bool) -> Task<Void, Never> {
-        let before = typedChecks
-        typedTickets += 1
-        let ticket = typedTickets
-        let task = Task { [weak self] in
-            await before?.value
-            await self?.runCheck(code, quiet: quiet)
-            guard let self, typedTickets == ticket else { return }
-            typedPending = nil
-            typedChecks = nil
-        }
-        typedChecks = task
-        typedPending = (code, task)
-        return task
-    }
-
-    private func runCheck(_ code: String, quiet: Bool) async {
-        // the person typed on while this waited its turn: nothing is sent
-        guard phase == .typed, tiles == code, !clearing else { return }
-        if quiet, refusedShort == code {
-            refuseQuietly(code)
-            return
-        }
-        let ticket = await source.type(code: code)
-        // the person typed on while the server thought: the answer is for something they no longer have
-        guard phase == .typed, tiles == code else { return }
-        if quiet, case .refused(_, .invalid) = ticket {
-            refuseQuietly(code)
-            return
-        }
-        await receive(ticket, access: .waitlisted, typed: true)
-    }
-
-    /// The server said no to 8 typed characters. They may be a wrong code, or the first 8 of an older one, so
-    /// the words say it didn't work and nothing else happens: the tiles stay, a ninth character carries on.
-    private func refuseQuietly(_ code: String) {
-        refusedShort = code
-        notice = .wrongCode
-        quietRefusals += 1
-    }
-
-    /// How many tiles the row shows: 8, or 13 once a ninth character is typed (an older code).
-    var tileSlots: Int {
-        clearingSlots ?? TicketCode.slots(for: shownTiles.count)
     }
 }
 

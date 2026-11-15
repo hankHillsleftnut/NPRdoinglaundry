@@ -118,18 +118,19 @@ test('accounts and addresses with nothing left in the day are forgotten', () => 
   assert.equal(attempts.tracked(), 1);
 });
 
-test('review finding 2: IPv6 addresses count by their /64; IPv4-mapped addresses count as IPv4', () => {
+test('IPv6 addresses count by their /56; IPv4-mapped addresses count as IPv4 (reviews 1 and 2)', () => {
   assert.equal(addressKey('203.0.113.7'), 'ip:203.0.113.7');
   assert.equal(addressKey('::ffff:203.0.113.7'), 'ip:203.0.113.7');
   assert.equal(addressKey('2001:db8:1:2:aaaa::1'), addressKey('2001:0db8:0001:0002:ffff:ffff:ffff:ffff'));
-  assert.notEqual(addressKey('2001:db8:1:2::1'), addressKey('2001:db8:1:3::1'));
-  assert.equal(addressKey('2001:db8::1'), 'ip6:2001:db8:0:0::/64');
+  assert.equal(addressKey('2001:db8:1:2::1'), addressKey('2001:db8:1:ff::1'), 'one /56');
+  assert.notEqual(addressKey('2001:db8:1:100::1'), addressKey('2001:db8:1:200::1'), 'two /56s');
+  assert.equal(addressKey('2001:db8::1'), 'ip6:2001:db8:0:00::/56');
   assert.equal(addressKey(undefined), 'ip:unknown');
 });
 
-test('review finding 2: 1,000 addresses inside one /64 share one per-address cap', () => {
+test('1,000 addresses inside one /56 share one per-address cap', () => {
   const attempts = new MemoryInviteAttempts(SMALL);
   let through = 0;
-  for (let i = 0; i < 1000; i++) if (attempts.address(addressKey(`2001:db8:1:2::${(i + 1).toString(16)}`), T0).ok) through++;
+  for (let i = 0; i < 1000; i++) if (attempts.address(addressKey(`2001:db8:1:${(i % 256).toString(16)}::${(i + 1).toString(16)}`), T0).ok) through++;
   assert.equal(through, SMALL.perAddress);
 });

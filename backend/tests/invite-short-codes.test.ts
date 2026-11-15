@@ -69,11 +69,11 @@ type Limits = ConstructorParameters<typeof MemoryInviteAttempts>[0];
 const SMALL = { windowMs: DAY, total: 6, perAccount: 4, perAccountPastTotal: 2, perAddress: 1000 };
 /** The app with a counting store, so "no lookup" can be proven; `limits` swaps in a small counter. */
 async function harness(opts: { limits?: Limits; mint?: CodeLength; store?: InviteStore } = {}) {
-  const lookups = { face: 0, check: 0, redeem: 0 };
+  const lookups = { face: 0, check: 0, redeem: 0, faceHashes: [] as string[] };
   const base = opts.store ?? invites;
   const counting: InviteStore = {
     ...base,
-    face: (...a) => { lookups.face++; return base.face(...a); },
+    face: (...a) => { lookups.face++; lookups.faceHashes.push(String(a[0])); return base.face(...a); },
     check: (...a) => { lookups.check++; return base.check(...a); },
     redeem: (...a) => { lookups.redeem++; return base.redeem(...a); },
   };
@@ -349,7 +349,7 @@ test('used and expired codes count as wrong guesses; your own code and "already 
   }
 });
 
-test('at the total cap: the public doors say "not live" without looking, a right code still gets a signed-in person in, and a wrong one gets a few tries', async () => {
+test('at the total cap: the public doors say "not live" without looking the code up, a right code still gets a signed-in person in, and a wrong one gets a few tries', async () => {
   const { h, lookups } = await harness({ limits: SMALL });
   try {
     const priya = await person(h, 'member', 'priya');
@@ -363,9 +363,10 @@ test('at the total cap: the public doors say "not live" without looking, a right
     const neutral = await page(h, live);
     assert.equal(neutral.includes('priya'), false, 'the link page is the neutral page');
     assert.ok(neutral.includes(displayCode(live)), 'still showing the code from the link, to type in');
-    // Review finding 7: each over-cap answer does one lookup of a random hash so it takes a lookup's time; the
-    // live code still answers "not live", so that lookup was never of the code itself.
-    assert.equal(lookups.face, looked + 2, 'one even-timing lookup each, never of the code');
+    // Review finding 7 (f215): each over-cap answer does exactly one lookup, of a random hash, so it takes a
+    // lookup's time; the live code itself is never looked up.
+    assert.equal(lookups.face, looked + 2, 'exactly one even-timing lookup per over-cap answer');
+    assert.ok(!lookups.faceHashes.slice(looked).includes(hashCode(live)), 'never the live code');
 
     // A real person with a right code: sign in, check, tear. All as normal.
     const sam = await person(h, 'waitlisted', 'sam');
@@ -392,7 +393,7 @@ test('at the total cap: the public doors say "not live" without looking, a right
   }
 });
 
-test('an address over its own cap gets "not live" on the public doors, while a signed-in person there is untouched', async () => {
+test('an address over its own cap gets "not live" on the public doors without looking the code up, while a signed-in person there is untouched', async () => {
   const { h, lookups } = await harness({ limits: { ...SMALL, total: 1000, perAddress: 3 } });
   try {
     const priya = await person(h, 'member', 'priya');
@@ -408,7 +409,8 @@ test('an address over its own cap gets "not live" on the public doors, while a s
     const looked = lookups.face;
     assert.deepEqual(await preview(h, live), NOT_LIVE, 'the address is over: a live code previews as not live');
     assert.equal((await page(h, live)).includes('priya'), false);
-    assert.equal(lookups.face, looked + 2, 'one even-timing lookup each (finding 7), never of the code');
+    assert.equal(lookups.face, looked + 2, 'exactly one even-timing lookup per over-cap answer (f215)');
+    assert.ok(!lookups.faceHashes.slice(looked).includes(hashCode(live)), 'never the live code');
     assert.equal((await check(h, await person(h, 'waitlisted'), live)).status, 200, 'signed in, the code still checks');
     h.clock.now += DAY + 1;
     assert.equal((await preview(h, live)).data.live, true);

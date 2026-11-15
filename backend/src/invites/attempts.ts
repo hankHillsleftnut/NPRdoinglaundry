@@ -169,8 +169,8 @@ export class MemoryInviteAttempts implements InviteAttempts {
 
 /**
  * The key one caller's address is counted under (review finding 2). IPv4 as is; an IPv4-mapped IPv6 address
- * (`::ffff:a.b.c.d`) as its IPv4; any other IPv6 by its /64, the block one home line or one VM usually holds,
- * so one caller can't spread guesses over 2^64 addresses. Anything unreadable keeps its own key.
+ * (`::ffff:a.b.c.d`) as its IPv4; any other IPv6 by its /56, the block one customer is usually handed,
+ * so one caller can't spread guesses over a whole delegation. Anything unreadable keeps its own key.
  */
 export function addressKey(ip: string | undefined): string {
   const raw = (ip ?? 'unknown').trim().toLowerCase();
@@ -184,5 +184,8 @@ export function addressKey(ip: string | undefined): string {
   const missing = tail !== undefined ? 8 - left.length - right.length : 0;
   const groups = [...left, ...Array.from({ length: Math.max(missing, 0) }, () => '0'), ...right];
   if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return `ip:${raw}`;
-  return `ip6:${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+  // the /56: three whole groups and the high byte of the fourth (second review, finding 6: hosts and
+  // tunnel brokers hand one customer a /56 or a /48, so a /64 key still let one person look like 256)
+  const high = (groups[3] ?? '0').padStart(4, '0').slice(0, 2);
+  return `ip6:${groups.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}:${high}::/56`;
 }

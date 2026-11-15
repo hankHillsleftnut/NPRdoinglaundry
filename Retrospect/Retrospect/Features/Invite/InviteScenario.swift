@@ -11,7 +11,7 @@ enum InviteScenario: String, CaseIterable, Sendable {
     case promise, promiseNeutral, signingIn, signInFailed
     case typed, typedWrong, typedFilled
     /// Change 39: the first screen. Signed out, the ticket with empty tiles and "already a member? sign in".
-    case typedSignedOut, typedSignedOutWrong, typedSignedOutOffline
+    case typedSignedOut, typedSignedOutUnconfirmed, typedSignedOutOffline
     /// The same screen typing the sample code by itself, for film strips: the tiles fill, then the promise.
     case typedSignedOutPlay
     /// Ten characters of an older, 13-character code: the row has re-flowed to 13 tiles.
@@ -28,7 +28,7 @@ enum InviteScenario: String, CaseIterable, Sendable {
     static let pi1: [InviteScenario] = [
         .promise, .promiseNeutral, .signingIn, .signInFailed, .typed, .typedWrong, .typedFilled, .typedLong,
         .used, .expired, .offline, .rateLimited, .waitlistSheet, .waitlisted, .suspended,
-        .typedSignedOut, .typedSignedOutWrong, .typedSignedOutOffline, .typedSignedOutPlay,
+        .typedSignedOut, .typedSignedOutUnconfirmed, .typedSignedOutOffline, .typedSignedOutPlay,
     ]
     static let pi2: [InviteScenario] = [
         .printing, .ready, .tearing, .sealing, .tearOffline, .tearRefused, .torn, .youreIn, .youreInStatic, .noName, .readyShort,
