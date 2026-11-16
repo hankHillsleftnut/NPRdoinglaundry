@@ -250,10 +250,9 @@ struct ShellPage: View {
                 .environment(\.shellBarRoom, keyboardUp ? RDimension.space0 : barHeight + bottomInset)
                 .environment(\.shellSelectTab) { go(to: $0) }
                 .environment(\.shellDrawerFoot) { foot in
-                    // only the journal's drawer, and only while its tab is up
-                    let shown = model.selection == .journal ? foot : nil
-                    if shown != drawerFoot {
-                        drawerFoot = shown
+                    // kept whatever tab is up, so the journal comes back to its latest; only the journal shows it
+                    if foot != drawerFoot {
+                        drawerFoot = foot
                     }
                 }
                 .environment(\.shellFirstHome) { model.setFirstHome($0) }
@@ -352,8 +351,15 @@ struct ShellPage: View {
         RTabBar(
             selection: Binding(get: { model.selection }, set: { go(to: $0) }),
             available: model.available
-        ) { model.reselect($0) }
-            .padding(.bottom, max(RDimension.space0, RDimension.space3 - bottomInset))
+        ) { tab in
+            // a tap on the page that is fading out is a way back to it, not a re-tap (change 3)
+            if fadingTo == nil {
+                model.reselect(tab)
+            } else {
+                go(to: tab)
+            }
+        }
+        .padding(.bottom, max(RDimension.space0, RDimension.space3 - bottomInset))
     }
 
     // MARK: - Swipe between pages (B.tab-swipe, change 2)
@@ -368,13 +374,17 @@ struct ShellPage: View {
     /// A tap on the bar (or a page asking for a tab): the old page fades out, then the new one fades in,
     /// never two pages over each other (change 3). Reduce Motion: the switch.
     private func go(to tab: RTab) {
-        guard tab != model.selection, model.available.contains(tab), !reduceMotion else {
-            model.select(tab)
-            return
-        }
-        // change 3: one fade at a time, so a quick second tap never swaps a page in at full strength
-        guard fadingTo == nil else {
-            fadingTo = tab
+        let step = ShellTabFade.tap(
+            tab, selection: model.selection, fading: fadingTo != nil, available: model.available, reduceMotion: reduceMotion
+        )
+        // change 3: one fade at a time, so a quick second tap never swaps a page in at full strength;
+        // it only changes where the fade lands, back on the page that is fading out included
+        guard step == .start else {
+            if step == .retarget {
+                fadingTo = tab
+            } else {
+                model.select(tab)
+            }
             return
         }
         fadingTo = tab
@@ -458,6 +468,10 @@ struct ShellPage: View {
                         model.select(strip[target])
                         pagerDrag.pull += CGFloat(target - index) * pageWidth
                     }
+                    // a swipe that lands while a tap's fade runs decides where that fade ends too
+                    if fadingTo != nil {
+                        fadingTo = strip[target]
+                    }
                 }
                 let toward = (pagerDrag.pull > 0 ? -1 : 1) * value.velocity.width
                 let speed = DrawerTurn.releaseSpeed(velocity: toward, distance: -pagerDrag.pull)
@@ -484,6 +498,24 @@ struct ShellPage: View {
     /// Rises space3 and fades in (mini-player.md motion); Reduce Motion: the fade only.
     private var miniPlayerArrives: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: RDimension.space3))
+    }
+}
+
+/// Change 3: what a tap on a tab (the bar's, a page's ask) does to the cross-fade.
+enum ShellTabFade: Equatable {
+    /// No fade: the tab already up, a tab with no page, or Reduce Motion (the switch).
+    case select
+    /// The old page fades out, then the new one fades in.
+    case start
+    /// A fade is running: it lands on this tab instead, the page that is fading out included.
+    case retarget
+
+    static func tap(_ tab: RTab, selection: RTab, fading: Bool, available: Set<RTab>, reduceMotion: Bool) -> Self {
+        guard available.contains(tab) else { return .select }
+        if fading {
+            return .retarget
+        }
+        return tab == selection || reduceMotion ? .select : .start
     }
 }
 

@@ -18,7 +18,12 @@ struct JournalSendMotionTests {
         defaults.removeObject(forKey: JournalSendMotion.debugKey)
         #expect(JournalSendMotion.current == .liftAndPlace)
         defaults.set(true, forKey: JournalSendMotion.debugKey)
+        // the switch exists only in DEBUG builds; CI's Release run keeps A whatever is stored
+        #if DEBUG
         #expect(JournalSendMotion.current == .developInPlace)
+        #else
+        #expect(JournalSendMotion.current == .liftAndPlace)
+        #endif
         defaults.set(false, forKey: JournalSendMotion.debugKey)
         #expect(JournalSendMotion.current == .liftAndPlace)
     }
@@ -43,7 +48,7 @@ struct JournalSendMotionTests {
         for _ in 0 ..< 1000 where clock.pendingSleeps == 0 {
             await Task.yield()
         }
-        #expect(clock.pendingSleeps == 1, "the sample inserts the row before its delayed send returns")
+        try #require(clock.pendingSleeps == 1, "the sample inserts the row before its delayed send returns")
         let row = try #require(data.today.value?.last)
         #expect(row.text == "the words that lift from the box")
         #expect(model.sendArriving(row), "the page must choose A or B on the insertion pass")
@@ -80,5 +85,28 @@ struct JournalSendMotionTests {
         #expect(!model.sendArriving(unrelated), "a failed send must leave no pending insertion match")
         #expect(!model.sendArriving(loaded))
         #expect(model.sendArriving(row), "a later failure does not erase an earlier outgoing row's identity")
+    }
+
+    @Test("a send begun before the first load claims no row that load brings: a failed one acknowledges nothing")
+    func sendBeforeTheFirstLoad() async {
+        let older = Flows.Journal.Entry(
+            local: "older", kind: .typed, text: "the same words", createdAt: .distantPast,
+            day: SampleJournalContent.today, delivery: .sent
+        )
+        let data = ScriptedJournalData(entries: [])
+        data.show(.loading)
+        data.sendOutcome = .failed(Flows.Failure(.unknown))
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        // the first load lands while the send is out, and the page notes the change
+        data.whileSending = {
+            data.show(.loaded([older]))
+            #expect(!model.sendArriving(older), "an older row with the same words is not this send's")
+            model.noteDeliveries()
+        }
+        await model.send("the same words")
+        #expect(model.sendFailure != nil)
+        #expect(model.arrival == nil, "the failed send must not rest the thread on an older entry")
+        #expect(model.landed == nil, "the failed send must not acknowledge an older entry")
+        #expect(!model.sendArriving(older))
     }
 }

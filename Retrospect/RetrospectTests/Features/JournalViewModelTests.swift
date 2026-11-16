@@ -1031,6 +1031,11 @@ final class ScriptedJournalData: Flows.JournalData {
         held = []
     }
 
+    /// Today as the store has it now: `.loading` before the first load, then its rows.
+    func show(_ state: Flows.Loadable<[Journal.Entry]>) {
+        today = state
+    }
+
     func load() async {
         loads += 1
         if let loadFailure {
