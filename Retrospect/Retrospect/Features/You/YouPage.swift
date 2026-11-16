@@ -102,13 +102,18 @@ struct YouPage: View {
                             action: .init(title: "try again") { Task { await model.retryNode() } }
                         )
                     case let .failed(failure): REmptyLine(
-                            line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
+                            line: failure.isSaidNotRight
+                                ? Flows.Failure.saidNotRightLine
+                                : (failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again."),
                             action: failure.isRetryable ? .init(title: "try again") { Task { await model.retryNode() } } : nil
                         )
                     case .content: EmptyView()
                     }
                 }
             }
+        }
+        .onChange(of: navigator.pendingNode) {
+            Task { await Self.openPending(navigator, in: model) }
         }
         .onChange(of: model.query) { _, query in
             // the field's × (or deleting every word) goes back to the map
@@ -171,6 +176,13 @@ struct YouPage: View {
             rows.append(.question(about))
         }
         return rows
+    }
+
+    /// A belief picked on a pushed page opens in this page's sheet, once.
+    static func openPending(_ navigator: YouNavigator, in model: YouModel) async {
+        guard let ref = navigator.pendingNode else { return }
+        navigator.pendingNode = nil
+        await model.openNode(ref: ref)
     }
 
     private var openOrb: ((String) -> Void)? {
@@ -258,10 +270,7 @@ struct YouPage: View {
                 // found so far, then the answer's: the list settles as a whole when the answer lands (rows
                 // changing places one by one cross over each other and print double for a few frames)
                 SourceList(label: model.search == nil ? "sources" : "sources so far", sources: model.rows) { destination in
-                    switch destination {
-                    case let .entry(id): navigator.push(.app(.entry(id: id)))
-                    case let .source(kind, id): navigator.push(.source(kind + ":" + id))
-                    }
+                    Task { await openSource(destination) }
                 }
                 .id(model.search == nil)
                 .transition(.rBlurReplace(reduceMotion: reduceMotion))
@@ -270,6 +279,14 @@ struct YouPage: View {
                 OnlyCertainRow(isOn: $model.onlyCertain)
                     .padding(.top, RDimension.space2) // Paper 1G91-0: 8 more than the 32
             }
+        }
+    }
+
+    func openSource(_ destination: Flows.SourceOpen) async {
+        switch destination {
+        case let .entry(id): navigator.push(.app(.entry(id: id)))
+        case let .source(kind, id): navigator.push(.source(kind + ":" + id))
+        case let .node(ref): await model.openNode(ref: ref)
         }
     }
 }
@@ -292,15 +309,21 @@ private struct ListPill: View {
 /// Your picture (1G7Z-0): a 36 sky disc with a warm light at its top right, a rim and a hairline. Paper
 /// says it opens settings (ST-1, another group): it does when a stack above can push ST-1 (the app route
 /// table, G0); otherwise it is drawn as Paper but inert (YO-D14).
-private struct YouPicture: View {
+struct YouPicture: View {
     var opensSettings = true
     @Environment(\.appRouter) private var router
+    @Environment(\.settingsData) private var settingsData
+
+    /// The picture opens settings only where the settings page has its data; without it the page would be blank (inert instead).
+    static func opensSettingsPage(hasSettingsData: Bool, opener: (() -> Void)?) -> (() -> Void)? {
+        hasSettingsData ? opener : nil
+    }
 
     var body: some View {
         if !opensSettings {
             disc
                 .accessibilityLabel("your picture")
-        } else if let open = router.opener(.settings(.hub)) {
+        } else if let open = Self.opensSettingsPage(hasSettingsData: settingsData != nil, opener: router.opener(.settings(.hub))) {
             Button(action: open) {
                 // the 36 disc, in a 44 target
                 disc

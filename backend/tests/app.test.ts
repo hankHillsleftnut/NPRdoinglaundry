@@ -9,7 +9,8 @@ import { routeList } from './support/route-list.js';
 // the refactor (no ADMIN_SECRET), read from the built server, plus what later
 // bytes add on purpose: /v2/auth (BE0.4b), the diagnostics report's own
 // 2 MB body parser ahead of the general one (DG.1), and the public invite
-// routes (/public/waitlist, /i/:code, the app-link file; BE0.12).
+// routes (/public/waitlist, /i/:code, the app-link file; BE0.12). Absent public
+// auth doors return 404 before the signed-in middleware (M1).
 test('the route list is unchanged by the refactor', async () => {
   const { createApp } = await import('../src/app.js');
   const app = createApp({ agent: {} as never, limiter: {} as never, now: () => 0, users: async () => null, diagnostics: {} as never, access: {} as never, invites: {} as never, entries: {} as never });
@@ -45,6 +46,7 @@ test('the route list is unchanged by the refactor', async () => {
     'use /graph router',
     'use /v2/meta router',
     'use /v2/auth router',
+    'use /v2/auth authNotFound',
     'use /v2 authMiddleware',
     'use /v2 router',
     'use /v2 v2ErrorHandler',
