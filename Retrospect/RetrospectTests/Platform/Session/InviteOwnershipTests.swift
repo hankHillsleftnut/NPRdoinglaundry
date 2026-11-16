@@ -195,7 +195,7 @@ struct InviteOwnershipTests {
         #expect(!fixture.center.hasPendingCode)
         #expect(fixture.center.previewFace == nil)
         #expect(fixture.center.ticket == .none)
-        #expect(fixture.backend.sent(Backend.Endpoints.InviteCheck.self).map(\.code) == [Self.newerCode])
+        #expect(fixture.backend.sent(Backend.Endpoints.InviteCheck.self).compactMap { $0.body?.code } == [Self.newerCode])
     }
 
     @Test("a session transition alone rejects an outstanding signed-out preview")
@@ -256,7 +256,7 @@ struct InviteOwnershipTests {
         await newer.value
         #expect(try await pending(fixture.session) == Self.newerCode)
         #expect(fixture.center.ticket == .printing(Self.newerFace))
-        #expect(fixture.backend.sent(Backend.Endpoints.InviteCheck.self).map(\.code) == [Self.olderCode, Self.newerCode])
+        #expect(fixture.backend.sent(Backend.Endpoints.InviteCheck.self).compactMap { $0.body?.code } == [Self.olderCode, Self.newerCode])
     }
 
     @Test("an older tear response cannot clear or publish over a newer invite")
@@ -279,7 +279,7 @@ struct InviteOwnershipTests {
         #expect(try await pending(fixture.session) == Self.newerCode)
         #expect(fixture.center.ticket == .printing(Self.newerFace))
         #expect(fixture.session.stored()?.access == .member)
-        #expect(fixture.backend.sent(Backend.Endpoints.InviteRedeem.self).map(\.code) == [Self.olderCode])
+        #expect(fixture.backend.sent(Backend.Endpoints.InviteRedeem.self).compactMap { $0.body?.code } == [Self.olderCode])
     }
 
     @Test("queued typed B cannot start after leaving held A for member or waitlist sign-in", arguments: [false, true])
@@ -365,6 +365,6 @@ struct InviteOwnershipTests {
         #expect(fixture.session.stored() == replacement)
         #expect(await fixture.session.manager.signedInCredentials == replacement)
         #expect(await fixture.session.manager.state == .signedIn(userID: replacement.userID, access: .waitlisted))
-        #expect(fixture.backend.sent(Backend.Endpoints.InviteRedeem.self).map(\.code) == [Self.olderCode])
+        #expect(fixture.backend.sent(Backend.Endpoints.InviteRedeem.self).compactMap { $0.body?.code } == [Self.olderCode])
     }
 }
