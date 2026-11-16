@@ -33,11 +33,12 @@ struct QuestionsFirstListenTests {
     func cutBeforeTheFirstWord() async {
         let clock = TestClock()
         let ear = SampleListening(clock: clock, utterance: ["i'm in", "london."], quietEnds: true)
-        // the first listen: cut during the breath before the first word
-        _ = ear.listen()
+        // the first listen: cut during the breath before the first word (the stream is held, so only the stop ends it)
+        let cut = ear.listen()
         await settle { clock.pendingSleeps == 1 }
         ear.stop()
         await settle { clock.pendingSleeps == 0 }
+        withExtendedLifetime(cut) {}
         // the next listen says it all
         let heard = Heard()
         let stream = ear.listen()
@@ -79,11 +80,12 @@ struct QuestionsFirstListenTests {
         let recognizer = ScriptedRecognizer()
         let ear = LiveListening(recognizer: recognizer, clock: TestClock(), log: Platform.Log.Recorder())
         #expect(!ear.isAskingAccess)
-        _ = ear.listen()
+        let stream = ear.listen()
         #expect(ear.isAskingAccess)
         await settle { recognizer.starts == 1 }
         #expect(!ear.isAskingAccess)
         ear.stop()
+        withExtendedLifetime(stream) {}
     }
 
     @Test("F321: the sample ear has a voice level for the glow, a peak on each word that falls quiet")

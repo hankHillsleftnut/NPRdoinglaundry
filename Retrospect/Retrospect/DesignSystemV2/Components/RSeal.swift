@@ -82,7 +82,7 @@ struct RStretchArrow: Shape {
     static let startY = RDimension.space3
     /// The head's length along the arrow, and its half angle in radians.
     static let headLength = RDimension.space2 + RDimension.sizeBorderDefault
-    static let headSpread = 0.5 // literal-ok: the head's half angle, radians
+    static let headSpread: CGFloat = 0.5 // literal-ok: the head's half angle, radians
 
     /// Where the arrow leaves its circle: the room's right edge, on the words' line.
     static func start(in rect: CGRect) -> CGPoint {
@@ -98,8 +98,8 @@ struct RStretchArrow: Shape {
     /// The curve's two pulls: straight out to the left of the circle, then in over the tip, so the line curves left
     /// and comes back down, and the head arrives from above.
     static func pulls(in rect: CGRect, stretch: CGFloat) -> (out: CGPoint, over: CGPoint) {
-        let start = start(in: rect)
-        let tip = tip(in: rect, stretch: stretch)
+        let start = Self.start(in: rect)
+        let tip = Self.tip(in: rect, stretch: stretch)
         let drop = tip.y - start.y
         let out = CGPoint(x: rect.minX - rect.width * (0.2 - 0.2 * stretch), y: start.y) // literal-ok: the bow, straighter as it reaches
         let over = CGPoint(x: tip.x - rect.width * 0.1, y: tip.y - drop * 0.5) // literal-ok: comes in from above, nearly straight down
@@ -108,8 +108,8 @@ struct RStretchArrow: Shape {
 
     /// The way the head points: along the curve's last direction.
     static func heading(in rect: CGRect, stretch: CGFloat) -> CGFloat {
-        let tip = tip(in: rect, stretch: stretch)
-        let over = pulls(in: rect, stretch: stretch).over
+        let tip = Self.tip(in: rect, stretch: stretch)
+        let over = Self.pulls(in: rect, stretch: stretch).over
         return atan2(tip.y - over.y, tip.x - over.x)
     }
 
@@ -137,7 +137,8 @@ struct RStretchArrowHead: Shape {
         let tip = RStretchArrow.tip(in: rect, stretch: stretch)
         let angle = RStretchArrow.heading(in: rect, stretch: stretch)
         let side = RStretchArrow.headLength / cos(RStretchArrow.headSpread)
-        return [tip] + [-1.0, 1.0].map { turn in
+        let turns: [CGFloat] = [-1, 1]
+        return [tip] + turns.map { turn in
             CGPoint(
                 x: tip.x - side * cos(angle + turn * RStretchArrow.headSpread),
                 y: tip.y - side * sin(angle + turn * RStretchArrow.headSpread)

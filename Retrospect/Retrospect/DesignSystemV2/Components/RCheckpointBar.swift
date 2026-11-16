@@ -195,8 +195,8 @@ struct RCheckpointBar: View {
     /// further in it is, so a front resting on a checkpoint has filled all of that circle; past the circle it waits
     /// there until the line catches up. Always forward as `progress` grows.
     static func front(progress: CGFloat, width: CGFloat, height: CGFloat, stops: [CGFloat]) -> CGFloat {
-        let tip = tip(progress: progress, width: width)
-        let extra = cover(height: height)
+        let tip = Self.tip(progress: progress, width: width)
+        let extra = Self.cover(height: height)
         return stops.reduce(tip) { front, stop in
             let centre = RCheckpointShape.centre(stop, width: width)
             let into = min(max((tip - (centre - big)) / (2 * big), 0), 1)
