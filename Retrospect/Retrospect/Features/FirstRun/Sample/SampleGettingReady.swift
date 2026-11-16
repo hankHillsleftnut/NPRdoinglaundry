@@ -5,6 +5,7 @@
 //  utterance ends and goes in. Nothing is recorded, nothing leaves the phone, nothing is logged.
 //
 import Foundation
+import Observation
 
 #if DEBUG
 /// The launcher's ON-10 states (`-Screen first-run -State getting-ready|getting-ready-still`).
@@ -13,18 +14,64 @@ enum GettingReadyScenario: String, CaseIterable {
     case gettingReady = "getting-ready"
     /// Paper's frame (26LG-0), held: "thursday" still being heard, the line at 55%, never made.
     case gettingReadyStill = "getting-ready-still"
+    /// Change 48, a slow read (founder's pick A): no line yet, the dot writes and the field asks. There is no
+    /// "nothing connected" state: connecting is required before getting ready (F263).
+    case slowRead = "getting-ready-slow-read"
 
     /// The episode's sample for this state.
     var episode: Flows.FirstEpisodeScenario {
         switch self {
         case .gettingReady: .makingThenReady
-        case .gettingReadyStill: .making
+        case .gettingReadyStill, .slowRead: .making
+        }
+    }
+
+    /// The sample read's lines for this state (DEBUG only: production lines come from the brain's first read).
+    var dreamLines: [String] {
+        switch self {
+        case .gettingReady, .gettingReadyStill: SampleDreaming.readLines
+        case .slowRead: []
         }
     }
 
     /// Whether the utterance ends (and goes in) or stays on its last word.
     var utteranceEnds: Bool {
         self == .gettingReady
+    }
+}
+
+/// The read, on sample data (DEBUG only): two more lines each time the page asks (a brain round's two), in the shapes the brain's
+/// code writes (src/onboarding/dreaming.ts; no title lines since review D1). Production never uses it: there the lines come from the brain.
+@MainActor
+@Observable
+final class SampleDreaming: Flows.Dreaming {
+    static let readLines = [
+        "reading your calendar…",
+        "reading tuesday's calendar… a lot of one-on-ones.",
+        "thursday is the fullest day. 5 things on it.",
+        "most of it happens before noon.",
+        "reading your mail…",
+        "one thread keeps going. 9 messages so far.",
+    ]
+
+    private(set) var state = Flows.DreamingState()
+    private let lines: [String]
+
+    init(lines: [String] = SampleDreaming.readLines) {
+        self.lines = lines
+    }
+
+    func refresh() async {
+        var next = state
+        next.hasAnswered = true
+        next.hasSources = !lines.isEmpty
+        // two a time, as a brain round gives them (2 lines a round)
+        for _ in 0 ..< 2 where next.lines.count < lines.count {
+            let index = next.lines.count
+            next.lines.append(Flows.DreamLine(id: "sample-\(index)", text: lines[index]))
+        }
+        next.reading = next.lines.count < lines.count
+        state = next
     }
 }
 

@@ -184,6 +184,11 @@ The app decides the first screen from what it already has (PL1.9); one door help
 | signed in | — | — | suspended | "your account is paused." |
 | any | — | — | — | PX force update, whenever `update_required` (426) or `GET /v2/meta` says so |
 
+`GET /v2/onboarding/dreaming` — bucket `read`, stores nothing, logs counts only (change 48, F260). Getting ready's thinking-aloud lines from the brain's first read of the person's calendar and mail; every line has passed the change 52 teaser checks (no one else's name, nothing private, nothing the read doesn't say) and the door's shape check (lowercase, one line, at most 72 characters). Polled with the episode watch; lines only grow.
+```json
+{ "lines": [{ "id": "a1b2c3d4e5f60718", "text": "reading tuesday's calendar… a lot of one-on-ones." }], "sources": ["calendar"], "reading": true }
+```
+
 `POST /v2/onboarding/reflect` — bucket `read`, stores nothing, logs no words, no model call in v0 (WK.onboarding-voice). The line Retro says back after a spoken answer, before the next question.
 ```json
 { "question": "first, where are you based?", "answer": "um, i'm in london" }
@@ -320,6 +325,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | `POST /v2/onboarding/complete` | `invite_required`, `unauthenticated` |
 | `POST /v2/onboarding/answers` | `invalid_request`, `idempotency_mismatch`, `invite_required`, `rate_limited` |
 | `POST /v2/onboarding/reflect` | `invalid_request`, `invite_required`, `rate_limited` |
+| `GET /v2/onboarding/dreaming` | `invite_required`, `upstream_timeout`, `upstream_unavailable`, `rate_limited` |
 | `GET /v2/onboarding/answers` | `invite_required` |
 | `POST /v2/onboarding/goals` | `spend_limited`, `upstream_timeout`, `upstream_unavailable`, `rate_limited` |
 | `GET /v2/sources`, `POST /v2/sources/:id/connect` | `not_found`, `upstream_unavailable`, `invalid_request`, `idempotency_mismatch` |

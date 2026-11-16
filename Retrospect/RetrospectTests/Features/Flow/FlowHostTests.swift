@@ -575,6 +575,7 @@ struct FlowHostTests {
         let page = GettingReadyModel(
             firstRun: model.firstRun,
             episode: SampleFirstEpisode(scenario: .ready),
+            dreaming: NoDreaming(),
             listening: SampleListening(clock: FlowImmediateClock(), ends: false, waits: false),
             clock: FlowImmediateClock()
         )
@@ -597,6 +598,7 @@ struct FlowHostTests {
         let resumed = GettingReadyModel(
             firstRun: again.firstRun,
             episode: again.gettingReadyEpisode(),
+            dreaming: NoDreaming(),
             listening: again.listening,
             kept: again.answers[.thisWeek],
             clock: FlowImmediateClock()

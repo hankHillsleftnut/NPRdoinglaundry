@@ -61,6 +61,7 @@ const PINNED_TEMPLATES = [
   '/v2/meta',
   '/v2/onboarding/answers',
   '/v2/onboarding/complete',
+  '/v2/onboarding/dreaming',
   '/v2/onboarding/goals',
   '/v2/onboarding/reflect',
   '/v2/podcasts',
@@ -135,9 +136,9 @@ test('(b) the whole router is the groups plus its own two doors, in order, and t
   assert.equal((last.handle as { stack?: unknown }).stack, undefined, 'the tail is not a router');
 });
 
-test('(c) the union of every group, the router and planned equals the pinned 58 templates, sorted, no duplicates', () => {
+test('(c) the union of every group, the router and planned equals the pinned 59 templates, sorted, no duplicates', () => {
   const union = allRouteTemplates();
-  assert.equal(union.length, 58);
+  assert.equal(union.length, 59);
   assert.deepEqual(union, [...PINNED_TEMPLATES].sort());
   assert.deepEqual(allTemplatesIncludingImports(), [...PINNED_TEMPLATES, ...IMPORT_TEMPLATES].sort());
   assert.deepEqual([...V2_ROUTE_TEMPLATES], allTemplatesIncludingImports(), 'ids.ts is the union, nothing hand-kept');

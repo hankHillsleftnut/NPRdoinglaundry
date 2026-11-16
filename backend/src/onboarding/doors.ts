@@ -7,6 +7,7 @@ import { CLOCK_SKEW_MS } from '../entries/doors.js';
 import { ACCEPTED_QUESTION_KEYS, AnswerCreateBody, GIVEN, MAX_ANSWER_AGE_MS, composeProfile, profileKey } from './profile.js';
 import type { OnboardingStore, StoredAnswer } from './store.js';
 import { ReflectBody, reflect } from './reflect.js';
+import { mapDreaming, type AgentDreaming } from './dreaming.js';
 
 /**
  * First run's doors (BE2.2b.min, contract 01 §3 and §4):
@@ -14,6 +15,8 @@ import { ReflectBody, reflect } from './reflect.js';
  *   POST /v2/onboarding/complete  approved -> member, idempotent
  *   POST /v2/onboarding/reflect   a short line said back after a spoken answer (WK.onboarding-voice);
  *                                 a placeholder today, nothing stored or logged (reflect.ts, TODO O8)
+ *   GET  /v2/onboarding/dreaming  the getting-ready page's thinking-aloud lines from the brain's first
+ *                                 read of calendar and mail (change 48, dreaming.ts); never logged
  * Neither calls the brain while answering. A new answer re-composes the
  * person's profile (their latest answer per key, as question line + answer)
  * into one `onboarding_profile` row, so the newest row is current whenever
@@ -115,6 +118,18 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
     request: ReflectBody,
     call: async (_ctx, body) => reflect(body),
     map: (r) => r,
+  }));
+
+  // The getting-ready page's thinking-aloud lines (change 48, F260), polled every 10 s while the page is
+  // up. The brain answers from memory; this door re-checks each line's shape and drops (and counts) any
+  // line that fails. The log line carries counts only (events = lines shown), never a line.
+  router.get('/onboarding/dreaming', door({
+    name: 'onboarding.dreaming',
+    bucket: 'read',
+    request: Empty,
+    call: async (ctx) => mapDreaming(await ctx.agent.get<AgentDreaming>(`/onboarding/dreaming/${ctx.userId}`, { timeoutMs: 5_000, retry: 'read' })),
+    map: (r) => r.body,
+    logCounts: (r) => ({ events: r.body.lines.length, ...(r.dropped ? { dropped: r.dropped } : {}) }),
   }));
 
   // The end of first run. The profile is composed and stored first (idempotent:

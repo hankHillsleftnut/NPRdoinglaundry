@@ -202,15 +202,17 @@ struct GettingReadyLaunch: View {
     @State private var firstRun = SampleFirstRunData(scenario: .questions)
     @State private var episode: SampleFirstEpisode
     @State private var listening: SampleListening
+    @State private var dreaming: SampleDreaming
 
     init(scenario: GettingReadyScenario) {
         self.scenario = scenario
         _episode = State(initialValue: SampleFirstEpisode(scenario: scenario.episode))
         _listening = State(initialValue: SampleListening(ends: scenario.utteranceEnds, waits: scenario.utteranceEnds))
+        _dreaming = State(initialValue: SampleDreaming(lines: scenario.dreamLines))
     }
 
     var body: some View {
-        GettingReadyPageContainer(firstRun: firstRun, episode: episode, listening: listening)
+        GettingReadyPageContainer(firstRun: firstRun, episode: episode, dreaming: dreaming, listening: listening)
     }
 }
 

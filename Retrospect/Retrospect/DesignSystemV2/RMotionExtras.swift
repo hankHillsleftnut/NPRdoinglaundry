@@ -16,6 +16,12 @@ extension RMotion {
     /// The read-along's line change (F247): a spring with no bounce, as fast as the column's glide
     /// (motion.duration.transcriptFollow), so size and brightness ease in together with no overshoot pop.
     static let lyricLine: Animation = .smooth(duration: RNumber.motionDurationTranscriptFollow)
+    /// Change 48 (dreaming E1, F238 F243): the blue dot's slow breath, in and out (the picked prototype's 2.2 s).
+    static let dreamBreath: Animation = .easeInOut(duration: 2.2).repeatForever(autoreverses: true)
+    /// The quill's nib ticking as it writes (the prototype's 0.42 s, there and back).
+    static let quillNib: Animation = .easeInOut(duration: 0.42).repeatForever(autoreverses: true)
+    /// The ink line drawn out under the nib, then lifting away (the prototype's 1.1 s).
+    static let quillStroke: Animation = .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
 }
 
 // MARK: - Released with the finger's speed, and the one Reduce Motion gate (interaction-patterns.md)

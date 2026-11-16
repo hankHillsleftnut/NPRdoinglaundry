@@ -114,6 +114,7 @@ extension Platform.Diagnostics {
         case meta = "/v2/meta"
         case onboardingAnswers = "/v2/onboarding/answers"
         case onboardingComplete = "/v2/onboarding/complete"
+        case onboardingDreaming = "/v2/onboarding/dreaming"
         case onboardingGoals = "/v2/onboarding/goals"
         case onboardingReflect = "/v2/onboarding/reflect"
         case podcasts = "/v2/podcasts"

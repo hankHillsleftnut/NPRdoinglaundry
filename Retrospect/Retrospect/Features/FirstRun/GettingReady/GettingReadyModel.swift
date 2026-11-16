@@ -8,6 +8,9 @@
 //  FirstEpisodeModel, moved here); the card's line follows the wait against "~2 min". Once made, the
 //  host hears `onReady` exactly once (the tease, ON-11, opens there). No back, no slow, no failed
 //  look (founder decision 10). Nothing here logs: the words are the person's.
+//  Change 48 (dreaming E1, F243 F260): while it waits, Retro thinks aloud, one line at a time, from
+//  `Flows.Dreaming`: lines from the first real read of the person's calendar and mail, checked on the brain.
+//  The page never makes a line up; with no line yet, the dot writes and the field asks, and that is all.
 //
 import Foundation
 import Observation
@@ -54,8 +57,16 @@ final class GettingReadyModel {
     static let makingCap = 0.95
     /// After this long still waiting, the page offers the journal (founder, F-Q1).
     static let slowAfter: TimeInterval = 15 * 60
+    /// How long one thinking-aloud line stays before the next takes over (two of the prototype's 1.6 s beats:
+    /// real lines are read, not glanced at).
+    static let lineHold: Duration = .milliseconds(3200)
+    /// How often the page asks for new lines: the episode watch's 10 s, as the contract says (review L1). Lines are
+    /// handed over every `lineHold` in between, from what the page already has.
+    static let dreamAskEvery: Duration = refreshEvery
 
     private(set) var phase: Phase = .making
+    /// The thinking-aloud line on screen (change 48), or nil: no line yet, never a made-up one.
+    private(set) var thought: Flows.DreamLine?
     /// The words under the question: the utterance being heard, or the last typed answer.
     private(set) var words: [Word] = []
     /// What the "going in" bubble shows: a real summary of what the person said (F54). No backend source
@@ -88,6 +99,7 @@ final class GettingReadyModel {
 
     @ObservationIgnored private let firstRun: any Flows.FirstRun
     @ObservationIgnored private let episode: any Flows.FirstEpisode
+    @ObservationIgnored private let dreaming: any Flows.Dreaming
     /// Nil until the live ear exists: the page is then a typed page.
     @ObservationIgnored private let listening: (any Flows.Listening)?
     @ObservationIgnored private let clock: any Clock<Duration>
@@ -112,6 +124,7 @@ final class GettingReadyModel {
     init(
         firstRun: any Flows.FirstRun,
         episode: any Flows.FirstEpisode,
+        dreaming: any Flows.Dreaming,
         listening: (any Flows.Listening)?,
         kept: String? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
@@ -119,6 +132,7 @@ final class GettingReadyModel {
     ) {
         self.firstRun = firstRun
         self.episode = episode
+        self.dreaming = dreaming
         self.listening = listening
         self.clock = clock
         self.now = now
@@ -164,6 +178,14 @@ final class GettingReadyModel {
         }
     }
 
+    /// Pure: which line comes next. In order; after the last it goes round again (only real lines, so going
+    /// round is the read said again, never a new claim); one line stays.
+    static func nextThought(after current: String?, in lines: [Flows.DreamLine]) -> Flows.DreamLine? {
+        guard !lines.isEmpty else { return nil }
+        guard let current, let index = lines.firstIndex(where: { $0.id == current }) else { return lines[0] }
+        return lines[(index + 1) % lines.count]
+    }
+
     /// What the words say, as one line.
     var spokenWords: String {
         words.map(\.text).joined(separator: " ")
@@ -178,6 +200,39 @@ final class GettingReadyModel {
             startListening()
         }
         await watch()
+    }
+
+    /// The page's second `.task` (change 48): ask for lines and hand them over one at a time until the page goes away
+    /// (it outlives the episode watch: a ready page can still be waiting on the person's last words). A quiet week
+    /// shows the server's own line instead. Asks on arrival, then once every `dreamAskEvery` (10 s), never more often.
+    func dream() async {
+        var sinceAsk: Duration?
+        while !Task.isCancelled {
+            if sinceAsk.map({ $0 >= Self.dreamAskEvery }) ?? true {
+                await dreaming.refresh()
+                guard !Task.isCancelled else { return }
+                sinceAsk = .zero
+            }
+            showNextThought()
+            do {
+                try await clock.sleep(for: Self.lineHold)
+            } catch {
+                return
+            }
+            sinceAsk = (sinceAsk ?? .zero) + Self.lineHold
+        }
+    }
+
+    /// The next line onto the page.
+    func showNextThought() {
+        if case let .quiet(line) = phase {
+            thought = Flows.DreamLine(id: "quiet", text: line)
+            return
+        }
+        let next = Self.nextThought(after: thought?.id, in: dreaming.state.lines)
+        if next != thought {
+            thought = next
+        }
     }
 
     /// The page went off screen: no listening without the page; the watch ends with the `.task`.

@@ -77,6 +77,7 @@ struct SampleFlowHost: View {
                 GettingReadyPageContainer(
                     firstRun: flow.firstRun,
                     episode: flow.gettingReadyEpisode(),
+                    dreaming: flow.dreaming,
                     listening: flow.listening,
                     kept: flow.answers[.thisWeek],
                     onAnswered: { key, words in flow.answered(key, words: words) },

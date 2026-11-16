@@ -17,7 +17,7 @@ extension Platform.Diagnostics.Route {
         case .authSignout: .authSignout
         case .guessByID: .guessesById
         case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
-             .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect,
+             .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .onboardingDreaming,
              .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
             Self.gate(path)
         }
@@ -72,6 +72,7 @@ extension Platform.Diagnostics.Route {
         case .onboardingAnswers: .onboardingAnswers
         case .onboardingComplete: .onboardingComplete
         case .onboardingReflect: .onboardingReflect
+        case .onboardingDreaming: .onboardingDreaming
         case .goalsRead: .goalsRead
         default: preconditionFailure("not a first-run door: \(path.rawValue)")
         }
@@ -102,7 +103,8 @@ extension Platform.Diagnostics.Route {
         case .invitePreview: .invitesCheck
         // Listed since DG.ids-00; still never recorded (`Backend.unrecordedPaths`: the report would outlive the account).
         case .account: .account
-        case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .goalsRead: firstRun(path)
+        case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .onboardingDreaming,
+             .goalsRead: firstRun(path)
         case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
              .journalMessages, .threads, .threadByID, .threadReply,
