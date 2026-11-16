@@ -8,12 +8,13 @@ import Testing
 
 @MainActor
 struct SettingsOrderTests {
-    @Test("report and delete right under the back arrow, then appearance, then the pages (F92)")
+    @Test("appearance at the top, then the pages, then the report rows, and delete account the last row (F354)")
     func order() {
-        #expect(SettingsHubV0Page.order == [.report, .delete, .appearance, .pages])
-        #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.report, .delete, .appearance, .pages])
+        #expect(SettingsHubV0Page.order == [.appearance, .pages, .report, .delete])
+        #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.appearance, .pages, .report, .delete])
+        #expect(SettingsHubV0Page.rows == [.dailyBrief, .sources, .account])
         // a part with nothing behind it is left out; the rest keep their order
-        #expect(SettingsHubV0Page.parts(report: true, delete: false) == [.report, .appearance, .pages])
+        #expect(SettingsHubV0Page.parts(report: true, delete: false) == [.appearance, .pages, .report])
         #expect(SettingsHubV0Page.parts(report: false, delete: false) == [.appearance, .pages])
     }
 
@@ -104,5 +105,17 @@ struct SettingsOrderTests {
         #expect(AppearancePreference.saved(in: defaults) == .dark)
         defaults.set("sepia", forKey: AppearancePreference.key)
         #expect(AppearancePreference.saved(in: defaults) == .auto)
+    }
+}
+
+/// F355: every divider is exactly one device pixel thick, so two of them can never differ.
+@MainActor
+struct RHairlineThicknessTests {
+    @Test("one device pixel on every screen; a full point with Increase Contrast")
+    func onePixel() {
+        #expect(RHairline.thickness(scale: 3, increased: false) * 3 == 1)
+        #expect(RHairline.thickness(scale: 2, increased: false) * 2 == 1)
+        #expect(RHairline.thickness(scale: 0, increased: false) == 1, "an unknown scale is one point, never a division by zero")
+        #expect(RHairline.thickness(scale: 3, increased: true) == RDimension.sizeBorderDefault)
     }
 }
