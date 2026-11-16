@@ -66,6 +66,10 @@ extension Flows {
         let howSure: HowSure
         /// "· from 9 things".
         let restsOn: Int
+        /// The belief this row stands for, when it has an id to open it by.
+        var ref: NodeRef? {
+            id.isEmpty ? nil : NodeRef(kind: "answer", id: id)
+        }
     }
 
     /// One area of your life on YO-5 ("work", "health", "family"): its answers, or, when Retro knows
@@ -100,7 +104,9 @@ protocol YouData: AnyObject {
     /// YO-4: a named node of the map.
     func node(_ ref: Flows.NodeRef) async -> Flows.YouState<Flows.Node>
     /// Your answer to a node's sheet.
-    func answer(_ answer: Flows.NodeAnswer, node id: String) async
+    /// True when the word was kept (queued to send); false when it could not be, so the sheet must not look done.
+    @discardableResult
+    func answer(_ answer: Flows.NodeAnswer, node id: String) async -> Bool
     /// YO-5's areas and answers.
     func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow>
     /// YO-3: one source by id; nil when it doesn't exist.
@@ -139,6 +145,13 @@ extension Flows.Failure {
     }
 
     static let gone = Self.notFound
+    /// The belief the person called wrong: it is `gone` (equal to it) with its own line.
+    static let saidNotRight = Self(.notFound, message: saidNotRightLine)
+    static let saidNotRightLine = "you said this wasn't right."
+    var isSaidNotRight: Bool {
+        kind == .notFound && message == Self.saidNotRightLine
+    }
+
     static let unavailable = Self.unknown
 }
 
@@ -515,7 +528,7 @@ extension Backend.Endpoints {
         }
     }
 
-    /// Y.live-steps: what the search has found so far. A read with no model call: short, one try, no key.
+    /// Y.live-steps: what the search has found so far. No LLM call; one embedding and hybrid search: short, one try, no key.
     struct SearchSourcesYou: Backend.Endpoint {
         struct Found: Decodable, Sendable, Equatable {
             let found: Backend.You.Found

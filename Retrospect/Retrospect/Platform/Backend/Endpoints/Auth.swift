@@ -93,6 +93,9 @@ extension Backend {
     /// The body of refresh and signout: the device's refresh token.
     struct RefreshTokenBody: Codable, Sendable, Equatable {
         let refreshToken: String
+        /// On a refresh only: the last access token, expired or not (contract 00 §3). It names the person once their
+        /// refresh token is gone with a deleted account, so the server can answer `account_deleted`. Never a way in.
+        var accessToken: String?
     }
 
     /// `POST /v2/auth/signout`'s answer.
@@ -155,8 +158,8 @@ extension Backend.Endpoints {
 
         let body: Backend.RefreshTokenBody?
 
-        init(refreshToken: String) {
-            body = Backend.RefreshTokenBody(refreshToken: refreshToken)
+        init(refreshToken: String, accessToken: String? = nil) {
+            body = Backend.RefreshTokenBody(refreshToken: refreshToken, accessToken: accessToken)
         }
 
         var method: Backend.Method {
