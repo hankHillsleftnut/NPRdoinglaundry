@@ -26,6 +26,8 @@ struct GoalRingTests {
         #expect(ring.title == "You are heading toward your own company, and said \"I'd regret not trying now.\"")
         #expect(ring.next == "You could find an investor partner.")
         #expect(GoalReadWords.next(ring.next ?? "") == "next: You could find an investor partner.")
+        #expect(!ring.titleIsGuess)
+        #expect(ring.nextIsGuess)
         // the other lines wait behind a tap, whole, with their labels; no raw evidence quotes anywhere
         #expect(ring.details == [
             .init(label: "what you want", text: "You want to help people grow.", isGuess: false),
@@ -40,6 +42,37 @@ struct GoalRingTests {
         #expect(ring.next == nil)
         #expect(ring.details.isEmpty)
         #expect(GoalRing(read([("couldAchieve", "You could run 10k.", true)])) == nil)
+    }
+
+    @Test func aGuessedTitleAndNextStepAreFlaggedOnTheCardAndInSpeech() throws {
+        let guessed = try #require(GoalRing(read([
+            ("wants", "You want to help people grow.", false),
+            ("shootingToward", "You are heading toward your own company.", true),
+            ("couldAchieve", "You could find an investor partner.", true),
+        ])))
+        #expect(guessed.titleIsGuess)
+        #expect(guessed.nextIsGuess)
+        #expect(guessed.nextLine == "next · retro thinks: You could find an investor partner.")
+        #expect(guessed.spoken(open: false) == [
+            "Retro thinks", "You are heading toward your own company.", "about halfway",
+            "next · retro thinks: You could find an investor partner.",
+        ].joined(separator: ". "))
+
+        // your own words carry no marker
+        let said = try #require(GoalRing(read([
+            ("shootingToward", "You are heading toward your own company.", false),
+            ("whereTheyAre", "You have a pitch draft.", true),
+            ("couldAchieve", "You could find an investor partner.", false),
+        ])))
+        #expect(!said.titleIsGuess)
+        #expect(!said.nextIsGuess)
+        #expect(said.nextLine == "next: You could find an investor partner.")
+        #expect(!said.spoken(open: false).contains(GoalReadWords.guess))
+        // an open card speaks its other lines, and says which of them are guesses
+        #expect(said.spoken(open: true).hasSuffix("where you are · retro thinks: You have a pitch draft."))
+        // the title falls back to a guessed want, still flagged
+        #expect(try #require(GoalRing(read([("wants", "a", true)]))).titleIsGuess)
+        #expect(try #require(GoalRing(read([("wants", "a", false)]))).nextLine == nil)
     }
 
     @MainActor

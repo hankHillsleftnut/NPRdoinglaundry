@@ -31,6 +31,23 @@ struct TopicBreakTests {
         #expect(items.map(\.id) == ["a", "topic-b", "b"])
     }
 
+    @Test("the guess stays on its own side of the line when the message you just sent opens the topic")
+    func guessBeforeTheLine() {
+        let entries = [entry("a", at: 0), entry("b", at: 400)]
+        let guess = SampleJournalContent.guess(.offered)
+        func ids(newest: String?, opensTopic: Set<String>) -> [String] {
+            JournalViewModel.items(
+                entries: entries, acknowledgement: { _ in "got it." }, guess: guess, newest: newest, opensTopic: opensTopic
+            ).map(\.id)
+        }
+        // the line is drawn with the entry it opens, so the guess goes before the line, not between the two
+        #expect(ids(newest: "b", opensTopic: ["b"]) == ["a", "guess-\(guess.id)", "topic-b", "b"])
+        // no line: straight before the message you just sent, as before
+        #expect(ids(newest: "b", opensTopic: []) == ["a", "guess-\(guess.id)", "b"])
+        // not the one you just sent: after the last acknowledged entry, as before
+        #expect(ids(newest: nil, opensTopic: ["b"]) == ["a", "topic-b", "b", "guess-\(guess.id)"])
+    }
+
     @Test("everything before the last topic line steps back; a thread with no break keeps all of it")
     func earlierStepsBack() {
         let entries = [entry("a", at: 0), entry("b", at: 400), entry("c", at: 410)]
