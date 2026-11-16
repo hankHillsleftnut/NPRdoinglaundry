@@ -125,14 +125,21 @@ final class LiveYouData: YouData {
             releaseUnderstandingWaiters()
             return understandingState
         }
-        if understandingOut, !stopped {
+        // checked again on every wake: when the newest read was cancelled, every waiter wakes at once, the
+        // first reads again, and the rest wait for that read, never answering "loading" while it is out
+        while understandingOut, !stopped {
             await withCheckedContinuation { understandingWaiters.append($0) }
         }
         // the read that passed this one was cancelled and brought nothing: read again, not "loading" for good
-        if case .loading = understandingState, !understandingOut, !stopped, !Task.isCancelled {
+        if case .loading = understandingState, !stopped, !Task.isCancelled {
             return await whatIKnow()
         }
         return understandingState
+    }
+
+    /// Reads parked on the newest one (tests only).
+    var understandingWaiting: Int {
+        understandingWaiters.count
     }
 
     private func releaseUnderstandingWaiters() {

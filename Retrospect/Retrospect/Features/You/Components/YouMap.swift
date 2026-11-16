@@ -69,7 +69,7 @@ struct YouMap: View {
                         #if DEBUG
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportLabelFrame?(label, $0) }
                         #endif
-                        .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationSlow)))
+                        .transition(reduceMotion ? .opacity : .opacity.animation(RMotion.standard(RNumber.motionDurationSlow)))
                 }
             }
             if let open {
