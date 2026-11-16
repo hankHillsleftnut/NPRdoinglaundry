@@ -63,7 +63,7 @@ struct CaptureStrip: View {
     }
 
     private func show(_ state: CaptureActivityAttributes.ContentState?) {
-        let ends = state.map { [.filed, .saved, .failed].contains($0.phase) } ?? false
+        let ends = state.map { [.filed, .saved, .kept, .failed].contains($0.phase) } ?? false
         // an ending is only shown as the end of a slip already up (never on its own when the app opens later)
         guard !(ends && visible == nil && state?.phase != .failed) else { return }
         leaving?.cancel()

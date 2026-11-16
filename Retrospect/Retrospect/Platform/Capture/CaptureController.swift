@@ -43,6 +43,7 @@ extension Platform.Capture {
         @ObservationIgnored private var activity: Activity<CaptureActivityAttributes>?
         @ObservationIgnored private var capTask: Task<Void, Never>?
         @ObservationIgnored private var interruption: NSObjectProtocol?
+        @ObservationIgnored private var flushing: Task<Void, Never>?
         @ObservationIgnored private let defaults: UserDefaults
         static let pendingKey = "capture.pending.v1"
 
@@ -145,8 +146,9 @@ extension Platform.Capture {
             if shown < CaptureCopy.processingDwell {
                 try? await Task.sleep(for: .seconds(CaptureCopy.processingDwell - shown))
             }
-            let label = words.flatMap { $0 }.flatMap(LabelStub.label(for:))
-            state.phase = label == nil ? .saved : .filed
+            // a note nobody took is on the phone, not in the journal: the slip says so (no place, no "journal")
+            let label = handed ? words.flatMap { $0 }.flatMap(LabelStub.label(for:)) : nil
+            state.phase = Self.ending(handed: handed, label: label)
             state.label = label
             await update(state)
             // an ended activity leaves the island at once, so the stamp stays live there for a moment first
@@ -163,13 +165,38 @@ extension Platform.Capture {
 
         // MARK: The journal
 
+        /// How the slip ends: under a place, in the journal, or (nobody took it) kept on the phone.
+        static func ending(handed: Bool, label: String?) -> CaptureActivityAttributes.ContentState.Phase {
+            guard handed else { return .kept }
+            return label == nil ? .saved : .filed
+        }
+
         /// Hands every waiting note over, oldest first; stops at the first one nobody takes.
+        /// One flush at a time: the shell's launch flush and a finishing recording never hand the same
+        /// note twice. A call that arrives during a flush waits for it, then runs its own.
         func flushPending() async {
-            var waiting = pending
-            while let first = waiting.first, let deliver {
+            while let running = flushing {
+                await running.value
+            }
+            // the task clears `flushing` itself, before it completes, so a waiter never sees a finished one
+            let task = Task { @MainActor [weak self] in
+                await self?.handWaiting()
+                self?.flushing = nil
+            }
+            flushing = task
+            await task.value
+        }
+
+        /// Reads the list afresh each turn and takes out only the note just delivered, so one appended
+        /// meanwhile is neither dropped nor handed twice.
+        private func handWaiting() async {
+            while let first = pending.first, let deliver {
                 let note = Flows.Journal.VoiceNote(transcript: first.transcript, recordingPath: first.recordingPath, durationSeconds: first.durationSeconds)
                 guard await deliver(note) else { break }
-                waiting.removeFirst()
+                var waiting = pending
+                if let index = waiting.firstIndex(of: first) {
+                    waiting.remove(at: index)
+                }
                 pending = waiting
             }
         }

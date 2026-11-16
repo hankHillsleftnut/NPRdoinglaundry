@@ -2,7 +2,8 @@
 //  CaptureActivity.swift
 //  L-live (changes 53, F163, F170): the capture Live Activity's data, shared by the app and the widget
 //  extension. A thought is taken down (recording), handed to Retro (processing), then stamped with
-//  where it went (filed) or kept without a place yet (saved). The words of every state live here, as
+//  where it went (filed) or kept without a place yet (saved). A note the journal couldn't take yet
+//  stays on the phone and says so (kept). The words of every state live here, as
 //  one pure table, so the lock screen, the island, StandBy and the tests read the same lines.
 //  Privacy (spec §5): the card never shows what was said, only a place from a short safe list.
 //
@@ -12,7 +13,7 @@ import Foundation
 struct CaptureActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable, Sendable {
         enum Phase: String, Codable, Hashable, Sendable, CaseIterable {
-            case recording, processing, filed, saved, failed
+            case recording, processing, filed, saved, kept, failed
         }
 
         var phase: Phase
@@ -69,10 +70,7 @@ enum CaptureCopy {
     static func lines(for state: CaptureActivityAttributes.ContentState, stale: Bool = false) -> Lines {
         // past its stale date the card stops promising: the note is kept on the phone (F280 row 11)
         if stale, state.phase == .recording || state.phase == .processing {
-            return Lines(
-                title: "Saved on your phone.", detail: "open retrospect to check", stubWord: "kept",
-                spoken: "Saved on your phone. Open Retrospect to check."
-            )
+            return onPhone
         }
         return switch state.phase {
         case .recording:
@@ -103,6 +101,9 @@ enum CaptureCopy {
                 stubWord: "kept",
                 spoken: "Saved to your journal. Tap to see it."
             )
+        case .kept:
+            // the journal hasn't taken it yet (signed out, or the app isn't up): never "in your journal"
+            onPhone
         case .failed:
             Lines(
                 title: "Couldn't hear you.",
@@ -113,13 +114,19 @@ enum CaptureCopy {
         }
     }
 
+    /// The note is on the phone, not in the journal yet: a stale card, or one nobody could take.
+    private static let onPhone = Lines(
+        title: "Saved on your phone.", detail: "open retrospect to check", stubWord: "kept",
+        spoken: "Saved on your phone. Open Retrospect to check."
+    )
+
     /// The island's short trailing word: the place, "saved", or nothing while the timer runs.
     static func islandWord(for state: CaptureActivityAttributes.ContentState) -> String? {
         switch state.phase {
         case .recording: nil
         case .processing: "kept"
         case .filed: place(state.label)
-        case .saved: "saved"
+        case .saved, .kept: "saved"
         case .failed: "mic off"
         }
     }

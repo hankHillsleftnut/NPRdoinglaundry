@@ -58,6 +58,7 @@ enum LiveActivityGallery {
         case .processing: .init(phase: .processing, startedAt: started, length: 42)
         case .filed: .init(phase: .filed, startedAt: started, length: 42, label: "work")
         case .saved: .init(phase: .saved, startedAt: started, length: 42)
+        case .kept: .init(phase: .kept, startedAt: started, length: 42)
         case .failed: .init(phase: .failed, startedAt: started)
         }
     }

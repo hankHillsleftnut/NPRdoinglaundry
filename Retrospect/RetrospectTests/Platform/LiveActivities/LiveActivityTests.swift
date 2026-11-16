@@ -208,6 +208,54 @@ struct CaptureHandOverTests {
         #expect(taken == ["one", "two"], "never twice")
     }
 
+    @Test("two flushes at once (launch and a finishing recording) hand each note exactly once")
+    func concurrentFlush() async {
+        let capture = controller()
+        capture.pending = [
+            .init(transcript: "one", recordingPath: "voice/a.m4a", durationSeconds: 3),
+            .init(transcript: "two", recordingPath: "voice/b.m4a", durationSeconds: 4),
+        ]
+        var taken: [String] = []
+        capture.deliver = { note in
+            try? await Task.sleep(for: .milliseconds(20))
+            taken.append(note.transcript)
+            return true
+        }
+        async let launch: Void = capture.flushPending()
+        async let recording: Void = capture.flushPending()
+        // a note that finishes while the first flush is still handing over
+        try? await Task.sleep(for: .milliseconds(5))
+        capture.pending.append(.init(transcript: "three", recordingPath: "voice/c.m4a", durationSeconds: 5))
+        async let third: Void = capture.flushPending()
+        _ = await (launch, recording, third)
+        #expect(taken == ["one", "two", "three"])
+        #expect(capture.pending.isEmpty)
+    }
+
+    @Test("a note nobody took never says it is in the journal")
+    func keptOnPhone() {
+        typealias Controller = Platform.Capture.Controller
+        #expect(Controller.ending(handed: false, label: nil) == .kept)
+        #expect(Controller.ending(handed: false, label: "work") == .kept)
+        #expect(Controller.ending(handed: true, label: nil) == .saved)
+        #expect(Controller.ending(handed: true, label: "work") == .filed)
+        let kept = CaptureCopy.lines(for: .init(phase: .kept, startedAt: Date(), length: 42))
+        #expect(kept.title == "Saved on your phone.")
+        #expect(kept.spoken == "Saved on your phone. Open Retrospect to check.")
+        #expect(!kept.title.contains("journal") && !kept.detail.contains("journal"))
+    }
+
+    @Test("cancelling a recognition answers nil at once, and only once")
+    func recognitionCancels() async {
+        let run = Platform.Capture.Transcriber.Run()
+        let words: String? = await withCheckedContinuation { continuation in
+            run.wait(continuation)
+            run.cancel()
+            run.end("too late")
+        }
+        #expect(words == nil)
+    }
+
     @Test("a refused hand-over keeps the note and the ones after it")
     func refused() async {
         let capture = controller()

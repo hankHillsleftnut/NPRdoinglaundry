@@ -340,7 +340,7 @@ struct CaptureSlip: View {
         if stale {
             return "stale"
         }
-        return state.phase == .saved ? "processing" : state.phase.rawValue
+        return state.phase == .saved || state.phase == .kept ? "processing" : state.phase.rawValue
     }
 }
 
@@ -391,7 +391,7 @@ struct CaptureIslandExpandedLeading: View {
                     SlipStamp(size: SlipMetrics.stampSmall)
                     Text("filed").font(SlipFont.label(SlipMetrics.islandWord)).foregroundStyle(SlipPalette.statusSuccess)
                 }
-            case .saved, .processing:
+            case .saved, .kept, .processing:
                 Text("kept").font(SlipFont.label(SlipMetrics.islandWord)).foregroundStyle(SlipPalette.textLabel)
             case .failed:
                 Image(systemName: "mic.slash").font(.system(size: SlipMetrics.islandWord, weight: .semibold)).foregroundStyle(SlipPalette.textLabel)
@@ -459,7 +459,7 @@ struct CaptureIslandLeading: View {
                 }
             case .processing:
                 Image(systemName: "ellipsis").font(.system(size: SlipMetrics.compactWord, weight: .bold)).foregroundStyle(SlipPalette.textPrimary)
-            case .filed, .saved:
+            case .filed, .saved, .kept:
                 SlipStamp(size: SlipMetrics.stampSmall)
             case .failed:
                 Image(systemName: "mic.slash").font(.system(size: SlipMetrics.compactWord, weight: .semibold)).foregroundStyle(SlipPalette.textLabel)
@@ -475,7 +475,7 @@ struct CaptureIslandTrailing: View {
     private var ink: Color {
         switch state.phase {
         case .recording: SlipPalette.statusDanger
-        case .filed, .saved: SlipPalette.statusSuccess
+        case .filed, .saved, .kept: SlipPalette.statusSuccess
         case .failed: SlipPalette.textLabel
         case .processing: SlipPalette.textPrimary
         }
@@ -512,7 +512,7 @@ struct CaptureIslandMinimal: View {
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
                     .foregroundStyle(SlipPalette.statusDanger)
-            case .filed, .saved: SlipStamp(size: SlipMetrics.stampSmall - 2)
+            case .filed, .saved, .kept: SlipStamp(size: SlipMetrics.stampSmall - 2)
             default: CaptureIslandLeading(state: state)
             }
         }
@@ -527,7 +527,7 @@ struct CaptureIslandLimited: View {
     var body: some View {
         switch state.phase {
         case .recording: SlipDot(size: SlipMetrics.recDotIsland)
-        case .filed, .saved: SlipStamp(size: SlipMetrics.stampSmall - 4)
+        case .filed, .saved, .kept: SlipStamp(size: SlipMetrics.stampSmall - 4)
         default: CaptureIslandLeading(state: state)
         }
     }
