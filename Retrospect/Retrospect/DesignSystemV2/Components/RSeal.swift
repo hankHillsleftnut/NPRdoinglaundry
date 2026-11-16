@@ -64,8 +64,10 @@ struct RSeal: View {
     }
 }
 
-/// A hand-drawn arrow curving down to what it points at. `stretch` (0…1) reaches it further and pulls the
-/// curve straighter, so it can reach for the box and spring back.
+/// A hand-drawn arrow tied to a small circle (F332): it leaves the circle at the top right, beside the words,
+/// curves out to the left and comes back down, so its head points down at what it means (the journal box).
+/// `stretch` (0…1) reaches it further and pulls the bow straighter, so it can reach for the box and spring back.
+/// This shape is the dotted line only; the circle is `RStretchArrowDot` and the solid head `RStretchArrowHead`.
 struct RStretchArrow: Shape {
     var stretch: CGFloat
 
@@ -74,22 +76,88 @@ struct RStretchArrow: Shape {
         set { stretch = newValue }
     }
 
-    func path(in rect: CGRect) -> Path {
+    /// The circle the arrow is tied to.
+    static let dot = RDimension.space1 + 2 // literal-ok: a 6pt circle, three of the dotted line's dots wide
+    /// How far down the arrow's room the circle sits: the centre line of the words beside it.
+    static let startY = RDimension.space3
+    /// The head's length along the arrow, and its half angle in radians.
+    static let headLength = RDimension.space2 + RDimension.sizeBorderDefault
+    static let headSpread = 0.5 // literal-ok: the head's half angle, radians
+
+    /// Where the arrow leaves its circle: the room's right edge, on the words' line.
+    static func start(in rect: CGRect) -> CGPoint {
+        CGPoint(x: rect.maxX - dot / 2, y: rect.minY + startY)
+    }
+
+    /// The head's point, reaching further as it stretches.
+    static func tip(in rect: CGRect, stretch: CGFloat) -> CGPoint {
         let reach = rect.height * (0.72 + 0.28 * stretch) // literal-ok: rests at 72% of its room, reaches all of it
-        let start = CGPoint(x: rect.minX + rect.width * 0.2, y: rect.minY) // literal-ok: starts left of centre
-        let end = CGPoint(x: rect.midX, y: rect.minY + reach)
-        let bend = CGPoint(x: start.x + rect.width * (0.9 - 0.5 * stretch), y: rect.minY + reach * 0.45) // literal-ok: the bow
+        return CGPoint(x: rect.minX + rect.width * 0.34, y: rect.minY + reach) // literal-ok: left of the circle, over the box
+    }
+
+    /// The curve's two pulls: straight out to the left of the circle, then in over the tip, so the line curves left
+    /// and comes back down, and the head arrives from above.
+    static func pulls(in rect: CGRect, stretch: CGFloat) -> (out: CGPoint, over: CGPoint) {
+        let start = start(in: rect)
+        let tip = tip(in: rect, stretch: stretch)
+        let drop = tip.y - start.y
+        let out = CGPoint(x: rect.minX - rect.width * (0.2 - 0.2 * stretch), y: start.y) // literal-ok: the bow, straighter as it reaches
+        let over = CGPoint(x: tip.x - rect.width * 0.1, y: tip.y - drop * 0.5) // literal-ok: comes in from above, nearly straight down
+        return (out, over)
+    }
+
+    /// The way the head points: along the curve's last direction.
+    static func heading(in rect: CGRect, stretch: CGFloat) -> CGFloat {
+        let tip = tip(in: rect, stretch: stretch)
+        let over = pulls(in: rect, stretch: stretch).over
+        return atan2(tip.y - over.y, tip.x - over.x)
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let pulls = Self.pulls(in: rect, stretch: stretch)
         var path = Path()
-        path.move(to: start)
-        path.addQuadCurve(to: end, control: bend)
-        // the head, turned to the curve's last direction
-        let angle = atan2(end.y - bend.y, end.x - bend.x)
-        let size = RDimension.space2 + RDimension.sizeBorderDefault
-        let spread = 0.55 // literal-ok: the head's half angle, radians
-        for side in [-1.0, 1.0] {
-            path.move(to: end)
-            path.addLine(to: CGPoint(x: end.x - size * cos(angle + side * spread), y: end.y - size * sin(angle + side * spread)))
-        }
+        path.move(to: Self.start(in: rect))
+        path.addCurve(to: Self.tip(in: rect, stretch: stretch), control1: pulls.out, control2: pulls.over)
         return path
+    }
+}
+
+/// The arrow's head (F332: "the actual tip of the arrow should be filled in. It should not be dashed"): one closed
+/// triangle at the tip, turned to the curve's last direction, to be filled.
+struct RStretchArrowHead: Shape {
+    var stretch: CGFloat
+
+    var animatableData: CGFloat {
+        get { stretch }
+        set { stretch = newValue }
+    }
+
+    /// The head's three corners: its point, then the two ends of its base.
+    static func corners(in rect: CGRect, stretch: CGFloat) -> [CGPoint] {
+        let tip = RStretchArrow.tip(in: rect, stretch: stretch)
+        let angle = RStretchArrow.heading(in: rect, stretch: stretch)
+        let side = RStretchArrow.headLength / cos(RStretchArrow.headSpread)
+        return [tip] + [-1.0, 1.0].map { turn in
+            CGPoint(
+                x: tip.x - side * cos(angle + turn * RStretchArrow.headSpread),
+                y: tip.y - side * sin(angle + turn * RStretchArrow.headSpread)
+            )
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addLines(Self.corners(in: rect, stretch: stretch))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The small circle the arrow starts from, on the words' line (F332).
+struct RStretchArrowDot: Shape {
+    func path(in rect: CGRect) -> Path {
+        let centre = RStretchArrow.start(in: rect)
+        let radius = RStretchArrow.dot / 2
+        return Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
     }
 }

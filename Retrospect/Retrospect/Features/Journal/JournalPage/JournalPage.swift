@@ -335,7 +335,7 @@ struct JournalPage: View {
         // an empty first day the pointer stands just above the box (and the mini-player resting on it)
         .overlay(alignment: .bottom) {
             if model.firstDay != nil, Self.pointerAtTheBox(rows: model.thread.count, failed: model.failureLine != nil, loading: model.isLoading) {
-                FirstDayPointer()
+                FirstDayPointer(typing: Self.pointerSteps(aside: model.composing, draft: model.draft))
                     .padding(.horizontal, margin)
                     .padding(.bottom, composerHeight + miniPlayerRoom + FirstDayPointer.restGap)
                     .accessibilityHidden(model.isWriting)
@@ -425,7 +425,7 @@ struct JournalPage: View {
                 // change 50 (F155): the dotted arrow down to the box. Once the day has rows it follows the last
                 // one, which rests at the box; on an empty day it stands at the box itself (F297, `thread`)
                 if !Self.pointerAtTheBox(rows: model.thread.count, failed: false, loading: false) {
-                    FirstDayPointer()
+                    FirstDayPointer(typing: Self.pointerSteps(aside: model.composing, draft: model.draft))
                 }
             }
         } else if model.thread.isEmpty {
@@ -440,6 +440,11 @@ struct JournalPage: View {
     /// not up under the welcome card. Not while the day is loading or failed (the thread shows that instead).
     static func pointerAtTheBox(rows: Int, failed: Bool, loading: Bool) -> Bool {
         rows == 0 && !failed && !loading
+    }
+
+    /// F276: the pointer steps aside while the box has the keyboard or words in it.
+    static func pointerSteps(aside composing: Bool, draft: String) -> Bool {
+        composing || !draft.isEmpty
     }
 
     /// Lazy: a long day's entries (each measuring itself to fold) lay out only as they scroll in.
