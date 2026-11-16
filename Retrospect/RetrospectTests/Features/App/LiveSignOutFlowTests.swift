@@ -62,6 +62,25 @@ struct LiveSignOutFlowTests {
         #expect(world.logOuts == [false])
     }
 
+    @Test("the sheet opening reads the count again; a read that lands after a begin is dropped")
+    func refreshReadsTheCountAgain() async {
+        let world = World(unsent: 0)
+        let flow = flow(world)
+        world.unsent = 2
+        world.waiting = 2
+        flow.refresh()
+        await settle(flow) { $0 == .asking(unsent: 2) }
+        #expect(flow.state == .asking(unsent: 2))
+        world.online = false
+        flow.refresh()
+        flow.begin()
+        await settle(flow) { $0 == .stuck(remaining: 2, reason: .offline) }
+        #expect(flow.state == .stuck(remaining: 2, reason: .offline))
+        flow.refresh()
+        try? await Task.sleep(for: .milliseconds(10))
+        #expect(flow.state == .stuck(remaining: 2, reason: .offline), "only asking is refreshed")
+    }
+
     @Test("unsent words are sent first, then the session ends, still without erasing")
     func sendsFirst() async {
         let world = World(unsent: 2)

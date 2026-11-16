@@ -142,7 +142,10 @@ struct SettingsHubV0Page: View {
                 .foregroundStyle(RColor.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Button { signingOut = true } label: {
+            Button {
+                signOut?.refresh()
+                signingOut = true
+            } label: {
                 Text("sign out")
                     .rText(.buttonLabel)
                     .foregroundStyle(RColor.textInverse)
