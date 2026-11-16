@@ -1,6 +1,7 @@
 //
 //  PrivacyDial.swift
-//  Change 47 (F151, F222, F229): the privacy page's hidden moment. Tap the lock and it becomes a safe's dial:
+//  Change 47 (F151, F222, F229): the privacy page's moment. F276 (change 2): it plays by itself once the page is up
+//  (after the page's own arrival), and a tap on the lock plays it again. The lock becomes a safe's dial:
 //  hairline rings grow out round the icon (staggered, on the pop spring), the dial's marks turn notch by notch
 //  in the icon's own blues, with a click for each notch, "locked." shows under the title, and then the rings
 //  fade and the page is exactly as it was. By default nothing is added to the original icon. Reduce Motion:
@@ -18,6 +19,10 @@ enum PrivacyDial {
     }
 
     static let line = "locked. it stays yours."
+
+    /// F276 (change 2): it plays by itself once the page has arrived (its staggered rise and the progress line),
+    /// so nobody has to find it behind a tap.
+    static let autoplayDelay = RNumber.motionDurationSlow * 3 // literal-ok: three slow beats, once the page is up
 
     /// How many hairline rings show: none at rest, three while the surprise plays.
     static func rings(open: Bool) -> Int {

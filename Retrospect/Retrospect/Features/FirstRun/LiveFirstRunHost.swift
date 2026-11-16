@@ -113,22 +113,28 @@ struct LiveFirstRunHost: View {
     @State private var step: Step?
     @State private var cameBack = false
     @State private var tease: TeaseModel?
-    /// Change 49: true once the tease's sheet has collapsed into the paywall; a relaunch straight onto the paywall has no hand-over.
-    @State private var handedOver = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func next(after step: Step) -> Step? {
         Step.next(after: step)
     }
 
-    /// Change 49: the tease's sheet and the paywall's mini player are one object.
-    @Namespace private var handOver
+    /// Change 49 (F276, 49-D): the tease's sheet is collapsing into the paywall's mini player.
+    @State private var handingOver = false
 
     var body: some View {
         content
             // behind the keyboard and the home indicator too: the keyboard's rounded corners would show the window's white (F48)
             .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
-            .environment(\.firstEpisodeHandOver, reduceMotion || !handedOver ? nil : handOver)
+            // change 49 (F276, 49-D): one continuous move, the sheet into the paywall's mini player, the paywall
+            // pulled up behind it
+            .firstEpisodeCollapse(active: handingOver) {
+                if let sheet = tease?.sheet {
+                    PlayerSheetScreen { PlayerSheet(model: sheet) }
+                }
+            } landed: {
+                handingOver = false
+            }
             // a haptic as the run moves to its next page (F51); not for the first page appearing
             .sensoryFeedback(trigger: step) { old, new in
                 old != nil && new != nil ? RHaptic.select : nil
@@ -193,7 +199,7 @@ struct LiveFirstRunHost: View {
                 case .paywall:
                     // change 49 (F223): pulled up behind the collapsing sheet
                     LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                        .transition(reduceMotion ? .opacity : .identity)
                 }
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -227,7 +233,6 @@ struct LiveFirstRunHost: View {
             .overlay {
                 if let tease, let sheet = tease.sheet {
                     PlayerSheetScreen { PlayerSheet(model: sheet) }
-                        .firstEpisodeHandOver(reduceMotion ? nil : handOver)
                         .accessibilityElement(children: .contain)
                         .accessibilityAddTraits(.isModal)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
@@ -263,11 +268,17 @@ struct LiveFirstRunHost: View {
         Task {
             _ = await flags?.markTeaseHeard()
             step = .tease
-            // change 49: one move, the sheet into the mini player with the paywall behind it
-            withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : FirstEpisodeHandOver.collapse) {
-                // only a sheet that rose is handed over; a skipped tease moves on with nothing to collapse
-                handedOver = tease?.sheet != nil
-                advance()
+            if reduceMotion || tease?.sheet == nil {
+                withAnimation(RMotion.standard(RNumber.motionDurationFast)) { advance() }
+            } else {
+                // change 49 (F276, 49-D): the page changes under the held sheet with no animation of its own; the
+                // collapse is the one move
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) {
+                    handingOver = true
+                    advance()
+                }
             }
         }
     }

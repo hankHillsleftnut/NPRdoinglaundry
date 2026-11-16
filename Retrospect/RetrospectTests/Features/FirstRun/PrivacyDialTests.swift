@@ -1,4 +1,5 @@
 @testable import Retrospect
+import SwiftUI
 import Testing
 
 /// Change 47 (F151, F222, F229): tapping the privacy icon turns a safe's dial. By default the page is the
@@ -21,5 +22,31 @@ struct PrivacyDialTests {
     func ringsOnlyOnTap() {
         #expect(PrivacyDial.rings(open: false) == 0)
         #expect(PrivacyDial.rings(open: true) == 3)
+    }
+}
+
+/// F276 (changes 2, 3): the dial plays by itself once the page is up, and the text never moves while it plays.
+struct PrivacyDialAutoplayTests {
+    @Test("it plays by itself shortly after the page arrives")
+    func autoplays() {
+        #expect(PrivacyDial.autoplayDelay > 0)
+        #expect(PrivacyDial.autoplayDelay < 1.5)
+    }
+}
+
+/// F276 (change 3): the description keeps its height while the dial's shorter line shows, so the title above it and
+/// the orb never move.
+@MainActor
+struct PrivacyDescriptionTests {
+    @Test("as tall saying the dial's line as showing the description, at every reading width")
+    func heightHolds() {
+        for width in [CGFloat(280), 354, 402] {
+            let resting = UIHostingController(rootView: PrivacyDescription(saying: false))
+                .sizeThatFits(in: CGSize(width: width, height: .infinity))
+            let saying = UIHostingController(rootView: PrivacyDescription(saying: true))
+                .sizeThatFits(in: CGSize(width: width, height: .infinity))
+            #expect(resting.height > 0)
+            #expect(abs(resting.height - saying.height) < 0.5, "width \(width): \(resting.height) vs \(saying.height)")
+        }
     }
 }

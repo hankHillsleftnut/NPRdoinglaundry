@@ -24,8 +24,16 @@ struct SampleFlowHost: View {
         _flow = State(initialValue: flow)
     }
 
-    /// Change 49: the tease's sheet and the paywall's mini player are one object.
-    @Namespace private var handOver
+    /// Change 49 (F276, 49-D): the tease's sheet showed on this walk, and its collapse into the paywall's mini
+    /// player has landed.
+    @State private var teaseShown = false
+    @State private var handOverLanded = false
+
+    /// The tease's sheet is collapsing into the paywall's mini player: from the frame the paywall arrives (so it is
+    /// never seen without the sheet over it) until the collapse lands.
+    private var handingOver: Bool {
+        !reduceMotion && teaseShown && !handOverLanded && flow.step == .paywall
+    }
 
     var body: some View {
         Group {
@@ -78,7 +86,7 @@ struct SampleFlowHost: View {
                 // change 49 (F223): the tease's sheet collapses up into the paywall's mini player and pulls the paywall
                 // up behind it, one move (PW-Q2 A was a slide away)
                 FlowPaywallVisit(flow: flow)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                    .transition(reduceMotion ? .opacity : .identity)
             case .firstHome:
                 // ON-13 in the tab shell, all four tabs live (FH-Q1, DECISIONS 27 Oct); the recap is the
                 // person's own answers (FH-Q2 A); the card plays the tease in the player sheet (FH-Q3 A)
@@ -96,7 +104,6 @@ struct SampleFlowHost: View {
                 PlayerSheetScreen {
                     PlayerSheet(model: flow.teaseSheet())
                 }
-                .firstEpisodeHandOver(reduceMotion ? nil : handOver)
                 // the end pill sits inside the modal layer, so VoiceOver can still reach it over the sheet
                 .overlay(alignment: .top) { endPill }
                 .accessibilityElement(children: .contain)
@@ -104,7 +111,14 @@ struct SampleFlowHost: View {
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom))
             }
         }
-        .animation(RMotion.sheet, value: flow.sheetCoversPage)
+        // into the paywall the held sheet leaves at once: the collapse below is the one move
+        .animation(handingOver ? nil : RMotion.sheet, value: flow.sheetCoversPage)
+        .onChange(of: flow.sheetCoversPage, initial: true) { _, covers in
+            if covers {
+                teaseShown = true
+                handOverLanded = false
+            }
+        }
         // the end of what's built (sample flow only): a small pill to walk it again, so a page that handed on
         // to a screen not built yet never looks frozen (over the tease, the sheet's layer carries it)
         .overlay(alignment: .top) {
@@ -112,9 +126,15 @@ struct SampleFlowHost: View {
                 endPill
             }
         }
-        .environment(\.firstEpisodeHandOver, reduceMotion ? nil : handOver)
-        // the same move between pages as the live root's; into the paywall, the hand-over's collapse
-        .animation(flow.step == .paywall && !reduceMotion ? FirstEpisodeHandOver.collapse : RMotion.snappy, value: flow.step)
+        // change 49 (F276, 49-D): one continuous move, the sheet into the paywall's mini player, the paywall pulled up
+        // behind it
+        .firstEpisodeCollapse(active: handingOver) {
+            PlayerSheetScreen { PlayerSheet(model: flow.teaseSheet()) }
+        } landed: {
+            handOverLanded = true
+        }
+        // the same move between pages as the live root's; into the paywall, none: the collapse is the move
+        .animation(handingOver ? nil : RMotion.snappy, value: flow.step)
         .animation(RMotion.snappy, value: flow.isAtEnd)
         // the kept model only: a model SwiftUI built and dropped never writes
         .onAppear { flow.started() }

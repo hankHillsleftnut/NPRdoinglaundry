@@ -4,12 +4,12 @@
     "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
   },
   "Retrospect/Retrospect/Features/FirstRun/LiveFirstRunHost.swift": {
-    "bottomSlides": 2,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands · change 49 (F223): the paywall is pulled up from the bottom behind the collapsing first-episode sheet (matched to it); not a sheet, so not rSheet"
+    "bottomSlides": 1,
+    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
   },
   "Retrospect/Retrospect/Features/Flow/SampleFlowHost.swift": {
-    "bottomSlides": 2,
-    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands · change 49 (F223): the paywall is pulled up from the bottom behind the collapsing first-episode sheet (matched to it); not a sheet, so not rSheet"
+    "bottomSlides": 1,
+    "why": "pre-patterns: moves to rPushedPage / rSheet as its owning PR lands"
   },
   "Retrospect/Retrospect/Features/Journal/LiveJournalRoot.swift": {
     "hiddenToolbars": 2,

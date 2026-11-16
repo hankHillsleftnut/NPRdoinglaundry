@@ -33,6 +33,9 @@ struct RFlowTopRow: View {
     /// Between the chevron's hit area and the bar, so the circle's edge and the bar are `space3` apart.
     static let gap = RDimension.space3 - hitOverhang
 
+    /// The room the chevron takes before the bar: its 32 circle and the gap. Mirrored on the right (F276).
+    static let chevronRoom = RDimension.sizeControlSmall + RDimension.space3
+
     /// 0…1: how far the whole first run's bar is filled.
     let fraction: Double
     /// The page's name in its identifiers: "<id>.back", "<id>.progress".
@@ -54,7 +57,9 @@ struct RFlowTopRow: View {
         }
         // the 44 hit area is centred on its 32 circle; the circle's edge sits on the margin, as in Paper
         .padding(.leading, margin - Self.hitOverhang)
-        .padding(.trailing, margin)
+        // F276 (change 4): the chevron's room mirrored as empty space on the right, so the bar always sits centred
+        // on the page, with the chevron or without it
+        .padding(.trailing, margin + Self.chevronRoom)
         .frame(height: RDimension.sizeNavBar)
     }
 

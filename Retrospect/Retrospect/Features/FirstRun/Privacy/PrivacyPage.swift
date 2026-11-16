@@ -95,11 +95,18 @@ struct PrivacyPage: View {
     private var column: some View {
         VStack(spacing: compactHeight ? RDimension.space6 : RDimension.space8) {
             PrivacyOrb(compact: compactOrb)
-                // change 47 (F222, F229): a tap on the lock turns the safe's dial; nothing extra at rest
+                // change 47 (F222, F229): the safe's dial turns; F276 (change 2): it plays by itself once the page is
+                // up, and a tap on the lock plays it again
                 .overlay { PrivacyDialOverlay(trigger: dialTaps, saying: $dialSaying) }
                 .contentShape(Circle())
                 .onTapGesture {
                     guard !dialSaying else { return }
+                    dialTaps += 1
+                }
+                .task {
+                    guard dialTaps == 0 else { return }
+                    try? await Task.sleep(for: .seconds(PrivacyDial.autoplayDelay))
+                    guard !Task.isCancelled, dialTaps == 0 else { return }
                     dialTaps += 1
                 }
                 .rAppear(index: 0)
@@ -114,16 +121,8 @@ struct PrivacyPage: View {
                     .accessibilityIdentifier("privacy.title")
                     .rBalancedLines()
                     .rAppear(index: 1)
-                Text(dialSaying ? PrivacyDial.line : PrivacyModel.body)
-                    .contentTransition(.opacity)
-                    .animation(RMotion.standard(RNumber.motionDurationBase), value: dialSaying)
-                    .rText(.purposeDescription)
-                    .foregroundStyle(RColor.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
-                    .accessibilityIdentifier("privacy.body")
-                    .rBalancedLines()
+                // F276 (change 3): the description and the dial's line share one place, so nothing moves
+                PrivacyDescription(saying: dialSaying) { model.next() }
                     .rAppear(index: 2)
                 if model.hasPolicy {
                     policyLink
@@ -172,6 +171,37 @@ struct PrivacyPage: View {
                 }
             }
         )
+    }
+}
+
+// MARK: - The description
+
+/// F276 (change 3): the page's description and the dial's line in one place, as tall as the longer of the two, so
+/// the title and the description never move while the dial plays; the two cross-fade.
+struct PrivacyDescription: View {
+    let saying: Bool
+    var moveOn: () -> Void = {}
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            line(PrivacyModel.body, shown: !saying)
+                .accessibilityAction(named: PrivacyModel.moveOnAction) { moveOn() }
+                .accessibilityIdentifier("privacy.body")
+            line(PrivacyDial.line, shown: saying)
+                .accessibilityIdentifier("privacy.dialLine")
+        }
+        .animation(RMotion.standard(RNumber.motionDurationBase), value: saying)
+    }
+
+    private func line(_ words: String, shown: Bool) -> some View {
+        Text(words)
+            .rText(.purposeDescription)
+            .foregroundStyle(RColor.textSecondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .rBalancedLines()
+            .opacity(shown ? 1 : 0)
+            .accessibilityHidden(!shown)
     }
 }
 
