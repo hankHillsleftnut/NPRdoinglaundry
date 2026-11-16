@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// Only settings backed by the person's live account are offered in V0.
-/// G.settings-order (changes 25 and 26, F92 F88; Paper "6 · Settings", frame 1): right under the back arrow, send a
-/// report and shake to send a report, then delete account; then Appearance (light, dark, auto); then the pages; and a
-/// big sign out at the foot of the page, with a lot of space above it and its line of reassurance over it.
+/// F354 (founder, 16 Nov, supersedes F92's order: "send a report, shake to send a report should all be at the bottom.
+/// Delete account should be at the bottom ... and then at the top it should be light dark auto"): top to bottom,
+/// Appearance (light, dark, auto); the pages (daily brief, sources, account, invite); send a report and shake to
+/// send a report; delete account, the last row. The big sign out stays at the foot of the page, with a lot of space
+/// above it and its line of reassurance over it (G.settings-order, F88).
 struct SettingsHubV0Page: View {
     struct Row: Equatable {
         let title: String
@@ -11,12 +13,13 @@ struct SettingsHubV0Page: View {
         let identifier: String
     }
 
-    /// The page, top to bottom (F92). Sign out is not a part: it sits at the foot, under all of them.
+    /// The page's parts. Sign out is not a part: it sits at the foot, under all of them.
     enum Part: Equatable {
         case report, delete, appearance, pages
     }
 
-    static let order: [Part] = [.report, .delete, .appearance, .pages]
+    /// The page, top to bottom (F354).
+    static let order: [Part] = [.appearance, .pages, .report, .delete]
 
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]

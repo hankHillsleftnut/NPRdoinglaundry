@@ -71,12 +71,16 @@ extension View {
             .shadow(color: RColor.depthShadowCast, radius: pressed ? 1 : 3, y: pressed ? 1 : 4)
     }
 
-    /// The raised mark above an empty state (Paper G7Y-0: inner-top 1, outer 0.5, contact 0 1 2,
-    /// cast 0 8 18 −8). SwiftUI has no spread, so the cast's −8 is carried by a smaller radius.
+    /// The raised mark above an empty state (Paper G7Y-0: outer 0.5, contact 0 1 2, cast 0 8 18 −8). SwiftUI has no
+    /// spread, so the cast's −8 is carried by a smaller radius.
+    /// F356 (founder, 16 Nov, the drawer's empty state in dark: "the circle around it ... looks kind of tacky ...
+    /// there's like a line at the top of the circle"): the 1pt top light was cut to the top point of a round disc, so
+    /// it drew a short bright dash there. It is gone; the disc's lit edge is the faint inner stroke all the way round
+    /// (`depth.stroke.inner`), the same in light and dark, so there is no line anywhere on it.
     func rEmptyMark(_ radius: CGFloat = RDimension.radiusControl) -> some View {
         let shape = RShape.rect(radius)
         return background(RColor.backgroundRaised, in: shape)
-            .overlay(alignment: .top) { shape.strokeBorder(RColor.depthStrokeInnerTop, lineWidth: 1).mask(alignment: .top) { Rectangle().frame(height: 1) } }
+            .overlay(shape.strokeBorder(RColor.depthStrokeInner, lineWidth: RDimension.sizeBorderHairline))
             .overlay(shape.stroke(RColor.depthStrokeOuter, lineWidth: 0.5))
             .shadow(color: RColor.depthShadowContact, radius: 1, y: 1)
             .shadow(color: RColor.depthShadowCast, radius: 5, y: 8)

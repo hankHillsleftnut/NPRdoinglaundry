@@ -84,15 +84,24 @@ struct RIconWell: View {
 // MARK: - S02 / S03 · Hairlines
 
 /// A hairline divider: full width, or inset to start after a row's icon well.
+/// F355 (founder, 16 Nov: "the stroke between daily brief and sources is thicker than the stroke between sources and
+/// account"): the line was half a point, which is a pixel and a half on a 3x screen, so each one came out one or
+/// two pixels thick depending on where its row happened to end. It is now exactly one device pixel, on every
+/// screen, so every divider is the same thickness wherever it lands.
 struct RHairline: View {
     enum Inset { case full, afterIcon }
     var inset: Inset = .full
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.displayScale) private var displayScale
+
+    /// One device pixel, in points; Increase Contrast: a 1pt border.control line (part 22).
+    static func thickness(scale: CGFloat, increased: Bool) -> CGFloat {
+        increased ? RDimension.sizeBorderDefault : RDimension.sizeBorderDefault / max(scale, 1)
+    }
 
     var body: some View {
-        // Increase Contrast: a 1pt border.control line (part 22)
         (contrast == .increased ? RColor.borderControl : RColor.borderStrong)
-            .frame(height: contrast == .increased ? RDimension.sizeBorderDefault : RDimension.sizeBorderHairline)
+            .frame(height: Self.thickness(scale: displayScale, increased: contrast == .increased))
             .padding(.leading, inset == .afterIcon ? RDimension.sizeSourceIcon + RDimension.space3 : .zero)
             .accessibilityHidden(true)
     }

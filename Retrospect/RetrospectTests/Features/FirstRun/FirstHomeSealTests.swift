@@ -120,11 +120,11 @@ struct FirstDayEntranceTests {
         #expect(!learned.welcomed)
     }
 
-    @Test("the card comes up from a step below, soft and a little small, and rests exactly in place")
+    @Test("the card comes up from a step below, faint and a little small, with no blur to recompute, and rests exactly in place")
     func poses() {
         #expect(FirstDayEntrance.pose(waiting: false, reduceMotion: false) == .rest)
         let below = FirstDayEntrance.pose(waiting: true, reduceMotion: false)
-        #expect(below.offsetY > 0 && below.opacity == 0 && below.blur > 0)
+        #expect(below.offsetY > 0 && below.opacity == 0 && below.blur == 0)
         #expect(below.scale < 1 && below.scale >= 0.95, "it grows the last few percent as it lands; it never shrinks")
     }
 
@@ -169,25 +169,26 @@ struct FirstDayLetterTests {
 
     @Test("an exact repeat is dropped across areas, a repeated sentence is dropped from a line that stays, and an emptied area goes")
     func dropsRepeatsEverywhere() {
+        let days = "You run long days."
         let areas = [
-            FirstDayLearned.Area(title: "who you are", lines: [place]),
-            FirstDayLearned.Area(title: "where you live", lines: [place]),
-            FirstDayLearned.Area(title: "work", lines: ["You run long days and rarely stop before nine."]),
-            FirstDayLearned.Area(
-                title: "rest", lines: ["You run long days and rarely stop before nine. Sleep comes late and mornings start slow for you lately."]
-            ),
+            FirstDayLearned.Area(title: "work", lines: [days]),
+            FirstDayLearned.Area(title: "work again", lines: [days]),
+            FirstDayLearned.Area(title: "rest", lines: ["\(days) Sleep comes late and mornings start slow for you lately."]),
         ]
         let letter = FirstDayLetter.condensed(areas)
-        #expect(letter.map(\.title) == ["who you are", "work", "rest"])
+        #expect(letter.map(\.title) == ["work", "rest"])
         #expect(letter.last?.lines == ["Sleep comes late and mornings start slow for you lately."])
     }
 
-    @Test("nothing to condense: the areas come through as they are")
-    func leavesDistinctLinesAlone() {
-        let areas = [FirstDayLearned.Area(title: "who you are", lines: [building]), FirstDayLearned.Area(title: "place", lines: [place])]
-        #expect(FirstDayLetter.condensed(areas) == areas)
+    @Test("F345, F348: the letter is about two paragraphs: the first two that say something new; fewer come through as they are")
+    func twoParagraphs() {
+        let sleep = "Sleep is the thing you keep trading away, and you notice it the day after."
+        let areas = [FirstDayLearned.Area(title: "who you are", lines: [building, startup, place, sleep])]
+        #expect(FirstDayLetter.maxParagraphs == 2)
+        #expect(FirstDayLetter.condensed(areas).flatMap(\.lines) == [building, place])
+        let short = [FirstDayLearned.Area(title: "who you are", lines: [building]), FirstDayLearned.Area(title: "place", lines: [place])]
+        #expect(FirstDayLetter.condensed(short) == short)
         #expect(FirstDayLetter.condensed([]).isEmpty)
-        #expect(FirstDayLetter.maxHeight > 0)
     }
 
     @Test("the card is long when the arrow would not fit under it with room to spare; then there is no arrow")
@@ -212,39 +213,79 @@ struct FirstDayLetterTests {
     }
 }
 
-/// F345: the self-writing placeholder types a prompt letter by letter, holds it, deletes it and types the next.
+/// F345, F350: the self-writing placeholder types a prompt letter by letter, holds it, deletes it and types the next;
+/// smoothly: an even pace with slight variance, letters that fade as they land and leave, an eased delete quicker
+/// than the typing, a caret that pulses and never switches, and nothing that jumps.
 struct RTypingPromptTests {
     private let prompts = ["start journaling here", "tell us what you're thinking about"]
 
-    @Test("it types letter by letter, holds the whole prompt, deletes it back, rests empty, then types the next")
+    @Test("it types the whole prompt, holds it, deletes it back, rests empty, then types the next, and round again")
     func loop() {
         let first = prompts[0]
-        let typed = Double(first.count) * RTypingPrompt.typeStep
+        let typed = RTypingPrompt.typing(first)
         #expect(RTypingPrompt.frame(at: 0, prompts: prompts).text == "s")
-        #expect(RTypingPrompt.frame(at: RTypingPrompt.typeStep * 4.5, prompts: prompts).text == "start")
         #expect(RTypingPrompt.frame(at: typed + 0.01, prompts: prompts).text == first)
-        let deleting = RTypingPrompt.frame(at: typed + RTypingPrompt.hold + RTypingPrompt.deleteStep * 2.5, prompts: prompts)
-        #expect(deleting.text == String(first.dropLast(3)))
-        #expect(deleting.caret)
+        #expect(RTypingPrompt.frame(at: typed + RTypingPrompt.hold - 0.01, prompts: prompts).text == first)
+        let deleting = RTypingPrompt.frame(at: typed + RTypingPrompt.hold + RTypingPrompt.deleting(first) / 2, prompts: prompts)
+        #expect(deleting.text.count < first.count && !deleting.text.isEmpty)
         let rest = RTypingPrompt.frame(at: RTypingPrompt.turn(first) - 0.01, prompts: prompts)
         #expect(rest.text.isEmpty && rest.index == 0)
-        let next = RTypingPrompt.frame(at: RTypingPrompt.turn(first) + RTypingPrompt.typeStep * 3.5, prompts: prompts)
-        #expect(next.text == "tell" && next.index == 1)
-        // and round again
+        let next = RTypingPrompt.frame(at: RTypingPrompt.turn(first) + RTypingPrompt.typing(prompts[1]) / 2, prompts: prompts)
+        #expect(next.index == 1 && prompts[1].hasPrefix(next.text) && !next.text.isEmpty)
         let total = RTypingPrompt.turn(prompts[0]) + RTypingPrompt.turn(prompts[1])
         #expect(RTypingPrompt.frame(at: total + 0.001, prompts: prompts).text == "s")
+        #expect(RTypingPrompt.turn(first) > 3, "it loops slowly")
+        #expect(RTypingPrompt.frame(at: 5, prompts: []).text.isEmpty)
     }
 
-    @Test("it only ever shows the start of one prompt, and loops slowly")
-    func alwaysAPrefix() {
-        var time = 0.0
-        while time < 30 {
-            let frame = RTypingPrompt.frame(at: time, prompts: prompts)
-            #expect(prompts[frame.index].hasPrefix(frame.text))
-            time += 0.017
+    @Test("F350: an even pace with slight, natural variance, the same every time")
+    func evenPaceWithVariance() {
+        for prompt in prompts {
+            let landings = RTypingPrompt.landings(prompt)
+            let gaps = zip(landings, [0] + landings).map { $0 - $1 }
+            #expect(gaps.count == prompt.count)
+            // every beat stays near the average, and they are not all the same
+            #expect(gaps.allSatisfy { $0 >= RTypingPrompt.typeStep * 0.69 && $0 <= RTypingPrompt.typeStep * 1.46 })
+            #expect(Set(gaps.map { Int(($0 * 10000).rounded()) }).count > 3)
+            let mean = gaps.reduce(0, +) / Double(gaps.count)
+            #expect(abs(mean - RTypingPrompt.typeStep) < RTypingPrompt.typeStep * 0.2, "even on average")
+            #expect(RTypingPrompt.landings(prompt) == landings, "no randomness: the same loop every time")
         }
-        #expect(RTypingPrompt.turn(prompts[0]) > 3)
-        #expect(RTypingPrompt.frame(at: 5, prompts: []).text.isEmpty)
+    }
+
+    @Test("F350: nothing pops or jumps at 120 frames a second: one letter at a time, fading in and out, the caret a smooth pulse")
+    func smoothAtOneTwenty() {
+        let total = RTypingPrompt.turn(prompts[0]) + RTypingPrompt.turn(prompts[1])
+        var before = RTypingPrompt.frame(at: 0, prompts: prompts)
+        var time = 1.0 / 120
+        while time < total {
+            let now = RTypingPrompt.frame(at: time, prompts: prompts)
+            #expect(prompts[now.index].hasPrefix(now.text))
+            if now.index == before.index {
+                // typing adds one letter at a time; the eased delete never takes more than two in a frame
+                #expect(abs(now.text.count - before.text.count) <= 2, "at \(time)")
+                if now.text == before.text {
+                    #expect(abs(now.last - before.last) < 0.5, "a letter never pops in or out, at \(time)")
+                }
+            }
+            #expect(now.caret >= 0 && now.caret <= 1)
+            #expect(abs(now.caret - before.caret) < 0.7 || now.text != before.text, "the caret never switches, at \(time)")
+            before = now
+            time += 1.0 / 120
+        }
+    }
+
+    @Test("F350: deleting is quicker than typing, and eased at both ends")
+    func softDelete() {
+        for prompt in prompts {
+            #expect(RTypingPrompt.deleting(prompt) < RTypingPrompt.typing(prompt))
+        }
+        #expect(RTypingPrompt.ease(0) == 0 && RTypingPrompt.ease(1) == 1)
+        #expect(RTypingPrompt.ease(0.1) < 0.1 && RTypingPrompt.ease(0.9) > 0.9, "gentle at both ends")
+        #expect(RTypingPrompt.ease(0.5) == 0.5)
+        // the caret's pulse never reaches nothing, and comes back to full
+        #expect(RTypingPrompt.pulse(0) == 1)
+        #expect(RTypingPrompt.pulse(RTypingPrompt.blink / 2) > 0.3)
     }
 
     @Test("Reduce Motion: whole prompts take turns, nothing is typed")
