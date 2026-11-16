@@ -9,7 +9,13 @@ import Testing
 struct RCheckpointBarTests {
     @Test("the flow's checkpoints are evenly spaced: connect, your episode, home")
     func evenStops() {
-        #expect(RCheckpointBar.flowStops == [1.0 / 3, 2.0 / 3, 1])
+        // Compared with a tolerance: exact equality on thirds failed on CI though both sides printed the same.
+        let stops = RCheckpointBar.flowStops
+        let thirds: [CGFloat] = [1, 2, 3].map { $0 / 3 }
+        #expect(stops.count == thirds.count)
+        for (stop, third) in zip(stops, thirds) {
+            #expect(abs(stop - third) < 0.000_1)
+        }
     }
 
     @Test("a circle starts swelling the instant the front reaches its edge, crests while filling, and rests full")
