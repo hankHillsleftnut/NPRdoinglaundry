@@ -59,6 +59,8 @@ struct SampleFirstHomeTab: View {
     @State private var path: [String] = []
     @State private var isOpen: Bool
     @State private var showsSettings = false
+    /// F301a: the welcome card opens the You tab, as the live root's does.
+    @Environment(\.shellSelectTab) private var selectTab
 
     /// `startsOpen`: the drawer is open from the first frame (tests and stills).
     init(flow: SampleFlowModel, isShown: Bool, startsOpen: Bool = false) {
@@ -73,7 +75,7 @@ struct SampleFirstHomeTab: View {
                 DrawerPage(model: drawer, onHomeIndicator: onHomeIndicator) { showsSettings = true }
             }
         } journal: {
-            Self.firstHome(flow: flow, isShown: isShown) { isOpen = true }
+            Self.firstHome(flow: flow, isShown: isShown, openYou: { selectTab(.you) }, openDrawer: { isOpen = true })
                 .environment(\.journalData, flow.journalDay)
         } entry: { id in
             EntryScreen(id: id, data: entries, capabilities: EntryCapabilities(), back: {
@@ -92,12 +94,15 @@ struct SampleFirstHomeTab: View {
     }
 
     /// First home on the flow, its drawer button opening the drawer it sits in front of.
-    static func firstHome(flow: SampleFlowModel, isShown: Bool, openDrawer: @escaping () -> Void) -> FirstHomePage {
+    static func firstHome(
+        flow: SampleFlowModel, isShown: Bool, openYou: (() -> Void)? = nil, openDrawer: @escaping () -> Void
+    ) -> FirstHomePage {
         FirstHomePage(
             recap: flow.firstHomeRecap,
             celebrate: flow.arrivedHome,
             today: SampleJournalContent.today,
             openDrawer: openDrawer,
+            openYou: openYou,
             makePlayer: { onCollapse in flow.makeFirstEpisodePlayer(onCollapse: onCollapse) },
             onDocked: { flow.firstHomeSheetDocked() },
             reopens: flow.firstHomeReopens,

@@ -75,6 +75,12 @@ struct FirstDayPointer: View {
     @State private var stretch: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The arrow's room, and so the pointer's height.
+    static let height = RDimension.space16 + RDimension.space5
+    /// F297 (founder, 16 Nov: "dont remove tell us something new, just have it closer to the message area"): how far
+    /// above the journal's box the arrow's head rests.
+    static let restGap = RDimension.space2
+
     var body: some View {
         HStack(alignment: .top, spacing: RDimension.space2) {
             RStretchArrow(stretch: stretch)
@@ -83,7 +89,7 @@ struct FirstDayPointer: View {
                     lineWidth: RDimension.sizeBorderRing, lineCap: .round, lineJoin: .round,
                     dash: [RDimension.sizeBorderDefault, RDimension.space1 + 2] // literal-ok: dots 6 apart
                 ))
-                .frame(width: RDimension.space10, height: RDimension.space16 + RDimension.space5)
+                .frame(width: RDimension.space10, height: Self.height)
             Text(FirstDay.pointerLine)
                 .rText(.welcomeLine)
                 .foregroundStyle(RColor.textSecondary)

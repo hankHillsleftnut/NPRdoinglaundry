@@ -17,6 +17,10 @@
 //  `onePlayer` (F274, test state): all four tabs, the journal as batchB mounts it, on one sample player with nothing
 //  loaded; the brief's play loads it and the shell's own bottom mini player (`LiveMiniPlayer`) shows it.
 //  `journalEntryMini` pushes the real entry page with delete on, for full-row geometry and tap checks.
+//  `firstHome`, `firstHomeMini` (phone batch 16 Nov, test states): all four tabs with first home on the journal tab,
+//  mounted as the sample flow mounts it (drawer included); `firstHomeMini` has the first episode in the mini-player, so
+//  the top card steps out (F299) and the player rests above the box (F308). `-DrawerOpen 1` opens the drawer at launch;
+//  `-ShellPull 0.55` holds the strip that share of a page toward the next one, as a finger would mid-swipe (stills of F300, F306).
 //
 #if DEBUG
 import SwiftUI
@@ -55,10 +59,14 @@ enum ShellScenario: String, CaseIterable {
     case onePlayer
 
     case journalEntryMini
+    /// Phone batch 16 Nov (test states, not shipped): first home in the shell, without and with the mini-player.
+    case firstHome
+    case firstHomeMini
 
     var tab: RTab {
         switch self {
-        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .batchB, .onePlayer, .journalEntryMini: .journal
+        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .batchB, .onePlayer, .journalEntryMini,
+             .firstHome, .firstHomeMini: .journal
         case .blend, .blendPlayer, .everyPlayer: .podcasts
         }
     }
@@ -68,7 +76,7 @@ enum ShellScenario: String, CaseIterable {
         switch self {
         case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .journalEntryMini: [.journal]
         case .blend, .blendPlayer: [.journal, .podcasts]
-        case .everyPlayer, .batchB, .onePlayer: Set(RTab.allCases)
+        case .everyPlayer, .batchB, .onePlayer, .firstHome, .firstHomeMini: Set(RTab.allCases)
         }
     }
 }
@@ -81,6 +89,8 @@ struct ShellLaunch: View {
     @State private var model: ShellModel
     /// `onePlayer`: the one player the journal's brief and the shell's mini player share.
     @State private var playback = OnePlayerLaunchPlayback()
+    /// `firstHome`, `firstHomeMini`: the sample flow standing on first home, kept nowhere.
+    @State private var flow = SampleFlowModel(store: MemoryFlowStore(), start: .firstHome)
     let scenario: ShellScenario
 
     init(scenario: ShellScenario) {
@@ -89,8 +99,10 @@ struct ShellLaunch: View {
     }
 
     var body: some View {
-        ShellPage(model: model, miniPlayer: miniPlayer) { tab, _ in
+        ShellPage(model: model, miniPlayer: miniPlayer, heldPull: Self.heldPull) { tab, context in
             switch tab {
+            case .journal where scenario == .firstHome || scenario == .firstHomeMini:
+                AnyView(SampleFirstHomeTab(flow: flow, isShown: context.isShown, startsOpen: UserDefaults.standard.bool(forKey: "DrawerOpen")))
             case .journal where scenario == .onePlayer: AnyView(ShellDrawerJournalLaunch(briefAudio: true))
             case .journal where scenario == .journalMini || scenario == .everyPlayer: AnyView(ShellMountedJournalLaunch(briefMini: false))
             case .journal where scenario == .journalBriefMini: AnyView(ShellMountedJournalLaunch(briefMini: true))
@@ -99,8 +111,8 @@ struct ShellLaunch: View {
             case .journal: AnyView(ShellJournalLaunch())
             // the blend test state only; otherwise not built yet (inert in the bar): the podcasts lane adds PC-1
             case .podcasts where scenario.pages.contains(.podcasts): AnyView(PodcastsLaunch(scenario: .rest))
-            case .goals where [.everyPlayer, .batchB, .onePlayer].contains(scenario): AnyView(ShellGoalsLaunch())
-            case .you where [.everyPlayer, .batchB, .onePlayer].contains(scenario): AnyView(ShellYouLaunch())
+            case .goals where scenario.pages.contains(.goals): AnyView(ShellGoalsLaunch())
+            case .you where scenario.pages.contains(.you): AnyView(ShellYouLaunch())
             // not built yet (inert in the bar): their lanes add PC-1, GL-1 and YO-1 here
             case .podcasts, .goals, .you: nil
             }
@@ -108,8 +120,15 @@ struct ShellLaunch: View {
         .environment(\.playback, scenario == .onePlayer ? playback : nil)
     }
 
+    /// `-ShellPull <share>`: the strip held this share of a page toward the next page.
+    private static var heldPull: CGFloat {
+        -CGFloat(UserDefaults.standard.double(forKey: "ShellPull"))
+    }
+
     private var miniPlayer: AnyView? {
         switch scenario {
+        case .firstHome: nil
+        case .firstHomeMini: AnyView(ShellFirstEpisodeMiniLaunch())
         case .onePlayer:
             NowPlayingSurface.isNowPlaying(item: playback.item, state: playback.state) ? AnyView(LiveMiniPlayer(shell: model)) : nil
         case .tabs, .blend, .batchB: nil
@@ -253,6 +272,23 @@ private struct ShellMiniPlayerLaunch: View {
                 ShellPlayerLaunch { playerShown = false }
             }
         }
+    }
+}
+
+/// `firstHomeMini`: first home's episode in the mini-player, as it rests once its sheet has gone down.
+private struct ShellFirstEpisodeMiniLaunch: View {
+    @State private var playing = false
+
+    var body: some View {
+        RMiniPlayer(
+            title: "the week you started",
+            subline: "1 min left",
+            artwork: RArtworkRecipes.weekly,
+            phase: playing ? .playing : .paused,
+            progress: 0.34,
+            open: {},
+            well: { playing.toggle() }
+        )
     }
 }
 

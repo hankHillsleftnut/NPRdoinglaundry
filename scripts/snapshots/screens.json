@@ -461,7 +461,9 @@
       "everyPlayer",
       "batchB",
       "onePlayer",
-      "journalEntryMini"
+      "journalEntryMini",
+      "firstHome",
+      "firstHomeMini"
     ]
   }
 ]

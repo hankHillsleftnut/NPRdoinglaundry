@@ -74,6 +74,9 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     /// In the shell, the one owner per touch (B.tab-swipe, change 2): a swipe right on the journal, or any
     /// swipe with the drawer open, is the drawer's, from anywhere on the page; a swipe left turns the pages.
     @Environment(\.shellSwipe) private var arbiter
+    /// F300, F306: a swipe between the shell's pages is under way. The journal then lies flat like the page beside
+    /// it: no desk and no corners of its own, so a round edge never sits next to a square one.
+    @Environment(\.shellPaging) private var paging
 
     var body: some View {
         GeometryReader { proxy in
@@ -92,7 +95,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
             let reach = PageReach(
                 top: above + bleed,
                 bottom: below + bleed,
-                corner: DrawerTurn.corner(display: RDisplayCorner.radius(forScreenSize: screen), depth: depth)
+                corner: DrawerTurn.corner(display: RDisplayCorner.radius(forScreenSize: screen), depth: depth, flat: paging)
             )
 
             ZStack(alignment: .topLeading) {
@@ -100,6 +103,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                 RColor.backgroundGutter
                     .padding(.top, -above)
                     .padding(.bottom, -below)
+                    .opacity(paging ? 0 : 1)
                     .allowsHitTesting(false)
 
                 ZStack(alignment: .topLeading) {
