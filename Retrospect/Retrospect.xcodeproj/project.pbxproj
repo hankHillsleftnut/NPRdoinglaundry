@@ -107,7 +107,15 @@
 		75A7FF502EDE83DC00F3F4C2 /* Exceptions for "Retrospect" folder in "RetrospectWidgetsExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Models/VoiceRecordingActivity.swift,
+				Fonts/ExposureTrial-Minus10.otf,
+				Fonts/GeistSans-Medium.otf,
+				Fonts/GeistSans-Regular.otf,
+				Fonts/GeistSans-SemiBold.otf,
+				LiveActivities/CaptureActivity.swift,
+				LiveActivities/CaptureIntents.swift,
+				LiveActivities/SessionActivity.swift,
+				LiveActivities/SlipPalette.swift,
+				LiveActivities/SlipViews.swift,
 			);
 			target = 75A7FF352EDE834000F3F4C2 /* RetrospectWidgetsExtension */;
 		};
@@ -661,6 +669,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Retrospect/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
+				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";
@@ -707,6 +716,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Retrospect/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
+				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";

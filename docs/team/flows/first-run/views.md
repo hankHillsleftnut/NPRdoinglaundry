@@ -38,6 +38,10 @@ Spec:
 |---|---|
 | `promise` | signed out, pending code, preview live (`from: "priya"`); `signIn` succeeds after 0.8s → `printing` |
 | `promiseNeutral` | signed out, preview not live (`face: nil`) |
+| `typedSignedOut` | change 39, the first screen: signed out, no code, empty tiles, "already a member? sign in" under them, the waitlist at the foot; the sample code typed → `promise` |
+| `typedSignedOutWrong` | the same after a code that isn't live: the wrong-code words |
+| `typedSignedOutOffline` | the same with 13 characters and no connection |
+| `typedSignedOutPlay` | the same, typing the sample code by itself after 2 s (for film strips): the tiles fill, then `promise` |
 | `signingIn` | sign-in in flight forever |
 | `signInFailed` | `signIn` fails with `invalidCredentials` |
 | `printing` | signed in; check usable; the print never finishes (for stills) |
@@ -48,7 +52,8 @@ Spec:
 | `youreIn` | redeemed this session (`invitedBy: "priya"`, `firstName: "sam"`) |
 | `youreInStatic` | approved, relaunched before "begin" (no print, no tear) |
 | `typed` | signed in, no code; `type(code:)` with `7KQ2M9XD4RTAB` → usable, anything else → `.invalid` |
-| `typedWrong` | the 13th character just failed (`.invalid`) |
+| `typedWrong` | a whole code just failed (`.invalid`) |
+| `typedLong` | ten characters of an older 13-character code: the row has re-flowed to 13 tiles |
 | `used` / `expired` | check returned `invite_used` / `invite_expired` |
 | `offline` | signed in, pending code, `isOnline = false` (the print waits) |
 | `waitlistSheet` / `waitlisted` | the join sheet open / joined |
@@ -157,7 +162,7 @@ Anatomy, from Paper (`2HXP-0` and T2 `2I49-0`, `get_computed_styles` on 21 Oct; 
 - **gift mesh** (`2HXR-0`): 132 tall (104 on SE), top corners `radius.card`; base `amber.50`; three radial blobs mixed in oklab: `amber.200` (ellipse 80% × 90% at 85%, 10%, fading out by 70%), `sky.300` at 80% (ellipse 70% × 80% at 15%, 90%, out by 75%), `red.200` at 45% (ellipse 45% × 40% at 55%, 45%, out by 100%). FR0.1 turns this into the named `gift` `MeshGradient` recipe (a 3 × 3 mesh approximating the three blobs; the PR shows the two side by side); grain overlay as every mesh; in dark, each stop uses its palette dark twin.
 - **face** (`2HXS-0`): padding top 20, sides 20, bottom 16 (`space.5`, `space.5`, `space.4`), gap 8; a baseline-aligned row: "an invitation · from priya" Geist 12 (`text.sm`) medium `text.label` and the serial "no. 0412" mono 11 (`text.xs`) `text.tertiary` trailing; then "a place in retrospect, kept for you." display inky 28 (`text.2xl`), `inkCard` weight, `tracking.title`, `leading.tight`, balanced.
 - **perforation** (`2HXY-0`): a row 20 tall (`space.5`) with 20 side padding; 21 holes of 6 (`size.stepDot`) spread evenly (space-between), each `background.sunken` with the sunken shade `0 1 1.5` inset and outer stroke 0.5 inset. The tear runs left to right along this row.
-- **stub** (`2HYN-0`): padding top 12, sides 20, bottom 20, gap 12 (`space.3`); a baseline row "admits one" (Geist 12 medium `text.primary`) and "one use · yours alone" (Geist 11 `text.label`); the code as 13 tiles 20 × 28 (`space.5` × 28), `radius.small` 6, `surface.control`, the sunken shade `0 1 2` inset plus outer stroke 0.5 inset, mono 14 (`text.md`) `text.primary` `leading.snug`; tiles 3 apart inside a group, the four groups (4 · 4 · 4 · 1) spread across the row (space-between, at least 8 apart); a baseline row: the date mono 11 `text.tertiary` ("21 oct 2026") and "retrospect" Geist 11 medium `text.label`. **Paper differs** from this card's first draft (2 within groups, 6 between): Paper's 3 and space-between win.
+- **stub** (`2HYN-0`): padding top 12, sides 20, bottom 20, gap 12 (`space.3`); a baseline row "admits one" (Geist 12 medium `text.primary`) and "one use · yours alone" (Geist 11 `text.label`); the code as 8 tiles 32 × 28 in 4 · 4 (F161), or for an older code 13 tiles 20 × 28 (`space.5` × 28), `radius.small` 6, `surface.control`, the sunken shade `0 1 2` inset plus outer stroke 0.5 inset, mono 14 (`text.md`) `text.primary` `leading.snug`; tiles 3 apart inside a group, the four groups (4 · 4 · 4 · 1) spread across the row (space-between, at least 8 apart); a baseline row: the date mono 11 `text.tertiary` ("21 oct 2026") and "retrospect" Geist 11 medium `text.label`. **Paper differs** from this card's first draft (2 within groups, 6 between): Paper's 3 and space-between win.
 - **new parts** (the board's list): `c:invite/ticket` (whole, tearing, torn: body and stub), the perforation row, the gift mesh recipe, a "keepsake" size of the torn body (used on "you're in" and in "your invites").
 
 Spec per byte:
@@ -170,7 +175,7 @@ Spec per byte:
 - **C41.2 the face** (`RTicketFace.swift`): the gift mesh (`RArtwork(.gift)`), the words above, padding 16 (`space.stackDefault`) inside; takes `TicketFace?` (`nil` → "an invitation" with no "· from …" and no serial). `from` changes blur-replace in (`.rBlurReplace`, 220). Founder invites read "from <the founder's first name>" (Q10), review invites "an invitation".
 - **C41.3 the perforation and the tear handle** (`RTicketPerforation.swift`): the 21 holes evenly spaced between the notches; a `tearProgress: CGFloat` (0…1) input that hides holes behind the tear point (each hole the tear passes becomes the torn edge: the hole's half-circles stay on both halves); the handle (Paper `2I67-0`): a 32 disc (`space.8`), `background.raised`, pill, stack inner top `0 1 0` inset, outer stroke 0.5, contact `0 1 1.5`, cast `0 4 10 −4`, a 14pt chevron glyph centred; placed at left −16, top 248, so it sits centred on the left notch; hit area 44 × 44 around it. While held (Paper "tear handle · 40%" `2IDJ-0`): it rides the tear point on the perforation (top −6 within the row) and lifts: inner stroke 1 inset added, contact `0 1 2`, cast `0 8 18 −8`. `handleVisible: Bool`. The handle never glows (it's not the lit object; "begin" is).
 - **C41.4 the stub and the code** (`RTicketStub.swift`):
-  - display mode: the 13 tiles show the code (`7 K Q 2 · M 9 X D · 4 R T A · B`), the labels, the date (`redeemedOn` when known, else today's local date while printing).
+  - display mode: the tiles show the code by its length (`M 9 X D · 7 K Q 2`, or an older `7 K Q 2 · M 9 X D · 4 R T A · B`), the labels, the date (`redeemedOn` when known, else today's local date while printing).
   - typed mode (T-alt): the same tiles take input from one hidden `TextField` (`.keyboardType(.asciiCapable)`, `.textInputAutocapitalization(.characters)`, `.autocorrectionDisabled()`, `.textContentType(.none)`); characters normalise as they land (lowercase → upper; `O` → `0`, `I`/`L` → `1`; dashes and spaces ignored; anything else refused with no character added); the next empty tile carries the caret (Paper `2IT4-0`: a 1.5pt `text.primary` ring outside the tile, blinking on `curve.standard` 530ms in and out, still under Reduce Motion); tiles not yet reached sit at 0.6 opacity (Paper `2IT1-0`); paste of a whole code fills all 13 at once.
   - each landed character: the tile's glyph sharpens from a 1.5pt blur on `curve.standard` 120ms; no haptic per character (keyboard clicks are the system's).
   - wrong code: the whole stub shakes once (`.rShake`, 6pt on `snappy`) with `RHaptic.warning`, then the tiles clear right to left, 30ms apart, each glyph blurring out on `curve.exit` 110ms.
@@ -192,7 +197,7 @@ State table (the component; PI2 drives the transitions):
 
 Accessibility:
 - The whole ticket is one element: "invitation from priya, admits one, code 7 K Q 2 M 9 X D 4 R T A B" (characters spaced so VoiceOver spells them; never read as a word), trait `.isStaticText`, plus PI2's custom action "tear ticket".
-- Typed mode: the hidden field is the element: "invitation code, 3 of 13 characters" with the characters spelled; the tiles are hidden from VoiceOver.
+- Typed mode: the hidden field is the element: "invitation code, 3 of 8 characters" ("9 of 13" once a ninth is typed) with the characters spelled; the tiles are hidden from VoiceOver.
 - Dynamic Type: the face title scales to `accessibility1` then holds (the ticket is an object of fixed width; the words around it carry the rest); tiles and mono figures don't scale (they're a printed code); AX3 snapshots must show no clipping.
 - Increase Contrast: the holes and tiles get a 1pt `border.control` ring; `text.tertiary` serial goes to `text.secondary`.
 - Reduce Transparency: unchanged (no material).
@@ -211,7 +216,7 @@ Tests:
 - (unit) the code normaliser maps dashes, spaces, case, O/0 and I/L/1, and refuses other characters
 - (unit) `tearProgress` 0.5 hides the first 10 holes and shows 11
 - (UI) VoiceOver reads the ticket as one element with the code spelled
-- (UI) pasting a code with dashes fills all 13 tiles
+- (UI) pasting a code with dashes fills all its tiles (8 or 13)
 
 Proof in the PR: standard proof against the round 2 board nodes; one zoomed screenshot of a notch over the gradient wallpaper in light and dark (the shadow must follow the cut).
 
@@ -289,7 +294,8 @@ Spec (layout from Paper T1 `2I01-0` and T-alt `2IRH-0`, 402 × 874, 24 margins (
 - **The footer line** on T2–T5 sits where the sign-in buttons were (Geist 12 `text.sm`, `text.label`, centred): "one use · once it's torn, it's yours" (T2a, T2, T3), "the stub stays with you" (T4), none on T5 ("begin" takes the zone), "one use · yours alone" on a refusal. T-alt has no footer line: its foot is the waitlist button (founder, 26 Oct, SI.gate.b).
 - **T-alt · typed: founder redesign, 26 Oct (SI.gate.b), wins over the text below and over Paper `2IRH-0`:** the header ("an invitation · from priya", "no. 0412", the stub's date) shows before the check in sample data only (the live page learns them from the check, as before); "the link didn't bring the code? type it in." is the small pill (the old hint's style) and "the tear unlocks when it's filled" is gone; a failure's words replace the pill as the caption; the page-foot "one use · yours alone" is gone and "no invitation? join the waitlist" is a secondary `RButton` at the foot (40 from the edge; like the old footer it gives way to the keyboard, so the pill and a failure's words stay visible, and comes back when the keyboard goes: checker on #215; founder question card 4). Refusals keep the text link and their footer.
 - **T-alt · typed (before 26 Oct)** (signed in, waitlisted, no code): the ticket (C41, whole, typed mode) with its top at y 104 (Paper's stage padding; the same place as the printed ticket in T2), face `nil` until a usable check; the caption 24 below (`space.6`, gap 4): "the link didn't bring the code? type it in." (SF Pro 17 `text.secondary`, centred) and the hint pill "the tear unlocks when it's filled" (Paper `2ISG-0`: 32 tall `size.control.small`, 12 side padding, 8 gap, `surface.wash`, Geist 12 medium `text.secondary`, a 14pt glyph trailing; not pressable). Not drawn on the board, lean: "no invitation? join the waitlist" (`text.link` SF Pro 17 medium, 44 hit) above the footer, from round 1 D (`2H3N-0`).
-- **Checking the typed code:** on the 13th character, `type(code:)` is called (the keyboard stays up). Usable → the face's "· from priya" and serial blur in, the pill blur-replaces to "swipe along the line to tear →", the keyboard dismisses, the handle fades in: the page hands over to PI2 at `ready` (no print: the ticket is already here). Invalid → C41.4's wrong-code shake and clear, `warning`, and the caption line blur-replaces to "that code didn't work. check it, or ask for a new one." (`text.secondary`; never red: the words carry it). Rate limited → "too many tries. try again in a minute." and the field disabled until `retryAfter` passes.
+- **Checking the typed code:** `type(code:)` is called on the 13th character, or 0.6 s after an 8th with no ninth (4 s with VoiceOver or Switch Control), or at once for a pasted 8 or 13, or on return (the keyboard stays up). An 8 typed key by key is answered quietly: a "no" shows the wrong-code line and keeps the tiles, with no shake, because it may be the start of an older code (scope `I.code-typing`). Usable → the face's "· from priya" and serial blur in, the pill blur-replaces to "swipe along the line to tear →", the keyboard dismisses, the handle fades in: the page hands over to PI2 at `ready` (no print: the ticket is already here). Invalid → C41.4's wrong-code shake and clear, `warning`, and the caption line blur-replaces to "that code didn't work. check it, or ask for a new one." (`text.secondary`; never red: the words carry it). Rate limited → "too many tries. try again in {time}." with the server's real wait ("12 minutes", "3 hours"; F240), and the field disabled until `retryAfter` passes; the tear's own rate limit says the same.
+- **T-alt · signed out (change 39, review f190/f216):** the public door's "not live" is never "wrong" here (past the day's cap it answers that for a right code too). A whole code, 13 or 8, typed or pasted, that it won't confirm keeps its tiles (no shake, no clear), the caption reads "we couldn't check that code yet. sign in to check it.", and the text button "sign in to check it" keeps the code as the pending code and turns the page into T1, the promise with Sign in with Apple, where the signed-in check decides. "already a member? sign in" hides while it shows. With no link, the resting pill says "have an invite code? type it in." (f192). Launcher: `-Screen PI1 -State typedSignedOutUnconfirmed`.
 - **Used / expired** (from a link or typed): the ticket prints (PI2.1) with "already used" / "expired" on the stub and no handle; the line under it: "this one's been used. ask for another, or join the waitlist." / "this one has expired. ask for another, or join the waitlist."; the waitlist link stays.
 - **Offline:** where "printing your ticket…" would be: the `offline` glyph + "waiting for a connection" (Geist 12 `text.label`); the print starts on its own when `isOnline` turns true. In T1 offline: C43 disabled state.
 - **The waitlist** (lean, to be drawn): tapping the link opens a C19 sheet (`background.raised`, sheet spacing by group): title "join the waitlist" (display inky 22), one line "we'll send you a link when there's a place." (`text.secondary`), an optional sunken field "anything you'd like us to know?" (≤ 280, `RSunkenField` #53, counter appears at 240), the lit "join" (C01) and text "cancel". Joined → the sheet settles away and the page shows, in place of the ticket's line: "you're on the list." (display inky 22) and "if a friend sends you a link first, open it and you're in." (`text.secondary`); the typed ticket stays, so a code can still be typed.
@@ -307,8 +313,8 @@ Interaction sheet:
 | 5 | sign-in fails | "that didn't work. nothing is lost; try again." above the buttons | `.rBlurReplace` | `error` | fade |
 | 6 | arrive with no code (T-alt) | the ticket fades up with an 8pt rise; the keyboard rises; the caret blinks on tile 1 | `RMotion.settle` for the ticket, system keyboard curve | none | 140 fade, keyboard as system |
 | 7 | type characters | each tile sharpens in (C41.4) | `curve.standard` 120 | none (system keys) | whole glyph, no blur |
-| 8 | the 13th character, usable | face from-line and serial blur in; pill text replaces; keyboard down; handle fades in | `.rBlurReplace` 220, handle 200 | `confirm` as the handle lands | fade |
-| 9 | the 13th character, wrong | stub shakes once; tiles clear right to left; the line replaces | `rShake` on `snappy`, clear 30ms apart | `warning` | no shake: tiles fade 140; haptic stays |
+| 8 | a whole code (8 or 13), usable | face from-line and serial blur in; pill text replaces; keyboard down; handle fades in | `.rBlurReplace` 220, handle 200 | `confirm` as the handle lands | fade |
+| 9 | the 13th character (or a pasted or returned 8), wrong | stub shakes once; tiles clear right to left; the line replaces | `rShake` on `snappy`, clear 30ms apart | `warning` | no shake: tiles fade 140; haptic stays |
 | 10 | tap "join the waitlist" | the sheet rises | `RMotion.sheet` | `sheetSnap` at rest | fade |
 | 11 | tap "join" | lit press; pending dots; joined → sheet settles away; the page's line becomes "you're on the list." | `.rPress`, `sheetDismiss`, `.rBlurReplace` | `press` on touch down, `confirm` on land | fade |
 | 12 | connection returns while waiting | "waiting for a connection" blur-replaces to "printing your ticket…" and PI2.1 starts | `.rBlurReplace` | — | fade |
@@ -319,7 +325,7 @@ The one lit object: none on T1 (Apple's black button leads, as on the splash); i
 
 Accessibility:
 - Rotor order T1: label + title (one heading: "priya kept a place for you") → line → Sign in with Apple → legal links.
-- T-alt: the ticket (as C41) → the code field (focused on arrival, announced "invitation code, 0 of 13 characters") → the line → the waitlist link.
+- T-alt: the ticket (as C41) → the code field (focused on arrival, announced "invitation code, 0 of 8 characters") → the line → the waitlist link.
 - Outcomes announce once: "code accepted. swipe along the line to tear, or use the tear action." / "that code didn't work."
 - `performAccessibilityAudit()` passes in `promise`, `typed`, `used` and `waitlisted`.
 - AX3: the title wraps (balanced), the ticket keeps its width and the page scrolls; SE: 20 margins, the mesh band 104.

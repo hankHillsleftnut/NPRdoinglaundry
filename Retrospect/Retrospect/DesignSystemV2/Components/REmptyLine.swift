@@ -78,11 +78,16 @@ private struct REmptyPagePlacement: ViewModifier {
 
     func body(content: Content) -> some View {
         if when {
-            content
-                .frame(maxWidth: .infinity)
-                .containerRelativeFrame(.vertical, alignment: .center) { length, _ in
-                    max(length - around, RDimension.space0)
-                }
+            // The page's height is a floor, not a fixed frame: words taller than the page (landscape, large text)
+            // grow the stack and scroll, instead of spilling out above it where no scroll reaches.
+            ZStack {
+                Color.clear
+                    .containerRelativeFrame(.vertical, alignment: .center) { length, _ in
+                        max(length - around, RDimension.space0)
+                    }
+                content
+            }
+            .frame(maxWidth: .infinity)
         } else {
             content
         }

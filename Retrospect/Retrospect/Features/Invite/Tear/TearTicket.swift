@@ -18,8 +18,8 @@ struct TearTicket: View {
     var tiles: String
     var date: String
     var label: RTicketStubLabel = .admitsOne
-    var typed = false
-    var caretOn = true
+    /// The typed ticket: the tiles are drawn live over the stub, not in it.
+    var liveTiles = false
 
     /// Room below the stub for the curve and the fall to draw into (a distortion only draws inside its
     /// layer): a full 17° peel of the widest stub hangs about 80 below its line.
@@ -34,7 +34,7 @@ struct TearTicket: View {
         let apart = frame.apart
         return ZStack(alignment: .topLeading) {
             RTicketStubPiece(
-                geometry: geometry, tiles: tiles, date: date, label: label, typed: typed, caretOn: caretOn, hiddenHoles: frame.hiddenHoles
+                geometry: geometry, tiles: tiles, date: date, label: label, liveTiles: liveTiles, hiddenHoles: frame.hiddenHoles
             )
             .frame(width: width, height: padded, alignment: .top)
             .distortionEffect(
@@ -61,7 +61,7 @@ struct TearTicket: View {
         .compositingGroup()
         .rTicketShadow(amount: 1 - apart)
         // the poses are the simulation's, frame by frame: a frame's change is never animated (the
-        // caret's blink and the label's blur-replace keep theirs: they change without a new frame)
+        // label's blur-replace keeps its own: it changes without a new frame)
         .animation(nil, value: frame)
     }
 }

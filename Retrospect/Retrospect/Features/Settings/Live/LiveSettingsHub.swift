@@ -11,7 +11,7 @@ import SwiftUI
 
 struct LiveSettingsHub: View {
     let open: (SettingsRoute) -> Void
-    let openInvite: () -> Void
+    let openInvite: (() -> Void)?
     let back: () -> Void
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var flow: LiveSignOutFlow?

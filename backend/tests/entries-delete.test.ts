@@ -298,3 +298,31 @@ test('legacy DELETE /content/:id hands the id to the brain\'s forget and never d
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+// 044 / brain165: both sides serialize on the entry even when an older row has no client key.
+test('entry tombstones hold the same per-entry transaction lock as brain165, with and without a client key', async () => {
+  for (const [entryId, clientKey] of [
+    ['00000000-0000-4000-8000-000000000411', null],
+    ['00000000-0000-4000-8000-000000000412', '00000000-0000-4000-8000-000000000912'],
+  ] as const) {
+    await db.exec('BEGIN');
+    try {
+      await put(entryId, USER, 'journal_entry', WORDS, clientKey);
+      const result = await asServiceRole(db, () => db.query<{ held: boolean }>(
+        `SELECT entry_tombstone($1, $2, $3, $4) AS held`,
+        [USER, entryId, ['journal_entry'], new Date(T0).toISOString()],
+      ));
+      assert.equal(result.rows[0]!.held, true);
+      const locks = await db.query<{ held: boolean }>(`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks
+           WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND objsubid = 1
+             AND classid::bigint = ((hashtextextended('entry_link:' || $1::text || ':' || $2::text, 0) >> 32) & 4294967295)
+             AND objid::bigint = (hashtextextended('entry_link:' || $1::text || ':' || $2::text, 0) & 4294967295)
+        ) AS held`, [USER, entryId]);
+      assert.equal(locks.rows[0]!.held, true, `the entry lock is required for ${clientKey ? 'keyed' : 'legacy'} entries`);
+    } finally {
+      await db.exec('ROLLBACK');
+    }
+  }
+});

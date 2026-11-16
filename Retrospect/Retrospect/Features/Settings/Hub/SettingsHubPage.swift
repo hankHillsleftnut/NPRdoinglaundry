@@ -52,8 +52,23 @@ struct SettingsHubPage: View {
                     row("account", symbol: RTab.you.symbol, trailing: .nav, opens: .account)
                 }
             }
+            #if DEBUG
+            // L-live LA0 (F272): force the Action button's route for the phone test; "auto" is A, then B, then C
+            SettingsLabelledGroup(label: "test build") {
+                RSettingsRow(
+                    title: "record route",
+                    symbol: "mic",
+                    trailing: .pick(captureRoute, options: CaptureRouteChoice.allCases.map(\.rawValue)) { captureRoute = $0 }
+                )
+                .accessibilityIdentifier("settings.row.captureRoute")
+            }
+            #endif
         }
     }
+
+    #if DEBUG
+    @AppStorage(CaptureRouteChoice.key) private var captureRoute = CaptureRouteChoice.auto.rawValue
+    #endif
 
     private var briefValue: String {
         Self.briefValue(data.brief)

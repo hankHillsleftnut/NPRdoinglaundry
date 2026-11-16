@@ -20,12 +20,13 @@ extension Routing {
             case root, brief, account, subscription, privacy
         }
 
-        /// The three routes the old screens already act on, in `RetrospectApp.onOpenURL`
-        /// (flag, notification and sync). The router recognises them and leaves the doing to
-        /// those branches, so they never act twice.
+        /// The route the old screens still act on alone, in `RetrospectApp.onOpenURL` (the sync).
+        /// The router recognises it and leaves the doing to that branch, so it never acts twice.
+        /// L-live: start and stop recording now also wait for the new shell, which records through
+        /// the capture controller (the old branches only touch the old screens, which the new root never shows).
         var isHandledByOldScreens: Bool {
             switch self {
-            case .startRecording, .stopRecording, .integrationConnected: true
+            case .integrationConnected: true
             default: false
             }
         }

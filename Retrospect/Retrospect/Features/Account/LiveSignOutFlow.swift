@@ -67,6 +67,20 @@ final class LiveSignOutFlow: SignOutFlowing {
         }
     }
 
+    /// The count was read when the hub loaded; entries said since are read in as the sheet opens. A begin or a
+    /// cancel meanwhile bumps the generation, and this read is dropped.
+    func refresh() {
+        guard case .asking = state, running == nil else { return }
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            let unsent = await ports.unsent()
+            guard mine == generation, case .asking = state else { return }
+            lastUnsent = unsent
+            state = .asking(unsent: unsent)
+        }
+    }
+
     func begin() {
         guard case .asking = state, running == nil else { return }
         generation += 1

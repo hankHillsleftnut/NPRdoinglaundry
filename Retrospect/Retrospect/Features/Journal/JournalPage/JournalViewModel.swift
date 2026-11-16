@@ -101,10 +101,8 @@ final class JournalViewModel {
     /// when one of these turns `.sent` in the data, whenever that happens, so it works the same
     /// for a send that returns at once (the outbox) and one that waits (the sample).
     @ObservationIgnored private var watching: Set<String> = []
-    /// Outgoing sends waiting for a new row with their words, whether it arrives before or after `send` returns.
-    @ObservationIgnored private var awaiting: [Awaited] = []
-    /// Every row ever claimed for a send, so one row is never claimed twice.
-    @ObservationIgnored private var claimed: Set<String> = []
+    /// Which rows are this session's sends (`JournalSendClaims`).
+    @ObservationIgnored private var claims = JournalSendClaims()
     /// The last entry this session completed to reach the thread: it ends the thread, and the page rests on it.
     private(set) var arrival: String?
     /// Counts failed loads, for the error announcement.
@@ -232,10 +230,16 @@ final class JournalViewModel {
         // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
         pageOpen = false
         writeDraft("", after: nil)
-        let pending = Awaited(words: words, before: isLoading ? nil : Set((data.today.value ?? []).map(\.id)))
-        awaiting.append(pending)
-        if case let .failed(failure) = await data.send(text: words) {
-            awaiting.removeAll { $0.id == pending.id }
+        let pending = claims.begin(words: words, today: data.today)
+        let rested = arrival
+        let outcome = await data.send(text: words)
+        if case let .failed(failure) = outcome {
+            // a row it claimed on the way was never its own: not watched, and nothing rests on it
+            if let row = claims.end(pending, saved: false) {
+                watching.remove(row)
+                arrival = arrival == row ? rested : arrival
+                landed = landed == row ? nil : landed
+            }
             // nothing was saved: the words go back in the composer, ahead of anything typed
             // since, and the person is told
             draft = Self.restored(failed: text, typed: draft)
@@ -244,6 +248,7 @@ final class JournalViewModel {
             sendFailures += 1
             return
         }
+        _ = claims.end(pending, saved: true)
         sendFailure = nil
         noteDeliveries()
     }
@@ -263,7 +268,7 @@ final class JournalViewModel {
 
     /// Only this outgoing row takes A/B, before and after delivery bookkeeping claims its stable id (5b).
     func sendArriving(_ entry: Journal.Entry) -> Bool {
-        claimed.contains(entry.id) || awaiting.contains { $0.words == entry.text && $0.before?.contains(entry.id) == false }
+        claims.arriving(entry)
     }
 
     /// Sets `landed` for a watched entry that is now sent, once (it stops being watched).
@@ -278,15 +283,9 @@ final class JournalViewModel {
 
     /// Watches the rows of sends that arrived since the last look (oldest send first).
     private func claimArrivals() {
-        guard !awaiting.isEmpty else { return }
-        for entry in data.today.value ?? [] where !claimed.contains(entry.id) {
-            guard let index = awaiting.firstIndex(where: { $0.words == entry.text && $0.before?.contains(entry.id) == false }) else {
-                continue
-            }
-            awaiting.remove(at: index)
-            claimed.insert(entry.id)
-            watching.insert(entry.id)
-            arrival = entry.id
+        for row in claims.claim(in: data.today.value ?? []) {
+            watching.insert(row)
+            arrival = row
         }
     }
 
@@ -590,11 +589,4 @@ extension Flows.JournalData {
         guard let reply = reply(for: clientEntryId) else { return acknowledgement(for: clientEntryId) }
         return reply.isEmpty ? nil : reply
     }
-}
-
-/// A send waiting for its row. `before` is nil only when it began while today was still loading: it then claims no row.
-private struct Awaited {
-    let id = UUID()
-    let words: String
-    let before: Set<String>?
 }

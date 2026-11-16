@@ -6,10 +6,12 @@ struct LiveSettingsRoot: View {
     @State private var path: [SettingsRoute] = []
     @State private var goodbye = false
     @State private var inviting = false
+    /// Whether this person was given codes (F262: everyone let in is, unless referrals are off); the row waits for it.
+    @State private var hasInvites = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            LiveSettingsHub(open: { path.append($0) }, openInvite: { inviting = true }, back: leave)
+            LiveSettingsHub(open: { path.append($0) }, openInvite: hasInvites ? { inviting = true } : nil, back: leave)
                 .navigationDestination(for: SettingsRoute.self) { page in
                     if page == .dailyBrief, let data = platform.person?.accountData {
                         DailyBriefV0Page(data: data) { _ = path.popLast() }
@@ -46,6 +48,12 @@ struct LiveSettingsRoot: View {
         .animation(RMotion.standard(RNumber.motionDurationBase), value: goodbye)
         .task(id: platform.person.map(ObjectIdentifier.init)) {
             await platform.person?.accountData.load()
+        }
+        .task(id: platform.person.map(ObjectIdentifier.init)) {
+            let client = platform.client
+            let list = InviteListModel { try await client.send(Backend.Endpoints.InvitesMine()) }
+            await list.load()
+            hasInvites = SettingsHubV0Page.showsInvite(list.state)
         }
     }
 }
