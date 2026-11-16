@@ -4,6 +4,7 @@
 //  on the left (size.goal-ring, stroke size.goal-ring-stroke; goal.did on surface.track), the goal in the display
 //  serif, and "next: …" under it in text.secondary. Raised paper, radius.card. Tapping the card opens it in place
 //  to the read's other lines (where you are, what you want), and tapping again folds it back; the ring stays put.
+//  A guessed title or next step says "Retro thinks", as the open lines do.
 //
 import SwiftUI
 
@@ -44,7 +45,7 @@ struct GoalRingCard: View {
         .rPress()
         .disabled(ring.details.isEmpty)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(spoken)
+        .accessibilityLabel(ring.spoken(open: open))
         .accessibilityHint(ring.details.isEmpty ? "" : (open ? "folds the card" : "opens the card"))
         .accessibilityIdentifier("goals.ring")
         #if DEBUG
@@ -72,12 +73,17 @@ struct GoalRingCard: View {
             HStack(alignment: .center, spacing: RDimension.space3) {
                 GoalProgressRing(progress: ring.progress)
                 VStack(alignment: .leading, spacing: RDimension.space1) {
+                    if ring.titleIsGuess {
+                        Text(GoalReadWords.guess)
+                            .rText(.label)
+                            .foregroundStyle(RColor.textLabel)
+                    }
                     Text(ring.title)
                         .rText(.goalRingTitle)
                         .foregroundStyle(RColor.textPrimary)
                         .lineLimit(Self.lineLimits(for: ring, open: open, typeSize: typeSize).title)
-                    if let next = ring.next {
-                        Text(GoalReadWords.next(next))
+                    if let next = ring.nextLine {
+                        Text(next)
                             .rText(.goalRingLine)
                             .foregroundStyle(RColor.textSecondary)
                             .lineLimit(Self.lineLimits(for: ring, open: open, typeSize: typeSize).next)
@@ -106,24 +112,13 @@ struct GoalRingCard: View {
 
     private func detail(_ line: GoalRing.Detail) -> some View {
         VStack(alignment: .leading, spacing: RDimension.space1) {
-            Text(line.isGuess ? "\(line.label) · \(GoalReadWords.guess.lowercased())" : line.label)
+            Text(line.heading)
                 .rText(.label)
                 .foregroundStyle(RColor.textLabel)
             Text(line.text)
                 .rText(.textMd)
                 .foregroundStyle(RColor.textSecondary)
         }
-    }
-
-    private var spoken: String {
-        var parts = [ring.title, ring.spokenProgress]
-        if let next = ring.next {
-            parts.append(GoalReadWords.next(next))
-        }
-        if open {
-            parts += ring.details.map { "\($0.label): \($0.text)" }
-        }
-        return parts.joined(separator: ". ")
     }
 }
 
