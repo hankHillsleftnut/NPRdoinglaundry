@@ -8,7 +8,7 @@
 //  VoiceOver: the header is its own heading; the welcome and the learned lines are one element under it,
 //  a button to You when the card opens it.
 //  F331 (founder, 16 Nov: "the welcome card should have some beautiful animation that comes in"): the first time
-//  first home is seen after the paywall, the card rises into place and settles (from a step below, soft and a
+//  first home is seen after the paywall, the card rises into place and settles (from a step below, faint and a
 //  little small, on the settling spring), its lines following one after another, and then the seal is stamped
 //  onto its corner with its haptic. Once: never again on a tab change or a later launch (`FirstDayEntrance`).
 //  Reduce Motion: the card fades in where it rests and the seal is just there.
@@ -57,10 +57,13 @@ enum FirstDayEntrance {
         arrives && !already
     }
 
-    /// The card before it arrives: a step below its place, soft, a little small; with Reduce Motion only faint.
+    /// The card before it arrives: a step below its place, faint, a little small; with Reduce Motion only faint.
+    /// No blur: a blur over the whole card would be recomputed on every frame of the rise (F353, 120 fps).
     static func pose(waiting: Bool, reduceMotion: Bool) -> RRisePose {
         guard waiting else { return .rest }
-        return reduceMotion ? RRisePose.below.withoutMotion : .below
+        var below = RRisePose.below
+        below.blur = 0
+        return reduceMotion ? below.withoutMotion : below
     }
 
     static func rise(reduceMotion: Bool) -> Animation {
@@ -86,7 +89,6 @@ private struct FirstDayEntranceLine: ViewModifier {
         content
             .opacity(waiting ? 0 : 1)
             .offset(y: waiting && !reduceMotion ? RDimension.motionAppearRise : 0)
-            .blur(radius: waiting && !reduceMotion ? RDimension.motionAppearBlurFrom : 0)
             .animation(FirstDayEntrance.line(index, reduceMotion: reduceMotion), value: waiting)
     }
 }
@@ -114,7 +116,6 @@ struct SetupRecapCard: View {
         let pose = FirstDayEntrance.pose(waiting: waiting, reduceMotion: reduceMotion)
         card
             .scaleEffect(pose.scale, anchor: .top)
-            .blur(radius: pose.blur)
             .opacity(pose.opacity)
             .offset(y: pose.offsetY)
             .task {

@@ -120,11 +120,11 @@ struct FirstDayEntranceTests {
         #expect(!learned.welcomed)
     }
 
-    @Test("the card comes up from a step below, soft and a little small, and rests exactly in place")
+    @Test("the card comes up from a step below, faint and a little small, with no blur to recompute, and rests exactly in place")
     func poses() {
         #expect(FirstDayEntrance.pose(waiting: false, reduceMotion: false) == .rest)
         let below = FirstDayEntrance.pose(waiting: true, reduceMotion: false)
-        #expect(below.offsetY > 0 && below.opacity == 0 && below.blur > 0)
+        #expect(below.offsetY > 0 && below.opacity == 0 && below.blur == 0)
         #expect(below.scale < 1 && below.scale >= 0.95, "it grows the last few percent as it lands; it never shrinks")
     }
 

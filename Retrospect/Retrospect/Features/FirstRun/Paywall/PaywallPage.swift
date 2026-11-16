@@ -63,9 +63,9 @@ private struct PaywallBuildPart: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // opacity and offset only: no blur is recomputed while the parts move, so the build holds 120 fps (F353)
             .opacity(built ? 1 : 0)
             .offset(y: built || reduceMotion ? 0 : PaywallBuild.rise)
-            .blur(radius: built || reduceMotion ? 0 : RDimension.motionAppearBlurFrom)
             .animation(PaywallBuild.animation(part: part, reduceMotion: reduceMotion), value: built)
     }
 }
