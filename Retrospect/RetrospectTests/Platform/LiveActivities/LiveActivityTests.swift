@@ -3,6 +3,7 @@
 //  L-live (changes 53, 54): the slip's words, the label stub's safe list, the suggested session
 //  time, the content states ActivityKit encodes, and the capture's hand-over to the journal.
 //
+import AppIntents
 import Foundation
 @testable import Retrospect
 import Testing
@@ -379,6 +380,77 @@ struct CaptureIntentTests {
         forced = .c
         try? await CaptureBridge.pressed(.background) { foregrounded += 1 }
         #expect(tried == [.app] && foregrounded == 1)
+    }
+}
+
+/// 16 Nov crash (iOS 27.3, Action button with the app not open): "AudioRecordingIntent was performed with
+/// an active audio session but without a Live Activity" ends the app.
+@Suite(.timeLimit(.minutes(1)), .serialized)
+@MainActor
+struct CaptureNeedsSlipTests {
+    private struct Refused: Error {}
+
+    @Test("the recording intents may start a Live Activity while the app is not on screen")
+    func intentsMayStartActivities() {
+        #expect(StartCaptureIntent() is any LiveActivityIntent)
+        #expect(StartCaptureDynamicIntent() is any LiveActivityIntent)
+        #expect(ControlCaptureIntent() is any LiveActivityIntent)
+    }
+
+    @Test(
+        "when the Live Activity can't start, an intent's press leaves the mic off and says why",
+        arguments: [CaptureRoute.background, .control, .dynamic, .dynamicForeground, .app]
+    )
+    func noSlipNoMic(route: CaptureRoute) async {
+        let defaults = UserDefaults(suiteName: "capture-tests-\(UUID().uuidString)") ?? .standard
+        let capture = Platform.Capture.Controller(defaults: defaults)
+        capture.recordPermission = { .granted }
+        capture.requestActivity = { _, _ in throw Refused() }
+        var refused = false
+        do {
+            try await capture.begin(route)
+        } catch CaptureStartError.noLiveActivity {
+            refused = true
+        } catch {}
+        #expect(refused, "the press must stop before the audio session")
+        #expect(capture.phase == .idle && capture.lastState == nil)
+        #expect(Platform.Capture.AttemptLog.read(from: defaults).last?.outcome == .noLiveActivity)
+    }
+
+    @Test("no slip anywhere: the press moves to the app, and the app records after the intent has returned")
+    func noSlipFallsBackWithoutThrowing() async throws {
+        let savedBegin = CaptureBridge.begin
+        let savedAfter = CaptureBridge.beginAfterIntent
+        let savedRead = CaptureRouteChoice.read
+        defer {
+            CaptureBridge.begin = savedBegin
+            CaptureBridge.beginAfterIntent = savedAfter
+            CaptureRouteChoice.read = savedRead
+            CaptureBridge.fallbackReason = nil
+        }
+        CaptureRouteChoice.read = { .auto }
+        var tried: [CaptureRoute] = []
+        var later: [CaptureRoute] = []
+        var foregrounded = 0
+        CaptureBridge.begin = { route in
+            tried.append(route)
+            throw CaptureStartError.noLiveActivity("Target is not foreground")
+        }
+        CaptureBridge.beginAfterIntent = { later.append($0) }
+        try await CaptureBridge.pressed(.background) { foregrounded += 1 }
+        #expect(tried == [.background, .dynamicForeground, .app] && foregrounded == 1 && later == [.app])
+
+        // the slip starts once the app is in front: B records there, nothing is left for later
+        tried = []
+        later = []
+        CaptureBridge.begin = { route in
+            tried.append(route)
+            if route == .background {
+                throw CaptureStartError.noLiveActivity("Target is not foreground")
+            }
+        }
+        try await CaptureBridge.pressed(.background) { foregrounded += 1 }
+        #expect(tried == [.background, .dynamicForeground] && foregrounded == 2 && later.isEmpty)
     }
 }
 

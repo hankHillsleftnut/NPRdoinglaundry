@@ -12,6 +12,15 @@
 //    the mic refuses to start in the background.
 //  - C `OpenCaptureIntent`: opens the app straight into recording (the fallback, D1-a).
 //
+//  16 Nov crash (iOS 27.3, Action button, app not open): iOS ends the app when an
+//  `AudioRecordingIntent` returns with the mic on and no Live Activity ("AudioRecordingIntent was
+//  performed with an active audio session but without a Live Activity"). Two rules follow:
+//  - the recording intents are also `LiveActivityIntent`s, which is what lets an app that is not
+//    on screen start a Live Activity at all (without it: "Target is not foreground");
+//  - an intent never turns the mic on without the slip (`CaptureStartError.noLiveActivity`). The
+//    press then moves to the app, and if the slip can't start there either (Live Activities off),
+//    the app records after the intent has returned (`CaptureBridge.startInApp`).
+//
 import AppIntents
 import Foundation
 
@@ -27,6 +36,9 @@ enum CaptureStartError: Error, Equatable {
     case micNotAllowed
     /// The audio session or the recorder refused to start.
     case micUnavailable(String)
+    /// The Live Activity didn't start, so the mic was left off: iOS ends the app if a recording
+    /// intent returns with the mic on and no Live Activity.
+    case noLiveActivity(String)
 }
 
 /// F272: which route a press takes. `auto` is A, then B, then C; the LA0 build has a DEBUG switch
@@ -51,9 +63,23 @@ enum CaptureBridge {
     static var begin: ((CaptureRoute) async throws -> Void)?
     static var finish: (() async -> Void)?
 
+    /// Starts a recording once the running intent has returned, slip or no slip. Set by the app.
+    static var beginAfterIntent: ((CaptureRoute) -> Void)?
+
     static func start(_ route: CaptureRoute) async throws {
         guard let begin else { throw CaptureStartError.noRecorder }
         try await begin(route)
+    }
+
+    /// A start with the app in front. If even here no Live Activity starts (they are switched off),
+    /// the app records by itself once the intent has returned: no intent returns with the mic on and no slip.
+    static func startInApp(_ route: CaptureRoute) async throws {
+        do {
+            try await start(route)
+        } catch CaptureStartError.noLiveActivity {
+            guard let beginAfterIntent else { throw CaptureStartError.noRecorder }
+            beginAfterIntent(.app)
+        }
     }
 
     /// Why the last press fell back (logged by the app with the attempt).
@@ -90,13 +116,14 @@ enum CaptureBridge {
             }
         }
         fallbackReason = reasons.joined(separator: "; ")
-        try await start(.app)
+        try await startInApp(.app)
     }
 }
 
 /// A, the default (F272): the Action button shortcut and the Control. Records in the background with
 /// the Live Activity and never opens the app; falls back to B, then C, only when A can't record.
-struct StartCaptureIntent: AudioRecordingIntent {
+/// `LiveActivityIntent` is what allows the Live Activity to start while the app is not on screen.
+struct StartCaptureIntent: AudioRecordingIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Record a thought"
     static let description: IntentDescription? = IntentDescription("Takes a thought down for Retro without opening the app.")
 
@@ -122,7 +149,7 @@ func captureForeground(_ intent: some AppIntent) async throws {
 }
 
 /// B: background first, the app only if the mic won't start there (iOS 26).
-struct StartCaptureDynamicIntent: AudioRecordingIntent {
+struct StartCaptureDynamicIntent: AudioRecordingIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Record a thought, open if needed"
     static let description: IntentDescription? = IntentDescription("Takes a thought down; opens Retrospect only if the mic needs it.")
 
@@ -142,7 +169,7 @@ struct StartCaptureDynamicIntent: AudioRecordingIntent {
         } catch {
             CaptureBridge.fallbackReason = "B: \(error)"
             try await captureForeground(self)
-            try await CaptureBridge.start(.dynamicForeground)
+            try await CaptureBridge.startInApp(.dynamicForeground)
         }
         return .result()
     }
@@ -163,13 +190,13 @@ struct OpenCaptureIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        try await CaptureBridge.start(.app)
+        try await CaptureBridge.startInApp(.app)
         return .result()
     }
 }
 
 /// The Control (lock screen, Control Center, Action button; F271). Same chain as A (F272), logged as its own route.
-struct ControlCaptureIntent: AudioRecordingIntent {
+struct ControlCaptureIntent: AudioRecordingIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Record a thought"
     static let description: IntentDescription? = IntentDescription("Takes a thought down for Retro.")
     static let isDiscoverable = false

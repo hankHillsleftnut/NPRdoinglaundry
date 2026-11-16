@@ -10,7 +10,7 @@ import Foundation
 extension Platform.Capture {
     struct Attempt: Codable, Equatable, Sendable {
         enum Outcome: String, Codable, Sendable {
-            case recording, refusedMic, noMicPermission, noRecorder, saved, filed, keptOnPhone, busy
+            case recording, refusedMic, noMicPermission, noRecorder, saved, filed, keptOnPhone, busy, noLiveActivity
         }
 
         let at: Date

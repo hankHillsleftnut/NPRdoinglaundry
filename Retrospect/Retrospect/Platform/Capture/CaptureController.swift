@@ -47,6 +47,16 @@ extension Platform.Capture {
         @ObservationIgnored private let defaults: UserDefaults
         static let pendingKey = "capture.pending.v1"
 
+        /// Starts the slip; throws when iOS refuses ("Target is not foreground"). Replaced in tests.
+        @ObservationIgnored var requestActivity: (CaptureActivityAttributes, ActivityContent<CaptureActivityAttributes.ContentState>) throws
+            -> Activity<CaptureActivityAttributes> = { try Activity.request(attributes: $0, content: $1, pushType: nil) }
+        /// Whether the mic is allowed. Replaced in tests.
+        @ObservationIgnored var recordPermission: () -> AVAudioApplication.recordPermission = { AVAudioApplication.shared.recordPermission }
+        /// Why the last slip didn't start (for the attempt log).
+        @ObservationIgnored private var slipRefusal: String?
+        /// How long after an intent returns the app starts a recording that has no slip.
+        static let afterIntentDelay: Duration = .milliseconds(300)
+
         init(defaults: UserDefaults = .standard) {
             self.defaults = defaults
         }
@@ -55,6 +65,13 @@ extension Platform.Capture {
         func connect() {
             CaptureBridge.begin = { [weak self] route in try await self?.begin(route) }
             CaptureBridge.finish = { [weak self] in await self?.finish() }
+            CaptureBridge.beginAfterIntent = { [weak self] route in
+                Task { @MainActor in
+                    // the intent has returned by the time the mic comes on
+                    try? await Task.sleep(for: Self.afterIntentDelay)
+                    try? await self?.begin(route, afterIntent: true)
+                }
+            }
             #if DEBUG
             // LA0 (F272): the test build's settings switch forces a route
             CaptureRouteChoice.read = { UserDefaults.standard.string(forKey: CaptureRouteChoice.key).flatMap(CaptureRouteChoice.init(rawValue:)) ?? .auto }
@@ -63,7 +80,8 @@ extension Platform.Capture {
 
         // MARK: Start
 
-        func begin(_ route: CaptureRoute) async throws {
+        /// `afterIntent`: the app starting by itself once an intent has returned, where a missing slip is allowed.
+        func begin(_ route: CaptureRoute, afterIntent: Bool = false) async throws {
             let locked = !UIApplication.shared.isProtectedDataAvailable
             guard phase == .idle else {
                 log(route, locked, .busy, nil)
@@ -82,6 +100,13 @@ extension Platform.Capture {
             // recording is stopped. So the slip goes up first, then the mic.
             let started = Date()
             show(CaptureActivityAttributes.ContentState(phase: .recording, startedAt: started), route: route)
+            // 16 Nov crash: inside a recording intent the mic never comes on without the slip, or iOS ends the app
+            if activity == nil, route != .inApp, !afterIntent {
+                let detail = slipRefusal ?? "no live activity"
+                log(route, locked, .noLiveActivity, detail)
+                lastState = nil
+                throw CaptureStartError.noLiveActivity(detail)
+            }
             let url = Self.newFileURL()
             do {
                 let session = AVAudioSession.sharedInstance()
@@ -221,13 +246,21 @@ extension Platform.Capture {
 
         private func show(_ state: CaptureActivityAttributes.ContentState, route: CaptureRoute) {
             lastState = state
-            guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            slipRefusal = nil
+            guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+                slipRefusal = "live activities are off"
+                return
+            }
             let content = ActivityContent(
                 state: state,
                 staleDate: state.startedAt.addingTimeInterval(CaptureCopy.recordingCap + CaptureCopy.processingLimit),
                 relevanceScore: CaptureCopy.relevance
             )
-            activity = try? Activity.request(attributes: CaptureActivityAttributes(route: route.rawValue), content: content, pushType: nil)
+            do {
+                activity = try requestActivity(CaptureActivityAttributes(route: route.rawValue), content)
+            } catch {
+                slipRefusal = (error as NSError).localizedDescription
+            }
         }
 
         /// A press that couldn't record says so: in the app, and on the lock screen when no fallback
@@ -255,12 +288,12 @@ extension Platform.Capture {
 
         /// Asks for the mic and speech once, in the app, if neither was asked yet (never re-asks after a no).
         func askForMicOnce() async {
-            guard AVAudioApplication.shared.recordPermission == .undetermined else { return }
+            guard recordPermission() == .undetermined else { return }
             _ = await micAllowed(asking: true)
         }
 
         private func micAllowed(asking: Bool) async -> Bool {
-            switch AVAudioApplication.shared.recordPermission {
+            switch recordPermission() {
             case .granted: return true
             case .denied: return false
             case .undetermined:
