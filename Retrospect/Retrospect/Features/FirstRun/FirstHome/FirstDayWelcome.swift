@@ -45,6 +45,8 @@ extension FirstDay {
 /// Change 50 (F231): the seal, pressed onto the welcome card's corner once, as the card arrives: it comes
 /// down large and turned, and settles small and straight on the pop spring. Reduce Motion: it is just there.
 struct FirstDaySeal: View {
+    /// How long after it appears the seal is pressed on (F331: after the card has risen and settled).
+    var after = FirstDayEntrance.sealAtRest
     @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -61,7 +63,7 @@ struct FirstDaySeal: View {
             .sensoryFeedback(RHaptic.reveal, trigger: pressed)
             .task {
                 guard !reduceMotion else { return }
-                try? await Task.sleep(for: .seconds(RNumber.motionDurationSlow * 2))
+                try? await Task.sleep(for: .seconds(after))
                 withAnimation(RMotion.pop) { pressed = true }
             }
             .allowsHitTesting(false)

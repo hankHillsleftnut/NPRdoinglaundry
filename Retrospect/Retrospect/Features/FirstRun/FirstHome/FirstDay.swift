@@ -47,6 +47,8 @@ final class FirstDayLearned {
     }
 
     private(set) var areas: [Area] = []
+    /// F331: the welcome card has made its entrance (it plays once; this object lives as long as first home does).
+    @ObservationIgnored var welcomed = false
 
     func set(_ known: Flows.WhatIKnow?) {
         areas = Self.areas(from: known)

@@ -420,7 +420,8 @@ struct JournalPage: View {
         } else if let firstDay = model.firstDay {
             // ON-13 1FIZ-0: the recap at the bottom of the first day, today's entries after it (FH-Q4 A)
             VStack(spacing: RDimension.space5) {
-                SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou)
+                // F331: the card makes its entrance once, on the hand-off from the first run
+                SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou, arrives: firstDay.celebrate)
                 threadItems
                 // change 50 (F155): the dotted arrow down to the box. Once the day has rows it follows the last
                 // one, which rests at the box; on an empty day it stands at the box itself (F297, `thread`)

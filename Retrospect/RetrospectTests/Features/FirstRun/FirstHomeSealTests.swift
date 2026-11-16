@@ -64,9 +64,14 @@ struct FirstHomePointerTests {
             // the head's last direction: down far more than across
             #expect(tip.y - pulls.over.y > 3 * abs(tip.x - pulls.over.x))
             // the furthest left the line goes is left of where it ends: it bows out and comes back
-            let path = RStretchArrow(stretch: stretch).path(in: room)
-            #expect(path.boundingRect.minX < tip.x - 1)
-            #expect(path.boundingRect.minX >= room.minX - 0.5, "and stays in its room")
+            let xs = (0 ... 100).map { step -> CGFloat in
+                let t = CGFloat(step) / 100
+                let u = 1 - t
+                return u * u * u * start.x + 3 * u * u * t * pulls.out.x + 3 * u * t * t * pulls.over.x + t * t * t * tip.x
+            }
+            let leftmost = xs.min() ?? 0
+            #expect(leftmost < tip.x - 1)
+            #expect(leftmost >= room.minX - 0.5, "and stays in its room")
         }
     }
 
@@ -99,5 +104,44 @@ struct FirstHomePointerTests {
         #expect(JournalPage.pointerSteps(aside: true, draft: ""))
         #expect(JournalPage.pointerSteps(aside: false, draft: "hi"))
         #expect(!JournalPage.pointerSteps(aside: false, draft: ""))
+    }
+}
+
+/// F331 (founder, 16 Nov: "the welcome card should have some beautiful animation that comes in"): the card rises
+/// and settles, its lines follow, then the seal is stamped on. Once, on the hand-off from the first run.
+@MainActor
+struct FirstDayEntranceTests {
+    @Test("it plays on the hand-off from the first run, once")
+    func once() {
+        #expect(FirstDayEntrance.plays(arrives: true, already: false))
+        #expect(!FirstDayEntrance.plays(arrives: true, already: true), "a tab change or a rebuilt page: the card is already there")
+        #expect(!FirstDayEntrance.plays(arrives: false, already: false), "a later launch")
+        let learned = FirstDayLearned()
+        #expect(!learned.welcomed)
+    }
+
+    @Test("the card comes up from a step below, soft and a little small, and rests exactly in place")
+    func poses() {
+        #expect(FirstDayEntrance.pose(waiting: false, reduceMotion: false) == .rest)
+        let below = FirstDayEntrance.pose(waiting: true, reduceMotion: false)
+        #expect(below.offsetY > 0 && below.opacity == 0 && below.blur > 0)
+        #expect(below.scale < 1 && below.scale >= 0.95, "it grows the last few percent as it lands; it never shrinks")
+    }
+
+    @Test("Reduce Motion: it only fades in where it rests")
+    func reduceMotion() {
+        let waiting = FirstDayEntrance.pose(waiting: true, reduceMotion: true)
+        #expect(waiting.offsetY == 0 && waiting.scale == 1 && waiting.blur == 0 && waiting.opacity == 0)
+        #expect(FirstDayEntrance.pose(waiting: false, reduceMotion: true) == .rest)
+    }
+
+    @Test("the lines follow the card top to bottom, and the seal is stamped after they are in")
+    func order() {
+        let lines = (0 ..< 3).map(FirstDayEntrance.lineDelay)
+        #expect(zip(lines.dropFirst(), lines).allSatisfy { $0 > $1 })
+        #expect(FirstDayEntrance.sealAfter > FirstDayEntrance.beat + (lines.last ?? 0))
+        #expect(FirstDayEntrance.sealWait(entering: true) == FirstDayEntrance.sealAfter)
+        #expect(FirstDayEntrance.sealWait(entering: false) == FirstDayEntrance.sealAtRest)
+        #expect(FirstDayEntrance.sealAtRest < FirstDayEntrance.sealAfter)
     }
 }
