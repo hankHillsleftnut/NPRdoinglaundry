@@ -30,6 +30,21 @@ struct YouRestLayoutTests {
         #expect(before.count == after.count)
     }
 
+    @Test("#399: only a read on its way leaves the sources line pending; a failed first read says so in the row")
+    func failedReadIsNotPending() {
+        #expect(YouPage.restRows(in: .loading) == [.whatIKnow, .sources(nil)])
+        #expect(YouPage.restRows(in: .failed(.server)) == [.whatIKnow, .sources("couldn't load this")])
+        #expect(YouPage.restRows(in: .offline(nil)) == [.whatIKnow, .sources("you're offline")])
+        // what was held stays, offline or not
+        let held = [YouPage.RestRow.whatIKnow, .sources("4 connected · 4 need you")]
+        #expect(YouPage.restRows(in: .offline(SampleYou.liveAtRest)) == held)
+        #expect(YouPage.restRows(in: .content(SampleYou.liveAtRest)) == held)
+        // the placeholder's words are never a real line
+        for state in [Flows.YouState<Flows.YouAtRest>.failed(.server), .offline(nil)] {
+            #expect(!YouPage.restRows(in: state).contains(.sources(YouPage.sourcesPlaceholder)))
+        }
+    }
+
     @Test("a page built again starts from what the seam holds: no loading frame")
     func heldRestOnTheFirstFrame() {
         let model = YouModel(data: HeldYou())
@@ -112,7 +127,10 @@ struct YouRestLayoutTests {
     func sourcesRowKeepsItsHeight(style: UIUserInterfaceStyle) throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let width = Self.screen.width - 2 * RDimension.spaceScreenMargin
-        let resolved = ["2 connected", "4 connected · 4 need you", "0 connected · 1 needs you", YouPage.sourcesLine([])]
+        let resolved = [
+            "2 connected", "4 connected · 4 need you", "0 connected · 1 needs you",
+            YouPage.sourcesLine([]), YouPage.sourcesOffline, YouPage.sourcesFailed,
+        ]
         for size in DynamicTypeSize.allCases {
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(origin: .zero, size: Self.screen)

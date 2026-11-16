@@ -150,7 +150,7 @@ struct YouPage: View {
             information: true,
             prominent: true,
             pending: subline == nil,
-            reservedSublines: [sourcesPlaceholder, "0 connected · 1 needs you", sourcesLine([])]
+            reservedSublines: [sourcesPlaceholder, "0 connected · 1 needs you", sourcesLine([]), sourcesOffline, sourcesFailed]
         )
     }
 
@@ -177,6 +177,22 @@ struct YouPage: View {
         }
         return rows
     }
+
+    /// The rows for the read's state. Only a read still on its way leaves the sources line pending;
+    /// one that failed with nothing held says so in the row (#399: the quiet bar would look like
+    /// loading for good, and VoiceOver would read the row with no line).
+    static func restRows(in state: Flows.YouState<Flows.YouAtRest>) -> [RestRow] {
+        switch state {
+        case .loading: restRows(for: nil)
+        case let .content(rest): restRows(for: rest)
+        case let .offline(rest): rest.map { restRows(for: $0) } ?? [.whatIKnow, .sources(sourcesOffline)]
+        case .failed: [.whatIKnow, .sources(sourcesFailed)]
+        }
+    }
+
+    /// The sources line when the first read failed: the failure line's own words, short.
+    static let sourcesOffline = "you're offline"
+    static let sourcesFailed = "couldn't load this"
 
     /// A belief picked on a pushed page opens in this page's sheet, once.
     static func openPending(_ navigator: YouNavigator, in model: YouModel) async {
@@ -205,7 +221,7 @@ struct YouPage: View {
                 YouMap(open: openOrb, labels: false, areaLabels: model.mapLabels)
             }
             REvidenceGroup {
-                ForEach(Array(Self.restRows(for: model.restState.value).enumerated()), id: \.offset) { _, row in
+                ForEach(Array(Self.restRows(in: model.restState).enumerated()), id: \.offset) { _, row in
                     switch row {
                     case .whatIKnow:
                         YouNavRow(
@@ -222,7 +238,7 @@ struct YouPage: View {
                     }
                 }
             }
-            .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState.value)
+            .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState)
             switch model.restState {
             case .loading, .content: EmptyView()
             case .offline: REmptyLine(

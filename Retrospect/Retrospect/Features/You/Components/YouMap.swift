@@ -50,7 +50,9 @@ struct YouMap: View {
         ZStack(alignment: .topLeading) {
             RYouMapRest(scale: scale, labels: labels)
             if !labels {
-                ForEach(Array(zip(RYouMapRest.names.indices, areaLabels)), id: \.1) { index, label in
+                // keyed by orb, so a label never slides to another orb when the ranking moves: the words
+                // change in place (#399)
+                ForEach(Array(zip(RYouMapRest.names.indices, areaLabels)), id: \.0) { index, label in
                     let corner = RYouMapRest.names[index].1
                     // as Paper's sample names (RYouMapRest): Geist 11 in text.secondary, the picture's size
                     Text(label)
@@ -61,6 +63,8 @@ struct YouMap: View {
                         .frame(width: (Self.window.width - corner.x) * scale, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .dynamicTypeSize(.large)
+                        // as the sample names in the picture: the orbs open nothing here, so not read
+                        .accessibilityHidden(true)
                         .offset(x: corner.x * scale, y: corner.y * scale)
                         #if DEBUG
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportLabelFrame?(label, $0) }
