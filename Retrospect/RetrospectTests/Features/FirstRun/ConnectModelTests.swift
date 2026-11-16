@@ -139,7 +139,7 @@ struct ConnectModelTests {
     @Test("ON-6 sits at 55%, arriving from privacy's 48%")
     func progressRange() {
         // change 44: connect follows privacy in the middle of the questions; the rest of them start at 40%
-        #expect(ConnectModel.progress == FlowProgress(from: 0.33, to: 0.40))
+        #expect(ConnectModel.progress == FlowProgress(from: 1.0 / 3, to: 0.40))
     }
 
     // MARK: Connecting

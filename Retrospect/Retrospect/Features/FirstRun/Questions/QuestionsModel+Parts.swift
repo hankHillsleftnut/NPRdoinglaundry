@@ -39,9 +39,10 @@ extension QuestionsModel {
         }
     }
 
-    /// The first part's share of the whole first run's bar: 14% on the first question, 26% on the fourth.
-    /// Privacy and connect take it to 40% (`PrivacyModel.progress`, `ConnectModel.progress`).
-    static let firstProgress: ClosedRange<Double> = 0.14 ... 0.26
+    /// The first part's share of the whole first run's bar: empty on the first question (F322: nothing is filled
+    /// before the first answer), 26% on the fourth. Privacy fills the first checkpoint and connect takes it to 40%
+    /// (`PrivacyModel.progress`, `ConnectModel.progress`).
+    static let firstProgress: ClosedRange<Double> = 0 ... 0.26
     /// The rest's share: from where connect left the bar to 55%, where getting ready takes over.
     static let restProgress: ClosedRange<Double> = 0.40 ... 0.55
 

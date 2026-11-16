@@ -6,6 +6,10 @@
 //  continuous function of where the front is: it starts the instant the front touches its edge, crests while it
 //  fills and rests at full size, so nothing waits on a step. The unfilled line is a hair darker than a track so it
 //  reads. The "knows you" meter is the same bar, bouncier (a springy overshoot and a wobble).
+//  F326 (founder, 16 Nov: "the black UI needs to fill that blob"): a front that has reached a circle fills all of
+//  it. The liquid runs ahead as it enters a circle, so by the time it rests there the whole swelling is ink, its
+//  far side and the fillet back to the line too; before, the meniscus cut the circle's far side off and left a
+//  grey sliver. Past the circle the front waits for the line to catch up, so it never steps back.
 //
 import SwiftUI
 
@@ -58,6 +62,16 @@ struct RCheckpointShape: Shape {
         stop * (width - RCheckpointBar.big)
     }
 
+    /// How far from a circle's centre its swelling runs before the outline is the plain line again: the circle and
+    /// the fillet that rounds it into the line.
+    static func reach(radius: CGFloat, thickness: CGFloat = RDimension.sizeProgress, fillet: CGFloat = RDimension.space2) -> CGFloat {
+        let line = thickness / 2
+        guard radius > line else { return 0 }
+        // the fillet shrinks with a small circle, so a swelling circle grows out of the line
+        let soft = min(fillet, (radius - line) * 2)
+        return max((radius + soft) * (radius + soft) - (line + soft) * (line + soft), 0).squareRoot()
+    }
+
     /// Half the outline's height at `x`.
     private func half(_ x: CGFloat, width: CGFloat) -> CGFloat {
         let line = thickness / 2
@@ -71,9 +85,8 @@ struct RCheckpointShape: Shape {
             let radius = radii.values[index]
             guard radius > line else { continue }
             let distance = abs(x - Self.centre(stop, width: width))
-            // the fillet shrinks with a small circle, so a swelling circle grows out of the line
             let soft = min(fillet, (radius - line) * 2)
-            let reach = max((radius + soft) * (radius + soft) - (line + soft) * (line + soft), 0).squareRoot()
+            let reach = Self.reach(radius: radius, thickness: thickness, fillet: fillet)
             let touch = reach * radius / (radius + soft)
             if distance <= touch {
                 height = max(height, max(radius * radius - distance * distance, 0).squareRoot())
@@ -108,6 +121,8 @@ struct RCheckpointShape: Shape {
 struct RLiquidMask: Shape {
     var progress: CGFloat
     var lean: CGFloat
+    /// The bar's checkpoints: the front runs ahead through each, so a reached circle is filled whole (F326).
+    var stops: [CGFloat] = []
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(progress, lean) }
@@ -118,7 +133,8 @@ struct RLiquidMask: Shape {
         let start = RCheckpointBar.grow(progress)
         let bulge = rect.height * RCheckpointBar.meniscus * start
         // the curve's furthest point lands on the tip (3/4 of the control's reach)
-        let base = RCheckpointBar.tip(progress: progress, width: rect.width) - bulge * 0.75 // literal-ok: a cubic's reach
+        let front = RCheckpointBar.front(progress: progress, width: rect.width, height: rect.height, stops: stops)
+        let base = front - bulge * RCheckpointBar.cubicReach
         var path = Path()
         path.move(to: CGPoint(x: rect.minX, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.minX + base + lean * bulge, y: rect.minY))
@@ -164,6 +180,28 @@ struct RCheckpointBar: View {
     /// Where the liquid's front reaches: a reached circle's far edge at its stop, never past it.
     static func tip(progress: CGFloat, width: CGFloat) -> CGFloat {
         RCheckpointShape.centre(progress, width: width) + big * grow(progress)
+    }
+
+    /// The meniscus' furthest point, as a share of its control points' reach (a cubic's 3/4).
+    static let cubicReach: CGFloat = 0.75 // literal-ok: a cubic's reach
+
+    /// F326: how far past a filled circle's far edge the ink runs so the whole swelling is ink: the fillet back to
+    /// the line, and the meniscus' own depth (its top and bottom trail its middle by that much).
+    static func cover(height: CGFloat) -> CGFloat {
+        RCheckpointShape.reach(radius: big) - big + height * meniscus * cubicReach
+    }
+
+    /// Where the ink's front is drawn. On the plain line it is `tip`. Entering a circle it runs ahead, further the
+    /// further in it is, so a front resting on a checkpoint has filled all of that circle; past the circle it waits
+    /// there until the line catches up. Always forward as `progress` grows.
+    static func front(progress: CGFloat, width: CGFloat, height: CGFloat, stops: [CGFloat]) -> CGFloat {
+        let tip = tip(progress: progress, width: width)
+        let extra = cover(height: height)
+        return stops.reduce(tip) { front, stop in
+            let centre = RCheckpointShape.centre(stop, width: width)
+            let into = min(max((tip - (centre - big)) / (2 * big), 0), 1)
+            return max(front, min(tip, centre + big) + extra * into)
+        }
     }
 
     /// A circle's radius for a front at `tip`: small until the front touches its near edge, then growing with
@@ -217,7 +255,7 @@ private struct RCheckpointFill: View, Animatable {
             ZStack {
                 shape.fill(RColor.borderStrong)
                 shape.fill(RColor.inkDefault)
-                    .mask { RLiquidMask(progress: front, lean: lean) }
+                    .mask { RLiquidMask(progress: front, lean: lean, stops: stops) }
             }
         }
     }

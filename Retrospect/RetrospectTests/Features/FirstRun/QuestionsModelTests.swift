@@ -59,16 +59,16 @@ struct QuestionsModelTests {
         #expect(model.draft.isEmpty)
     }
 
-    @Test("the bar is the whole first run's: 14% on the first question to 41% on the last; VoiceOver reads 'step n of 9'")
+    @Test("the bar is the whole first run's: empty on the first question (F322) to 41% on the last; VoiceOver reads 'step n of 9'")
     func progress() async {
         let model = QuestionsModel(data: ScriptedFirstRun(answered: Set(coreKeys.dropFirst().dropLast())))
         #expect(model.stepLabel == "step 1 of 9")
-        #expect(abs(model.progress - 0.14) < 0.0001)
+        #expect(model.progress == 0)
         await model.send("sam.")
         #expect(model.stepLabel == "step 9 of 9")
         #expect(abs(model.progress - 0.41) < 0.0001)
         // front-loaded between (`frontLoaded` below), and a host can hand the page its own part of the bar
-        #expect(QuestionsModel.progress(index: 1, count: 9) > 0.14 + 0.27 / 8)
+        #expect(QuestionsModel.progress(index: 1, count: 9) > 0.41 / 8)
         #expect(QuestionsModel(data: ScriptedFirstRun(), flowRange: 0.2 ... 0.6).progress == 0.2)
     }
 
