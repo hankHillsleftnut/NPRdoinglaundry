@@ -42,13 +42,21 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Retire:** a bare `.toolbar(.hidden, for: .navigationBar)` in a feature (lint: the list only shrinks).
 
 ### 2. Sheet Rise: FINISH
-- **For:** anything temporary over a page: player, brief, sign-out.
+- **For:** anything temporary over a page: player, brief, sign-out. The player and the brief are the Card Page (2b).
 - **Metaphor:** a heavy card slid up from below, with the page stepping back.
 - **Tokens:** rise `sheet` 0.40/0.86; leave `sheetDismiss` 0.32/0.90; behind `motion.scale.behindSheet` 0.94 + `radius.behindSheet` + `background.scrim`, all on one progress value. Close past 140pt or 800pt/s. Haptic `sheetSnap` at rest.
 - **Gesture:** 1:1 drag; past the top it stiffens (`RGesture.rubberBand`); release carries the finger's speed into the spring; the drag defers to a scroll view unless it is at its top.
 - **Reduce Motion:** 140 fade; the drag still works and fades with the finger.
 - **Applies:** `RSheetHost`, all detents. One `rMenuHost()` lives at the sheet's own level, so a menu's veil reaches the sheet's edges (W30).
 - **One-way-out:** a surface with a grabber has no collapse chevron. The `.page` detent has none, so it keeps its collapse.
+
+### 2b. Card Page: NEW (F346, founder 16 Nov; it replaces F313's and F317's openings, which he tested and turned down)
+- **For:** the player and the brief. **Metaphor:** a card slid up over the page, with a tab to pull it back down.
+- **Open, leave:** Sheet Rise's own: it rises from below on `sheet` and leaves on `sheetDismiss`. Its content is on its first frame (the model is made with the sheet, never in a task after it appears: F317).
+- **The card:** `background.raised`, `radius.card` on its top corners, a card's edge (`depth.stroke.inner`, `depth.stroke.innerTop` along the top, `depth.stroke.outer` as the hairline), and the sheet's grabber (36 × 5 `border.strong`) at its top.
+- **Behind (F318):** the plain canvas (`background.canvas`), light and dark, in place of the scrim over a dimmed, rounded page; whatever shows around a page stepping back behind any sheet is the canvas too.
+- **Gesture:** a downward drag from anywhere off the scrolling words (the grabber, the header, the transport), or on the words at their top, pulls the card 1:1; release as Sheet Rise (140pt or 800pt/s). A scrub never starts it; a touch that became the pull never fires a tap (F311).
+- **Applies:** `RSheetHost`'s `.card` detent (`RSheetCard`).
 
 ### 3. Drawer Slide: FINISH
 - **For:** the journal's index.
@@ -58,9 +66,10 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Reduce Motion:** fade the drawer, jump the journal.
 - **Applies:** `DrawerHost`.
 
-### 4. Place Swap: FINISH, waits on the founder (W12)
-- **For:** changing tab. **Metaphor:** the four tabs are rooms, not cards on a strip, so nothing slides. The bar and the mini player do not move.
-- **Tokens:** today a 140 `curve.standard` on the page. **Gesture:** tap only; re-tap scrolls to top on `gentle`. **Reduce Motion:** none needed.
+### 4. Place Swap: FINISH (F315, founder 16 Nov: a tap moves the pages the way a swipe would)
+- **For:** changing tab. **Metaphor:** the four pages lie side by side on one strip; a swipe or a tap turns the strip.
+- **Tokens:** the `sheet` spring, for a swipe's landing and a tap alike. A tap turns the strip in the swipe's direction, across any page between in one continuous move; the bar's highlight goes to the tapped tab at once, and the mini player goes to its rest on that page with the pages. Never a cross-fade.
+- **Gesture:** swipe (1:1, `ShellSwipeRule`) or tap; re-tap scrolls to top on `gentle`. **Reduce Motion:** the switch, nothing slides.
 
 ### 5. Soft Edge: FINISH
 - **For:** any scroll meeting something fixed. **Metaphor:** paper going out of focus as it slides under something.

@@ -17,9 +17,13 @@ struct TicketGeometry: Equatable {
     static let notchRadius: CGFloat = 10 // literal-ok: board 2HXP-0, a cut of radius 10
     static let holeRowHeight = RDimension.space5
 
+    /// F319 (founder, 16 Nov: "too much space now between a place in retrospect, kept for you [and the
+    /// perforation]. It should be a little bit more balanced"): the band is taller on a full-size ticket, so the
+    /// label, the headline and the perforation sit on an even rhythm (24 above the label, about as much under
+    /// the headline's second line). The short ticket keeps 104: its face has no room to give.
     var meshHeight: CGFloat {
-        104 // change 41 · F187: a shorter band gives the face ("a place in retrospect…") its room
-    } // literal-ok: board 2HXR-0, 104 on SE
+        compact ? 104 : 126
+    } // literal-ok: board 2HXR-0's 104 on SE; 126 leaves the headline 24 clear of the holes (F319)
     /// The perforation's centre line.
     var perforationY: CGFloat {
         compact ? 236 : 264

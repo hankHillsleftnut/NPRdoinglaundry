@@ -33,7 +33,7 @@ The four places: journal · podcasts · goals · you.
 |---|---|---|---|
 | rest / selected | weights as above | none | none |
 | pressed | icon and label dim to `opacity.pressed` | instant, back 240ms | none |
-| change | old weight down, new weight up; the page cross-fades | 140ms | `haptic.tab` |
+| change | old weight down, new weight up; the pages slide the way a swipe to that tab would, across any page between (F315) | weights 140ms; pages on `motion.spring.sheet` | `haptic.tab` |
 | focused | 2pt `border.focus` ring around the slot | none | none |
 | disabled, pending, error, empty, loading | not applicable: tabs always lead somewhere; the page shows its own states | — | — |
 | offline | no change to the bar; pages say what is unavailable | — | — |
@@ -44,7 +44,7 @@ The four places: journal · podcasts · goals · you.
 - [ ] Dynamic Type (accessibility 3): labels hide and a long press shows the large-content viewer (iOS behaviour); icons stay 22.
 - [ ] Increase Contrast: inactive icons to `text.secondary`.
 - [ ] Reduce Transparency: `material.reducedTransparency` (solid).
-- [ ] Reduce Motion: weight change without the cross-fade.
+- [ ] Reduce Motion: weight change and the page switch, nothing slides.
 - [ ] Contrast: inactive icon 3.3 : 1; inactive label 5.2 : 1.
 
 ## Taken out

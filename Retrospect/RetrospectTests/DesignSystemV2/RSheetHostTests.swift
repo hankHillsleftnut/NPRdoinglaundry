@@ -1,3 +1,4 @@
+import CoreGraphics
 @testable import Retrospect
 import Testing
 
@@ -11,6 +12,28 @@ struct RSheetHostTests {
         #expect(RSheetProgress.behindScale(0) == 1)
         #expect(RSheetProgress.behindRadius(0) == 0)
         #expect(RSheetProgress.scrimOpacity(0.5) == 0.5)
+    }
+
+    @Test("F346: the card page is as tall as a page, and its pull starts anywhere off the scrolling words, heading down")
+    func cardPull() {
+        #expect(RSheetDetent.card.height(in: 812) == 812)
+        let words = CGRect(x: 28, y: 90, width: 346, height: 480)
+        let grabber = CGPoint(x: 200, y: 12)
+        let transport = CGPoint(x: 200, y: 700)
+        let onWords = CGPoint(x: 200, y: 300)
+        let down = CGSize(width: 2, height: 12)
+        // the grabber, the header, the transport: the card's, wherever the words are scrolled to
+        #expect(RSheetCardDrag.starts(translation: down, at: grabber, words: words, wordsAtTop: false))
+        #expect(RSheetCardDrag.starts(translation: down, at: transport, words: words, wordsAtTop: false))
+        // on the words: they scroll first; at their top the pull is the card's
+        #expect(!RSheetCardDrag.starts(translation: down, at: onWords, words: words, wordsAtTop: false))
+        #expect(RSheetCardDrag.starts(translation: down, at: onWords, words: words, wordsAtTop: true))
+        // a scrub (more across than down) and a move up never start it
+        #expect(!RSheetCardDrag.starts(translation: CGSize(width: 30, height: 9), at: transport, words: words, wordsAtTop: true))
+        #expect(!RSheetCardDrag.starts(translation: CGSize(width: 0, height: -12), at: grabber, words: words, wordsAtTop: true))
+        // no words marked: the scroll's own top decides, as on every sheet
+        #expect(RSheetCardDrag.starts(translation: down, at: onWords, words: nil, wordsAtTop: true))
+        #expect(!RSheetCardDrag.starts(translation: down, at: onWords, words: nil, wordsAtTop: false))
     }
 
     @Test("rubber-banding past the top never moves the page further than at rest")

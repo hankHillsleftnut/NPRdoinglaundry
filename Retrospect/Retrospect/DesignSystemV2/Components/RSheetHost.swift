@@ -34,13 +34,16 @@ enum RSheetDetent: Equatable {
     /// A page over the shell, from the top safe area to the screen's bottom edge, without a grabber. Its
     /// surface stops at the top safe area too (F57): nothing of it reaches under the Dynamic Island.
     case page
+    /// F346: the player and the brief, a card page (`RSheetCard`): as tall as `.page`, with the sheet's grabber,
+    /// a card's border and corners, the canvas behind it, and a pull-down from anywhere off its scrolling words.
+    case card
 
     /// The sheet's height at this detent inside a host of `hostHeight`.
     func height(in hostHeight: CGFloat) -> CGFloat {
         switch self {
         case .medium: hostHeight * RNumber.layoutSheetDetentMedium
         case .full: Swift.max(hostHeight - RDimension.layoutSheetTop, .zero)
-        case .page: hostHeight
+        case .page, .card: hostHeight
         }
     }
 }
@@ -197,6 +200,10 @@ private struct RSheetHostBody<Content: View>: View {
     @State private var dragging = false
     /// Counts settles, so the snap haptic fires once per rest.
     @State private var settled = 0
+    /// F346, the card page: where its words scroll, and the taps a pull takes with it (F311).
+    @State private var cardWords: CGRect?
+    @State private var cardTaps = ShellSwipeArbiter()
+    @State private var cardTouch: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -215,6 +222,12 @@ private struct RSheetHostBody<Content: View>: View {
             // the clip runs to the screen edges: no bare band under the status bar
             .mask {
                 RShape.rect(RSheetProgress.behindRadius(progress)).ignoresSafeArea()
+            }
+            // F318: whatever shows around the page as it steps back is the canvas, never the window's white
+            .background {
+                if shown != nil {
+                    RColor.backgroundCanvas.ignoresSafeArea()
+                }
             }
             .overlay {
                 scrim
@@ -262,6 +275,7 @@ private struct RSheetHostBody<Content: View>: View {
 
     private func show(_ request: RSheetRequest) {
         shown = request
+        cardWords = nil
         progress = 0
         open()
     }
@@ -309,7 +323,10 @@ private struct RSheetHostBody<Content: View>: View {
     // MARK: The layers
 
     private var scrim: some View {
-        RColor.backgroundScrim
+        // F318 (founder, 16 Nov: "the background behind it to be seamless ... you shouldn't see the white at the top
+        // and the edges"): behind the card page the strip above it is the plain canvas, not a dimmed, rounded
+        // page; every other sheet keeps the scrim
+        (shown?.detent == .card ? RColor.backgroundCanvas : RColor.backgroundScrim)
             .opacity(RSheetProgress.scrimOpacity(progress))
             .ignoresSafeArea()
             .allowsHitTesting(shown != nil)
@@ -331,6 +348,8 @@ private struct RSheetHostBody<Content: View>: View {
                     // indicator only; the dimmed page behind shows above it
                     .background { RColor.backgroundRaised.ignoresSafeArea(edges: .bottom) }
                     .clipShape(RShape.top(RDimension.radiusSheet))
+            } else if request.detent == .card {
+                RSheetCard { sheetContent(request) }
             } else {
                 RSheetPanel { sheetContent(request) }
             }
@@ -348,6 +367,19 @@ private struct RSheetHostBody<Content: View>: View {
         .offset(y: -stretch)
         .offset(y: reduceMotion ? RDimension.space0 : RSheetProgress.offset(progress, height: sheetHeight))
         .opacity(reduceMotion ? RSheetProgress.scrimOpacity(progress) : 1)
+        .coordinateSpace(.named(RSheetCardDrag.space))
+        // read at rest only: mid-pull the words ride with the card, and where they were is what counts
+        .onRSheetWords { frame in
+            if !dragging, progress == 1 {
+                cardWords = frame
+            }
+        }
+        // F311: a pull that takes the card takes the touch's tap with it
+        .transformEnvironment(\.shellSwipe) { arbiter in
+            if request.detent == .card {
+                arbiter = cardTaps
+            }
+        }
         .simultaneousGesture(drag)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) {
@@ -370,12 +402,28 @@ private struct RSheetHostBody<Content: View>: View {
 
     // MARK: The drag
 
+    /// Whether this touch is (or may become) the sheet's drag. A sheet: while its content sits at its top. The
+    /// card page (F346): from anywhere off its scrolling words too, heading down more than across.
+    private func startsDrag(_ value: DragGesture.Value) -> Bool {
+        if dragging {
+            return true
+        }
+        guard shown?.detent == .card else { return contentAtTop }
+        guard RSheetCardDrag.starts(
+            translation: value.translation, at: value.startLocation, words: cardWords, wordsAtTop: contentAtTop
+        ) else { return false }
+        // F311: from here the touch is a pull, so no button under it fires on release
+        cardTouch = cardTaps.beginTouch()
+        _ = cardTaps.owner(start: value.startLocation, translation: value.translation)
+        return true
+    }
+
     /// Follows the finger 1:1 while the content sits at its top (or the finger is on the
     /// grabber); past the top it rubber-bands. The release decides from distance and velocity.
     private var drag: some Gesture {
         DragGesture(minimumDistance: RDimension.space2, coordinateSpace: .local)
             .onChanged { value in
-                guard contentAtTop || dragging else { return }
+                guard startsDrag(value) else { return }
                 let down = value.translation.height
                 if !dragging, down <= 0 {
                     return
@@ -392,6 +440,10 @@ private struct RSheetHostBody<Content: View>: View {
             .onEnded { value in
                 guard dragging else { return }
                 dragging = false
+                if let cardTouch {
+                    cardTaps.endTouch(cardTouch)
+                    self.cardTouch = nil
+                }
                 let down = value.translation.height
                 if RSheetProgress.dismisses(dragDown: down, velocity: value.velocity.height) {
                     close(velocity: value.velocity.height)
@@ -456,90 +508,3 @@ struct RSheetPanel<Content: View>: View {
             .accessibilityHidden(true)
     }
 }
-
-#if DEBUG
-/// Lab page "sheet": a page with a long sheet (scrolls; controls stay on screen) and a short one
-/// at the medium detent. `-DesignLabAutoplay` opens, closes and reopens the medium sheet.
-struct RSheetHostGallery: View {
-    @State private var long = false
-    @State private var short = false
-
-    var body: some View {
-        RSheetHost {
-            ScrollView {
-                VStack(alignment: .leading, spacing: RDimension.space6) {
-                    Text("a page behind").rText(.inkTitle).foregroundStyle(RColor.textPrimary)
-                    Text("open a sheet: the page recedes and dims in step with it; drag the sheet, flick it, or tap the scrim.")
-                        .rText(.bodyReading)
-                        .foregroundStyle(RColor.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: RDimension.space2) {
-                        RPill(title: "long, full", style: .raised) { long = true }
-                            .accessibilityIdentifier("sheet.openLong")
-                        RPill(title: "short, medium", style: .raised) { short = true }
-                            .accessibilityIdentifier("sheet.openShort")
-                    }
-                    ForEach(0 ..< 12, id: \.self) { index in
-                        RShape.rect(RDimension.radiusCard)
-                            .fill(RColor.surfaceWash)
-                            .frame(height: RDimension.sizeRowDefault)
-                            .accessibilityLabel("row \(index + 1)")
-                    }
-                }
-                .padding(RDimension.spaceScreenMargin)
-            }
-            .background(RColor.backgroundCanvas)
-            .rSheet(isPresented: $long, detent: .full) { longSheet }
-            .rSheet(isPresented: $short, detent: .medium) { shortSheet }
-        }
-        .task {
-            guard ProcessInfo.processInfo.arguments.contains("-DesignLabAutoplay") else { return }
-            for _ in 0 ..< 2 {
-                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-                short = true
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                short = false
-            }
-        }
-    }
-
-    /// A flexible middle that scrolls, and a control row that never leaves the screen.
-    private var longSheet: some View {
-        VStack(spacing: RDimension.space4) {
-            Text("why this is here").rText(.displayTitle).foregroundStyle(RColor.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ScrollView {
-                VStack(alignment: .leading, spacing: RDimension.space3) {
-                    ForEach(0 ..< 20, id: \.self) { index in
-                        Text("line \(index + 1) of what it rests on")
-                            .rText(.body)
-                            .foregroundStyle(RColor.textSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .scrollClipDisabled()
-            .frame(minHeight: RDimension.space0, maxHeight: .infinity)
-            RPill(title: "done", style: .raised) { long = false }
-                .accessibilityIdentifier("sheet.done")
-        }
-        .padding(.bottom, RDimension.spaceScreenMargin)
-    }
-
-    private var shortSheet: some View {
-        VStack(spacing: RDimension.space4) {
-            Text("sign out?").rText(.displayTitle).foregroundStyle(RColor.textPrimary)
-            Text("your entries and episodes stay on the server.")
-                .rText(.textMd)
-                .foregroundStyle(RColor.textSecondary)
-                .multilineTextAlignment(.center)
-            Spacer(minLength: RDimension.space0)
-            RPill(title: "cancel", style: .raised) { short = false }
-                .accessibilityIdentifier("sheet.cancel")
-        }
-        .padding(.bottom, RDimension.spaceScreenMargin)
-    }
-}
-
-#Preview("sheet host") { RSheetHostGallery() }
-#endif

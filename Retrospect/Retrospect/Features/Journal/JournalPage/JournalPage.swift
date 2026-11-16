@@ -165,7 +165,8 @@ struct JournalPage: View {
             }
             // inside the host: its request travels up by preference, so a sheet asked for outside
             // the host is never seen (the sheet never opened before C26.1)
-            .rSheet(isPresented: $model.playerShown, detent: .full) {
+            // F346: the brief rises as a card page, the same card as the player
+            .rSheet(isPresented: $model.playerShown, detent: .card) {
                 briefSheet
             }
             // a swipe down closes the sheet without its collapse: drop the sheet's model with it
@@ -570,10 +571,12 @@ private struct JournalEntryRow: View {
     @State private var menuOpen = false
 
     var body: some View {
-        RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
-            Task { await model.retry(entry) }
-        }
-        .rMessageMenu(isPresented: $menuOpen, rows: model.menu(for: entry))
+        // F316: the menu is the bubble's own, so only the bubble lifts and the menu opens under it, on its side
+        RMessageBubble(
+            text: entry.text, delivery: JournalViewModel.delivery(entry),
+            retry: { Task { await model.retry(entry) } },
+            menu: .init(isPresented: $menuOpen, rows: model.menu(for: entry))
+        )
         .accessibilityIdentifier("journal.entry.\(entry.id)")
     }
 }

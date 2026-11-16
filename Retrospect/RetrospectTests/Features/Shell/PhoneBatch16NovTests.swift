@@ -57,8 +57,8 @@ struct PhoneBatch16NovTests {
     @Test("F301a: a page asking the shell for You selects it")
     func shellSelectsYou() {
         let model = ShellModel(selection: .journal)
-        #expect(ShellTabFade.tap(.you, selection: model.selection, fading: false, available: model.available, reduceMotion: true) == .select)
-        #expect(ShellTabFade.tap(.you, selection: model.selection, fading: false, available: model.available, reduceMotion: false) == .start)
+        #expect(ShellSwipeRule.tapTurn(to: .you, from: model.selection, strip: model.strip, reduceMotion: true)?.slides == false)
+        #expect(ShellSwipeRule.tapTurn(to: .you, from: model.selection, strip: model.strip, reduceMotion: false)?.steps == 3)
         model.select(.you)
         #expect(model.selection == .you)
     }

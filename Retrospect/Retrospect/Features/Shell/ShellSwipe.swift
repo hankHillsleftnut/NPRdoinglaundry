@@ -97,6 +97,34 @@ enum ShellSwipeRule {
             return from + (toward - from) * min(abs(pull) / width, 1)
         }
     }
+
+    /// F315: what a tap on a tab does to the strip. The pages turn the way a swipe to that tab would turn them,
+    /// in one move across any page between; Reduce Motion (or nothing to turn) only switches.
+    struct TapTurn: Equatable {
+        /// The page the strip lands on.
+        var target: RTab
+        /// How many pages the strip turns, signed as a swipe is: positive when the pages move left (a tab further
+        /// along the bar), negative when they move right.
+        var steps: Int
+        /// The pages that pass through the screen on the way, in order, the target last: built before the turn.
+        var crossed: [RTab]
+
+        /// Whether the pages slide (a turn of at least one page, with motion allowed).
+        var slides: Bool {
+            steps != 0
+        }
+    }
+
+    /// The turn for a tap on `tab` with `selection` up. Nil when `tab` has no page in the strip.
+    static func tapTurn(to tab: RTab, from selection: RTab, strip: [RTab], reduceMotion: Bool) -> TapTurn? {
+        guard let target = strip.firstIndex(of: tab) else { return nil }
+        guard !reduceMotion, let here = strip.firstIndex(of: selection), here != target else {
+            return TapTurn(target: tab, steps: 0, crossed: [])
+        }
+        let way = target > here ? 1 : -1
+        let crossed = stride(from: here + way, through: target, by: way).map { strip[$0] }
+        return TapTurn(target: tab, steps: target - here, crossed: crossed)
+    }
 }
 
 /// The one answer per touch, shared by the pager and the drawer. Not observed: gestures read it between frames.

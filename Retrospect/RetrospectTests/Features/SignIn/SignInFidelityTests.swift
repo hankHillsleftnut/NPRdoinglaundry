@@ -41,12 +41,24 @@ struct SignInFidelityTests {
         ])
     }
 
-    @Test("the gift band is Paper's three ellipses (2IUL-0)")
+    @Test("the gift band is Paper's three lights (2IUL-0) in their places and strengths, spread wider so they mesh (F319)")
     func giftBand() {
         let blobs = RTicketGift.blobs
         #expect(blobs.count == 3)
-        #expect(blobs[0] == .init(strength: 1, radiusX: 0.8, radiusY: 0.9, at: UnitPoint(x: 0.85, y: 0.1), fade: 0.7))
-        #expect(blobs[1] == .init(strength: 0.8, radiusX: 0.7, radiusY: 0.8, at: UnitPoint(x: 0.15, y: 0.9), fade: 0.75))
-        #expect(blobs[2] == .init(strength: 0.45, radiusX: 0.45, radiusY: 0.4, at: UnitPoint(x: 0.55, y: 0.45), fade: 1))
+        #expect(blobs.map(\.strength) == [1, 0.8, 0.45])
+        #expect(blobs.map(\.at) == [UnitPoint(x: 0.85, y: 0.1), UnitPoint(x: 0.15, y: 0.9), UnitPoint(x: 0.55, y: 0.45)])
+        // wider than Paper's 0.8 × 0.9, 0.7 × 0.8 and 0.45 × 0.4, and each fades out at (or nearly at) its own edge
+        #expect(blobs[0].radiusX > 0.8 && blobs[0].radiusY > 0.9 && blobs[0].fade > 0.7)
+        #expect(blobs[1].radiusX > 0.7 && blobs[1].radiusY > 0.8 && blobs[1].fade > 0.75)
+        #expect(blobs[2].radiusX > 0.45 && blobs[2].radiusY > 0.4)
+    }
+
+    @Test("F319: a full-size ticket's band is taller, so the headline sits evenly between the label and the perforation")
+    func ticketFaceRhythm() {
+        let full = TicketGeometry(width: 354, compact: false)
+        #expect(full.meshHeight == 126)
+        #expect(full.perforationY == 264)
+        // the short ticket is as it was
+        #expect(TicketGeometry(width: 327, compact: true).meshHeight == 104)
     }
 }

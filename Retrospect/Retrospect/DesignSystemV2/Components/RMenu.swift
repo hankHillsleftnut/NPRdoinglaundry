@@ -474,8 +474,7 @@ struct RMenuGallery: View {
                     .rMenuSource(isPresented: $titleOpen, rows: lengthRows)
                     .accessibilityIdentifier("menu.openTitle")
                 caption("your message · long press (or the VoiceOver \"more\" action)")
-                RMessageBubble(text: words)
-                    .rMessageMenu(isPresented: $bubbleOpen, rows: messageRows)
+                RMessageBubble(text: words, menu: .init(isPresented: $bubbleOpen, rows: messageRows))
                 caption(last)
             }
             .padding(RDimension.spaceScreenMargin)
