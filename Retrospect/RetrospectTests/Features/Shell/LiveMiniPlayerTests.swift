@@ -51,12 +51,12 @@ struct LiveMiniPlayerTests {
         #expect(abs(made.progress - 0.35) < 0.02)
     }
 
-    @Test("nothing for no item, a brief or an idle player; failed and ended have their own words")
+    @Test("nothing for no item or an idle player; a brief says its time left (F274); failed and ended have their own words")
     func whenItShows() throws {
         let brief = Flows.PlaybackItem(id: "b", kind: .brief, title: "today's brief", parts: [], durationSeconds: 120)
         let episode = try #require(weekly().item)
         #expect(MiniPlayerContent.make(item: nil, state: .playing, position: 0, duration: nil, currentPart: nil) == nil)
-        #expect(MiniPlayerContent.make(item: brief, state: .playing, position: 5, duration: 120, currentPart: 0) == nil)
+        #expect(MiniPlayerContent.make(item: brief, state: .playing, position: 5, duration: 120, currentPart: 0)?.subline == "2 min left")
         #expect(MiniPlayerContent.make(item: episode, state: .idle, position: 0, duration: 690, currentPart: nil) == nil)
 
         let failed = MiniPlayerContent.make(item: episode, state: .failed(Flows.Failure(.network)), position: 0, duration: 690, currentPart: nil)
@@ -96,12 +96,12 @@ struct LiveMiniPlayerTests {
         }
     }
 
-    @Test("the shell shows it for an episode that is loaded, not for a brief or nothing")
+    @Test("the shell shows it for what the one player holds, an episode or a brief (F274), never for nothing")
     func shellTag() throws {
         let episode = try #require(weekly().item)
         let brief = Flows.PlaybackItem(id: "b", kind: .brief, title: "", parts: [], durationSeconds: nil)
         #expect(LiveShellRoot.showsMiniPlayer(item: episode, state: .paused))
-        #expect(!LiveShellRoot.showsMiniPlayer(item: brief, state: .paused))
+        #expect(LiveShellRoot.showsMiniPlayer(item: brief, state: .paused))
         #expect(!LiveShellRoot.showsMiniPlayer(item: nil, state: .paused))
         #expect(!LiveShellRoot.showsMiniPlayer(item: episode, state: .idle))
     }

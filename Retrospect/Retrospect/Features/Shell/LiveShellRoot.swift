@@ -31,16 +31,23 @@ struct LiveShellRoot: View {
         }
     }
 
-    /// The mini-player shows for an episode that is loaded (not the brief, not nothing).
+    /// The mini-player shows for what the one player holds, a brief or an episode (F274), never for nothing.
     static func showsMiniPlayer(item: Flows.PlaybackItem?, state: Flows.PlaybackState) -> Bool {
         MiniPlayerContent.shows(item: item, state: state)
     }
 
     /// Only the hand-off in this launch pops the first episode (the root's `celebrate`).
-    var celebrate = false
+    let celebrate: Bool
 
     @Environment(Platform.AppEnvironment.self) private var platform
-    @State private var model = ShellModel(selection: .journal, available: LiveShellRoot.available)
+    @State private var model: ShellModel
+
+    init(celebrate: Bool = false) {
+        self.celebrate = celebrate
+        // F274: arriving from first run, first home is up before the journal has read it, so the bottom mini player
+        // never shows under the paywall's fading one (the journal then confirms it)
+        _model = State(initialValue: ShellModel(selection: .journal, available: LiveShellRoot.available, firstHomeShowing: celebrate))
+    }
 
     var body: some View {
         ShellPage(model: model, miniPlayer: miniPlayer) { tab, _ in

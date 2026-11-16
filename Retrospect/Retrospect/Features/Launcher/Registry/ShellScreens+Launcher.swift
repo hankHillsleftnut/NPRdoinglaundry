@@ -14,6 +14,8 @@
 //  at the top safe area, below the Dynamic Island.
 //  `journalMini` (JR.mini-overlap, test state): the journal mounted as the app mounts it (the navigation stack
 //  and the drawer around it), with the mini-player up; `journalBriefMini` adds the brief's own mini-player.
+//  `onePlayer` (F274, test state): all four tabs, the journal as batchB mounts it, on one sample player with nothing
+//  loaded; the brief's play loads it and the shell's own bottom mini player (`LiveMiniPlayer`) shows it.
 //  `journalEntryMini` pushes the real entry page with delete on, for full-row geometry and tap checks.
 //
 #if DEBUG
@@ -48,12 +50,15 @@ enum ShellScenario: String, CaseIterable {
     /// mounted as the app mounts it with the real drawer (JR-3) on its sample: the B3-L1 turn, the swipe
     /// between pages, the topic break, the send motion and the brief's dock can all be filmed here.
     case batchB
+    /// F274 (test state, not shipped): batchB on one sample player, nothing loaded; playing the brief hands it to the
+    /// bottom mini player and the dock goes away.
+    case onePlayer
 
     case journalEntryMini
 
     var tab: RTab {
         switch self {
-        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .batchB, .journalEntryMini: .journal
+        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .batchB, .onePlayer, .journalEntryMini: .journal
         case .blend, .blendPlayer, .everyPlayer: .podcasts
         }
     }
@@ -63,7 +68,7 @@ enum ShellScenario: String, CaseIterable {
         switch self {
         case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .journalEntryMini: [.journal]
         case .blend, .blendPlayer: [.journal, .podcasts]
-        case .everyPlayer, .batchB: Set(RTab.allCases)
+        case .everyPlayer, .batchB, .onePlayer: Set(RTab.allCases)
         }
     }
 }
@@ -74,6 +79,8 @@ struct ShellLaunch: View {
     static let pages: Set<RTab> = ShellScenario.tabs.pages
 
     @State private var model: ShellModel
+    /// `onePlayer`: the one player the journal's brief and the shell's mini player share.
+    @State private var playback = OnePlayerLaunchPlayback()
     let scenario: ShellScenario
 
     init(scenario: ShellScenario) {
@@ -84,6 +91,7 @@ struct ShellLaunch: View {
     var body: some View {
         ShellPage(model: model, miniPlayer: miniPlayer) { tab, _ in
             switch tab {
+            case .journal where scenario == .onePlayer: AnyView(ShellDrawerJournalLaunch(briefAudio: true))
             case .journal where scenario == .journalMini || scenario == .everyPlayer: AnyView(ShellMountedJournalLaunch(briefMini: false))
             case .journal where scenario == .journalBriefMini: AnyView(ShellMountedJournalLaunch(briefMini: true))
             case .journal where scenario == .batchB: AnyView(ShellDrawerJournalLaunch())
@@ -91,16 +99,19 @@ struct ShellLaunch: View {
             case .journal: AnyView(ShellJournalLaunch())
             // the blend test state only; otherwise not built yet (inert in the bar): the podcasts lane adds PC-1
             case .podcasts where scenario.pages.contains(.podcasts): AnyView(PodcastsLaunch(scenario: .rest))
-            case .goals where scenario == .everyPlayer || scenario == .batchB: AnyView(ShellGoalsLaunch())
-            case .you where scenario == .everyPlayer || scenario == .batchB: AnyView(ShellYouLaunch())
+            case .goals where [.everyPlayer, .batchB, .onePlayer].contains(scenario): AnyView(ShellGoalsLaunch())
+            case .you where [.everyPlayer, .batchB, .onePlayer].contains(scenario): AnyView(ShellYouLaunch())
             // not built yet (inert in the bar): their lanes add PC-1, GL-1 and YO-1 here
             case .podcasts, .goals, .you: nil
             }
         }
+        .environment(\.playback, scenario == .onePlayer ? playback : nil)
     }
 
     private var miniPlayer: AnyView? {
         switch scenario {
+        case .onePlayer:
+            NowPlayingSurface.isNowPlaying(item: playback.item, state: playback.state) ? AnyView(LiveMiniPlayer(shell: model)) : nil
         case .tabs, .blend, .batchB: nil
         case .miniPlayer, .blendPlayer, .journalMini, .journalBriefMini, .everyPlayer: AnyView(ShellMiniPlayerLaunch(playerShown: false))
         case .journalEntryMini: AnyView(
@@ -187,7 +198,15 @@ private struct ShellMountedJournalLaunch: View {
 /// Batch B: JR-1 on its full sample with the real drawer (JR-3) on its own sample, in the stack
 /// `LiveJournalRoot` mounts it in. `-DrawerOpen 1` opens it at launch (stills of the open drawer).
 private struct ShellDrawerJournalLaunch: View {
-    @State private var data = SampleJournalData(scenario: .full)
+    @State private var data: SampleJournalData
+    init(briefAudio: Bool = false) {
+        let data = SampleJournalData(scenario: .full)
+        if briefAudio {
+            data.briefAudio = .init(url: URL(fileURLWithPath: "/dev/null"), expiresAt: .distantFuture, durationSeconds: 130)
+        }
+        _data = State(initialValue: data)
+    }
+
     @State private var drawer = DrawerModel(data: SampleEntriesData(scenario: .rest), hereID: SampleEntriesData.hereID)
     @State private var path: [String] = []
     @State private var isOpen = UserDefaults.standard.bool(forKey: "DrawerOpen")
@@ -235,6 +254,53 @@ private struct ShellMiniPlayerLaunch: View {
             }
         }
     }
+}
+
+/// F274's film: one sample player that starts empty (`SamplePlayback` always starts loaded); a load builds the sample
+/// on the item asked for, so the brief's play goes buffering, then playing, on the sample's clock.
+@MainActor @Observable
+final class OnePlayerLaunchPlayback: Flows.Playback {
+    private var inner: SamplePlayback?
+
+    var item: Flows.PlaybackItem? {
+        inner?.item
+    }
+
+    var state: Flows.PlaybackState {
+        inner?.state ?? .idle
+    }
+
+    var position: Double {
+        inner?.position ?? 0
+    }
+
+    var duration: Double? {
+        inner?.duration
+    }
+
+    var buffered: Double? {
+        inner?.buffered
+    }
+
+    var currentPart: Int? {
+        inner?.currentPart
+    }
+
+    var rate: Double {
+        get { inner?.rate ?? 1 }
+        set { inner?.rate = newValue }
+    }
+
+    func load(_ item: Flows.PlaybackItem) async {
+        let sample = inner ?? SamplePlayback(scenario: .briefPaused, clock: ContinuousClock())
+        inner = sample
+        await sample.load(item)
+    }
+
+    func play() { inner?.play() }
+    func pause() { inner?.pause() }
+    func seek(to seconds: Double) { inner?.seek(to: seconds) }
+    func skip(by seconds: Double) { inner?.skip(by: seconds) }
 }
 
 /// The player sheet on the sample episode, its model kept for as long as the sheet is up.

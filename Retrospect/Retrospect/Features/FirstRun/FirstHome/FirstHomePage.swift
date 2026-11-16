@@ -6,6 +6,11 @@
 //  default). The first episode's card opens the player sheet over the page and plays the episode from the
 //  start (FH-Q3 A); collapsing it comes back here. The tab bar is the shell's (FH.home.b, waiting on the
 //  founder's yes).
+//  S.shell-bugs (post-alpha items 9 and 10, F274): the sheet rises through the nearest RSheetHost, which in the
+//  shell is the shell's own host over the pages AND the tab bar, at the episode route's `.page` detent, so it
+//  covers the bar as every other player sheet does (it used to be drawn inside the journal tab, under the bar's
+//  row). A drag follows the finger and lets go into one continuous dismiss (the host's spring); the episode
+//  keeps playing and docks into the one mini player at the bottom (`onDocked`), never a second one.
 //
 import SwiftUI
 
@@ -23,14 +28,22 @@ struct FirstHomePage: View {
     var openYou: (() -> Void)?
     /// Builds the player for the first episode each time the card is played.
     let makePlayer: (_ onCollapse: @escaping () -> Void) async -> PlayerSheetModel?
+    /// The sheet went down with the episode still loaded: the host lets the bottom mini player show it (F274).
+    var onDocked: () -> Void = {}
+    /// Bumped by the host when its mini player asks for this sheet again (the sample shells, which have no
+    /// episode route behind their mini player).
+    var reopens = 0
 
     @State private var player: PlayerSheetModel?
+    /// The last sheet's model, kept while the host slides it away, so the sheet goes down whole (an empty sheet
+    /// sliding down, then the page, read as a flash: item 10).
+    @State private var leaving: PlayerSheetModel?
     @State private var loading: Task<Void, Never>?
     /// Whether this page's tab is the one showing (a tab host passes it; alone, always shown).
     var isShown = true
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.playback) private var playback
+    @Environment(\.rSheetHostAbove) private var hostAbove
 
     var journal: JournalPageContainer {
         JournalPageContainer(
@@ -40,40 +53,74 @@ struct FirstHomePage: View {
         )
     }
 
+    /// The sheet's detent: the episode route's (F57), from the top safe area to the screen's bottom edge.
+    static let sheetDetent = RSheetDetent.page
+
     var body: some View {
-        ZStack {
-            journal
-                .accessibilityHidden(player != nil)
-            if let player {
-                PlayerSheetScreen {
-                    PlayerSheet(model: player)
+        hosted
+            .onChange(of: reopens) { openPlayer() }
+            // inside a tab host: leaving the journal tab collapses the player, so nothing plays on a hidden
+            // tab and coming back finds first home, not a sheet mid-tease
+            .onChange(of: isShown) { _, shown in
+                if !shown {
+                    closePlayer()
                 }
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom))
-                .zIndex(1)
             }
+            .onDisappear { closePlayer() }
+            .accessibilityIdentifier("screen.ON-13")
+    }
+
+    /// Inside the shell the request travels up to the shell's host (over the bar). Only a first home standing alone
+    /// (the launcher) gets a host of its own; a pass-through one here would clear the mark for the journal's own
+    /// host and keep the journal's sheets under the bar.
+    @ViewBuilder private var hosted: some View {
+        if hostAbove {
+            requesting
+        } else {
+            RSheetHost { requesting }
         }
-        .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheet, value: player != nil)
-        // inside a tab host: leaving the journal tab collapses the player, so nothing plays on a hidden
-        // tab and coming back finds first home, not a sheet mid-tease
-        .onChange(of: isShown) { _, shown in
+    }
+
+    /// The journal with the sheet's request BESIDE it, not on it: a preference set on a view replaces the ones its
+    /// subtree sent, so on the journal it would hide the journal's own sheets.
+    private var requesting: some View {
+        journal
+            .background {
+                Color.clear.rSheet(isPresented: sheetShown, detent: Self.sheetDetent) {
+                    if let model = player ?? leaving {
+                        PlayerSheet(model: model)
+                            .playerPageTop()
+                            .rMenuHost()
+                    }
+                }
+            }
+    }
+
+    /// The host's binding: up while there is a player; the host setting it false (a drag past the line, a tap on
+    /// the scrim) collapses the player, which hands the collapse back once.
+    private var sheetShown: Binding<Bool> {
+        Binding(get: { player != nil }, set: { shown in
             if !shown {
-                closePlayer()
+                player?.collapse()
+                player = nil
             }
-        }
-        .onDisappear { closePlayer() }
-        .accessibilityIdentifier("screen.ON-13")
+        })
     }
 
     func openPlayer() {
         guard canPlay, isShown, player == nil, loading == nil else { return }
         loading = Task { @MainActor in
             defer { loading = nil }
-            let made = await makePlayer { player = nil }
+            let made = await makePlayer {
+                player = nil
+                onDocked()
+            }
             guard !Task.isCancelled else {
                 made?.collapse()
                 playback?.pause()
                 return
             }
+            leaving = made
             player = made
         }
     }

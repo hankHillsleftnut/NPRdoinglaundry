@@ -246,10 +246,10 @@ struct JournalPage: View {
             .padding(.horizontal, margin)
             .padding(.top, RDimension.space3)
             .accessibilityIdentifier("journal.brief")
-        } else if let card = model.briefCard {
+        } else if let card = model.briefCard, model.briefSlot != .none {
             Group {
-                switch model.shape {
-                case .mini:
+                switch model.briefSlot {
+                case .resume:
                     let mini = model.briefMini
                     RMiniPlayer(
                         title: mini.title, subline: mini.subline, artwork: RArtworkRecipes.morning,
@@ -264,23 +264,26 @@ struct JournalPage: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { Task { await model.open() } }
                     .accessibilityAction(named: mini.phase.wellLabel) { Task { await model.play() } }
-                case .big, .compact, .done:
+                case let .card(docked):
                     RBriefCard(
                         date: card.date,
                         length: card.length,
                         headline: card.headline,
                         subline: card.subline,
                         state: card.state,
-                        collapsed: model.briefCollapsed,
+                        collapsed: docked,
                         play: { Task { await model.play() } },
                         open: { Task { await model.open() } },
                         retry: { Task { await model.load() } }
                     )
+                case .none:
+                    // F274: never drawn (the slot steps out above): the bottom mini player is the one now-playing surface
+                    EmptyView()
                 }
             }
             .environment(\.briefShapeNamespace, briefGeometry)
             .transition(.opacity) // motion-ok: scope requires one slot animation below, including the Reduce Motion crossfade
-            .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.shape)
+            .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.briefSlot)
             .padding(.horizontal, margin)
             .padding(.top, RDimension.space3)
             .padding(.bottom, RDimension.space3)
@@ -342,9 +345,9 @@ struct JournalPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        // the brief docking or rising changes the thread's own height, which the anchor above doesn't
-        // follow: a thread resting at its end stays at its end (f193)
-        .onChange(of: model.briefCollapsed) {
+        // the brief docking, rising or handing over to the bottom mini player (F274) changes the thread's own
+        // height, which the anchor above doesn't follow: a thread resting at its end stays at its end (f193)
+        .onChange(of: model.briefSlot) {
             guard model.scrollSteps <= 1 else { return }
             threadPosition.scrollTo(edge: .bottom)
         }
