@@ -214,10 +214,14 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
     @ViewBuilder let drawer: (_ onHomeIndicator: Bool) -> Drawer
     @ViewBuilder let journal: () -> Journal
     @ViewBuilder let entry: (_ id: String) -> Entry
+    /// B.tab-swipe: an entry pushed over the journal keeps every sideways swipe off the pages and the drawer.
+    @Environment(\.shellSwipe) private var arbiter
 
     var body: some View {
         NavigationStack(path: $path) {
             DrawerHost(isOpen: $isOpen, drawer: drawer, journal: journal)
+                // f281: the box's shadow falls past the stack's foot into the bar's room, never cut square
+                .shellStackUnclipped()
                 .shellMiniPlayerRoom()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: String.self) { id in
@@ -226,5 +230,6 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
                         .toolbar(.hidden, for: .navigationBar)
                 }
         }
+        .onChange(of: path.isEmpty, initial: true) { _, empty in arbiter?.entryPushed = !empty }
     }
 }
