@@ -4,30 +4,6 @@ import Testing
 
 @MainActor
 struct EpisodePagePolishTests {
-    @Test("reserved word widths wrap at the same positions for every playback highlight")
-    func stableTranscriptWrapping() {
-        let _: any SwiftUI.Layout = TranscriptWordsLayout(lineHeight: 32)
-        // The word boxes reserve max(regular, bold), independent of which line is current.
-        let reserved: [CGSize] = [
-            CGSize(width: 110, height: 29), CGSize(width: 130, height: 29),
-            CGSize(width: 120, height: 29), CGSize(width: 220, height: 29),
-        ]
-        let frames = TranscriptWordsLayout.frames(width: 346, sizes: reserved, lineHeight: 32)
-        #expect(frames.map(\.minY) == [0, 0, 32, 32])
-        #expect(frames.map(\.minX) == [0, 110, 0, 120])
-        #expect(frames.allSatisfy { $0.maxX <= 346 })
-        #expect(frames.last?.maxY == 61)
-    }
-
-    @Test("a wrapped long word reserves its full height before the next row")
-    func longTranscriptWord() {
-        let frames = TranscriptWordsLayout.frames(
-            width: 346, sizes: [CGSize(width: 346, height: 90), CGSize(width: 100, height: 29)], lineHeight: 32
-        )
-        #expect(frames[1].minY == 90)
-        #expect(TranscriptWordsLayout.frames(width: 346, sizes: [], lineHeight: 32).isEmpty)
-    }
-
     @Test("the line being read never receives an edge mask at any scroll position")
     func currentLineIsOpaque() {
         for edges in [TranscriptEdges(), TranscriptEdges(reduceTransparency: true), TranscriptEdges(accessibilitySize: true)] {

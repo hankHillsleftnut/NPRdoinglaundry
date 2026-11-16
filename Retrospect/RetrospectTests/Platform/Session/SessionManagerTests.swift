@@ -354,7 +354,7 @@ struct SessionManagerTests {
     // MARK: Refresh failures
 
     @Test("a revoked or invalid-request refresh signs out once, clears the mirror and the gate, and publishes signedOut(revoked)", arguments: [
-        "error.session_revoked", "error.invalid_request",
+        "error.session_revoked", "error.invalid_request", "error.account_deleted",
     ])
     func aRevokedRefreshSignsOut(_ fixture: String) async throws {
         let h = try SessionHarness()

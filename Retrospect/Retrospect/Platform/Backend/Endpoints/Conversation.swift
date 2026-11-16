@@ -13,6 +13,9 @@ extension Backend.Endpoints {
             /// Lowercase UUID, equal to the `Idempotency-Key`.
             let clientTurnId: String
             let createdAt: Date
+            /// The server id of the journal entry these words are (1P review H1): the brain reuses that entry instead
+            /// of saving a copy, so deleting the entry takes the words, Retro's reply and what was learned from them.
+            var entryId: String?
         }
 
         struct Response: Decodable, Sendable, Equatable {
@@ -28,11 +31,11 @@ extension Backend.Endpoints {
         let content: Body
 
         /// Nil when the words are empty or too long for the door: nothing is sent then.
-        init?(turnID: UUID, text: String, createdAt: Date) {
+        init?(turnID: UUID, text: String, createdAt: Date, entryID: String? = nil) {
             let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty, words.utf16.count <= Self.longestText else { return nil }
             self.turnID = turnID
-            content = Body(text: words, clientTurnId: turnID.uuidString.lowercased(), createdAt: createdAt)
+            content = Body(text: words, clientTurnId: turnID.uuidString.lowercased(), createdAt: createdAt, entryId: entryID?.lowercased())
         }
 
         var method: Backend.Method {

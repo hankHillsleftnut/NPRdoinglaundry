@@ -909,8 +909,8 @@
   "    public static let motionScrollLagMaxTilt: Double = 1.5",
   "    /// Stagger at most this many items; the rest arrive together.",
   "    public static let motionStaggerMax: Double = 6",
-  "    /// Tab screens: colour boost under the blur, so the edge never greys.",
-  "    public static let blurTabSaturation: Double = 1.5",
+  "    /// Tab screens: the blur never changes the colour of what is under it (no saturation boost); the page colour above it keeps the edge from greying.",
+  "    public static let blurTabSaturation: Double = 1",
   "    /// Player transcript, top: the sheet tint rises 0 → 100% over this fraction of the band.",
   "    public static let blurTranscriptTopTint: Double = 0.3",
   "    /// Player transcript, bottom: the sheet tint is solid over this fraction of the band.",
@@ -3355,7 +3355,7 @@
    "dark": null
   },
   "blur.tab.saturation": {
-   "value": 1.5,
+   "value": 1,
    "dark": null
   },
   "blur.tab.tint": {

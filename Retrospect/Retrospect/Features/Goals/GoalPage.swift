@@ -26,12 +26,15 @@ struct GoalPage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .entry(.back(back: back)))
+                // F244: rows pass under the bar to the status bar, where the page's top edge softens them
+                .zIndex(1)
             ScrollView {
                 if let detail = model.detail {
                     column(detail)
                 }
             }
             .scrollIndicators(.hidden)
+            .rPageEdges()
             if model.detail != nil {
                 foot
             }

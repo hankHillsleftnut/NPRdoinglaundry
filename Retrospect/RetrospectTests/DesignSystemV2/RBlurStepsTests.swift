@@ -172,7 +172,10 @@ struct RBlurStepsTests {
     @Test("a page's edge runs from the screen's edge to just past the chrome, ramps over 64 and then holds, never solid")
     func anchored() throws {
         #expect(RDimension.blurEdgeRamp == 64)
-        #expect(RNumber.blurEdgePeak == 0.85)
+        // F241: barely visible at the status bar and behind the tabs, the bottom most of all; never solid
+        #expect(RNumber.blurEdgePeak == 0.95)
+        #expect(RNumber.blurEdgePeakBottom == 0.97)
+        #expect(RNumber.blurEdgePeakBottom < 1)
         // top: 62 of status bar and 60 of title above the scroll view
         let top = REdgeAnchor(outside: 122, inset: 0)
         #expect(top.height(.top) == 122 + RDimension.blurEdgeClearTop)
@@ -201,7 +204,10 @@ struct RBlurStepsTests {
         }
         for (feather, frame) in zip(steps.feathers(in: size, zone: zone, through: true), steps.frames(in: size, edge: .top, zone: zone, through: true)) {
             #expect(feather > 0 && feather <= 1)
-            #expect(feather * frame.height <= RDimension.blurEdgeRamp + RDimension.blurStepsOverscan + 0.001, "every step is at full strength by the end of the ramp")
+            #expect(
+                feather * frame.height <= RDimension.blurEdgeRamp + RDimension.blurStepsOverscan + 0.001,
+                "every step is at full strength by the end of the ramp"
+            )
         }
     }
 
@@ -210,15 +216,358 @@ struct RBlurStepsTests {
         #expect(RBlurStepView.material(for: .light) == .systemUltraThinMaterialLight)
         #expect(RBlurStepView.material(for: .unspecified) == .systemUltraThinMaterialLight)
         #expect(RBlurStepView.material(for: .dark) == .dark)
-        // the dark blur comes with a colour plate; the plain blur view clears it
+        // the dark blur's plate is cleared only when its saturation input is supported
         let view = RPlainBlurView(effect: UIBlurEffect(style: .dark))
         view.frame = CGRect(origin: .zero, size: Self.band)
         view.layoutIfNeeded()
-        #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+        if view.saturation != nil {
+            #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+        }
+    }
+
+    @Test("supported materials only blur: no plate or saturation boost (F241, F286)")
+    func neutralColour() {
+        let window = UIWindow(frame: CGRect(origin: .zero, size: Self.band))
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            window.overrideUserInterfaceStyle = style
+            let view = RPlainBlurView(effect: UIBlurEffect(style: RBlurStepView.material(for: style)))
+            view.frame = window.bounds
+            window.addSubview(view)
+            window.isHidden = false
+            view.layoutIfNeeded()
+            let backdrop = view.subviews.first?.layer
+            let names = backdrop.map(RPlainBlurView.filterNames) ?? []
+            #expect(names.contains { $0.lowercased().contains("blur") }, "the material still blurs (\(style.rawValue): \(names))")
+            #expect(view.saturation == nil || view.saturation == 1, "no saturation boost (\(style.rawValue): \(names))")
+            if view.saturation != nil {
+                #expect(view.subviews.dropFirst().allSatisfy { $0.backgroundColor == .clear })
+            }
+            // a new effect brings the boost back; it is taken out again
+            view.effect = UIBlurEffect(style: .dark)
+            view.layoutIfNeeded()
+            #expect(view.saturation == nil || view.saturation == 1)
+            view.removeFromSuperview()
+        }
+        // the legacy dark blur boosts saturation; F286 permits an unsupported input to fall back
+        let dark = RPlainBlurView(effect: UIBlurEffect(style: .dark))
+        window.addSubview(dark)
+        dark.frame = window.bounds
+        dark.layoutIfNeeded()
+        let names = dark.subviews.first.map { RPlainBlurView.filterNames($0.layer) } ?? []
+        print("RPlainBlurView dark backdrop filters:", names, "saturation:", dark.saturation as Any)
+        #expect(dark.saturation == nil || dark.saturation == 1, "a supported saturation input reads 1 (\(names))")
+    }
+
+    enum UnsupportedSaturation: CaseIterable, Sendable {
+        case missingFilter, missingInputKeys, missingInput, unexpectedValue, nonFiniteValue, duplicateFilter
+    }
+
+    @Test("an unsupported saturation input leaves the backdrop untouched (F286)", arguments: UnsupportedSaturation.allCases)
+    func saturationFallback(reason: UnsupportedSaturation) {
+        let layer = BlurTestLayer()
+        switch reason {
+        case .missingFilter:
+            layer.filters = []
+        case .missingInputKeys:
+            layer.filters = [BlurTestNamedFilter()]
+        case .missingInput:
+            layer.filters = [BlurTestFilter()]
+        case .unexpectedValue:
+            layer.filters = [BlurTestUnexpectedFilter()]
+        case .nonFiniteValue:
+            let filter = BlurTestSaturationFilter()
+            filter.inputAmount = NSNumber(value: Double.nan)
+            layer.filters = [filter]
+        case .duplicateFilter:
+            layer.filters = [BlurTestSaturationFilter(), BlurTestSaturationFilter()]
+        }
+        let filters = (layer.filters ?? []).compactMap { $0 as? BlurTestNamedFilter }
+        let numericFilters = filters.compactMap { $0 as? BlurTestSaturationFilter }
+        let writes = numericFilters.map(\.writes)
+        let supported = RPlainBlurView.neutraliseSaturation(layer)
+
+        #expect(!supported, "unsupported input must leave the material's plates untouched")
+        #expect(layer.unvalidatedAccesses == 0, "no layer key path is read or written before validating the input")
+        #expect(filters.allSatisfy { $0.unvalidatedAccesses == 0 }, "an absent input must never reach KVC")
+        #expect(numericFilters.map(\.writes) == writes, "unexpected inputs must never be written")
+    }
+
+    @Test("an exposed numeric saturation input is still set to 1, only once (F286)")
+    func guardedSaturation() {
+        let layer = BlurTestLayer()
+        let filter = BlurTestSaturationFilter()
+        layer.filters = [filter]
+
+        let supported = RPlainBlurView.neutraliseSaturation(layer)
+        let stillSupported = RPlainBlurView.neutraliseSaturation(layer)
+
+        #expect(supported && stillSupported, "validated input permits clearing the material's plates")
+        #expect(filter.inputAmount == 1)
+        #expect(filter.writes == 1)
+        #expect(layer.unvalidatedAccesses == 0)
+        #expect(filter.unvalidatedAccesses == 0)
+    }
+
+    @Test("verified saturation clears a detached colour plate through the production guard")
+    func supportedSaturationClearsPlate() {
+        let layer = BlurTestLayer()
+        let filter = BlurTestSaturationFilter()
+        layer.filters = [filter]
+        let plate = UIView()
+        plate.backgroundColor = .systemPink
+        #expect(plate.backgroundColor != .clear)
+
+        var plateReads = 0
+        RPlainBlurView.neutralise(plates: {
+            plateReads += 1
+            return [plate]
+        }, backdrop: layer)
+
+        #expect(plateReads == 1, "plates are read only after verified neutral saturation")
+        #expect(plate.backgroundColor == .clear, "verified neutral saturation permits clearing")
+        #expect(plate.superview == nil, "the sentinel stays away from UIKit's compositor")
+        #expect(filter.inputAmount == 1)
+        #expect(filter.writes == 1)
+    }
+
+    enum RaisingSaturation: CaseIterable, Sendable {
+        case inputRead, inputWrite, layerWrite, layerReadBack
+
+        fileprivate func layer() -> BlurTestLayer {
+            let layer: BlurTestLayer
+            switch self {
+            case .inputRead:
+                layer = BlurTestLayer()
+                layer.filters = [BlurTestUnreadableFilter()]
+            case .inputWrite:
+                layer = BlurTestLayer()
+                layer.filters = [BlurTestReadOnlyFilter()]
+            case .layerWrite, .layerReadBack:
+                let rejecting = BlurTestRejectingLayer()
+                rejecting.rejectsRead = self == .layerReadBack
+                layer = rejecting
+                layer.filters = [BlurTestSaturationFilter()]
+            }
+            return layer
+        }
+    }
+
+    @Test("advertised inputs and layer paths can genuinely raise undefined-key exceptions", arguments: RaisingSaturation.allCases)
+    func throwingSaturation(reason: RaisingSaturation) {
+        let probe = reason.layer()
+        let completed = RObjCTry.tryBlock {
+            switch reason {
+            case .inputRead:
+                _ = (probe.filters?.first as? NSObject)?.value(forKey: "inputAmount")
+            case .inputWrite:
+                (probe.filters?.first as? NSObject)?.setValue(1, forKey: "inputAmount")
+            case .layerWrite:
+                probe.setValue(1, forKeyPath: "filters.colorSaturate.inputAmount")
+            case .layerReadBack:
+                _ = probe.value(forKeyPath: "filters.colorSaturate.inputAmount")
+            }
+        }
+        #expect(!completed, "the fixture must raise through Foundation's undefined-key behavior")
+        #expect(!RPlainBlurView.neutraliseSaturation(reason.layer()), "an exception must become the plain-material fallback")
+    }
+
+    @Test("a silent write failure cannot report neutral saturation")
+    func saturationReadBack() {
+        let layer = BlurTestLayer()
+        let filter = BlurTestSaturationFilter()
+        layer.filters = [filter]
+        layer.ignoresWrites = true
+
+        #expect(!RPlainBlurView.neutraliseSaturation(layer))
+        #expect(filter.inputAmount == 1.8)
+    }
+
+    @Test("native material and its original plates survive every exception", arguments: RaisingSaturation.allCases)
+    func materialSurvivesSaturationFailure(reason: RaisingSaturation) {
+        assertMaterialSurvives(reason.layer())
+    }
+
+    @Test("native material and its original plates survive a read-back mismatch")
+    func materialSurvivesSaturationMismatch() {
+        let layer = BlurTestLayer()
+        layer.filters = [BlurTestSaturationFilter()]
+        layer.ignoresWrites = true
+        assertMaterialSurvives(layer)
+    }
+
+    private func assertMaterialSurvives(_ layer: CALayer) {
+        let plate = UIView()
+        let colour = UIColor.systemPink
+        plate.backgroundColor = colour
+        #expect(plate.backgroundColor != .clear)
+
+        var plateReads = 0
+        RPlainBlurView.neutralise(plates: {
+            plateReads += 1
+            return [plate]
+        }, backdrop: layer)
+
+        #expect(plateReads == 0, "failure returns before reading the material's plates")
+        #expect(plate.backgroundColor == colour, "failure must preserve a non-clear plate through the production guard")
+        #expect(plate.superview == nil, "the sentinel stays away from UIKit's compositor")
+
+        for style in [UIBlurEffect.Style.systemUltraThinMaterialLight, .dark] {
+            let effect = UIBlurEffect(style: style)
+            let view = UIVisualEffectView(effect: effect)
+            let window = UIWindow(frame: CGRect(origin: .zero, size: Self.band))
+            view.frame = window.bounds
+            window.addSubview(view)
+            window.isHidden = false
+            view.layoutIfNeeded()
+            let originalEffect = view.effect
+            // UIKit may expose no plates or only clear ones; preserve whatever native state it provides.
+            let plates = Array(view.subviews.dropFirst())
+            let colours = plates.map(\.backgroundColor)
+
+            RPlainBlurView.neutralise(view, backdrop: layer)
+
+            #expect(view.effect === originalEffect, "failure keeps the original native material")
+            #expect(Array(view.subviews.dropFirst()) == plates, "failure keeps the original plate views")
+            #expect(plates.map(\.backgroundColor) == colours, "failure must not clear the colour plates")
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+    }
+
+    @Test("every page and sheet edge has the same ramp and strength on its own surface (F244)")
+    func everyEdge() throws {
+        let bottom = RProgressiveBlurStyle.pageBottom()
+        #expect(bottom == .tabBarBlend, "a pushed page's foot is the shell's edge")
+        let underlay = try #require(RProgressiveBlurStyle.pageBottom(tint: RColor.backgroundUnderlay).tint)
+        #expect(underlay.start == RColor.backgroundUnderlay && underlay.end == RColor.backgroundUnderlay)
+        #expect(RProgressiveBlurStyle.pageBottom(tint: RColor.backgroundUnderlay).anchorsToScreen)
+        for (style, peak) in [(RProgressiveBlurStyle.insetTop(), RNumber.blurEdgePeak), (.insetBottom(), RNumber.blurEdgePeakBottom)] {
+            let tint = try #require(style.tint)
+            #expect(style.band == RDimension.blurEdgeRamp)
+            #expect(style.maxRadius == RDimension.blurTabMax)
+            #expect(style.saturation == 1)
+            #expect(!style.anchorsToScreen, "a sheet doesn't reach the screen's edges")
+            #expect(tint.start == RColor.backgroundRaised && tint.end == RColor.backgroundRaised)
+            #expect(tint.endOpacity == peak && tint.endOpacity < 1)
+            #expect(tint.curve == .fadeToCanvas)
+        }
+        #expect(RProgressiveBlurStyle.insetTop().edge == .top)
+        #expect(RProgressiveBlurStyle.insetBottom().edge == .bottom)
     }
 
     @Test("the app asks for 120 Hz on iPhone")
     func highRefresh() {
         #expect(Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool == true)
+    }
+}
+
+/// Keep test filters away from the compositor and record key paths that reach an unsupported input.
+private class BlurTestLayer: CALayer {
+    private var testFilters: [Any]?
+    fileprivate let unresolvedPath = BlurTestUnresolvedPath()
+    var unvalidatedAccesses = 0
+    var ignoresWrites = false
+
+    override var filters: [Any]? {
+        get { testFilters }
+        set { testFilters = newValue }
+    }
+
+    override func value(forKeyPath keyPath: String) -> Any? {
+        guard keyPath.hasPrefix("filters.") else { return super.value(forKeyPath: keyPath) }
+        guard keyPath == "filters.colorSaturate.inputAmount",
+              let filter = testFilters?.first as? BlurTestNamedFilter else {
+            unvalidatedAccesses += 1
+            return unresolvedPath.value(forKeyPath: keyPath)
+        }
+        return filter.value(forKey: "inputAmount")
+    }
+
+    override func setValue(_ value: Any?, forKeyPath keyPath: String) {
+        guard keyPath.hasPrefix("filters.") else {
+            super.setValue(value, forKeyPath: keyPath)
+            return
+        }
+        guard keyPath == "filters.colorSaturate.inputAmount",
+              let filter = testFilters?.first as? BlurTestNamedFilter else {
+            unvalidatedAccesses += 1
+            unresolvedPath.setValue(value, forKeyPath: keyPath)
+            return
+        }
+        guard !ignoresWrites else { return }
+        filter.setValue(value, forKey: "inputAmount")
+    }
+}
+
+private final class BlurTestRejectingLayer: BlurTestLayer {
+    var rejectsRead = false
+
+    override func value(forKeyPath keyPath: String) -> Any? {
+        if rejectsRead {
+            return unresolvedPath.value(forKeyPath: keyPath)
+        }
+        return super.value(forKeyPath: keyPath)
+    }
+
+    override func setValue(_ value: Any?, forKeyPath keyPath: String) {
+        if !rejectsRead {
+            unresolvedPath.setValue(value, forKeyPath: keyPath)
+            return
+        }
+        super.setValue(value, forKeyPath: keyPath)
+    }
+}
+
+/// CALayer accepts arbitrary undefined keys; a changed path's resolver need not do so.
+private final class BlurTestUnresolvedPath: NSObject {
+    override func value(forUndefinedKey key: String) -> Any? {
+        super.value(forUndefinedKey: key)
+    }
+}
+
+private class BlurTestNamedFilter: NSObject {
+    @objc let name = "colorSaturate"
+    private(set) var unvalidatedAccesses = 0
+
+    override func value(forUndefinedKey key: String) -> Any? {
+        unvalidatedAccesses += 1
+        return super.value(forUndefinedKey: key)
+    }
+}
+
+private class BlurTestUnreadableFilter: BlurTestFilter {
+    override var inputKeys: [String] {
+        ["inputAmount"]
+    }
+}
+
+private final class BlurTestReadOnlyFilter: BlurTestUnreadableFilter {
+    @objc var inputAmount: NSNumber {
+        1.8
+    }
+}
+
+private class BlurTestFilter: BlurTestNamedFilter {
+    @objc var inputKeys: [String] {
+        []
+    }
+}
+
+private final class BlurTestUnexpectedFilter: BlurTestFilter {
+    override var inputKeys: [String] {
+        ["inputAmount"]
+    }
+
+    @objc let inputAmount = "unexpected"
+}
+
+private final class BlurTestSaturationFilter: BlurTestFilter {
+    override var inputKeys: [String] {
+        ["inputAmount"]
+    }
+
+    private(set) var writes = 0
+    @objc dynamic var inputAmount: NSNumber = 1.8 {
+        didSet { writes += 1 }
     }
 }

@@ -207,6 +207,8 @@ struct RVoiceComposer: View {
                 }
             }
         }
+        // F257: the listening glow, a layer behind the bar (never inside it); the glass and rim over it
+        .rListeningGlow(mode == .listening) { levelSource?() ?? level }
         .contentShape(RShape.rect(RDimension.radiusComposer))
         .onTapGesture {
             if mode == .speaking {

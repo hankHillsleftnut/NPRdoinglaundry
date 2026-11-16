@@ -14,12 +14,13 @@ test('the page labels the current chapter above its transcript', () => {
   assert.match(model, /playback\.currentPart/);
 });
 
-test('only the current words are bold, with bold widths reserved for wrapping', () => {
+test('lyrics: the line being read is bright and lifted a little, the rest much fainter (P.lyrics, F247)', () => {
   const transcript = source('Features/Player/Components/TranscriptColumn.swift');
-  assert.match(transcript, /\.bold\(isCurrent\)/);
-  assert.match(transcript, /\.bold\(\)\s*\.hidden\(\)/);
-  assert.ok(/struct TranscriptWordsLayout: SwiftUI\.Layout/.test(transcript),
-    'the word layout must conform to SwiftUI.Layout, avoiding the app Layout type');
+  assert.match(transcript, /case \.playing: RColor\.textPrimary/);
+  assert.match(transcript, /case \.around: RColor\.textDisabled/);
+  assert.match(transcript, /RNumber\.motionScaleLyricLine/);
+  assert.ok(/struct LyricRowLayout: SwiftUI\.Layout/.test(transcript),
+    'the row layout must conform to SwiftUI.Layout, avoiding the app Layout type');
 });
 
 test('page content is capped and Reduce Motion fades without a slide', () => {

@@ -198,7 +198,8 @@
       "tease",
       "tease-still",
       "tease-paused",
-      "tease-ended"
+      "tease-ended",
+      "lyrics"
     ]
   },
   {
@@ -323,6 +324,24 @@
   },
   {
     "group": "settings",
+    "id": "ST-0",
+    "states": [
+      "rest"
+    ]
+  },
+  {
+    "group": "settings",
+    "id": "ST.invite",
+    "states": [
+      "loading",
+      "full",
+      "empty",
+      "offline",
+      "error"
+    ]
+  },
+  {
+    "group": "settings",
     "id": "ST-1",
     "states": [
       "rest"
@@ -390,6 +409,17 @@
   },
   {
     "group": "goals",
+    "id": "GL-0",
+    "states": [
+      "loading",
+      "full",
+      "empty",
+      "offline",
+      "error"
+    ]
+  },
+  {
+    "group": "goals",
     "id": "GL-1",
     "states": [
       "rest"
@@ -429,7 +459,9 @@
       "blendPlayer",
       "journalMini",
       "journalBriefMini",
-      "everyPlayer"
+      "everyPlayer",
+      "batchB",
+      "journalEntryMini"
     ]
   }
 ]
