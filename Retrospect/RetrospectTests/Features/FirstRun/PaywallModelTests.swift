@@ -210,11 +210,11 @@ struct NudgeRulesTests {
 /// into the top area"): the paywall builds up behind the first episode as it lands in the mini player, top to
 /// bottom, and each benefit's drawing comes alive once its row has landed.
 struct PaywallBuildTests {
-    @Test("the parts rise in reading order: the headline, the six benefits, the plans, the links")
+    @Test("the parts rise in reading order: the six benefits, the plans, the links (the headline arrives with the player)")
     func order() {
         let count = Benefit.paper.count
-        let parts = [PaywallBuild.headline] + (0 ..< count).map(PaywallBuild.benefit) + [PaywallBuild.plans(benefits: count), PaywallBuild.links(benefits: count)]
-        #expect(parts == Array(0 ..< count + 3))
+        let parts = (0 ..< count).map(PaywallBuild.benefit) + [PaywallBuild.plans(benefits: count), PaywallBuild.links(benefits: count)]
+        #expect(parts == Array(0 ..< count + 2))
         let delays = parts.map(PaywallBuild.delay)
         #expect(delays.first == 0)
         #expect(zip(delays.dropFirst(), delays).allSatisfy { $0 > $1 }, "each part follows the one above it")

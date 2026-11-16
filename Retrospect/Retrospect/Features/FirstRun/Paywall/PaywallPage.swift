@@ -8,9 +8,10 @@
 //  line (22MP-0): both removed, PAPER-UPDATE; restore/privacy/terms do nothing yet; the mini-player's
 //  play nudges the lit plan instead of replaying. The thumb zone sits on the bottom safe area (§10).
 //  F330 (founder, 16 Nov: "the paywall should be better than this, and it should have an animation that loads up
-//  into the top area"): the page builds up behind the first episode as it lands in the mini player. The headline,
-//  then each benefit, then the plans rise into place one after another toward the top (`PaywallBuild`), and each
-//  benefit's drawing comes alive once its row has landed. Opened any other way (a relaunch) it builds the same way
+//  into the top area"): the page builds up behind the first episode as it lands in the mini player. The headline
+//  rides up with the player as one piece (on the simulator film a headline building by itself crossed the landing
+//  player for a few frames); under it each benefit, then the plans rise into place one after another toward the top
+//  (`PaywallBuild`), and each benefit's drawing comes alive once its row has landed. Opened any other way (a relaunch) it builds the same way
 //  under the resting player. Reduce Motion: one short fade, the drawings at rest.
 //
 import SwiftUI
@@ -19,18 +20,18 @@ import SwiftUI
 enum PaywallBuild {
     /// How far below its place each part starts: it rises up into the top area.
     static let rise = RDimension.space8
-    /// The headline is part 0, the benefits follow it, then the plans and the links.
-    static let headline = 0
+    /// The benefits are the first parts, top to bottom, then the plans and the links. (The headline is no part: it
+    /// belongs to the player above it and arrives with it.)
     static func benefit(_ index: Int) -> Int {
-        1 + index
+        index
     }
 
     static func plans(benefits: Int) -> Int {
-        1 + benefits
+        benefits
     }
 
     static func links(benefits: Int) -> Int {
-        2 + benefits
+        1 + benefits
     }
 
     /// When the build starts after the page appears: pulled up behind the collapsing sheet, part way through the
@@ -160,7 +161,6 @@ struct PaywallPage: View {
                 .rBalancedLines()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-                .modifier(PaywallBuildPart(part: PaywallBuild.headline, built: built))
         }
         .padding(.vertical, RDimension.space2)
         .padding(.horizontal, RDimension.spaceScreenMargin)
