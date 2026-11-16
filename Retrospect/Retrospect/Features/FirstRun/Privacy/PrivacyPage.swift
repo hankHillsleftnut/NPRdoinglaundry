@@ -1,7 +1,7 @@
 //
 //  PrivacyPage.swift
-//  PV.privacy, ON-5 (Paper p-J-0 16FA-0, approved "from 05"): the privacy moment between the
-//  questions and connect. The progress line at 48%; a quiet back chevron and nothing on the right
+//  PV.privacy, ON-5 (Paper p-J-0 16FA-0, approved "from 05"): the privacy moment in the middle
+//  of the questions, after the fourth (change 44), before connect. The progress line at 33%; a quiet back chevron and nothing on the right
 //  (no skip); a lock in a raised lit disc inside soft sky rings (screen-rules 3); the inky title,
 //  one plain description and the policy link (screen-rules 2); the voice composer in Retro's
 //  speaking look. The page moves on only with its next button (founder, 5 Nov, F53; the policy
@@ -48,10 +48,10 @@ struct PrivacyPage: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RProgressHairline(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from))
-                .padding(.horizontal, margin)
-                .accessibilityIdentifier("privacy.progress")
-            topBar
+            // the quiet back chevron and the progress line on one row; nothing on the right (screen-rules 6)
+            RFlowTopRow(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from), id: "privacy", margin: margin) {
+                model.back()
+            }
             GeometryReader { proxy in
                 ScrollView {
                     column
@@ -85,21 +85,9 @@ struct PrivacyPage: View {
         .accessibilityIdentifier("screen.ON-5")
     }
 
-    // MARK: - Top bar
-
-    /// The quiet back chevron (a 32 wash circle in its 44 hit area, on the margin); nothing on the
-    /// right (screen-rules 6).
-    private var topBar: some View {
-        HStack(spacing: RDimension.space0) {
-            RIconButton.onboardingBack { model.back() }
-                .accessibilityIdentifier("privacy.back")
-            Spacer(minLength: RDimension.space0)
-        }
-        // Paper draws the 32 circle on the margin at the 44 box's leading edge; ours is centred in it
-        .padding(.horizontal, margin - (RDimension.sizeTouchTarget - RDimension.sizeControlSmall) / 2)
-        .frame(minHeight: RDimension.sizeNavBar)
-        .padding(.top, compactHeight ? RDimension.space2 : RDimension.space4)
-    }
+    /// Change 47: taps on the lock, and whether the dial's line is showing.
+    @State private var dialTaps = 0
+    @State private var dialSaying = false
 
     // MARK: - The column
 
@@ -107,6 +95,13 @@ struct PrivacyPage: View {
     private var column: some View {
         VStack(spacing: compactHeight ? RDimension.space6 : RDimension.space8) {
             PrivacyOrb(compact: compactOrb)
+                // change 47 (F222, F229): a tap on the lock turns the safe's dial; nothing extra at rest
+                .overlay { PrivacyDialOverlay(trigger: dialTaps, saying: $dialSaying) }
+                .contentShape(Circle())
+                .onTapGesture {
+                    guard !dialSaying else { return }
+                    dialTaps += 1
+                }
                 .rAppear(index: 0)
             VStack(spacing: RDimension.space3) {
                 Text(PrivacyModel.title)
@@ -119,7 +114,9 @@ struct PrivacyPage: View {
                     .accessibilityIdentifier("privacy.title")
                     .rBalancedLines()
                     .rAppear(index: 1)
-                Text(PrivacyModel.body)
+                Text(dialSaying ? PrivacyDial.line : PrivacyModel.body)
+                    .contentTransition(.opacity)
+                    .animation(RMotion.standard(RNumber.motionDurationBase), value: dialSaying)
                     .rText(.purposeDescription)
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.center)

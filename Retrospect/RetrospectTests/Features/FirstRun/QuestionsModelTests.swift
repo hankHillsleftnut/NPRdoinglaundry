@@ -67,9 +67,43 @@ struct QuestionsModelTests {
         await model.send("sam.")
         #expect(model.stepLabel == "step 9 of 9")
         #expect(abs(model.progress - 0.41) < 0.0001)
-        // even steps between, and a host can hand the page its own part of the bar
-        #expect(abs(QuestionsModel.progress(index: 1, count: 9) - (0.14 + 0.27 / 8)) < 0.0001)
+        // front-loaded between (`frontLoaded` below), and a host can hand the page its own part of the bar
+        #expect(QuestionsModel.progress(index: 1, count: 9) > 0.14 + 0.27 / 8)
         #expect(QuestionsModel(data: ScriptedFirstRun(), flowRange: 0.2 ... 0.6).progress == 0.2)
+    }
+
+    @Test("38: the bar is front-loaded: the first answer moves it most, each later one less, always forward, exactly end to end")
+    func frontLoaded() {
+        let range = 0.2 ... 0.6
+        for count in [2, 4, 8, 9] {
+            let stops = (0 ..< count).map { QuestionsModel.progress(index: $0, count: count, in: range) }
+            let moves = zip(stops.dropFirst(), stops).map { $0 - $1 }
+            #expect(moves.allSatisfy { $0 > 0 }, "always forward (\(count))")
+            #expect(zip(moves.dropFirst(), moves).allSatisfy { $0 < $1 }, "each step smaller than the one before (\(count))")
+            // exactly the ends: no rounding left over, so the next page's bar starts where this one stopped
+            #expect(stops.first == range.lowerBound)
+            #expect(stops.last == range.upperBound)
+        }
+        let stops = (0 ..< 8).map { QuestionsModel.progress(index: $0, count: 8, in: range) }
+        #expect((stops[1] - stops[0]) > 2 * (stops[7] - stops[6]), "the first answer moves the bar more than twice the last")
+        // the curve is the token's: 1 - (1 - step/total)^n inside the range
+        let third = 1 - pow(1 - 3.0 / 7.0, RNumber.motionProgressFrontLoad)
+        #expect(abs(stops[3] - (0.2 + 0.4 * third)) < 0.0001)
+        #expect(RNumber.motionProgressFrontLoad == 1.8)
+        // out of range never leaves the range; one question sits at its start
+        #expect(QuestionsModel.progress(index: -3, count: 8, in: range) == range.lowerBound)
+        #expect(QuestionsModel.progress(index: 99, count: 8, in: range) == range.upperBound)
+        #expect(QuestionsModel.progress(index: 0, count: 1, in: range) == range.lowerBound)
+    }
+
+    @Test("38: the last question lands exactly on its range's end, no page's part of the bar steps back, and the flow's bar ends exactly full")
+    func wholeFlowEndsFull() {
+        #expect(QuestionsModel.progress(index: 8, count: 9) == QuestionsModel.flowProgress.upperBound)
+        // each page arrives further along than it started (which page follows which is the host's order, pinned with it)
+        #expect([PrivacyModel.progress, ConnectModel.progress, GettingReadyModel.progress].allSatisfy { $0.to > $0.from })
+        // the episode is made: the last page's bar is full, exactly
+        #expect(GettingReadyModel.flowFraction(phase: .making, shown: GettingReadyModel.progress.to) == GettingReadyModel.progress.to)
+        #expect(GettingReadyModel.flowFraction(phase: .ready, shown: GettingReadyModel.progress.to) == 1)
     }
 
     // MARK: Back

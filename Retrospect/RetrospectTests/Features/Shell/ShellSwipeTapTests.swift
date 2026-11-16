@@ -93,4 +93,96 @@ struct ShellSwipeTapTests {
     func outsideShell() {
         #expect(RGuessCard.answersTap(arbiter: nil))
     }
+
+    // MARK: F311: a tap is a tap, for every button under the shell
+
+    private let tile = CGPoint(x: 200, y: 300)
+
+    @Test("F311 a tap on an episode tile: no drag reaches the shell, so the tile opens and stays pressed")
+    func tapOpens() {
+        let arbiter = ShellSwipeArbiter()
+        arbiter.tab = .podcasts
+        let touch = arbiter.beginTouch()
+        #expect(!arbiter.claim.taken)
+        #expect(RTap.fires(arbiter: arbiter))
+        arbiter.endTouch(touch)
+        #expect(RTap.fires(arbiter: arbiter))
+    }
+
+    @Test("F311 a sideways drag past the slop that starts on a tile: the pages take it, the press relaxes, the lift opens nothing")
+    func swipeFromTileNeverOpens() {
+        let arbiter = ShellSwipeArbiter()
+        arbiter.tab = .podcasts
+        let touch = arbiter.beginTouch()
+        #expect(arbiter.owner(start: tile, translation: CGSize(width: -12, height: 1)) == .pages)
+        #expect(arbiter.claim.taken, "the pressed look relaxes as the swipe begins")
+        #expect(!RTap.fires(arbiter: arbiter))
+        #expect(arbiter.owner(start: tile, translation: CGSize(width: -220, height: 4)) == .pages)
+        // the button's action runs at the lift, before the shell hears the touch ended, and just after it
+        #expect(!RTap.fires(arbiter: arbiter))
+        arbiter.endTouch(touch, at: 100)
+        #expect(arbiter.claimsTap(at: 100))
+        #expect(arbiter.claimsTap(at: 100.1))
+    }
+
+    @Test("F311 a drag that goes out past the slop and comes back to where it started is still not a tap")
+    func dragThatReturnsNeverOpens() {
+        let arbiter = ShellSwipeArbiter()
+        arbiter.tab = .podcasts
+        let touch = arbiter.beginTouch()
+        #expect(arbiter.owner(start: tile, translation: CGSize(width: -60, height: 0)) == .pages)
+        #expect(arbiter.owner(start: tile, translation: CGSize(width: 0, height: 0)) == .pages)
+        #expect(!RTap.fires(arbiter: arbiter))
+        arbiter.endTouch(touch, at: 100)
+        #expect(arbiter.claimsTap(at: 100))
+    }
+
+    @Test("F311 a scroll that starts on a tile claims its lift too, on every tab")
+    func scrollNeverOpens() {
+        for tab in RTab.allCases {
+            let arbiter = ShellSwipeArbiter()
+            arbiter.tab = tab
+            _ = arbiter.beginTouch()
+            #expect(arbiter.owner(start: tile, translation: CGSize(width: 2, height: 40)) == .nobody)
+            #expect(!RTap.fires(arbiter: arbiter))
+        }
+    }
+
+    @Test("F311 a drag's claim ends half a second after its lift, so a sheet's buttons are never held by an old drag")
+    func claimEndsAfterTheLift() {
+        let arbiter = ShellSwipeArbiter()
+        let touch = arbiter.beginTouch()
+        _ = arbiter.owner(start: tile, translation: CGSize(width: -80, height: 0))
+        #expect(arbiter.claimsTap(at: 5000), "held for as long as the finger is down")
+        arbiter.endTouch(touch, at: 100)
+        #expect(!arbiter.claim.taken, "the pressed look is free again at the lift")
+        #expect(arbiter.claimsTap(at: 100 + ShellSwipeArbiter.claimHold - 0.01))
+        #expect(!arbiter.claimsTap(at: 100 + ShellSwipeArbiter.claimHold))
+    }
+
+    @Test("F311 the next touch starts unclaimed: its press shows and its tap opens")
+    func nextTouchIsFree() {
+        let arbiter = ShellSwipeArbiter()
+        _ = arbiter.beginTouch()
+        _ = arbiter.owner(start: tile, translation: CGSize(width: -80, height: 0))
+        #expect(arbiter.claim.taken)
+        _ = arbiter.beginTouch()
+        #expect(!arbiter.claim.taken)
+        #expect(RTap.fires(arbiter: arbiter))
+    }
+
+    @Test("F311 outside the shell a button always fires")
+    func noShell() {
+        #expect(RTap.fires(arbiter: nil))
+    }
+
+    @Test("F311 VoiceOver or Switch Control running: an activation is never refused, even while a drag holds its claim")
+    func assistiveAlwaysFires() {
+        let arbiter = ShellSwipeArbiter()
+        _ = arbiter.beginTouch()
+        _ = arbiter.owner(start: tile, translation: CGSize(width: -80, height: 0))
+        #expect(!RTap.fires(arbiter: arbiter, assistive: false))
+        #expect(RTap.fires(arbiter: arbiter, assistive: true))
+        #expect(RTap.fires(arbiter: nil, assistive: true))
+    }
 }

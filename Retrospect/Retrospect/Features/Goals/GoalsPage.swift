@@ -8,6 +8,11 @@
 //
 //  Hidden until drawn (no dead controls): the bar's "+" (GL-D1) and the ended row's › (GL-D2).
 //
+//  G.polish (change 13, F276): the goals are board 4C's ring cards (GoalRingCard), the same card as the live
+//  tab, 20 apart as the board draws them; the said/did cards are gone from the page. The guess card stays
+//  as it is (the demo's "is that a goal?"). Change 14: the stack lets the column run on behind the tab bar
+//  (`shellStackUnclipped`), so it dissolves into the shell's tab edge (F241) instead of stopping at a line.
+//
 import SwiftUI
 
 struct GoalsPage: View {
@@ -32,9 +37,8 @@ struct GoalsPage: View {
             }
             .scrollIndicators(.hidden)
             // cards run on under the title and the tabs, where the page's edges soften them
-            .scrollClipDisabled()
-            .rProgressiveBlur(.pageTop())
-            .rProgressiveBlur(.tabEdge)
+            // F241 page edges, the bottom anchored to the screen's foot, behind the tabs in or out of the shell
+            .rPageEdges()
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .task { await model.load() }
@@ -42,7 +46,7 @@ struct GoalsPage: View {
     }
 
     private func column(_ overview: GoalsOverview) -> some View {
-        LazyVStack(alignment: .leading, spacing: RDimension.space4) {
+        LazyVStack(alignment: .leading, spacing: RDimension.space5) {
             if let guess = overview.guess {
                 GoalGuessCard(guess: guess) { accepted in
                     Task { await answer(guess, accepted: accepted) }
@@ -50,7 +54,7 @@ struct GoalsPage: View {
                 .transition(.opacity)
             }
             ForEach(overview.goals) { goal in
-                GoalCard(goal: goal, open: canOpen(goal) ? openGoal.map { open in { open(goal) } } : nil)
+                GoalRingCard(ring: GoalRing(goal), opens: canOpen(goal) ? openGoal.map { open in { open(goal) } } : nil)
                     .transition(.opacity)
             }
             if let ended = overview.endedLine {

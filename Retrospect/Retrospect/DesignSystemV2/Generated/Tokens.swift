@@ -504,6 +504,10 @@ public enum RDimension {
     public static let spaceListInset: CGFloat = 16
     /// Space between journal entries.
     public static let spaceBetweenEntries: CGFloat = 24
+    /// From the lowest point of the torn, tilted ticket stub to the words under it (you're in).
+    public static let spaceUnderStub: CGFloat = 32
+    /// The same gap on a short screen (SE), where the page has no room for the full one.
+    public static let spaceUnderStubCompact: CGFloat = 16
     /// Chips and small icon buttons.
     public static let sizeControlSmall: CGFloat = 32
     /// Answer pills on a card: a step up from chips, so the answer reads as the card's next move.
@@ -654,6 +658,10 @@ public enum RDimension {
     public static let sizeGoalRing: CGFloat = 44
     /// The progress ring's thickness.
     public static let sizeGoalRingStroke: CGFloat = 4
+    /// The progress ring on a goal card, as board 4C draws it.
+    public static let sizeGoalCardRing: CGFloat = 52
+    /// The thickness of the progress ring on a goal card.
+    public static let sizeGoalCardRingStroke: CGFloat = 5
     /// The said and did bars' track on a goal card.
     public static let sizeGoalTrack: CGFloat = 4
     /// The said / did words' slot before the bar.
@@ -791,9 +799,9 @@ public enum RDimension {
     /// A page's edge: how far the band takes to go from clear to its strongest. Past that it holds to the screen's edge.
     public static let blurEdgeRamp: CGFloat = 64
     /// A page's top edge: how far below the title the band is clear (where the first row rests).
-    public static let blurEdgeClearTop: CGFloat = 12
+    public static let blurEdgeClearTop: CGFloat = 20
     /// A page's bottom edge: how far above the mini-player, the journal's box or the tabs the band is clear.
-    public static let blurEdgeClearBottom: CGFloat = 24
+    public static let blurEdgeClearBottom: CGFloat = 36
     /// Material steps: how far the steps run on under the solid colour past the blur zone, so no step ends in sight.
     public static let blurStepsOverscan: CGFloat = 8
     /// A top edge grows in over this much scroll travel from rest, so a page at rest is crisp.
@@ -1022,6 +1030,8 @@ public enum RNumber {
     public static let motionScrollLagMaxTilt: Double = 1.5
     /// Stagger at most this many items; the rest arrive together.
     public static let motionStaggerMax: Double = 6
+    /// The onboarding questions fill their part of the progress bar as 1 - (1 - step/total)^n, so early answers move it a lot and later ones less. 1 would be even steps.
+    public static let motionProgressFrontLoad: Double = 1.8
     /// A release past this share of the perforation commits the tear.
     public static let motionTearThreshold: Double = 0.62
     /// A rightward flick faster than this (points a second) commits the tear.
@@ -1089,9 +1099,9 @@ public enum RNumber {
     /// Player transcript, bottom: the words ease from sharp at the band's inner edge to soft in full this fraction of the way into the band (point by point down a line; the line being read never softens).
     public static let blurTranscriptBottomLineSolid: Double = 0.55
     /// A page's top edge: the page colour at the band's strongest, at the status bar. Under 1, so content stays barely visible through it.
-    public static let blurEdgePeak: Double = 0.95
+    public static let blurEdgePeak: Double = 0.92
     /// A page's bottom edge: the page colour at the band's strongest, behind the mini-player and the tabs. Under 1, so content stays barely visible through it.
-    public static let blurEdgePeakBottom: Double = 0.97
+    public static let blurEdgePeakBottom: Double = 0.94
     /// Material steps: step 1 of 5 (the lightest: text just softens). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
     public static let blurStepsScale1: Double = 0.08
     /// Material steps: step 2 of 5 (the second). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.

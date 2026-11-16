@@ -24,6 +24,9 @@ struct SampleFlowHost: View {
         _flow = State(initialValue: flow)
     }
 
+    /// Change 49: the tease's sheet and the paywall's mini player are one object.
+    @Namespace private var handOver
+
     var body: some View {
         Group {
             switch flow.step {
@@ -34,6 +37,7 @@ struct SampleFlowHost: View {
             case .questions:
                 QuestionsPageContainer(
                     data: flow.firstRun,
+                    part: .first,
                     kept: flow.answers,
                     onAnswered: { key, words in flow.answered(key, words: words) },
                     cameBack: flow.cameBack,
@@ -48,6 +52,17 @@ struct SampleFlowHost: View {
                     onDone: { _ in flow.send(.connectDone) },
                     onBack: { flow.send(.connectBack) }
                 )
+            case .questionsRest:
+                // its own branch: a new page and model; back on its first question returns to connect (change 44)
+                QuestionsPageContainer(
+                    data: flow.firstRun,
+                    part: .rest,
+                    kept: flow.answers,
+                    onAnswered: { key, words in flow.answered(key, words: words) },
+                    seamFinished: flow.questionsFinished,
+                    onBack: { flow.send(.back) },
+                    onDone: { flow.send(.questionsDone) }
+                )
             case .gettingReady, .tease:
                 // one identity for both steps: getting ready stays mounted under the tease, so nothing
                 // typed there is lost when the sheet rises (review-201 m6)
@@ -60,21 +75,14 @@ struct SampleFlowHost: View {
                     onReady: { flow.send(.episodeReady) }
                 )
             case .paywall:
-                // the tease's sheet slides away as the paywall arrives with its mini-player (PW-Q2 A)
+                // change 49 (F223): the tease's sheet collapses up into the paywall's mini player and pulls the paywall
+                // up behind it, one move (PW-Q2 A was a slide away)
                 FlowPaywallVisit(flow: flow)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
             case .firstHome:
                 // ON-13 in the tab shell, all four tabs live (FH-Q1, DECISIONS 27 Oct); the recap is the
                 // person's own answers (FH-Q2 A); the card plays the tease in the player sheet (FH-Q3 A)
-                FirstRunShell { isShown in
-                    FirstHomePage(
-                        recap: flow.firstHomeRecap,
-                        celebrate: flow.arrivedHome,
-                        today: SampleJournalContent.today,
-                        makePlayer: { onCollapse in flow.makeFirstEpisodePlayer(onCollapse: onCollapse) },
-                        isShown: isShown
-                    )
-                    .environment(\.journalData, flow.journalDay)
-                }
+                FirstRunShell(flow: flow)
             }
         }
         // getting ready stays mounted under the tease but out of reach: VoiceOver stays on the sheet
@@ -88,6 +96,7 @@ struct SampleFlowHost: View {
                 PlayerSheetScreen {
                     PlayerSheet(model: flow.teaseSheet())
                 }
+                .firstEpisodeHandOver(reduceMotion ? nil : handOver)
                 // the end pill sits inside the modal layer, so VoiceOver can still reach it over the sheet
                 .overlay(alignment: .top) { endPill }
                 .accessibilityElement(children: .contain)
@@ -103,8 +112,9 @@ struct SampleFlowHost: View {
                 endPill
             }
         }
-        // the same move between pages as the live root's
-        .animation(RMotion.snappy, value: flow.step)
+        .environment(\.firstEpisodeHandOver, reduceMotion ? nil : handOver)
+        // the same move between pages as the live root's; into the paywall, the hand-over's collapse
+        .animation(flow.step == .paywall && !reduceMotion ? FirstEpisodeHandOver.collapse : RMotion.snappy, value: flow.step)
         .animation(RMotion.snappy, value: flow.isAtEnd)
         // the kept model only: a model SwiftUI built and dropped never writes
         .onAppear { flow.started() }

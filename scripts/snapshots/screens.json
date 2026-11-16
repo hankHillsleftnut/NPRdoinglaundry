@@ -80,6 +80,9 @@
       "privacy",
       "connect",
       "connect-3of6",
+      "connect-none",
+      "connect-fails-once",
+      "connect-walkthrough",
       "getting-ready",
       "getting-ready-still",
       "paywall",
@@ -124,6 +127,7 @@
       "voice",
       "deleteDialog",
       "editing",
+      "threadReply",
       "briefMini"
     ]
   },
@@ -162,6 +166,7 @@
       "voice",
       "deleteDialog",
       "editing",
+      "threadReply",
       "briefMini"
     ]
   },
@@ -485,7 +490,10 @@
       "journalBriefMini",
       "everyPlayer",
       "batchB",
-      "journalEntryMini"
+      "onePlayer",
+      "journalEntryMini",
+      "firstHome",
+      "firstHomeMini"
     ]
   }
 ]

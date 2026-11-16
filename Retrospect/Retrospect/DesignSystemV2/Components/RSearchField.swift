@@ -78,7 +78,7 @@ struct RSearchField: View {
                     .frame(width: RDimension.sizeFieldWell, height: RDimension.sizeFieldWell)
                     .background(RColor.surfaceWash, in: Circle())
             }
-            .buttonStyle(RFieldSlotStyle())
+            .rButtonStyle(RFieldSlotStyle())
             .accessibilityLabel("talk instead")
         } content: {
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(RColor.textPlaceholder))
@@ -102,7 +102,7 @@ struct RSearchField: View {
                     RSymbol(name: "xmark", size: .small, tint: RColor.iconMuted, weight: .medium, glyphScale: 0.62) // literal-ok: 8pt mark
                         .frame(width: RDimension.sizeFieldWell, height: RDimension.sizeFieldWell)
                 }
-                .buttonStyle(RFieldSlotStyle())
+                .rButtonStyle(RFieldSlotStyle())
                 .accessibilityLabel("clear")
                 .transition(.opacity)
             }
@@ -136,7 +136,7 @@ struct RSearchField: View {
                         .frame(width: RDimension.sizeIconDefault, height: RDimension.sizeIconDefault)
                         .background(RColor.surfaceWashPressed, in: Circle())
                 }
-                .buttonStyle(RFieldSlotStyle(visual: RDimension.sizeIconDefault))
+                .rButtonStyle(RFieldSlotStyle(visual: RDimension.sizeIconDefault))
                 .accessibilityLabel("clear")
                 .transition(.opacity)
             }

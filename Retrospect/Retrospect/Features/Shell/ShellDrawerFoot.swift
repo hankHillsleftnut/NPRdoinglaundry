@@ -62,3 +62,72 @@ struct ShellDrawerFootLayer: View {
         .accessibilityHidden(true)
     }
 }
+
+/// F305 (founder, 16 Nov): "Don't have the mini player slide over when you open journal, it should stick to the journal
+/// page". The mini-player rides the conversation page through the drawer's turn exactly as the page itself moves: aside
+/// by the page's offset, at the turn's depth about the screen's centre (`DrawerHost`). Nil: it rests where it is.
+struct ShellDrawerRide: ViewModifier {
+    let foot: ShellDrawerFoot?
+    /// From this view's bottom edge up to the screen's centre.
+    let centreAbove: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: foot?.offset ?? RDimension.space0)
+            .visualEffect { [depth = foot?.depth ?? 1, centreAbove] view, proxy in
+                view.scaleEffect(depth, anchor: Self.anchor(height: proxy.size.height, centreAbove: centreAbove))
+            }
+    }
+
+    /// The screen's centre as a point of a view `height` tall whose bottom edge is `centreAbove` below it.
+    nonisolated static func anchor(height: CGFloat, centreAbove: CGFloat) -> UnitPoint {
+        guard height > 0 else { return .center }
+        return UnitPoint(x: 0.5, y: 1 - centreAbove / height)
+    }
+}
+
+/// F302 (founder, 16 Nov): "There is a space below settings that should not be there, put settings down in the bottom
+/// area". The drawer page ends at the bar's top (it sits in the journal's stack), so in the shell its foot row is
+/// handed to the shell, which draws it at the drawer's very bottom, in the bar's room on the home indicator.
+struct ShellDrawerFootRow: Equatable {
+    /// "v1.0", as the row shows it.
+    let version: String
+    /// The row opens settings.
+    let open: () -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.version == rhs.version
+    }
+}
+
+struct ShellDrawerFootRowKey: PreferenceKey {
+    static let defaultValue: ShellDrawerFootRow? = nil
+
+    static func reduce(value: inout ShellDrawerFootRow?, nextValue: () -> ShellDrawerFootRow?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// The drawer's foot row in the bar's room, on the drawer page's own foot: it comes in and leaves with that page.
+struct ShellDrawerFootRowLayer: View {
+    let row: ShellDrawerFootRow
+    let foot: ShellDrawerFoot
+    let screenWidth: CGFloat
+
+    var body: some View {
+        let width = max(foot.travel - DrawerTurn.gap, RDimension.space0)
+        let drawer = ShellDrawerFoot.span(from: foot.offset - foot.travel, width: width, screenWidth: screenWidth, depth: foot.depth)
+        DrawerFoot(onHomeIndicator: true, openAccount: row.open)
+            .frame(width: width)
+            .scaleEffect(foot.depth, anchor: .bottomLeading)
+            .offset(x: drawer.lowerBound)
+            // only the open drawer's row takes a finger; it is out of sight while the drawer is away
+            .allowsHitTesting(Self.takesTouches(foot))
+            .accessibilityHidden(!Self.takesTouches(foot))
+    }
+
+    /// The row is in reach once the drawer page is fully in.
+    static func takesTouches(_ foot: ShellDrawerFoot) -> Bool {
+        foot.travel > 0 && foot.offset >= foot.travel
+    }
+}

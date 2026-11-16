@@ -16,6 +16,7 @@ import type { YouDoorDeps } from '../../you/doors.js';
 import type { ShareDoorDeps } from '../../shares/doors.js';
 import type { DeviceDoorDeps } from '../../devices/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
+import type { ThreadDoorDeps } from '../../threads/doors.js';
 
 /**
  * What the `/v2` router needs from outside (P.split.server: moved here from
@@ -45,6 +46,8 @@ export interface V2RouterDeps {
   devices?: DeviceDoorDeps;
   /** Writing to Retro, once per clientTurnId (BE.conversation). Absent, the door answers `internal` (and reports it): never a silent 404. */
   conversation?: ConversationDoorDeps;
+  /** The journal as threads (changes 6 and 36; migration 041). Absent, the doors answer `internal` (and report it): never a silent 404. */
+  threads?: ThreadDoorDeps;
 }
 
 /**

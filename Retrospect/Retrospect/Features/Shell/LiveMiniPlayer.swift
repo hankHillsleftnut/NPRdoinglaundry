@@ -1,9 +1,10 @@
 //
 //  LiveMiniPlayer.swift
 //  PC.live.mini · the mini-player on the person's one player. It floats above the tab bar (ShellPage's slot) while
-//  an episode is loaded and keeps playing across tabs: its well pauses and plays, its body opens the episode
-//  sheet again on the item that is already loaded (no restart). The brief is not drawn with one (SCREEN-MAP row
-//  52), and nothing loaded means no mini-player at all. `MiniPlayerContent` is the pure part: every word on it.
+//  an episode or a brief is loaded and keeps playing across tabs: its well pauses and plays, its body opens the
+//  episode sheet (or the brief's, JR-2) again on the item that is already loaded (no restart). F274: it is the one
+//  now-playing surface, the brief's too (SCREEN-MAP row 52 is superseded); nothing loaded means no mini-player at all. `MiniPlayerContent` is the pure part:
+//  every word on it.
 //
 import SwiftUI
 
@@ -20,10 +21,10 @@ struct MiniPlayerContent: Equatable {
         lhs.title == rhs.title && lhs.subline == rhs.subline && lhs.phase == rhs.phase && lhs.progress == rhs.progress
     }
 
-    /// Whether there is anything to draw: an episode is loaded and the player is not idle.
+    /// Whether there is anything to draw: the one player holds a brief or an episode and is not idle (F274: the
+    /// one now-playing surface, `NowPlayingSurface`).
     static func shows(item: Flows.PlaybackItem?, state: Flows.PlaybackState) -> Bool {
-        guard let item, item.kind == .episode else { return false }
-        return state != .idle
+        NowPlayingSurface.isNowPlaying(item: item, state: state)
     }
 
     static func make(
@@ -37,10 +38,11 @@ struct MiniPlayerContent: Equatable {
         let length = duration ?? item.durationSeconds
         return MiniPlayerContent(
             title: item.title,
-            subline: subline(item: item, state: state, position: position, duration: length, currentPart: currentPart),
+            // a brief's parts are its sentences, not chapters: its line is the time left, as on the journal's bar
+            subline: subline(item: item, state: state, position: position, duration: length, currentPart: item.kind == .brief ? nil : currentPart),
             phase: phase(state),
             progress: progress(state: state, position: position, duration: length),
-            artwork: RArtworkRecipes.weekly
+            artwork: item.kind == .brief ? RArtworkRecipes.morning : RArtworkRecipes.weekly
         )
     }
 
@@ -93,6 +95,9 @@ struct MiniPlayerContent: Equatable {
 struct LiveMiniPlayer: View {
     /// The shell that presents the episode sheet (over the bar).
     let shell: ShellModel
+    /// What the body opens instead of the route's sheet: the sample shells' first home raises its own sheet again,
+    /// having no episode route behind it. Nil: the episode or brief route.
+    var reopen: (() -> Void)?
     @Environment(\.playback) private var playback
 
     var body: some View {
@@ -108,15 +113,18 @@ struct LiveMiniPlayer: View {
                 artwork: content.artwork,
                 phase: content.phase,
                 progress: content.progress,
-                open: opener(for: item.id),
+                open: opener(for: item),
                 well: { MiniPlayerContent.tapWell(on: playback) }
             )
         }
     }
 
-    /// Re-presents the episode on the loaded item; nil where nothing can present (the body is then plain).
-    private func opener(for id: String) -> (() -> Void)? {
-        let sheet = AppSheet.episode(id: id)
+    /// Re-presents the episode or the brief (JR-2) on the loaded item; nil where nothing can present (the body is then plain).
+    private func opener(for item: Flows.PlaybackItem) -> (() -> Void)? {
+        if let reopen {
+            return reopen
+        }
+        let sheet = item.kind == .brief ? AppSheet.brief(id: item.id) : AppSheet.episode(id: item.id)
         guard AppRoutes.isBuilt(sheet) else { return nil }
         return { [shell] in shell.present(sheet) }
     }

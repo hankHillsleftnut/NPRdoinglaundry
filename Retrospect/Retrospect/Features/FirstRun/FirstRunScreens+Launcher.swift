@@ -100,32 +100,58 @@ struct PrivacyLaunch: View {
     }
 }
 
-/// ON-6 on the sample sources, the way the host will mount it. Continue, later and back say where
-/// they would go in a quiet line (the host's next or previous page isn't mounted here).
+/// ON-6 on the sample sources, the way the host will mount it. Continue and back say where they would go in a
+/// quiet line (the host's next or previous page isn't mounted here). `connect-walkthrough` plays F263's film by itself.
 struct ConnectLaunch: View {
-    @State private var data: SampleConnect
+    let scenario: ConnectScenario
+    @State private var model: ConnectModel?
     @State private var left: String?
 
     init(scenario: ConnectScenario) {
-        _data = State(initialValue: SampleConnect(scenario: scenario))
+        self.scenario = scenario
     }
 
     var body: some View {
         if let left {
-            // stands in for getting ready (ON-10) or privacy (ON-5)
+            // stands in for the rest of the questions or privacy (ON-5)
             Text(left)
                 .rText(.textMd)
                 .foregroundStyle(RColor.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RColor.backgroundCanvas)
                 .accessibilityIdentifier("connect.left")
+        } else if let model {
+            ConnectPage(model: model)
+                .task {
+                    guard scenario == .connectWalkthrough else { return }
+                    await Self.walkthrough(model)
+                }
         } else {
-            ConnectPageContainer(
-                data: data,
-                onDone: { exit in left = exit == .continued ? "continue: on to getting ready" : "later: on to getting ready" },
-                onBack: { left = "back to privacy" }
-            )
+            RColor.backgroundCanvas
+                .ignoresSafeArea()
+                .onAppear {
+                    model = ConnectModel(
+                        data: SampleConnect(scenario: scenario),
+                        onDone: { _ in left = "continue: on to the rest of the questions" },
+                        onBack: { left = "back to privacy" }
+                    )
+                }
         }
+    }
+
+    /// F263's film: continue with nothing connected (nothing happens; the reason stays), google fails (the calm
+    /// line), the retry lands, continue goes on.
+    @MainActor
+    private static func walkthrough(_ model: ConnectModel) async {
+        let beat = Duration.milliseconds(1800)
+        try? await Task.sleep(for: beat)
+        model.continueOn()
+        try? await Task.sleep(for: beat)
+        await model.connect("google")
+        try? await Task.sleep(for: beat + beat)
+        await model.connect("google")
+        try? await Task.sleep(for: beat + beat)
+        model.continueOn()
     }
 }
 

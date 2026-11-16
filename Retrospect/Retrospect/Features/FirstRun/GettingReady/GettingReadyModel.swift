@@ -39,6 +39,13 @@ final class GettingReadyModel {
 
     /// ON-10's place in the flow: 92% in Paper (26NC-0), arriving from connect's 55% (21CF-0).
     static let progress = FlowProgress(from: 0.55, to: 0.92)
+
+    /// Where the flow's bar stands on this page: its place while the episode is made (`shown`), and full,
+    /// exactly, once it is made (change 38: the first run's bar ends full).
+    static func flowFraction(phase: Phase, shown: Double) -> Double {
+        phase == .ready ? 1 : shown
+    }
+
     /// How often the page asks while the episode is being made (#191's watch).
     static let refreshEvery: Duration = .seconds(10)
     /// The wait the card promises ("~2 min"); the line follows it.

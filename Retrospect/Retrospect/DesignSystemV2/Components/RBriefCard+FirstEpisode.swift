@@ -240,7 +240,7 @@ struct RFirstEpisodeReadyCard: View {
             .overlay(shape.strokeBorder(RColor.borderControl, lineWidth: contrast == .increased ? RDimension.sizeBorderDefault : RDimension.space0))
             .contentShape(shape)
         }
-        .buttonStyle(RPressStyle())
+        .rButtonStyle(RPressStyle())
         .rPop(trigger: popped, haptic: RHaptic.reveal)
         .onAppear {
             // once: coming back to the page (another tab, a sheet) never replays it

@@ -59,6 +59,8 @@ enum JournalScenario: String, CaseIterable, Sendable {
     case deleteDialog
     /// JR-4 opened editing (a view state; the data is `full`'s).
     case editing
+    /// 24b: `full`'s day, and a send gets Retro's real reply: the thinking dots while it writes, then its words.
+    case threadReply
 
     /// The drawer search the launcher types in for this scenario.
     var presetQuery: String? {

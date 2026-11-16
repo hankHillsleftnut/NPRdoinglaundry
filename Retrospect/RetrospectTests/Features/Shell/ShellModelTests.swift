@@ -21,7 +21,10 @@ struct ShellModelTests {
             "journalBriefMini",
             "everyPlayer",
             "batchB",
+            "onePlayer",
             "journalEntryMini",
+            "firstHome",
+            "firstHomeMini",
         ])
         // no launch state opens on a tab with nothing built (no blank pages)
         for scenario in ShellScenario.allCases {

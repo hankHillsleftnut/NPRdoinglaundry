@@ -92,7 +92,7 @@ struct RMiniPlayer: View {
                 Button(action: action) {
                     info.contentShape(Rectangle())
                 }
-                .buttonStyle(RPressStyle())
+                .rButtonStyle(RPressStyle())
                 .accessibilityLabel(title)
                 .accessibilityValue(phase == .failed ? Self.failedLine : subline)
                 .accessibilityHint(phase == .failed ? "tries again" : "opens the player")

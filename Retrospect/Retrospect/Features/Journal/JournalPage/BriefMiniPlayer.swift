@@ -100,9 +100,23 @@ extension JournalViewModel {
 
     /// The brief docks as the 56 pt pinned reminder (change 55, option 2 · F168 F169): once it has been seen
     /// enough (compact) or heard (done), when the thread scrolls, when it all fits, and while you type (the
-    /// writing page open, or words in the box). On play it becomes the mini player (`shape == .mini`).
+    /// writing page open, or words in the box). On play it becomes the bottom mini player and the slot empties (F274, `briefSlot`).
     var briefCollapsed: Bool {
         shape == .compact || shape == .done || collapsed || threadFits || typing
+    }
+
+    /// F274: what the one player holds now, the single answer the shell's bottom mini player shows from.
+    var nowPlaying: Bool {
+        NowPlayingSurface.isNowPlaying(item: playback?.item, state: playback?.state ?? .idle)
+    }
+
+    /// What the brief's slot draws (F274): nothing shaped like a player while the bottom mini player shows; playing
+    /// today's brief hands it to the bottom and the slot empties.
+    var briefSlot: NowPlayingSurface.BriefSlot {
+        NowPlayingSurface.briefSlot(
+            shape: shape, docked: briefCollapsed,
+            briefHeld: player != nil && nowPlaying, nowPlaying: nowPlaying
+        )
     }
 
     /// You are writing: the page is open, the box holds words, or the keyboard is up for it.

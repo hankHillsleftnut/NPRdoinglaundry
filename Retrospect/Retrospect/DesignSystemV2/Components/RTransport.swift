@@ -239,7 +239,7 @@ struct RTransport: View {
             .contentShape(Rectangle())
         }
         // the ink skip turns on the tap itself, so the press no longer turns it
-        .buttonStyle(SkipPressStyle(turn: DesignV2.inkIcons ? 0 : (back ? -Self.skipTurn : Self.skipTurn)))
+        .rButtonStyle(SkipPressStyle(turn: DesignV2.inkIcons ? 0 : (back ? -Self.skipTurn : Self.skipTurn)))
         .disabled(!enabled)
         .compositingGroup()
         .opacity(enabled ? 1 : RNumber.opacityDisabled)
@@ -281,7 +281,7 @@ struct RTransport: View {
             .frame(width: RDimension.sizeControlLarge, height: RDimension.sizeControlLarge)
             .contentShape(Rectangle())
         }
-        .buttonStyle(WellPressStyle())
+        .rButtonStyle(WellPressStyle())
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationPlayMorph), value: look.well)
         .accessibilityLabel(look.wellLabel)
         .accessibilityIdentifier("transport.well")

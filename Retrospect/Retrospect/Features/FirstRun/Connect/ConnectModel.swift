@@ -3,26 +3,23 @@
 //  CN.connect, ON-6 (Paper p-J-0 2190-0, "approved · from approvals · ON-6"): the connect page's
 //  decisions, apart from the view so they can be tested. Retro asks to get to know you; each source
 //  you connect fills the knows-you meter a step (founder decision 5: the meter reflects what is
-//  connected). "continue" and "later" both go on to getting ready (decision 5); back returns to
-//  privacy. The host hears `onDone` or `onBack` once, never both. Nothing here logs.
+//  connected). Connecting is required (founder, F263: "You can't move on until you've connected it. It's like a
+//  mandatory step."): there is no "later", and "continue" stays disabled until at least one source is connected; it
+//  then goes on to the rest of the questions (change 44). A connect that fails or is denied keeps the page, says so
+//  calmly, and the row's "connect" is the retry; nothing ever counts as connected that the seam didn't connect.
+//  Back returns to privacy. The host hears `onDone` or `onBack` once, never both. Nothing here logs.
 //
 import Foundation
 import Observation
 
 @MainActor @Observable
 final class ConnectModel {
-    /// ON-6's place in the flow: 55% in Paper (21CF-0), arriving from privacy's 48%.
-    static let progress = FlowProgress(from: PrivacyModel.progress.to, to: 0.55)
+    /// ON-6's place in the flow (change 44): 40%, arriving from privacy's 33%; the rest of the questions start there.
+    static let progress = FlowProgress(from: PrivacyModel.progress.to, to: QuestionsModel.restProgress.lowerBound)
 
-    /// How full the knows-you meter must be before "continue" appears (founder, 26 Oct: 50%, i.e.
-    /// 3 of 6: calendar plus two more). Below it only "later" moves on. Change it here only.
-    static let continueAppearsAtMeter = 0.5
-
-    /// How the page was left. Both exits go to getting ready (founder decision 5); the host may
-    /// still want to know which was pressed.
+    /// How the page was left: only by "continue", once a source is connected (F263: no skip, no "later").
     enum Exit: Equatable {
         case continued
-        case later
     }
 
     /// Where the page is in its one life. `left` is terminal: a host that shows ON-6 again builds a
@@ -30,8 +27,8 @@ final class ConnectModel {
     enum Phase: Equatable {
         /// On screen; any source can be connected.
         case ready
-        /// One source's connect is on its way: a second connect waits for it (continue, later and
-        /// back still work; a connect that lands after the page was left changes nothing here).
+        /// One source's connect is on its way: a second connect waits for it (continue, if a source is already
+        /// connected, and back still work; a connect that lands after the page was left changes nothing here).
         case connecting(Flows.ConnectSource.ID)
         /// Moved on or backed out: nothing else fires.
         case left
@@ -42,6 +39,10 @@ final class ConnectModel {
     private(set) var lastConnected: Flows.ConnectSource?
     /// Counts each source that lands connected: the page's haptic and announcement follow it.
     private(set) var connections = 0
+    /// The calm line after a connect that didn't land (failed, denied, offline); nil once one lands or a new one starts.
+    private(set) var failureLine: String?
+    /// Counts connects that didn't land, so VoiceOver hears each one once.
+    private(set) var failures = 0
 
     @ObservationIgnored private let data: any Flows.Connect
     @ObservationIgnored private let onDone: (Exit) -> Void
@@ -83,21 +84,19 @@ final class ConnectModel {
         lastConnected.map { "\($0.name) connected. \(meterWords)." }
     }
 
-    /// Every source is connected: nothing is left to do here, so the page offers "continue" alone (W17).
-    var everythingConnected: Bool {
-        let all = data.sources
-        return !all.isEmpty && all.allSatisfy { $0.state == .connected }
+    /// At least one source is connected, as the seam says (never the page's own guess): F263's one condition.
+    var hasConnectedSource: Bool {
+        data.sources.contains { $0.state == .connected }
     }
 
-    /// "later" shows until everything is connected; then "continue" is the only button.
-    var showsLater: Bool {
-        !everythingConnected
+    /// "continue" is always drawn and works only once a source is connected (F263).
+    var canContinue: Bool {
+        hasConnectedSource && phase != .left
     }
 
-    /// "continue" shows once the meter reaches `continueAppearsAtMeter`; "later" shows until everything is connected.
-    var showsContinue: Bool {
-        // a hair of slack, so 3 of 6 counts as 50% however the division rounds
-        knowsYou.fraction + Self.meterSlack >= Self.continueAppearsAtMeter
+    /// The line under the disabled "continue": the last failure, said calmly, else what unlocks it.
+    var continueReason: String {
+        failureLine ?? Self.connectOneLine
     }
 
     /// Whether a source's "+ connect" can be pressed now: only while no other connect is out.
@@ -115,25 +114,30 @@ final class ConnectModel {
               source.state.canConnect
         else { return }
         phase = .connecting(id)
+        failureLine = nil
         let outcome = await data.connect(id)
         // the page may have been left while the connect was out: nothing lands on a page that's gone
         guard phase == .connecting(id) else { return }
         phase = .ready
-        if outcome == .connected {
+        // connected only when the seam says so and the row shows it: a failure never passes for success
+        if outcome == .connected, data.sources.contains(where: { $0.id == id && $0.state == .connected }) {
             lastConnected = data.sources.first { $0.id == id } ?? source
             connections += 1
+        } else {
+            failureLine = Self.failureLine(for: data.lastFailure)
+            failures += 1
         }
     }
 
-    /// "continue": on to getting ready, only once it's showing.
-    func continueOn() {
-        guard showsContinue else { return }
-        leave(.continued)
+    /// The page arrived: read the sources again, so a source connected before (another visit, a relaunch) counts.
+    func appeared() async {
+        await data.refresh()
     }
 
-    /// "later": on to getting ready too (founder decision 5).
-    func later() {
-        leave(.later)
+    /// "continue": on to the rest of the questions, only once a source is connected (F263).
+    func continueOn() {
+        guard canContinue else { return }
+        leave(.continued)
     }
 
     /// The back chevron: the host returns to privacy.
@@ -145,8 +149,6 @@ final class ConnectModel {
 
     // MARK: Private
 
-    private static let meterSlack = 1e-9 // literal-ok: floating-point slack, not a size
-
     private func leave(_ exit: Exit) {
         guard phase != .left else { return }
         phase = .left
@@ -156,7 +158,9 @@ final class ConnectModel {
     // MARK: Words (Paper 2190-0, verbatim; lowercase is the design system's)
 
     static let title = "i'd love to get to know you."
-    static let body = "each one sharpens your episodes. i read, never post."
+    /// F263: why connecting is required, in one plain line (App Store 5.1.1: say why the data is needed).
+    /// Option 1 of two for the founder (the other: "your episodes are made from what you connect, so i need one to start.").
+    static let body = "i need at least one to make your first episode. i read, never post."
     /// The meter's label (21C2-0), the only one Paper draws (QUESTION Q2).
     static let meterLabel = "knows you a little"
 
@@ -169,7 +173,15 @@ final class ConnectModel {
     static let onThisIphoneLabel = "on this iPhone"
     static let yourOtherAppsLabel = "your other apps"
     static let continueTitle = "continue"
-    static let laterTitle = "later"
+    /// Under the disabled "continue" until a source is connected.
+    static let connectOneLine = "connect one to go on."
+
+    /// The calm line after a connect that didn't land. Offline says so; anything else (a failure, a denial, a
+    /// sign-in left) is one plain retry line. Never anything from the server.
+    static func failureLine(for failure: Flows.ConnectFailure?) -> String {
+        failure == .offline ? "you're offline. connect again when you're back." : "that didn't connect. try again."
+    }
+
     /// Read when the page arrives: where you are, then the title.
     static let arrival = "connect. \(title)"
 }

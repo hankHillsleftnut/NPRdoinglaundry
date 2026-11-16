@@ -6,7 +6,7 @@ import Combine
 // MARK: - Performance Optimized Home Screen
 struct OptimizedHomeScreen: View {
     // Core ViewModels - kept as StateObjects for performance
-    @StateObject private var viewModel = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+    @StateObject private var viewModel = TranscriptViewModel(textToSpeechService: .shared)
     @ObservedObject private var goalsManager = GoalsManager.shared
     
     // Minimal HomeScreen state - only essential items

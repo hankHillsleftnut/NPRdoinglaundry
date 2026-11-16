@@ -41,6 +41,10 @@
 //  drops safe area added in SwiftUI, so a page inside one asks for the room again with
 //  `.shellMiniPlayerRoom()` (JR.mini-overlap).
 //
+//  Phone batch, 16 Nov (F299 to F308): the mini-player belongs to the page it serves. On the journal it rests above the
+//  box and rides the conversation page aside with the drawer; a swipe between pages carries it to its rest above the
+//  bar. In that swipe the pages are flat sheets side by side, and the bar's highlight is the page mostly on screen.
+//
 import SwiftUI
 import UIKit
 
@@ -84,8 +88,10 @@ final class ShellModel {
     init(
         selection: RTab = .journal,
         available: Set<RTab> = Set(RTab.allCases),
-        sheetIsBuilt: ((AppSheet) -> Bool)? = nil
+        sheetIsBuilt: ((AppSheet) -> Bool)? = nil,
+        firstHomeShowing: Bool = false
     ) {
+        self.firstHomeShowing = firstHomeShowing
         // the default is formed here, on the main actor (a default argument isn't)
         self.sheetIsBuilt = sheetIsBuilt ?? { AppRoutes.isBuilt($0) }
         let start = available.contains(selection) ? selection : RTab.allCases.first(where: available.contains) ?? selection
@@ -138,56 +144,14 @@ final class ShellModel {
     }
 }
 
-/// What the shell tells a tab's page: whether it is the one on screen, and how many times its tab was
-/// tapped again (scroll to the top when it changes). A page gets it in its builder and, for any view
-/// inside it, in the environment (`\.shellTab`). A kept page that isn't shown is still mounted
-/// (opacity 0): a page that plays, polls or animates pauses on `isShown == false`.
-struct ShellTabContext: Equatable {
-    var isShown: Bool
-    var reselects: Int
-}
-
-extension EnvironmentValues {
-    /// The shell's word to the page this view is in. Outside the shell: shown, never re-tapped.
-    @Entry var shellTab = ShellTabContext(isShown: true, reselects: 0)
-    /// The room the mini-player takes above the bar right now; 0 outside the shell or while it isn't showing.
-    @Entry var shellMiniPlayerRoom: CGFloat = 0
-    /// B.drawer-b3: how far the screen runs on below a page, under the tab bar (the bar and the home
-    /// indicator), so a page drawn to the screen's foot (the journal's turning pages) reaches it. 0 outside
-    /// the shell and while the keyboard is up (the bar steps aside).
-    @Entry var shellBarRoom: CGFloat = 0
-    /// The screen's height, so a page that draws to the screen's edges can measure the room under it; 0 outside the shell.
-    @Entry var shellScreenHeight: CGFloat = 0
-    /// A page's word to the shell: show this tab (first home's learned card opens You). Outside the shell: nothing.
-    @Entry var shellSelectTab: (RTab) -> Void = { _ in }
-    /// The journal says whether first home is up: its own episode row is then the one mini-player (F58), so the
-    /// shell's floating one stays down while the journal tab is showing. Outside the shell: nothing.
-    @Entry var shellFirstHome: (Bool) -> Void = { _ in }
-}
-
-extension View {
-    /// Keeps this view clear of the shell's mini-player from inside a NavigationStack. The shell pads its
-    /// pages' safe area, but a NavigationStack's content doesn't inherit safe area added in SwiftUI: apply
-    /// this inside the stack, on the root and on each destination. Outside a stack it would pad twice.
-    func shellMiniPlayerRoom() -> some View {
-        modifier(ShellMiniPlayerRoom())
-    }
-}
-
-private struct ShellMiniPlayerRoom: ViewModifier {
-    @Environment(\.shellMiniPlayerRoom) private var room
-
-    func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, room)
-    }
-}
-
 struct ShellPage: View {
     @Bindable var model: ShellModel
     /// What's playing, floating above the bar on every tab (an RMiniPlayer); nil when nothing is loaded.
     var miniPlayer: AnyView?
     /// The page for a tab; nil when that tab has nothing built yet (the shell shows the canvas).
     let page: (RTab, ShellTabContext) -> AnyView?
+    /// Stills only (the launcher's `-ShellPull`): the strip held this share of a page aside, as a finger would hold it.
+    var heldPull: CGFloat = 0
 
     /// The keyboard is up: the bar steps aside so it never rides on the keys, and the page keeps the room.
     @State private var keyboardUp = false
@@ -206,6 +170,14 @@ struct ShellPage: View {
     /// F259: where the journal's pages are during the drawer's turn (nil flat and closed).
     @State private var drawerFoot: ShellDrawerFoot?
     @State private var landings = 0
+    /// F308: the room the journal's box takes above the bar (the mini-player rests above it on the journal).
+    @State private var journalLift: CGFloat = 0
+    /// The tab whose rest the mini-player is at; it follows the selection on the tab change's own motion.
+    @State private var playerTab: RTab?
+    /// F300, F306: a swipe between pages is under way, until the pages have landed.
+    @State private var turning = false
+    /// F302: the drawer's foot (settings), drawn in the bar's room while the drawer is open.
+    @State private var drawerFootRow: ShellDrawerFootRow?
     @State private var arbiter = ShellSwipeArbiter()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -214,8 +186,9 @@ struct ShellPage: View {
         RSheetHost {
             // the screen's bottom inset: the home indicator's, 0 on a phone with a home button (iPhone SE)
             GeometryReader { proxy in
-                shell(bottomInset: proxy.safeAreaInsets.bottom)
-                    .environment(\.shellScreenHeight, proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)
+                let screenHeight = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                shell(bottomInset: proxy.safeAreaInsets.bottom, screenHeight: screenHeight)
+                    .environment(\.shellScreenHeight, screenHeight)
             }
             // the shell's own request sits BESIDE the pages, not on them: a preference set on a view
             // replaces the ones its subtree sent, so on the pages it would hide every page's sheet
@@ -227,7 +200,7 @@ struct ShellPage: View {
         }
     }
 
-    private func shell(bottomInset: CGFloat) -> some View {
+    private func shell(bottomInset: CGFloat, screenHeight: CGFloat) -> some View {
         // The pages, then the bar under them, with no plate and no background of its own: a page ends
         // at the bar's top (its own bottom part, the journal's composer, sits above the bar, and its
         // shadow falls over the bar as Paper draws it) and the page's tab edge is the shell's
@@ -245,30 +218,15 @@ struct ShellPage: View {
                 .sensoryFeedback(RHaptic.tab, trigger: landings)
                 .onChange(of: model.selection, initial: true) { _, tab in arbiter.tab = tab }
                 .onChange(of: keyboardUp, initial: true) { _, up in arbiter.keyboardUp = up }
-                // the pages end above the mini-player: it never covers their content (mini-player.md rule)
-                .environment(\.shellMiniPlayerRoom, miniPlayerRoom)
-                .environment(\.shellBarRoom, keyboardUp ? RDimension.space0 : barHeight + bottomInset)
                 .environment(\.shellSelectTab) { go(to: $0) }
-                .environment(\.shellDrawerFoot) { foot in
-                    // kept whatever tab is up, so the journal comes back to its latest; only the journal shows it
-                    if foot != drawerFoot {
-                        drawerFoot = foot
-                    }
-                }
-                .environment(\.shellFirstHome) { model.setFirstHome($0) }
-                .safeAreaPadding(.bottom, miniPlayerRoom)
-                .overlay(alignment: .bottom) {
-                    if let floatingMiniPlayer {
-                        floatingMiniPlayer
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { miniPlayerHeight = $0 }
-                            .padding(.horizontal, RDimension.spaceScreenMargin)
-                            .padding(.bottom, RDimension.space3)
-                            // the page's edge runs under the player's room: it floats over the
-                            // dissolving content, 12 above the bar, as the system's does
-                            .transition(miniPlayerArrives)
-                    }
-                }
+                .modifier(pageWords(bottomInset: bottomInset))
+                .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
+                .onChange(of: model.selection) { _, tab in
+                    // a tab change from outside a swipe or a tap (a link, the mini-player's own ask)
+                    guard playerTab != nil, playerTab != tab, fadingTo == nil else { return }
+                    withAnimation(RMotion.standard(RNumber.motionDurationFast)) { playerTab = tab }
+                }
             if !keyboardUp {
                 ridingBar(bottomInset: bottomInset)
             }
@@ -277,6 +235,16 @@ struct ShellPage: View {
         // them and fades into the bar's room. Drawn over the pages, they cut that shadow with a flat band.
         .background(alignment: .bottom) {
             pageFeet(bottomInset: bottomInset)
+        }
+        .overlay(alignment: .bottom) { drawerFootRowLayer }
+        .onAppear {
+            // a still held mid-swipe shows the pages beside the one up, as a finger's swipe builds them
+            if heldPull != 0 {
+                model.strip.forEach(model.prepare)
+            }
+        }
+        .onPreferenceChange(ShellDrawerFootRowKey.self) { row in
+            Task { @MainActor in drawerFootRow = row }
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .simultaneousGesture(touchLifecycle)
@@ -288,6 +256,47 @@ struct ShellPage: View {
             keyboardUp = false
         }
         .accessibilityIdentifier("shell")
+    }
+
+    /// The shell's words to its pages, and theirs back.
+    private func pageWords(bottomInset: CGFloat) -> ShellPageWords {
+        ShellPageWords(
+            // the pages end above the mini-player: it never covers their content (mini-player.md rule)
+            miniPlayerRoom: miniPlayerRoom,
+            barRoom: keyboardUp ? RDimension.space0 : barHeight + bottomInset,
+            journalMiniPlayer: NowPlayingSurface.journalShows(nowPlaying: miniPlayer != nil, firstHomeShowing: model.firstHomeShowing),
+            paging: turning || heldPull != 0,
+            // kept whatever tab is up, so the journal comes back to its latest; only the journal shows it
+            drawerFoot: { foot in
+                if foot != drawerFoot {
+                    drawerFoot = foot
+                }
+            },
+            firstHome: { model.setFirstHome($0) },
+            journalLift: { lift in
+                if lift != journalLift {
+                    journalLift = lift
+                }
+            }
+        )
+    }
+
+    /// The mini-player over the pages' end: 12 above the bar, as the system's floats; on the journal, 12 above the
+    /// journal's box (F308), riding the conversation page aside as the drawer opens, never over the drawer (F305).
+    @ViewBuilder
+    private func ridingMiniPlayer(bottomInset: CGFloat, screenHeight: CGFloat) -> some View {
+        if let floatingMiniPlayer {
+            floatingMiniPlayer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { miniPlayerHeight = $0 }
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                // the page's edge runs under the player's room: it floats over the dissolving content
+                .padding(.bottom, RDimension.space3 + miniPlayerLift)
+                .modifier(ShellDrawerRide(
+                    foot: ridingFoot,
+                    centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)
+                ))
+                .transition(miniPlayerArrives)
+        }
     }
 
     /// The tabs' pages, every visited one kept and only the selected one shown.
@@ -307,6 +316,9 @@ struct ShellPage: View {
                     // the shell's host draws the page's sheets (over the bar); pages present AppSheets here
                     .environment(\.rSheetHostAbove, true)
                     .appSheetPresent { model.present($0) }
+                    // the pages end above the mini-player; the journal keeps its box at the bar and gives the
+                    // player the room above the box itself (F308)
+                    .safeAreaPadding(.bottom, tab == .journal ? RDimension.space0 : miniPlayerRoom)
                     // change 2: the pages lie side by side and follow the finger; only what is on screen draws
                     .offset(x: offset(of: tab))
                     .opacity(abs(offset(of: tab)) < max(pageWidth, 1) ? 1 : 0)
@@ -320,7 +332,7 @@ struct ShellPage: View {
     /// The bar, riding the conversation page aside while the drawer turns (F259), on the pages' feet.
     private func ridingBar(bottomInset: CGFloat) -> some View {
         // only the journal's drawer moves the bar, and only while the journal is up
-        let drawerFoot = model.selection == .journal ? drawerFoot : nil
+        let drawerFoot = ridingFoot
         return bar(bottomInset: bottomInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             // F259: the bar rides the conversation page aside as the drawer opens, never over the drawer
@@ -332,7 +344,7 @@ struct ShellPage: View {
     /// screen's foot, so whatever a page lets fall past its end (the box's shadow) lies over them.
     @ViewBuilder
     private func pageFeet(bottomInset: CGFloat) -> some View {
-        if !keyboardUp, model.selection == .journal, let drawerFoot {
+        if !keyboardUp, let drawerFoot = ridingFoot {
             Color.clear
                 .frame(height: barHeight)
                 .background(alignment: .top) {
@@ -345,11 +357,25 @@ struct ShellPage: View {
         }
     }
 
+    /// F302: settings sits at the drawer's very bottom, in the bar's room, on the home indicator. Over the pages:
+    /// the drawer page's own surface runs on down there, and the bar has ridden aside with the conversation page.
+    @ViewBuilder
+    private var drawerFootRowLayer: some View {
+        if !keyboardUp, let drawerFoot = ridingFoot, let drawerFootRow {
+            GeometryReader { proxy in
+                ShellDrawerFootRowLayer(row: drawerFootRow, foot: drawerFoot, screenWidth: proxy.size.width)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .frame(height: barHeight)
+        }
+    }
+
     /// The bar on the bottom safe area (Paper: the dock 32 above the screen edge), on the shell's
     /// canvas: the page's edge reaches full canvas at the bar's top, so the two meet with no line.
     private func bar(bottomInset: CGFloat) -> some View {
         RTabBar(
-            selection: Binding(get: { model.selection }, set: { go(to: $0) }),
+            // F300: the highlight is the page mostly on screen, through a swipe and its landing
+            selection: Binding(get: { shownTab }, set: { go(to: $0) }),
             available: model.available
         ) { tab in
             // a tap on the page that is fading out is a way back to it, not a re-tap (change 3)
@@ -368,7 +394,32 @@ struct ShellPage: View {
     private func offset(of tab: RTab) -> CGFloat {
         let strip = model.strip
         guard let index = strip.firstIndex(of: tab), let here = strip.firstIndex(of: model.selection) else { return 0 }
-        return CGFloat(index - here) * pageWidth + pagerDrag.pull
+        return CGFloat(index - here) * pageWidth + pull
+    }
+
+    /// The finger's pull on the strip (or the still's held one).
+    private var pull: CGFloat {
+        pagerDrag.pull + heldPull * pageWidth
+    }
+
+    /// F300: the tab whose page is mostly on screen.
+    private var shownTab: RTab {
+        turn.shown
+    }
+
+    private var turn: ShellSwipeRule.Turn {
+        ShellSwipeRule.Turn(selection: model.selection, strip: model.strip, pull: pull, width: pageWidth)
+    }
+
+    /// The drawer's turn, while the journal is the page up and no swipe between pages has it (F259, F305).
+    private var ridingFoot: ShellDrawerFoot? {
+        model.selection == .journal && !turning && heldPull == 0 ? drawerFoot : nil
+    }
+
+    /// F308: how far above the bar's own gap the mini-player rests: the journal's box on the journal, nothing on the
+    /// other tabs, and in between while a swipe carries one page to the next.
+    private var miniPlayerLift: CGFloat {
+        turn.lift(rest: playerTab ?? model.selection) { $0 == .journal && !keyboardUp ? journalLift : RDimension.space0 }
     }
 
     /// A tap on the bar (or a page asking for a tab): the old page fades out, then the new one fades in,
@@ -399,7 +450,10 @@ struct ShellPage: View {
                 pagerDrag.pull = 0
                 model.select(target)
             }
-            withAnimation(RMotion.standard(RNumber.motionDurationFast)) { veil = 1 }
+            withAnimation(RMotion.standard(RNumber.motionDurationFast)) {
+                veil = 1
+                playerTab = model.selection
+            }
         }
     }
 
@@ -410,7 +464,11 @@ struct ShellPage: View {
             guard touchID == nil, arbiter.touchID == ended else { return }
             arbiter.endTouch(ended)
             guard pagerDrag.paging else { return }
-            withAnimation(RMotion.gated(RMotion.sheet, reduceMotion: reduceMotion)) { pagerDrag.cancel() }
+            withAnimation(RMotion.gated(RMotion.sheet, reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
+                pagerDrag.cancel()
+            } completion: {
+                landed()
+            }
         }
     }
 
@@ -437,6 +495,8 @@ struct ShellPage: View {
                 let index = strip.firstIndex(of: model.selection) ?? 0
                 if !pagerDrag.paging {
                     pagerDrag.paging = true
+                    turning = true
+                    playerTab = model.selection
                     // the page the finger is pulling in is built as the swipe starts (then kept, as a visited tab is)
                     for near in [index - 1, index + 1] where strip.indices.contains(near) {
                         model.prepare(strip[near])
@@ -466,6 +526,7 @@ struct ShellPage: View {
                     still.disablesAnimations = true
                     withTransaction(still) {
                         model.select(strip[target])
+                        playerTab = strip[target]
                         pagerDrag.pull += CGFloat(target - index) * pageWidth
                     }
                     // a swipe that lands while a tap's fade runs decides where that fade ends too
@@ -481,66 +542,36 @@ struct ShellPage: View {
                     if target != index {
                         landings += 1
                     }
+                    landed()
                 }
             }
     }
 
-    /// The mini-player while it may show: something is loaded and the keyboard is down.
+    /// The pages have come to rest: the journal takes its desk and corners back, unless a new swipe already has them.
+    private func landed() {
+        if !pagerDrag.paging, pagerDrag.pull == 0 {
+            turning = false
+        }
+    }
+
+    /// The mini-player while it may show: something is loaded and the keyboard is down (F274, `NowPlayingSurface`).
     private var floatingMiniPlayer: AnyView? {
-        keyboardUp || !ShellModel.floatingMiniPlayerAllowed(selection: model.selection, firstHomeShowing: model.firstHomeShowing) ? nil : miniPlayer
+        NowPlayingSurface.bottomShows(
+            nowPlaying: miniPlayer != nil, keyboardUp: keyboardUp, selection: model.selection, firstHomeShowing: model.firstHomeShowing
+        ) ? miniPlayer : nil
     }
 
     /// What the mini-player takes from the bottom of the pages: nothing while it isn't showing.
     private var miniPlayerRoom: CGFloat {
-        floatingMiniPlayer == nil ? RDimension.space0 : miniPlayerHeight + RDimension.space3
+        Self.miniPlayerRoom(showing: floatingMiniPlayer != nil, height: miniPlayerHeight)
+    }
+
+    static func miniPlayerRoom(showing: Bool, height: CGFloat) -> CGFloat {
+        showing ? height + RDimension.space3 : RDimension.space0
     }
 
     /// Rises space3 and fades in (mini-player.md motion); Reduce Motion: the fade only.
     private var miniPlayerArrives: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: RDimension.space3))
-    }
-}
-
-/// Change 3: what a tap on a tab (the bar's, a page's ask) does to the cross-fade.
-enum ShellTabFade: Equatable {
-    /// No fade: the tab already up, a tab with no page, or Reduce Motion (the switch).
-    case select
-    /// The old page fades out, then the new one fades in.
-    case start
-    /// A fade is running: it lands on this tab instead, the page that is fading out included.
-    case retarget
-
-    static func tap(_ tab: RTab, selection: RTab, fading: Bool, available: Set<RTab>, reduceMotion: Bool) -> Self {
-        guard available.contains(tab) else { return .select }
-        if fading {
-            return .retarget
-        }
-        return tab == selection || reduceMotion ? .select : .start
-    }
-}
-
-/// The shell's request for one presentation of an AppSheet. Keyed by the presentation, so a sheet asked
-/// for while the last one slides away is a new request (the host opens it once the last has closed), and
-/// the closing one keeps its own page and can only dismiss itself.
-private struct ShellSheetRequest: View {
-    let model: ShellModel
-    let presentation: Int
-
-    var body: some View {
-        let sheet = model.presented
-        Color.clear
-            .rSheet(isPresented: shown, detent: sheet.map { AppRoutes.detent(for: $0) } ?? .full) {
-                if let sheet {
-                    AppRoutes.sheet(for: sheet, in: AppRouteContext(back: { model.dismissSheet(presentation) }))
-                }
-            }
-    }
-
-    private var shown: Binding<Bool> {
-        Binding(get: { model.sheet != nil && model.presentation == presentation }, set: { isShown in
-            if !isShown {
-                model.dismissSheet(presentation)
-            }
-        })
     }
 }

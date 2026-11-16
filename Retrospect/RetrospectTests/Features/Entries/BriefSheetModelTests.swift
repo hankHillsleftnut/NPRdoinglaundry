@@ -156,4 +156,22 @@ struct BriefSheetModelTests {
         let sheet = model(scenario.playback, content: scenario.content)
         #expect(sheet.isQuiet == (scenario == .quiet))
     }
+
+    @Test("F312 reading text: the part being read is lit (paused too), none once played or without audio")
+    func readingIndex() {
+        #expect(model(.briefPaperPlaying).readingIndex == 0)
+        #expect(model(.briefPaperPaused).readingIndex == 0)
+        #expect(model(.briefPaperPlayed).readingIndex == nil)
+        let seeking = model(.briefPaperPlaying)
+        seeking.playback.seek(to: 100)
+        #expect(seeking.readingIndex == seeking.currentIndex)
+        let textOnly = BriefSheetModel(
+            playback: ScriptedPlayback(), content: SampleBrief.heavierWeek, itemID: "text-only",
+            headline: "today's brief", hasAudio: false, onCollapse: {}
+        )
+        #expect(textOnly.readingIndex == nil)
+        #expect(BriefReading.ink(part: 0, current: 0) == .playing)
+        #expect(BriefReading.ink(part: 1, current: 0) == .around)
+        #expect(BriefReading.ink(part: 1, current: nil) == .resting)
+    }
 }

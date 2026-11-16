@@ -207,7 +207,7 @@ struct RGuessCard: View {
 
     /// Whether a pill's tap may answer now: outside the shell always; in it, only when no drag owns the touch.
     static func answersTap(arbiter: ShellSwipeArbiter?) -> Bool {
-        !(arbiter?.claimsTap() ?? false)
+        RTap.fires(arbiter: arbiter)
     }
 
     private func choose(_ verdict: Verdict) {

@@ -11,33 +11,12 @@ import Foundation
 
 extension InviteStageController {
     /// The ticket's size is known (or changed), and whether motion is on.
-    func placeTear(_ geometry: TicketGeometry, reduceMotion: Bool) {
-        guard !reduceMotion else {
-            tear = nil
-            tearFrame = nil
-            handleFinger = nil
-            moving = false
-            return
-        }
-        if let tear, tear.perforation.width == geometry.width, tear.dropGap == TicketStage.dropGap(compact: geometry.compact) {
-            return
-        }
-        // a new size mid-tear (rare: a rotation) starts the paper whole at that size
-        let stubHeight = geometry.height - geometry.perforationY
-        let dropGap = TicketStage.dropGap(compact: geometry.compact)
-        if stillTear > 0 {
-            let still = TearSimulation.still(
-                progress: stillTear, width: geometry.width, perforationY: geometry.perforationY, stubHeight: stubHeight, dropGap: dropGap
-            )
-            tear = still
-            tearFrame = still.frame
-        } else {
-            let fresh = TearSimulation(width: geometry.width, perforationY: geometry.perforationY, stubHeight: stubHeight, dropGap: dropGap)
-            tear = fresh
-            tearFrame = fresh.frame
-            handleFinger = nil
-        }
-        heard = tear?.events.count ?? 0
+    func placeTear(_: TicketGeometry, reduceMotion _: Bool) {
+        // change 41 (F206, F207): the tear is drawn by TicketStage's strips from the finger's progress, never a
+        // per-frame simulation (which ran at 6 fps on the phone), so no simulation is placed
+        tear = nil
+        tearFrame = nil
+        handleFinger = nil
         moving = false
     }
 
@@ -83,13 +62,15 @@ extension InviteStageController {
             }
             if let tear, stillTear == 0, tear.isRunning || tear.phase == .sealing {
                 update { $0.rip() }
-            } else {
-                // Reduce Motion, a still, or a late redeem after the paper went whole: the two-state
-                // drawing's cross-fade shows it, and the rip lands with it
+            } else if !ripped {
+                // the strips (change 41), Reduce Motion, a still, or a late redeem after the paper went whole:
+                // the drawing shows it, and the rip lands with it, once (the torn phase seen again is no second rip)
+                ripped = true
                 restartTear()
                 rips += 1
             }
         case .typed, .printing, .promise, .signingIn, .waiting:
+            ripped = false
             restartTear()
         default:
             break

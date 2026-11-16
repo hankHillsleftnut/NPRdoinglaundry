@@ -56,6 +56,10 @@ struct RequestShapeTests {
             row("02/entry.create.request.voice", E.CreateEntry.Body.self, path: "/v2/entries", keyField: "clientEntryId") {
                 try E.CreateEntry(clientEntryID: #require(UUID(uuidString: $0.clientEntryId)), content: $0)
             },
+            row("02/thread.send.request", E.JournalSend.Body.self, path: "/v2/journal/messages", keyField: "clientMessageId") {
+                let id = try #require(UUID(uuidString: $0.clientMessageId))
+                return E.JournalSend(messageID: id, entry: .init(text: $0.text, kind: $0.kind, clientEntryID: id, createdAt: $0.createdAt))
+            },
             row("02/briefs.enabled.request", E.SetBriefEnabled.Body.self, path: "/v2/briefs/enabled", method: "PUT") {
                 E.SetBriefEnabled(enabled: $0.enabled)
             },

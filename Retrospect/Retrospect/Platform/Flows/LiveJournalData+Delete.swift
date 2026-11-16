@@ -45,6 +45,9 @@ extension LiveJournalData {
         }
         server = server?.filter { $0.serverId != serverID && $0.id != serverID && ($0.clientEntryId == nil || $0.clientEntryId != localID) }
         rows.removeAll { $0.serverID == serverID || $0.localID == localID }
+        // 24b: what quoted it leaves the page now, not on the next look (review M2): the thread's replies and the old door's
+        threads?.forget(serverID: serverID, localID: localID)
+        silenceReplies(citing: Set([serverID, localID].compactMap { $0?.lowercased() }))
         publish()
         // today as the server now has it, off the caller's path: the page is already gone from the thread. An earlier
         // delete's look is cancelled first, so `stop()` always holds the only one still running.
@@ -113,5 +116,8 @@ extension LiveJournalData {
             server = fresh
             publish()
         }
+        // 24b: the threads again, so a reply the server swept (it quoted the entry) leaves the page
+        guard !stopped else { return }
+        await threads?.refresh(covering: today.value ?? [])
     }
 }

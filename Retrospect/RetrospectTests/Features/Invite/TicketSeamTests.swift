@@ -36,15 +36,27 @@ struct TicketSeamTests {
         return drawn ? (pixels, width) : nil
     }
 
-    /// The largest channel difference between the paper at (x, y) and at (x, y + dy), in points.
+    /// The largest channel difference between the paper along a short run at (x, y) and the same run at
+    /// (x, y + dy), in points. Change 41 (F207) gives the paper a fine fibre grain, pixel by pixel noise, so
+    /// each side is averaged along the line over 3pt: a line drawn along the perforation survives the average
+    /// at full strength (it runs the same way), the grain does not.
     private func difference(_ image: (pixels: [UInt8], width: Int), x: CGFloat, y: CGFloat, dy: CGFloat) -> Int {
-        func pixel(_ px: CGFloat, _ py: CGFloat) -> [Int] {
-            let index = (Int((py * scale).rounded()) * image.width + Int((px * scale).rounded())) * 4
-            return (0 ..< 3).map { Int(image.pixels[index + $0]) }
+        let run = Int((3 * scale).rounded()) // literal-ok: 3pt along the line, well inside a bridge
+        func average(_ px: CGFloat, _ py: CGFloat) -> [Double] {
+            let row = Int((py * scale).rounded())
+            let start = Int((px * scale).rounded()) - run / 2
+            var sums = [Double](repeating: 0, count: 3)
+            for column in start ..< start + run {
+                let index = (row * image.width + column) * 4
+                for channel in 0 ..< 3 {
+                    sums[channel] += Double(image.pixels[index + channel])
+                }
+            }
+            return sums.map { $0 / Double(run) }
         }
-        let on = pixel(x, y)
-        let off = pixel(x, y + dy)
-        return zip(on, off).map { abs($0 - $1) }.max() ?? 0
+        let on = average(x, y)
+        let off = average(x, y + dy)
+        return Int(zip(on, off).map { abs($0 - $1) }.max()?.rounded() ?? 0)
     }
 
     @Test("no line along the perforation: each bridge between the holes is plain paper, light and dark", arguments: [ColorScheme.light, .dark])

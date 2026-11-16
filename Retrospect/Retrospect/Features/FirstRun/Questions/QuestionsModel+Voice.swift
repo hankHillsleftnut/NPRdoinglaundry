@@ -172,6 +172,11 @@ extension QuestionsModel {
             relisten()
             return
         }
+        guard !backLeaves else {
+            // the page's first question: back leaves for the page before, and nothing listens here any more
+            back()
+            return
+        }
         back()
         draft = ""
         beginTurn()

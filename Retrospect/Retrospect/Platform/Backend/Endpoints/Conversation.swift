@@ -22,6 +22,9 @@ extension Backend.Endpoints {
             struct Reply: Decodable, Sendable, Equatable {
                 /// "" is a silent reply: Retro says nothing.
                 let text: String
+                /// What the reply rests on (contract 02 §1). Kept only so a delete can silence a reply that cited the
+                /// deleted entry at once (24b review M2); never shown, never stored.
+                var used: [Flows.Journal.SourceRef]?
             }
 
             let reply: Reply
@@ -64,5 +67,18 @@ extension Backend.Endpoints {
         var timeout: Duration {
             .seconds(60)
         }
+    }
+}
+
+extension Backend.Endpoints.Conversation.Response.Reply {
+    private enum CodingKeys: String, CodingKey {
+        case text, used
+    }
+
+    /// `used` is read leniently: a citation this build can't read never costs the reply itself.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(text: container.decode(String.self, forKey: .text))
+        used = try? container.decodeIfPresent([Flows.Journal.SourceRef].self, forKey: .used)
     }
 }

@@ -1200,7 +1200,7 @@ struct DarkAdvancedSettingsView: View {
     @StateObject private var notificationService = PodcastNotificationService.shared
     @StateObject private var entryManager = EntryManager.shared
     @StateObject private var goalsManager = GoalsManager.shared
-    @StateObject private var viewModel = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+    @StateObject private var viewModel = TranscriptViewModel(textToSpeechService: .shared)
     
     var body: some View {
         lightSettingsSheet(title: "Advanced") {

@@ -91,8 +91,10 @@ struct RBriefCard: View {
         }
     }
 
-    static func collapsedLine(length: String?, state: State) -> String {
-        state == .played ? "today's brief · played" : length.map { "today's brief · \($0)" } ?? "today's brief"
+    /// The docked bar's second line: the date with the length (or "played"), never the title again. The
+    /// headline above already reads "today's brief" (F44), so the bar read it twice (walkthrough 16 Nov).
+    static func collapsedLine(date: String, length: String?, state: State) -> String {
+        label(date: date, length: length, state: state)
     }
 
     /// What VoiceOver reads for the card.
@@ -152,12 +154,18 @@ struct RBriefCard: View {
         Button(action: open) {
             layout {
                 panel.briefShapePart("thumb")
-                words
+                // one slot for the words: while they swap, the leaving set lies over the arriving one
+                // instead of taking width from it, so the bar has its docked height from the first frame
+                ZStack(alignment: .topLeading) { words }
             }
             .padding(RDimension.space2)
             // room under the words for the play (accessibility sizes) or the try-again pill (error)
             .padding(.bottom, controlsUnderWords ? RDimension.sizeControlDefault + RDimension.space2 : RDimension.space0)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // docking (walkthrough 16 Nov): while the card shrinks to its bar, the leaving subline and headline
+            // stay inside the card instead of floating over the title row and the thread. The shadows come after,
+            // from the whole card, so nothing of them is cut (F267).
+            .clipShape(shape)
             .contentShape(shape)
             // inside the label, so the press scales the card with its shadows and the shadows
             // see one opaque card, not the words on their own
@@ -266,7 +274,7 @@ struct RBriefCard: View {
                 headlineText(headline, colour: state == .played ? RColor.textSecondary : RColor.textPrimary, style: collapsed ? .inkRow : .inkCard)
                     .lineLimit(collapsed ? 1 : nil)
                 if collapsed {
-                    Text(Self.collapsedLine(length: length, state: state))
+                    Text(Self.collapsedLine(date: date, length: length, state: state))
                         .rText(.metaLine)
                         .foregroundStyle(RColor.textLabel)
                         .lineLimit(1)
@@ -282,7 +290,20 @@ struct RBriefCard: View {
         // 48 clear on the trailing side so the headline never runs under the play (Paper B3E-0)
         .padding(.trailing, collapsed ? RDimension.sizeControlMedium + RDimension.space3 : (accessibilitySize ? RDimension.space0 : RDimension.space12))
         .frame(maxWidth: .infinity, alignment: .leading)
+        // one set of words per shape: the docked words never overlap the open card's while it moves
+        .id(collapsed)
+        // Reduce Motion: a short cross-fade of its own, so the old words don't linger on the ambient spring
+        .transition(reduceMotion ? .opacity.animation(RMotion.standard(RNumber.motionDurationFast)) : Self.wordsSwap)
     }
+
+    /// The words as the card docks or opens (walkthrough 16 Nov): the old words leave over `motion.duration.fast`,
+    /// before the panel and the rows can cross them, and the new ones arrive once the panel has reached its new
+    /// size (the sheet spring's response and `motion.duration.base` more: a dock driven by the scroll retargets
+    /// the spring and runs long), so the title never rides over the artwork and the date never doubles.
+    static let wordsSwap = AnyTransition.asymmetric(
+        insertion: .opacity.animation(RMotion.standard(RNumber.motionDurationFast).delay(RNumber.motionSpringSheetResponse + RNumber.motionDurationBase)),
+        removal: .opacity.animation(RMotion.exit(RNumber.motionDurationFast))
+    )
 
     /// Paper's two skeleton bars on the making card: 260 and 180 of the 326 panel width.
     static let makingBarShares: [Double] = [0.8, 0.55] // literal-ok: the bars' designed proportions
@@ -323,7 +344,7 @@ struct RBriefCard: View {
             .frame(width: size, height: size)
             .contentShape(Rectangle().inset(by: -(RDimension.sizeControlDefault - size) / 2))
         }
-        .buttonStyle(RPlayWellStyle(played: state == .played))
+        .rButtonStyle(RPlayWellStyle(played: state == .played))
         .overlay {
             startingRing
                 .opacity(state == .starting ? 1 : 0)

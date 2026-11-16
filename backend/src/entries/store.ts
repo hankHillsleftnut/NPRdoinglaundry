@@ -68,7 +68,15 @@ export interface EntryStore {
   tombstoned(input: { userId: string; id: string }): Promise<boolean>;
   /** Stores a short title on the person's own entry (migration 042). Optional: a store without it gets no titles. */
   setTitle?(input: { userId: string; id: string; types: readonly string[]; title: string; source: 'auto' | 'person' }): Promise<SetTitleOutcome>;
+  /**
+   * After the brain forgot an entry: removes Retro's thread replies that cited it (migration 041's
+   * journal_replies_forget; review H1). 0 on a database without 041. Optional: a store without it removes nothing.
+   */
+  forgetReplies?(input: { userId: string; id: string }): Promise<number>;
 }
+
+/** The function isn't on this database yet (a migration not applied): PostgREST's and Postgres's codes. */
+export const MISSING_FUNCTION_CODES = new Set(['PGRST202', '42883']);
 
 function data<T>(fn: string, r: { data: unknown; error: { code?: string } | null }): T {
   if (r.error) throw new Error(`${fn} failed (${r.error.code ?? 'unknown'})`);
@@ -131,6 +139,12 @@ export function supabaseEntryStore(db: AccessRpcClient): EntryStore {
     },
     async tombstoned({ userId, id }) {
       return (await call<unknown>('entry_tombstoned', { p_user: userId, p_id: id })) === true;
+    },
+    async forgetReplies({ userId, id }) {
+      const r = await db.rpc('journal_replies_forget', { p_user: userId, p_raw: id });
+      if (r.error && MISSING_FUNCTION_CODES.has(r.error.code ?? '')) return 0;
+      const n = data<unknown>('journal_replies_forget', r);
+      return typeof n === 'number' ? n : 0;
     },
     async setTitle({ userId, id, types, title, source }) {
       const raw = await call<unknown>('entry_set_title', { p_user: userId, p_id: id, p_types: [...types], p_title: title, p_source: source });

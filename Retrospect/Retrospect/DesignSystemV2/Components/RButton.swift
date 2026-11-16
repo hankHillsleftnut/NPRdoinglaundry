@@ -50,7 +50,7 @@ struct RButton: View {
     var body: some View {
         VStack(spacing: RDimension.space2) {
             Button(action: action) { label }
-                .buttonStyle(RButtonStyle(variant: variant, enabled: isEnabled))
+                .rButtonStyle(RButtonStyle(variant: variant, enabled: isEnabled))
                 .disabled(!isInteractive)
                 .accessibilityValue(status == .pending ? "busy" : "")
                 .accessibilityHint(note ?? "")

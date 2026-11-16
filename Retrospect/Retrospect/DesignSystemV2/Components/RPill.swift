@@ -54,7 +54,7 @@ struct RPill: View {
                 }
             }
         }
-        .buttonStyle(RPillStyle(style: style, size: size, leadingIcon: pending || (symbol != nil && style != .action), look: look))
+        .rButtonStyle(RPillStyle(style: style, size: size, leadingIcon: pending || (symbol != nil && style != .action), look: look))
         .disabled(disabledReason != nil || pending)
         .accessibilityValue(pending ? "busy" : "")
         .opacity(disabledReason == nil ? 1 : RNumber.opacityDisabled)

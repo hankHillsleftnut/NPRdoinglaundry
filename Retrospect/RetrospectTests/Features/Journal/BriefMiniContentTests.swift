@@ -3,15 +3,15 @@ import Foundation
 import Testing
 
 struct BriefMiniContentTests {
-    @Test("the journal mounts the shared mini; the live shell keeps its mini empty")
+    @Test("the journal keeps its resume bar; a brief the player holds fills the shell's mini (F274)")
     func sourceWalk() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let page = try String(contentsOf: root.appendingPathComponent("Retrospect/Features/Journal/JournalPage/JournalPage.swift"), encoding: .utf8)
         #expect(page.contains("RMiniPlayer("))
-        // the shell's own mini (PC.live.mini) is for episodes: the brief never fills it (the journal page has its own)
+        // F274: the shell's own mini (PC.live.mini) is the one now-playing surface, the brief's too
         let brief = Flows.PlaybackItem(id: "brief", kind: .brief, title: "brief", parts: [], durationSeconds: 126)
-        #expect(!LiveShellRoot.showsMiniPlayer(item: brief, state: .playing))
+        #expect(LiveShellRoot.showsMiniPlayer(item: brief, state: .playing))
     }
 
     @Test("live playback supplies remaining time, phase and progress; otherwise use the record")

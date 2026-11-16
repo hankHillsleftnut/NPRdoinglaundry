@@ -30,9 +30,15 @@ final class SampleJournalData: Flows.JournalData {
     /// Picks acknowledgements in turn, so the sample never depends on randomness.
     @ObservationIgnored private var acknowledgementTurn = 0
     @ObservationIgnored private var sentFromHere = 0
+    /// `threadReply`: Retro's replies to sends from here, and the sends it is still writing about (24b).
+    private var replies: [String: String] = [:]
+    private var thinking: Set<String> = []
     /// The scenario's content is laid down once; after that, edits, deletes, sends and answers
     /// survive a screen reappearing and calling `load()` again.
     @ObservationIgnored private var seeded = false
+
+    /// Gives the ready brief audio, so its play loads the injected player (the shell's `onePlayer` film state, F274).
+    @ObservationIgnored var briefAudio: Journal.Brief.Audio?
 
     /// How long the sample's pretend network takes to send (the card's one second).
     static let sendDelay: Duration = .seconds(1)
@@ -66,6 +72,11 @@ final class SampleJournalData: Flows.JournalData {
             today = .loaded(sentEarly)
         }
         brief = Self.brief(for: scenario)
+        if let briefAudio, case let .loaded(.ready(ready)) = brief {
+            brief = .loaded(.ready(Journal.Brief(
+                id: ready.id, date: ready.date, kind: ready.kind, parts: ready.parts, audio: briefAudio, createdAt: ready.createdAt
+            )))
+        }
         guesses = Self.guesses(for: scenario)
         for entry in today.value ?? [] where entry.delivery == .sent {
             if let id = entry.clientEntryId {
@@ -178,6 +189,29 @@ final class SampleJournalData: Flows.JournalData {
         }
         setDelivery(.sent, for: clientEntryId)
         acknowledge(clientEntryId)
+        if scenario == .threadReply {
+            await writeReply(to: clientEntryId)
+        }
+    }
+
+    /// How long Retro takes to write a sample reply (the thinking dots show meanwhile).
+    static let replyDelay: Duration = .milliseconds(2200)
+    static let sampleReply = "glad it went better than you feared. you had been dreading it since the morning."
+
+    /// `threadReply`: the dots while Retro writes, then its words land under your message.
+    private func writeReply(to clientEntryId: String) async {
+        thinking.insert(clientEntryId)
+        defer { thinking.remove(clientEntryId) }
+        guard await (try? clock.sleep(for: Self.replyDelay)) != nil else { return }
+        replies[clientEntryId] = Self.sampleReply
+    }
+
+    func reply(for clientEntryId: String) -> String? {
+        replies[clientEntryId]
+    }
+
+    func retroThinking(for clientEntryId: String) -> Bool {
+        thinking.contains(clientEntryId) && replies[clientEntryId] == nil
     }
 
     private func delivery(of clientEntryId: String) -> Journal.Entry.Delivery? {

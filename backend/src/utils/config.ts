@@ -37,6 +37,16 @@ function optionalEnv(key: string, defaultValue: string): string {
   return process.env[key] ?? defaultValue;
 }
 
+/**
+ * Whether development-only doors may open: the old 30-day token shape and POST /auth/dev/test-user (security
+ * sweep 15 Nov, V1 review L4). Fails closed: only an explicit NODE_ENV of development or test opens them, and
+ * never when RETROSPECT_ENV says production. A missing or misspelt NODE_ENV counts as production here.
+ */
+export function allowsDevOnly(env: Record<string, string | undefined>): boolean {
+  const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
+  return (nodeEnv === 'development' || nodeEnv === 'test') && env.RETROSPECT_ENV?.trim().toLowerCase() !== 'production';
+}
+
 export const config = {
   // Supabase
   supabase: {
@@ -130,6 +140,14 @@ export const config = {
   // brain with /titles is deployed; until then nothing is asked and nothing is spent.
   journal: {
     titlesEnabled: optionalEnv('JOURNAL_TITLES_ENABLED', 'false') === 'true',
+    // Change 36: a new thread on a clear change of topic (an embedding gate, then one small-model check).
+    // Off until the eval passes its bar on the production models (scripts/eval-thread-breaks.ts);
+    // the gap and first-thread rules run either way.
+    topicBreaksEnabled: optionalEnv('THREAD_TOPIC_BREAKS', 'false') === 'true',
+    // The embedding distance below which no model is asked. Model-specific: set from the eval's result.
+    topicBreakGate: Number(optionalEnv('THREAD_TOPIC_BREAK_GATE', '0.45')),
+    // The brain's per-person daily cap (retrospect-agent spend-guard, same env name and default): the topic check spends under it.
+    spendCapUsd: Number(optionalEnv('USER_DAILY_SPEND_CAP_USD', '15')),
   },
 
   admin: {
@@ -173,6 +191,8 @@ export const config = {
     port: parseInt(optionalEnv('PORT', '3000'), 10),
     nodeEnv: optionalEnv('NODE_ENV', 'development'),
     isProduction: optionalEnv('NODE_ENV', 'development') === 'production',
+    /** Development-only doors may open (fails closed; see allowsDevOnly). */
+    devOnlyAllowed: allowsDevOnly(process.env),
   },
 
   // The app's version floor and where this server runs (BE0.10, contract 00 §5).

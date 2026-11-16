@@ -92,13 +92,18 @@ extension Platform {
             nowPlaying: (any Platform.Media.NowPlayingSink)? = nil
         ) -> PersonStack {
             let (client, session, reachability, log) = (app.client, app.session, app.reachability, app.log)
+            // 24b: the outbox sends entries to the threads door and notes where they landed; the journal reads it
+            let ledger = Store.ThreadLedger()
             let outbox = Store.Outbox(
-                database: database, sender: sender ?? Store.ClientSender(client: client), reachability: reachability, log: log
+                database: database, sender: sender ?? Store.ClientSender(client: client, threads: ledger), reachability: reachability, log: log
             )
             let personFlags = Store.PersonFlags(database: database)
             let briefShapes = Store.BriefShapes(database: database)
             let repository = Platform.Repositories.Journal(database: database, client: client)
-            let journalData = LiveJournalData(repository: repository, outbox: outbox, reachability: reachability, conversation: client)
+            let journalData = LiveJournalData(
+                repository: repository, outbox: outbox, reachability: reachability, conversation: client,
+                threads: LiveThreads(client: client, ledger: ledger)
+            )
             let ear = LiveListening(recognizer: Platform.Speech.Recognizer(conversation: true))
             let firstRun = LiveFirstRunData(
                 outbox: outbox, session: session, userID: userID, listening: ear, voice: Platform.Speech.SystemVoice(),

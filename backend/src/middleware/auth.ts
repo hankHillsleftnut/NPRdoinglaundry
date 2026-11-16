@@ -90,7 +90,7 @@ export function userLookupWith(db: UserRowsClient): UserLookup {
 
 export const supabaseUserLookup: UserLookup = userLookupWith(supabaseAdmin as unknown as UserRowsClient);
 
-type AuthFailure = 'missing' | 'invalid' | 'no_user' | 'error';
+type AuthFailure = 'missing' | 'invalid' | 'no_user' | 'error' | 'invite_required' | 'suspended';
 
 /** The old routes' bodies, unchanged, so the current app keeps reading them. */
 const LEGACY_FAILURES: Record<AuthFailure, { status: number; error: string }> = {
@@ -98,7 +98,28 @@ const LEGACY_FAILURES: Record<AuthFailure, { status: number; error: string }> = 
   invalid: { status: 401, error: 'Invalid or expired token' },
   no_user: { status: 401, error: 'User not found' },
   error: { status: 500, error: 'Authentication error' },
+  invite_required: { status: 403, error: 'An invite is needed' },
+  suspended: { status: 403, error: 'This account is suspended' },
 };
+
+export interface AuthOptions {
+  /** Contract 00's envelope (the /v2 doors) instead of the old routes' bodies. */
+  envelope?: boolean;
+  now?: () => number;
+  /**
+   * Accept the old 30-day token shape (`{ userId, appleUserId }`, from the retired /auth/signin and the
+   * development-only /auth/dev/test-user). It carries no token version and no session, so signing out can't
+   * end it (security sweep 15 Nov, V1): off unless the caller turns it on. createApp does, only when NODE_ENV is explicitly development or test
+   * (config.server.devOnlyAllowed), so only the 15-minute access token works in production.
+   */
+  oldTokens?: boolean;
+  /**
+   * The old routes' invite gate (V1): a waitlisted person gets 403 "An invite is needed" and a suspended one
+   * 403 "This account is suspended", the same states the /v2 doors refuse (doors/door.ts). The /v2
+   * middleware leaves this to each door, since some doors are open to the waitlisted.
+   */
+  memberGate?: boolean;
+}
 
 /**
  * Authenticates from `Authorization: Bearer <jwt>` and sets `req.user` from the
@@ -113,10 +134,12 @@ const LEGACY_FAILURES: Record<AuthFailure, { status: number; error: string }> = 
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function makeAuthMiddleware(users: UserLookup, opts: { envelope?: boolean; now?: () => number } = {}): RequestHandler {
+export function makeAuthMiddleware(users: UserLookup, opts: AuthOptions = {}): RequestHandler {
+  const oldTokens = opts.oldTokens ?? false;
   const fail = (res: Response, failure: AuthFailure) => {
     if (opts.envelope) {
-      sendError(res, new DoorError(failure === 'error' ? 'internal' : 'unauthenticated'));
+      const code = failure === 'error' ? 'internal' : failure === 'invite_required' || failure === 'suspended' ? failure : 'unauthenticated';
+      sendError(res, new DoorError(code));
       return;
     }
     const { status, error } = LEGACY_FAILURES[failure];
@@ -143,6 +166,10 @@ export function makeAuthMiddleware(users: UserLookup, opts: { envelope?: boolean
       userId = access.userId;
       requiredVersion = access.tokenVersion;
     } else {
+      if (!oldTokens) {
+        fail(res, 'invalid');
+        return;
+      }
       let payload: JWTPayload;
       try {
         payload = jwt.verify(token, config.jwt.secret, { clockTimestamp: Math.floor(nowMs / 1000) }) as JWTPayload;
@@ -178,6 +205,17 @@ export function makeAuthMiddleware(users: UserLookup, opts: { envelope?: boolean
     if (requiredVersion !== null && user.tokenVersion !== requiredVersion) {
       fail(res, 'invalid');
       return;
+    }
+    // The gate, as on the /v2 doors. No access state means migration 007 isn't applied: everyone was a member then.
+    if (opts.memberGate) {
+      if (user.access === 'suspended') {
+        fail(res, 'suspended');
+        return;
+      }
+      if (user.access === 'waitlisted') {
+        fail(res, 'invite_required');
+        return;
+      }
     }
 
     req.user = user;

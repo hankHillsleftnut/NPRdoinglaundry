@@ -25,6 +25,7 @@ struct RLabPage: Identifiable {
         RLabPage("composer") { RComposerLooksGallery() },
         RLabPage("dialog") { RDialogGallery() },
         RLabPage("empty") { REmptyLineGallery() },
+        RLabPage("edges") { REdgeLab() },
         RLabPage("entryrow") { REntryRowGallery() },
         RLabPage("entrywords") { REntryWordsGallery() },
         RLabPage("error") { RErrorStateGallery() },
@@ -71,16 +72,10 @@ struct RDesignLab: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            Picker("page", selection: $pageId) {
-                ForEach(RLabPage.all) { Text($0.id).tag($0.id) }
+            // the Edge Lab (F276) is the whole screen, so its top edge sits at the status bar as on a page
+            if pageId != "edges" {
+                pagePicker
             }
-            .pickerStyle(.menu)
-            .rText(.labelMedium)
-            .tint(RColor.textPrimary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, RDimension.spaceScreenMargin)
-            .padding(.vertical, RDimension.space2)
-            .accessibilityIdentifier("lab.page")
             if let page = RLabPage.all.first(where: { $0.id == pageId }) {
                 page.view()
             }
@@ -88,6 +83,19 @@ struct RDesignLab: View {
         .background(RColor.backgroundCanvas)
         .rLifeHost()
         .rReadsScreenHeight()
+    }
+
+    private var pagePicker: some View {
+        Picker("page", selection: $pageId) {
+            ForEach(RLabPage.all) { Text($0.id).tag($0.id) }
+        }
+        .pickerStyle(.menu)
+        .rText(.labelMedium)
+        .tint(RColor.textPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, RDimension.spaceScreenMargin)
+        .padding(.vertical, RDimension.space2)
+        .accessibilityIdentifier("lab.page")
     }
 }
 

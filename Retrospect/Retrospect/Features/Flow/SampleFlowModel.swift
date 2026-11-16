@@ -137,10 +137,12 @@ final class SampleFlowModel {
             }
             return
         }
-        if step == .questions, event == .questionsDone {
+        // the seam's questions are finished by the rest's last answer (the first half only hands on)
+        if step == .questionsRest, event == .questionsDone {
             questionsFinished = true
         }
-        cameBack = event == .back
+        // only the first half is ever opened by a back (from privacy); back from the rest lands on connect
+        cameBack = event == .back && next == .questions
         // the card pops once, as first home arrives from the paywall (not on a relaunch there)
         arrivedHome = next == .firstHome
         step = next
@@ -221,13 +223,28 @@ final class SampleFlowModel {
         SetupRecap.paper
     }
 
-    /// ON-13's first episode card: the tease again, from 0:00, in the player sheet (FH-Q3 A).
+    /// ON-13's first episode card: the tease again, from 0:00, in the player sheet (FH-Q3 A). One player for the
+    /// visit: a sheet raised again (from the card or the mini player) shows the same episode where it is, never a
+    /// second one playing underneath (F274).
     func makeFirstEpisodePlayer(onCollapse: @escaping () -> Void) -> PlayerSheetModel {
-        PlayerSheetModel(
-            playback: SamplePlayback(scenario: .tease, clock: clock),
-            transcript: SampleTranscript.tease,
-            onCollapse: onCollapse
-        )
+        let playback = firstHomePlayback ?? SamplePlayback(scenario: .tease, clock: clock)
+        firstHomePlayback = playback
+        return PlayerSheetModel(playback: playback, transcript: SampleTranscript.tease, onCollapse: onCollapse)
+    }
+
+    /// First home's one player, made the first time its card plays (item 10, F274).
+    private(set) var firstHomePlayback: SamplePlayback?
+    /// First home's sheet has gone down into the bottom mini player.
+    private(set) var firstHomeDocked = false
+    /// Counts the mini player's asks to raise first home's sheet again.
+    private(set) var firstHomeReopens = 0
+
+    func firstHomeSheetDocked() {
+        firstHomeDocked = true
+    }
+
+    func reopenFirstHomeSheet() {
+        firstHomeReopens += 1
     }
 
     /// ON-12 for one visit, on the sample (dummy) plans: either price answers "subscribed" at once and

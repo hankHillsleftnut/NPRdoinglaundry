@@ -5,15 +5,11 @@ import path from 'path';
 import { captureException } from './services/telemetry.js';
 import { config } from './utils/config.js';
 import { makeAuthMiddleware, type UserLookup } from './middleware/auth.js';
-import { authRouter } from './routes/auth.js';
+import { authRouter, retiredRoute } from './routes/auth.js';
 import { contentRouter } from './routes/content.js';
 import { goalsRouter } from './routes/goals.js';
-import { pipelineRouter } from './routes/pipeline.js';
 import { mountAdmin } from './routes/admin-mount.js';
-import { podcastsRouter } from './routes/podcasts.js';
 import { profileRouter } from './routes/profile.js';
-import { claudeRouter } from './routes/claude.js';
-import { createSpeechRouter, speechSynthFromConfig, type SpeechRouteDeps } from './routes/speech.js';
 import { integrationOauthCallbackRouter, integrationsRouter } from './routes/integrations.js';
 import { graphRouter } from './routes/graph.js';
 import { globalLimiter, trustRenderProxy } from './server-settings.js';
@@ -62,6 +58,12 @@ import { supabaseCorrectionStore, type CorrectionStore } from './corrections/sto
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
 import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
+import { supabaseThreadStore, type ThreadDbClient, type ThreadStore } from './threads/store.js';
+import { BREAK_RULES, type BreakModels } from './threads/breaks.js';
+import { supabaseSpendGate, type LedgerDbClient, type SpendGate } from './threads/spend.js';
+import { providerBreakModels } from './threads/break-models.js';
+import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -79,8 +81,11 @@ export interface AppDeps {
   now: () => number;
   users: UserLookup;
   log?: { door(line: DoorLogLine): void };
-  /** Text-to-speech settings; from config by default (tests pass a fake provider). */
-  speechSynth?: SpeechRouteDeps['synth'];
+  /**
+   * Accept the old 30-day token shape, which signing out can't end (security sweep 15 Nov, V1). On only when
+   * NODE_ENV is explicitly development or test (config.server.devOnlyAllowed), for /auth/dev/test-user.
+   */
+  oldTokens?: boolean;
   /** Where sessions live; the database functions of migration 005 by default. */
   sessions?: SessionStore;
   /** B.test-signin: the test sign-in's secret and account list, or null for off; from TEST_SIGNIN_SECRET and TEST_SIGNIN_KEYS by default. */
@@ -153,6 +158,12 @@ export interface AppDeps {
   you?: YouStore;
   /** Writing to Retro, once per clientTurnId (BE.conversation; migration 031): the shared database by default; tests pass PGlite. */
   conversation?: ConversationStore;
+  /** Journal threads (changes 6 and 36; migration 041): the shared database by default; tests pass PGlite. */
+  threads?: ThreadStore;
+  /** Topic-break models; null turns topic breaks off. Default: config.journal.topicBreaksEnabled. */
+  breakModels?: BreakModels | null;
+  /** The topic check's spend cap and ledger (the brain's spend_ledger by default); tests pass a fake. */
+  threadSpend?: SpendGate;
 }
 
 /**
@@ -161,7 +172,10 @@ export interface AppDeps {
  */
 export function createApp(deps: AppDeps): express.Express {
   const app = express();
-  const legacyAuth = makeAuthMiddleware(deps.users, { now: deps.now });
+  const oldTokens = deps.oldTokens ?? config.server.devOnlyAllowed;
+  // The old routes' sign-in: the same invite gate as the /v2 doors, and (in production) only the 15-minute
+  // access token, which signing out ends with its session (security sweep 15 Nov, V1).
+  const legacyAuth = makeAuthMiddleware(deps.users, { now: deps.now, oldTokens, memberGate: true });
   const limiter = deps.limiter ?? new MemoryLimiter();
   const inviteAttempts = deps.inviteAttempts ?? new MemoryInviteAttempts();
   const inviteCodeLength = deps.inviteCodeLength ?? config.invites.codeLength;
@@ -228,11 +242,14 @@ export function createApp(deps: AppDeps): express.Express {
   // Protected routes
   app.use('/content', legacyAuth, contentRouter);
   app.use('/goals', legacyAuth, goalsRouter);
-  app.use('/pipeline', legacyAuth, pipelineRouter);
-  app.use('/podcasts', legacyAuth, podcastsRouter);
+  // Retired (security sweep 15 Nov, V1): the old paid routes. The live app never calls them (its podcasts,
+  // speech and Claude calls go through /v2 doors or run on the phone), and they skipped the /v2 doors' gate,
+  // spend cap and per-door limits. 410 for any app version that still does.
+  app.use('/pipeline', retiredRoute);
+  app.use('/podcasts', retiredRoute);
   app.use('/profile', legacyAuth, profileRouter);
-  app.use('/claude', legacyAuth, claudeRouter);
-  app.use('/speech', legacyAuth, createSpeechRouter({ limiter, now: deps.now, synth: deps.speechSynth ?? speechSynthFromConfig() }));
+  app.use('/claude', retiredRoute);
+  app.use('/speech', retiredRoute);
   app.use('/integrations', legacyAuth, integrationsRouter);
   app.use('/graph', legacyAuth, graphRouter);
 
@@ -255,7 +272,7 @@ export function createApp(deps: AppDeps): express.Express {
   const build = deps.build ?? readBuildInfo();
   const brain = deps.brain ?? createBrainStamp({ agent: deps.agent, now: deps.now });
   app.use('/v2/meta', createMetaRouter({ versions, build, brain, limiter, now: deps.now, log: deps.log ?? log }));
-  const v2Auth = makeAuthMiddleware(deps.users, { envelope: true, now: deps.now });
+  const v2Auth = makeAuthMiddleware(deps.users, { envelope: true, now: deps.now, oldTokens });
   // BE0.5: undefined while APPLE_REVOKE_ENABLED is off; with it on and a key or
   // TOKEN_ENCRYPTION_KEY missing, this throws and the server does not start.
   const keepAppleToken = deps.keepAppleToken ?? createAppleTokenKeeper({
@@ -367,6 +384,16 @@ export function createApp(deps: AppDeps): express.Express {
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
     conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient), log: deps.log ?? log },
+    threads: {
+      threads: deps.threads ?? supabaseThreadStore(supabaseAdmin as unknown as ThreadDbClient),
+      startIngest,
+      breakModels: deps.breakModels !== undefined ? deps.breakModels : config.journal.topicBreaksEnabled
+        ? providerBreakModels({ openai: new OpenAI({ apiKey: config.openai.apiKey }), anthropic: new Anthropic({ apiKey: config.anthropic.apiKey }) })
+        : null,
+      spend: deps.threadSpend ?? supabaseSpendGate(supabaseAdmin as unknown as LedgerDbClient, config.journal.spendCapUsd, (line) => console.warn(line)),
+      breakRules: { ...BREAK_RULES, gate: Number.isFinite(config.journal.topicBreakGate) ? config.journal.topicBreakGate : BREAK_RULES.gate },
+      log: (line) => console.warn(line),
+    },
   }));
   app.use('/v2', v2ErrorHandler);
 

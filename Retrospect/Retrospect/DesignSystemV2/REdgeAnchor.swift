@@ -19,9 +19,9 @@ struct REdgeAnchor: Equatable, Sendable {
         edge == .top ? RDimension.blurEdgeClearTop : RDimension.blurEdgeClearBottom
     }
 
-    /// The band's height: from its clear end to the screen's edge.
-    func height(_ edge: VerticalEdge) -> CGFloat {
-        max(0, outside) + max(0, inset) + Self.clear(edge)
+    /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
+    func height(_ edge: VerticalEdge, clear: CGFloat? = nil) -> CGFloat {
+        max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
     }
 
     /// How far the band is pushed out from the view's own (safe) edge to reach the screen's.
@@ -30,13 +30,14 @@ struct REdgeAnchor: Equatable, Sendable {
     }
 
     /// The style drawn in that band: the ramp over `blur.edge.ramp`, then held to the screen's edge.
-    func style(from style: RProgressiveBlurStyle) -> RProgressiveBlurStyle {
+    /// `clear` and `ramp` are the Edge Lab's (F276); nil and the token everywhere in the app.
+    func style(from style: RProgressiveBlurStyle, clear: CGFloat? = nil, ramp: CGFloat = RDimension.blurEdgeRamp) -> RProgressiveBlurStyle {
         var anchored = style
-        let height = height(style.edge)
+        let height = height(style.edge, clear: clear)
         anchored.band = height
         anchored.bandCompact = nil
         anchored.tint?.from = .fraction(0)
-        anchored.tint?.solidFrom = .fromOuterEdge(max(0, height - RDimension.blurEdgeRamp))
+        anchored.tint?.solidFrom = .fromOuterEdge(max(0, height - ramp))
         return anchored
     }
 
@@ -55,6 +56,8 @@ struct REdgeAnchoredModifier: ViewModifier {
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.rForceBlurFallback) private var forceFallback
+    /// F276: the Edge Lab's values; nil in the app (the tokens).
+    @Environment(\.rEdgeTuning) private var tuning
     @State private var anchor = REdgeAnchor()
 
     func body(content: Content) -> some View {
@@ -62,14 +65,17 @@ struct REdgeAnchoredModifier: ViewModifier {
         let colourOnly = reduceTransparency || forceFallback
         let screen = REdgeAnchor.screenHeight
         let given = max(0, bottomInset ?? 0)
+        let tuned = tuning?.edge(edge)
+        let clear = tuned.map { CGFloat($0.reach) }
+        let ramp = tuned.map { CGFloat($0.ramp) } ?? RDimension.blurEdgeRamp
         content
             .modifier(SystemEdgeHidden(edge: edge))
             // at rest, and at the end of the scroll, the last row sits clear of the band
-            .modifier(RestMargin(length: edge == .bottom ? REdgeAnchor.clear(edge) : nil))
+            .modifier(RestMargin(length: edge == .bottom ? clear ?? REdgeAnchor.clear(edge) : nil))
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 RBlurBand(
-                    style: anchor.style(from: style),
-                    band: anchor.height(edge),
+                    style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp),
+                    band: anchor.height(edge, clear: clear),
                     blur: active && !colourOnly,
                     colourOnly: colourOnly,
                     wake: 1
