@@ -221,7 +221,7 @@ struct RTransport: View {
                 .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(SkipPressStyle(turn: back ? -Self.skipTurn : Self.skipTurn))
+        .rButtonStyle(SkipPressStyle(turn: back ? -Self.skipTurn : Self.skipTurn))
         .disabled(!enabled)
         .compositingGroup()
         .opacity(enabled ? 1 : RNumber.opacityDisabled)
@@ -249,7 +249,7 @@ struct RTransport: View {
             .frame(width: RDimension.sizeControlLarge, height: RDimension.sizeControlLarge)
             .contentShape(Rectangle())
         }
-        .buttonStyle(WellPressStyle())
+        .rButtonStyle(WellPressStyle())
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationPlayMorph), value: look.well)
         .accessibilityLabel(look.wellLabel)
         .accessibilityIdentifier("transport.well")

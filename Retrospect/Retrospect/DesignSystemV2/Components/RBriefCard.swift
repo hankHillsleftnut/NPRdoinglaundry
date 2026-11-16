@@ -344,7 +344,7 @@ struct RBriefCard: View {
             .frame(width: size, height: size)
             .contentShape(Rectangle().inset(by: -(RDimension.sizeControlDefault - size) / 2))
         }
-        .buttonStyle(RPlayWellStyle(played: state == .played))
+        .rButtonStyle(RPlayWellStyle(played: state == .played))
         .overlay {
             startingRing
                 .opacity(state == .starting ? 1 : 0)

@@ -102,6 +102,11 @@ struct JournalPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellTab) private var shellTab
+    /// F308: the shell's mini-player rests above the box on this page; the thread's rows rest above them both.
+    @Environment(\.shellMiniPlayerRoom) private var miniPlayerRoom
+    @Environment(\.shellJournalLift) private var reportLift
+    /// F299: the mini-player is this page's now-playing surface, so first home's episode card steps out.
+    @Environment(\.shellJournalMiniPlayer) private var miniPlayerShows
     @State private var activationToken = 0
     @Namespace private var briefGeometry
 
@@ -126,9 +131,11 @@ struct JournalPage: View {
                 VStack(spacing: RDimension.space0) {
                     briefCard
                         // F258: the thread passes under the brief, never over it
-                        .zIndex(1)
+                        .zIndex(Self.briefLayer)
                     thread
                 }
+                // F299: first home's card steps out for the mini-player, and the day moves up into its place
+                .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: miniPlayerShows)
                 .accessibilityHidden(model.isWriting)
                 // over the brief as well as the thread: the writing page takes them both
                 .overlay(alignment: .bottom) {
@@ -219,6 +226,8 @@ struct JournalPage: View {
             }
         }
         .onChange(of: model.playback?.position) { model.notePosition() }
+        // F308: the shell rests its mini-player above the box
+        .onChange(of: composerHeight, initial: true) { _, height in reportLift(height) }
         // change 55: the brief stays docked while the keyboard is up for the box
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
@@ -233,19 +242,19 @@ struct JournalPage: View {
 
     // MARK: - The brief
 
+    /// Change 50: the brief card's room below it, the same on the first day as on any day.
+    static let briefBottomPadding = RDimension.space3
+    /// Change 50: the brief draws above the thread, so the thread's top never cuts its shadow.
+    static let briefLayer: Double = 1
+
     @ViewBuilder
     private var briefCard: some View {
         if let firstDay = model.firstDay {
             // ON-13 1FJK-0: the ready first episode in the brief's place (the one player on first home; the welcome is in the card)
-            RBriefCard(
-                date: "",
-                headline: FirstDay.cardTitle,
-                state: .firstEpisodeReady(line: firstDay.cardLine, celebrate: firstDay.celebrate),
-                play: firstDay.play
-            )
-            .padding(.horizontal, margin)
-            .padding(.top, RDimension.space3)
-            .accessibilityIdentifier("journal.brief")
+            // F299: only while there is no mini player; never the episode twice
+            if NowPlayingSurface.firstEpisodeCardShows(miniPlayer: miniPlayerShows) {
+                firstEpisodeCard(firstDay)
+            }
         } else if let card = model.briefCard, model.briefSlot != .none {
             Group {
                 switch model.briefSlot {
@@ -291,6 +300,22 @@ struct JournalPage: View {
         }
     }
 
+    /// ON-13 1FJK-0: "your first episode is ready", in the brief's place.
+    private func firstEpisodeCard(_ firstDay: FirstDay) -> some View {
+        RBriefCard(
+            date: "",
+            headline: FirstDay.cardTitle,
+            state: .firstEpisodeReady(line: firstDay.cardLine, celebrate: firstDay.celebrate),
+            play: firstDay.play
+        )
+        .padding(.horizontal, margin)
+        .padding(.top, RDimension.space3)
+        // change 50 (F155): room for the card's shadow, drawn above the thread so nothing cuts it
+        .padding(.bottom, Self.briefBottomPadding)
+        .zIndex(Self.briefLayer)
+        .accessibilityIdentifier("journal.brief")
+    }
+
     // MARK: - The thread
 
     /// F258: the thread is never cut. Rows run on under the title and the brief above it, and under the box
@@ -303,7 +328,18 @@ struct JournalPage: View {
         Self.threadViewport {
             threadScroll
                 // the last row rests above the box; the thread itself runs on behind it
-                .safeAreaPadding(.bottom, composerHeight)
+                // F308: and above the mini-player, which rests on the box
+                .safeAreaPadding(.bottom, composerHeight + miniPlayerRoom)
+        }
+        // F297 (founder, 16 Nov: "dont remove tell us something new, just have it closer to the message area"): on
+        // an empty first day the pointer stands just above the box (and the mini-player resting on it)
+        .overlay(alignment: .bottom) {
+            if model.firstDay != nil, Self.pointerAtTheBox(rows: model.thread.count, failed: model.failureLine != nil, loading: model.isLoading) {
+                FirstDayPointer()
+                    .padding(.horizontal, margin)
+                    .padding(.bottom, composerHeight + miniPlayerRoom + FirstDayPointer.restGap)
+                    .accessibilityHidden(model.isWriting)
+            }
         }
     }
 
@@ -315,12 +351,14 @@ struct JournalPage: View {
                 threadSkeleton
             }
             .padding(.horizontal, margin)
-            .padding(.vertical, RDimension.space6)
+            .padding(.top, RDimension.space6)
+            .padding(.bottom, RDimension.space6)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
             // a short thread fills the room inside the insets and sits at its foot, so its last
-            // line rests clear of the soft edge, as a long thread's does
-            .frame(minHeight: threadRoom, alignment: .bottom)
+            // line rests clear of the soft edge, as a long thread's does. F298: the first day hangs from the top
+            // instead, so the welcome card keeps one place under the bar whatever has loaded
+            .frame(minHeight: threadRoom, alignment: model.firstDay == nil ? .bottom : .top)
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
@@ -384,6 +422,11 @@ struct JournalPage: View {
             VStack(spacing: RDimension.space5) {
                 SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou)
                 threadItems
+                // change 50 (F155): the dotted arrow down to the box. Once the day has rows it follows the last
+                // one, which rests at the box; on an empty day it stands at the box itself (F297, `thread`)
+                if !Self.pointerAtTheBox(rows: model.thread.count, failed: false, loading: false) {
+                    FirstDayPointer()
+                }
             }
         } else if model.thread.isEmpty {
             REmptyLine(line: "nothing yet. write anything.", subline: "your journals show up here, by day", symbol: "doc.text")
@@ -391,6 +434,12 @@ struct JournalPage: View {
         } else {
             threadItems
         }
+    }
+
+    /// F297: on a first day with nothing said yet, the pointer stands over the thread's foot, just above the box,
+    /// not up under the welcome card. Not while the day is loading or failed (the thread shows that instead).
+    static func pointerAtTheBox(rows: Int, failed: Bool, loading: Bool) -> Bool {
+        rows == 0 && !failed && !loading
     }
 
     /// Lazy: a long day's entries (each measuring itself to fold) lay out only as they scroll in.

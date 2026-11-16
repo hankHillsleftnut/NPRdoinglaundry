@@ -11,7 +11,7 @@ How every remaining Retrospect screen is built. Each rule is something the found
 
 ## Onboarding shape
 6. **No skip.** A quiet back arrow top-left, the page label centred, nothing on the right.
-7. **One global progress bar** under the status bar: 3pt, `surface.track` with an `ink.default` fill that creeps forward each turn. Never a count.
+7. **One global progress bar** under the status bar, on the same line as the back arrow: the arrow on the left in its 44pt hit area, the bar filling the rest (`RFlowTopRow`; founder, 14 Nov). 3pt, `surface.track` with an `ink.default` fill that creeps forward each turn. Where there is no way back the arrow is hidden and keeps its space, so the bar never changes length or place. Never a count.
 8. **One question per screen**, like the iOS app today: Retro asks with haptics, you answer by voice, and you can type at any moment.
 9. **Talk or type is chosen once**, with the segmented control (the selection controls are the quality bar).
 

@@ -429,7 +429,7 @@ private struct RMenuRowView: View {
             .frame(maxWidth: .infinity, minHeight: kind.rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .rButtonStyle(.plain)
         .disabled(row.disabledReason != nil)
         .accessibilityAddTraits(row.selected ? .isSelected : [])
         .accessibilityValue(row.accessibilityNote ?? "")

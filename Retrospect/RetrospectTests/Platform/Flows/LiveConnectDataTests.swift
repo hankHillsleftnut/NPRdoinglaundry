@@ -108,6 +108,23 @@ struct LiveConnectDataTests {
         }
     }
 
+    @Test("refreshed says whether the read landed: a failed read is false and never passes an empty or old list off as the answer")
+    func refreshedReportsAFailedRead() async throws {
+        backend.script(Backend.Endpoints.GetSources.self, [.failure(Backend.Failure(.offline))])
+        let fresh = make()
+        #expect(await fresh.refreshed() == false)
+        #expect(fresh.sources.isEmpty)
+
+        try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture("sources"))])
+        try backend.script(Backend.Endpoints.GetKnowsYou.self, [.success(meter("knows-you.better"))])
+        #expect(await fresh.refreshed())
+        #expect(state(fresh, "google_calendar") == .connected)
+
+        backend.script(Backend.Endpoints.GetSources.self, [.failure(Backend.Failure(.offline))])
+        #expect(await fresh.refreshed() == false)
+        #expect(state(fresh, "google_calendar") == .connected, "the last list stays")
+    }
+
     // MARK: Connecting an account
 
     @Test("connect runs the sheet once with the door's address, re-reads, and is connected when the list now says so")

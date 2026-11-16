@@ -80,7 +80,7 @@ struct YouMap: View {
                                 .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .rButtonStyle(.plain)
                         .accessibilityLabel(name)
                         .accessibilityHint("opens what i know about them")
                         .offset(

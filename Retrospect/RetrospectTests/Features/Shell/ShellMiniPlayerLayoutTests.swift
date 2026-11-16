@@ -121,6 +121,10 @@ struct ShellMiniPlayerLayoutTests {
             fieldFrame.midY + RDimension.sizeRowDefault / 2
         }
 
+        var pillTop: CGFloat {
+            fieldFrame.midY - RDimension.sizeRowDefault / 2
+        }
+
         /// The thread: the page's tallest scroll view (a text view is one too), as far as its rows rest: the
         /// view runs on behind the box and the tabs (F258), its bottom content inset keeps the last row above them.
         var thread: CGRect? {
@@ -221,7 +225,7 @@ struct ShellMiniPlayerLayoutTests {
     }
 
     @Test(
-        "with an episode loaded the whole composer sits above the mini-player and takes the finger",
+        "F308: with an episode loaded the mini-player rests above the whole composer, which stays at the bar and takes the finger",
         arguments: Screen.allCases, Brief.allCases
     )
     func composerClearsTheMiniPlayer(_ screen: Screen, _ brief: Brief) async throws {
@@ -230,7 +234,9 @@ struct ShellMiniPlayerLayoutTests {
         let mini = try #require(laid.probes.mini)
         let field = laid.fieldFrame
         #expect(field.minY >= laid.window.safeAreaInsets.top)
-        #expect(laid.pillBottom <= mini.minY)
+        // the order is mini-player, then the box, then the tabs (founder, 16 Nov: "mini player on top not bottom")
+        #expect(mini.maxY <= laid.pillTop, "the mini-player isn't above the box: \(mini), box top \(laid.pillTop)")
+        #expect(mini.minY >= laid.window.safeAreaInsets.top)
         let hit = laid.window.hitTest(CGPoint(x: field.midX, y: field.midY), with: nil)
         #expect(hit?.isDescendant(of: laid.field) == true, "the composer's field doesn't take the tap")
     }
@@ -242,6 +248,9 @@ struct ShellMiniPlayerLayoutTests {
         let thread = try #require(laid.thread)
         #expect(thread.height >= RDimension.sizeRowDefault)
         #expect(thread.maxY <= laid.fieldFrame.minY)
+        // F308: and above the mini-player resting on the box
+        let mini = try #require(laid.probes.mini)
+        #expect(thread.maxY <= mini.minY + 1)
     }
 
     @Test("the stack gives the journal the same room as a page without one: nothing is padded twice", arguments: Screen.allCases)
@@ -252,6 +261,16 @@ struct ShellMiniPlayerLayoutTests {
         let stacked = try await layOut(screen: screen)
         defer { stacked.window.isHidden = true }
         #expect(abs(stacked.fieldFrame.maxY - plainField.maxY) < 1)
+    }
+
+    @Test("F308: the mini-player takes no room from the box: it stays at the bar, loaded or not", arguments: Screen.allCases)
+    func theBoxStaysAtTheBar(_ screen: Screen) async throws {
+        let without = try await layOut(showsMini: false, screen: screen)
+        let resting = without.fieldFrame
+        without.window.isHidden = true
+        let with = try await layOut(screen: screen)
+        defer { with.window.isHidden = true }
+        #expect(abs(with.fieldFrame.maxY - resting.maxY) < 1)
     }
 
     @Test("with nothing loaded the composer stays where it was", arguments: Screen.allCases)
@@ -273,7 +292,7 @@ struct ShellMiniPlayerLayoutTests {
 
         NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil)
         try await Task.sleep(for: .milliseconds(800))
-        #expect(laid.fieldFrame.minY >= mini.minY, "the composer kept the room of a mini-player that stepped aside")
+        #expect(laid.fieldFrame.minY >= mini.maxY, "the composer moved into the room of a mini-player that stepped aside")
 
         NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
         try await Task.sleep(for: .milliseconds(800))

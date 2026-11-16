@@ -504,6 +504,10 @@ public enum RDimension {
     public static let spaceListInset: CGFloat = 16
     /// Space between journal entries.
     public static let spaceBetweenEntries: CGFloat = 24
+    /// From the lowest point of the torn, tilted ticket stub to the words under it (you're in).
+    public static let spaceUnderStub: CGFloat = 32
+    /// The same gap on a short screen (SE), where the page has no room for the full one.
+    public static let spaceUnderStubCompact: CGFloat = 16
     /// Chips and small icon buttons.
     public static let sizeControlSmall: CGFloat = 32
     /// Answer pills on a card: a step up from chips, so the answer reads as the card's next move.
@@ -1022,6 +1026,8 @@ public enum RNumber {
     public static let motionScrollLagMaxTilt: Double = 1.5
     /// Stagger at most this many items; the rest arrive together.
     public static let motionStaggerMax: Double = 6
+    /// The onboarding questions fill their part of the progress bar as 1 - (1 - step/total)^n, so early answers move it a lot and later ones less. 1 would be even steps.
+    public static let motionProgressFrontLoad: Double = 1.8
     /// A release past this share of the perforation commits the tear.
     public static let motionTearThreshold: Double = 0.62
     /// A rightward flick faster than this (points a second) commits the tear.

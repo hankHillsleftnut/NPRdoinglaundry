@@ -333,6 +333,38 @@ final class RPlainBlurView: UIVisualEffectView {
     func neutralise() {
         guard let backdrop = subviews.first?.layer else { return }
         Self.neutralise(self, backdrop: backdrop)
+        // F301 (founder, 16 Nov: "the discoloration at the bottom"): light only; dark keeps today's material (F172)
+        if traitCollection.userInterfaceStyle != .dark {
+            Self.keepOnlyBlur(backdrop)
+        }
+    }
+
+    /// The backdrop filter that blurs.
+    static let blurFilter = "gaussianBlur" // literal-ok: the system filter's name
+
+    /// F301: on a material built from backdrop filters alone (no plates to clear), the grey comes from the
+    /// filters beside the blur: a luminance curve and a brightness shift turned the plain canvas into a flat grey
+    /// band above the tabs, on every page. Only the blur is kept, so the edge softens what passes under it and
+    /// changes no colour (F241); the fade itself is the canvas ramp drawn over it. Guarded like the saturation
+    /// change: every filter must name itself and one must be the blur, or the material is left as it is.
+    @discardableResult
+    static func keepOnlyBlur(_ backdrop: CALayer) -> Bool {
+        var kept = false
+        let completed = RObjCTry.tryBlock {
+            let name = NSSelectorFromString("name")
+            let filters = backdrop.filters ?? []
+            let named: [(filter: Any, name: String)] = filters.compactMap { filter in
+                guard let object = filter as? NSObject, object.responds(to: name),
+                      let name = object.value(forKey: "name") as? String else { return nil } // literal-ok: the filter's key
+                return (filter, name)
+            }
+            guard named.count == filters.count, named.contains(where: { $0.name == blurFilter }) else { return }
+            if named.count > 1 {
+                backdrop.filters = named.filter { $0.name == blurFilter }.map(\.filter)
+            }
+            kept = true
+        }
+        return completed && kept
     }
 
     /// Shared with fallback tests, which keep synthetic filters away from UIKit's compositor.

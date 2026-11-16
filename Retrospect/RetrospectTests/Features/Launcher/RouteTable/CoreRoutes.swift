@@ -13,9 +13,11 @@ enum CoreRoutes: ApprovedRouteGroup {
     static let launch: Set<String> = ["blank", "PI0", "PI1", "PI2", "paused", "ON-3-9", "JR-1"]
 
     /// The core 12, splash to first home (SCREEN-MAP §1 first run): the only steps the sample flow may have.
+    /// `questionsRest` is no new screen: it is ON-3–9 again, its second half, after privacy and connect
+    /// (founder, 14 Nov, changes-14nov.md 44, F150: "privacy and connect halfway through the questions").
     static let flow: Set<String> = [
-        "splash", "inviteGate", "youreIn", "questions", "privacy", "connect", "gettingReady", "tease", "paywall",
-        "firstHome",
+        "splash", "inviteGate", "youreIn", "questions", "privacy", "connect", "questionsRest", "gettingReady", "tease",
+        "paywall", "firstHome",
     ]
 
     /// The core screens were never dark.

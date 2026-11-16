@@ -80,6 +80,9 @@
       "privacy",
       "connect",
       "connect-3of6",
+      "connect-none",
+      "connect-fails-once",
+      "connect-walkthrough",
       "getting-ready",
       "getting-ready-still",
       "paywall",
@@ -488,7 +491,9 @@
       "everyPlayer",
       "batchB",
       "onePlayer",
-      "journalEntryMini"
+      "journalEntryMini",
+      "firstHome",
+      "firstHomeMini"
     ]
   }
 ]

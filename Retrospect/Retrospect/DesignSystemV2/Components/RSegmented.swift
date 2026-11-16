@@ -74,7 +74,7 @@ struct RSegmented<Value: Hashable>: View {
                         .matchedGeometryEffect(id: option.value, in: thumb, isSource: true)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(RSegmentStyle())
+                .rButtonStyle(RSegmentStyle())
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }

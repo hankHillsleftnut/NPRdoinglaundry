@@ -46,7 +46,10 @@ enum DrawerTurn {
     }
 
     /// F209: the page's corner, drawn before the depth scale, so on screen it is the display corner itself.
-    static func corner(display: CGFloat, depth: CGFloat) -> CGFloat {
+    /// F300, F306: `flat` while a swipe between the shell's pages has the journal: it is a flat sheet beside
+    /// the next page, edge to edge, with no corner of its own (the only corners are the screen's).
+    static func corner(display: CGFloat, depth: CGFloat, flat: Bool = false) -> CGFloat {
+        guard !flat else { return 0 }
         guard depth > 0 else { return display }
         return display / depth
     }

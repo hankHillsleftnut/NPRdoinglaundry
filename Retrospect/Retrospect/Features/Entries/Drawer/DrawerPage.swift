@@ -26,8 +26,23 @@ struct DrawerPage: View {
     var softTop = true
     /// The foot's "settings" row: opens the account page (Log Out lives there; ST.live.mount makes it the hub).
     let openAccount: () -> Void
+    /// F302: in the shell the page ends at the tab bar's top, with the bar's room under it. The foot row is handed
+    /// to the shell, which draws it in that room, at the drawer's very bottom (`ShellDrawerFootRow`); the fade
+    /// stays here. 0 outside the shell and while the keyboard is up: the row is this page's own.
+    @Environment(\.shellBarRoom) private var barRoom
+
+    /// Whether the shell draws the foot row (F302).
+    static func footInShell(barRoom: CGFloat) -> Bool {
+        barRoom > 0
+    }
+
+    /// The room the last rows keep under them: the foot's fade, and its 44 row when the row is this page's own.
+    static func listFoot(inShell: Bool) -> CGFloat {
+        inShell ? RDimension.space12 : RDimension.space16 + RDimension.space12
+    }
 
     var body: some View {
+        let inShell = Self.footInShell(barRoom: barRoom)
         VStack(alignment: .leading, spacing: RDimension.space4) {
             RSearchField(placeholder: "search your journal", text: $model.query, look: .journal)
                 .accessibilityIdentifier("drawer.search")
@@ -44,7 +59,7 @@ struct DrawerPage: View {
         .overlay(alignment: .bottom) {
             // Paper 1FOR-0: the foot stands on its own backing, 48 of clear easing into the underlay
             // (solid from 38%) and running to the screen's bottom edge, so the last rows fade under it
-            DrawerFoot(onHomeIndicator: onHomeIndicator, openAccount: openAccount)
+            foot(inShell: inShell)
                 .padding(.top, RDimension.space12)
                 .background(alignment: .bottom) {
                     LinearGradient(
@@ -59,7 +74,20 @@ struct DrawerPage: View {
                 }
         }
         .background(RColor.backgroundUnderlay)
+        .preference(
+            key: ShellDrawerFootRowKey.self,
+            value: inShell ? ShellDrawerFootRow(version: DrawerFoot.version, open: openAccount) : nil
+        )
         .task { await model.load() }
+    }
+
+    /// The settings row, unless the shell draws it in the bar's room (F302): then only the fade's room is kept.
+    @ViewBuilder private func foot(inShell: Bool) -> some View {
+        if inShell {
+            Color.clear.frame(height: RDimension.space0)
+        } else {
+            DrawerFoot(onHomeIndicator: onHomeIndicator, openAccount: openAccount)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -116,7 +144,7 @@ struct DrawerPage: View {
                 }
             }
             // the last rows clear the foot (its fade and its 44 row above the bottom edge)
-            .padding(.bottom, RDimension.space16 + RDimension.space12)
+            .padding(.bottom, Self.listFoot(inShell: Self.footInShell(barRoom: barRoom)))
             // with the soft top, the scroll view runs edge to edge and the rows keep their 16 in
             .padding(.horizontal, softTop ? RDimension.space4 : RDimension.space0)
         }

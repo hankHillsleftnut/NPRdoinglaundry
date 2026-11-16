@@ -1,10 +1,12 @@
 //
 //  ConnectPage.swift
 //  CN.connect, ON-6 (Paper p-J-0 2190-0, "approved · from approvals · ON-6"): Retro asks to get to
-//  know you. The progress line at 55%; a quiet back chevron and nothing on the right (no skip); the
+//  know you (after privacy, in the middle of the questions: change 44). The progress line at 40%; a quiet
+//  back chevron and nothing on the right (no skip); the
 //  inky title, one plain line and the knows-you meter; the sources in two groups, "on this iPhone"
-//  and "your other apps" (its "see all" hidden until its page is drawn: founder decision 5); the lit
-//  "continue" and the text "later" (gone once every source is connected: W17) in the thumb zone, both on to getting ready. On a short phone or
+//  and "your other apps" (its "see all" hidden until its page is drawn: founder decision 5); "continue" in
+//  the thumb zone, disabled until a source is connected (F263: connecting is required, no "later"), with the
+//  reason (or a calm failure line) under it; then on to the rest of the questions. On a short phone or
 //  at accessibility sizes the column scrolls under a progressive blur. Data and decisions come only
 //  through `ConnectModel`.
 //
@@ -27,10 +29,10 @@ struct ConnectPage: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RProgressHairline(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from))
-                .padding(.horizontal, margin)
-                .accessibilityIdentifier("connect.progress")
-            topBar
+            // the quiet back chevron and the progress line on one row; nothing on the right (screen-rules 6). Paper 21C7-0
+            RFlowTopRow(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from), id: "connect", margin: margin) {
+                model.back()
+            }
             ScrollView {
                 column
             }
@@ -51,6 +53,13 @@ struct ConnectPage: View {
         // Paper measures the thumb zone's 32 from the screen's bottom edge, under the home indicator
         .ignoresSafeArea(.container, edges: .bottom)
         .sensoryFeedback(RHaptic.confirm, trigger: model.connections)
+        .sensoryFeedback(RHaptic.warning, trigger: model.failures)
+        .task { await model.appeared() }
+        .onChange(of: model.failures) {
+            if let line = model.failureLine {
+                AccessibilityNotification.Announcement(line).post()
+            }
+        }
         .onAppear {
             shownProgress = progress.to
             AccessibilityNotification.Announcement(ConnectModel.arrival).post()
@@ -61,22 +70,6 @@ struct ConnectPage: View {
             }
         }
         .accessibilityIdentifier("screen.ON-6")
-    }
-
-    // MARK: - Top bar
-
-    /// The quiet back chevron (a 32 wash circle in its 44 hit area, on the margin); nothing on the
-    /// right (screen-rules 6). Paper 21C7-0.
-    private var topBar: some View {
-        HStack(spacing: RDimension.space0) {
-            RIconButton.onboardingBack { model.back() }
-                .accessibilityIdentifier("connect.back")
-            Spacer(minLength: RDimension.space0)
-        }
-        // Paper draws the 32 circle on the margin at the 44 box's leading edge; ours is centred in it
-        .padding(.horizontal, margin - (RDimension.sizeTouchTarget - RDimension.sizeControlSmall) / 2)
-        .frame(minHeight: RDimension.sizeNavBar)
-        .padding(.top, compactHeight ? RDimension.space2 : RDimension.space4)
     }
 
     // MARK: - The column (Paper 2196-0)
@@ -157,34 +150,22 @@ struct ConnectPage: View {
 
     // MARK: - The thumb zone (Paper 2191-0)
 
-    /// The lit "continue" and the text "later": both go on to getting ready (founder decision 5).
-    /// "continue" appears once the meter reaches `ConnectModel.continueAppearsAtMeter` (founder,
-    /// 26 Oct); "later" is always there.
+    /// "continue" (F263): always drawn, disabled until a source is connected, with the reason under it: what
+    /// unlocks it, or the calm line after a connect that didn't land. No "later": connecting is required.
     private var thumbZone: some View {
-        VStack(spacing: RDimension.space2) {
-            if model.showsContinue {
-                RButton(title: ConnectModel.continueTitle) { model.continueOn() }
-                    .accessibilityIdentifier("connect.continue")
-                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
-            }
-            if model.showsLater {
-                RButton(title: ConnectModel.laterTitle, variant: .text) { model.later() }
-                    .accessibilityIdentifier("connect.later")
-                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
-            }
-        }
-        .animation(
-            reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationBase),
-            value: model.showsContinue
-        )
-        .animation(
-            reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationBase),
-            value: model.showsLater
-        )
-        .padding(.horizontal, margin)
-        .padding(.top, RDimension.space4)
-        // 32 above the screen's edge (Paper); a phone with no home indicator keeps a tighter 16
-        .padding(.bottom, compactHeight ? RDimension.space4 : RDimension.space8)
+        RButton(
+            title: ConnectModel.continueTitle,
+            status: model.canContinue ? .rest : .disabled(reason: model.continueReason)
+        ) { model.continueOn() }
+            .accessibilityIdentifier("connect.continue")
+            .animation(
+                reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationBase),
+                value: model.canContinue
+            )
+            .padding(.horizontal, margin)
+            .padding(.top, RDimension.space4)
+            // 32 above the screen's edge (Paper); a phone with no home indicator keeps a tighter 16
+            .padding(.bottom, compactHeight ? RDimension.space4 : RDimension.space8)
     }
 }
 

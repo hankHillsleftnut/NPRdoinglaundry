@@ -2,7 +2,8 @@
 //  LiveFirstRunHost.swift
 //  FR.b1.root (founder go 28 Oct, pipeline/screens/DECISIONS.md): the first run on the live root, between
 //  "begin" and the journal. The questions (ON-3–9) use the live seam the stack built
-//  (`platform.firstRun`, FR.b1.data), then privacy (ON-5, which moves on only with its next button) and connect (ON-6).
+//  (`platform.firstRun`, FR.b1.data). Privacy (ON-5, which moves on only with its next button) and connect (ON-6) sit in
+//  the middle of them (change 44, F150): the first half of the questions, privacy, connect, the rest of the questions.
 //  Later bites add getting ready, the tease, the paywall
 //  and first home here, in the order `FlowPlan.edges` draws (a DEBUG test pins `Step` to that plan, so there
 //  is no second route table). The seam's kept words are the page's `kept` (resume shows them); when the
@@ -14,12 +15,14 @@ import SwiftUI
 struct LiveFirstRunHost: View {
     /// The first run's steps the live host has, in the app's order (the names are `FirstRunScreen`'s).
     enum Step: String, CaseIterable {
-        /// ON-3–9.
+        /// ON-3–9, the first half (`QuestionsModel.Part.first`).
         case questions
         /// ON-5.
         case privacy
         /// ON-6: the sources (F55: the live host had no row for it, so privacy went straight to getting ready).
         case connect
+        /// ON-3–9, the rest (`QuestionsModel.Part.rest`): its last answer finishes the seam's questions.
+        case questionsRest
         /// ON-10.
         case gettingReady
         /// ON-11.
@@ -31,7 +34,8 @@ struct LiveFirstRunHost: View {
             switch step {
             case .questions: .privacy
             case .privacy: .connect
-            case .connect: .gettingReady
+            case .connect: .questionsRest
+            case .questionsRest: .gettingReady
             case .gettingReady: .tease
             case .tease: .paywall
             case .paywall: nil
@@ -39,9 +43,48 @@ struct LiveFirstRunHost: View {
         }
 
         /// Where the host starts: a relaunch after the tease lands on the paywall and never replays the questions.
-        /// `true` is the person's tease-heard marker (FR.b5.tease); `false` and unreadable (nil) start at the questions.
-        static func startStep(teaseHeard: Bool?) -> Step {
-            teaseHeard == true ? .paywall : .questions
+        /// `true` is the person's tease-heard marker (FR.b5.tease); `false` and unreadable (nil) start among the
+        /// questions, worked out from the answers the seam already keeps (nothing else is stored): a first-half
+        /// question still open starts there; an answer to any later question means privacy and connect were
+        /// passed, so the rest of the questions open (and hand straight on when all are answered); otherwise
+        /// privacy, the page after the fourth answer.
+        /// F263: connecting is required, so a relaunch never lands past connect without a connected source: anywhere
+        /// after connect (the rest, or the paywall) opens connect instead. `connected` nil is "couldn't tell" (offline, no
+        /// person yet, a failed read): before the tease that opens connect, whose page reads the sources again; after the
+        /// tease it never sends a person back (`afterTease`).
+        @MainActor
+        static func startStep(
+            teaseHeard: Bool?, questions: [Flows.FirstRunQuestion], answered: Set<Flows.QuestionKey>, connected: Bool?
+        ) -> Step {
+            if teaseHeard == true {
+                return afterTease(connected: connected)
+            }
+            let connected = connected ?? false
+            let parts = QuestionsModel.parts(of: questions)
+            if parts.first.contains(where: { !answered.contains($0.key) }) || parts.rest.isEmpty {
+                return .questions
+            }
+            guard parts.rest.contains(where: { answered.contains($0.key) }) else { return .privacy }
+            return connected ? .questionsRest : .connect
+        }
+
+        /// Where a person who heard the tease starts: the paywall, unless the sources were read and none is connected
+        /// (F263). Unknown keeps the paywall: they connected to get this far, and connect would walk the tail again.
+        static func afterTease(connected: Bool?) -> Step {
+            connected == false ? .connect : .paywall
+        }
+
+        /// F263: whether a source is connected, from a read of the server's sources; nil when the read did not land.
+        static func connected(read: Bool, sources: [Flows.ConnectSource]) -> Bool? {
+            read ? sources.contains { $0.state == .connected } : nil
+        }
+
+        /// F263: whether a step lies past connect, so it needs a connected source to be shown.
+        var needsConnectedSource: Bool {
+            switch self {
+            case .questions, .privacy, .connect: false
+            case .questionsRest, .gettingReady, .tease, .paywall: true
+            }
         }
     }
 
@@ -70,24 +113,39 @@ struct LiveFirstRunHost: View {
     @State private var step: Step?
     @State private var cameBack = false
     @State private var tease: TeaseModel?
+    /// Change 49: true once the tease's sheet has collapsed into the paywall; a relaunch straight onto the paywall has no hand-over.
+    @State private var handedOver = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func next(after step: Step) -> Step? {
         Step.next(after: step)
     }
 
+    /// Change 49: the tease's sheet and the paywall's mini player are one object.
+    @Namespace private var handOver
+
     var body: some View {
         content
             // behind the keyboard and the home indicator too: the keyboard's rounded corners would show the window's white (F48)
             .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
+            .environment(\.firstEpisodeHandOver, reduceMotion || !handedOver ? nil : handOver)
             // a haptic as the run moves to its next page (F51); not for the first page appearing
             .sensoryFeedback(trigger: step) { old, new in
                 old != nil && new != nil ? RHaptic.select : nil
             }
-            .task {
+            // again once the seam has read the kept answers: where a relaunch starts depends on them
+            .task(id: platform.firstRun?.isLoaded) {
                 guard step == nil else { return }
                 let heard = await platform.personFlags?.teaseHeard()
-                step = Step.startStep(teaseHeard: heard)
+                // F263: read the sources before choosing, so a relaunch never lands past connect without one;
+                // nil (offline, no person yet, a failed read) is "can't tell", which never sends a heard person back
+                let connected = await hasConnectedSource()
+                guard step == nil else { return }
+                if heard == true {
+                    step = Step.afterTease(connected: connected)
+                } else if let seam = platform.firstRun, seam.isLoaded {
+                    step = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
+                }
             }
     }
 
@@ -99,7 +157,8 @@ struct LiveFirstRunHost: View {
                 switch current {
                 case .questions:
                     QuestionsPageContainer(
-                        data: seam, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued, refused: seam.refused,
+                        data: seam, part: .first, kept: seam.kept, cameBack: cameBack, seamFinished: seam.completeQueued,
+                        refused: seam.refused,
                         onDone: { advance() }
                     )
                     .accessibilityIdentifier("firstrun.questions")
@@ -119,12 +178,22 @@ struct LiveFirstRunHost: View {
                     } else {
                         StoreFailedView { platform.retryOpeningStore() }
                     }
+                case .questionsRest:
+                    // its own branch, so the page and its model are new; back on its first question returns to connect
+                    QuestionsPageContainer(
+                        data: seam, part: .rest, kept: seam.kept, seamFinished: seam.completeQueued, refused: seam.refused,
+                        onBack: { step = .connect },
+                        onDone: { advance() }
+                    )
+                    .accessibilityIdentifier("firstrun.questionsRest")
                 case .gettingReady, .tease:
                     // one identity for both steps: getting ready stays mounted under the tease, so nothing typed
                     // there is lost when the sheet rises
                     gettingReady(seam: seam)
                 case .paywall:
+                    // change 49 (F223): pulled up behind the collapsing sheet
                     LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                 }
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -158,6 +227,7 @@ struct LiveFirstRunHost: View {
             .overlay {
                 if let tease, let sheet = tease.sheet {
                     PlayerSheetScreen { PlayerSheet(model: sheet) }
+                        .firstEpisodeHandOver(reduceMotion ? nil : handOver)
                         .accessibilityElement(children: .contain)
                         .accessibilityAddTraits(.isModal)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
@@ -193,7 +263,12 @@ struct LiveFirstRunHost: View {
         Task {
             _ = await flags?.markTeaseHeard()
             step = .tease
-            advance()
+            // change 49: one move, the sheet into the mini player with the paywall behind it
+            withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : FirstEpisodeHandOver.collapse) {
+                // only a sheet that rose is handed over; a skipped tease moves on with nothing to collapse
+                handedOver = tease?.sheet != nil
+                advance()
+            }
         }
     }
 
@@ -212,6 +287,14 @@ struct LiveFirstRunHost: View {
             return paywallTease(title: title, durationSeconds: duration)
         }
         return paywallTease(title: nil, durationSeconds: nil)
+    }
+
+    /// F263: whether a source is connected, as the server's sources say now; nil when that can't be read (no person,
+    /// offline, a failed read).
+    private func hasConnectedSource() async -> Bool? {
+        guard let connect = platform.person?.connectData else { return nil }
+        let read = await connect.refreshed()
+        return Step.connected(read: read, sources: connect.sources)
     }
 
     private func advance() {

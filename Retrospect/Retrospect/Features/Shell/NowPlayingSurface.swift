@@ -54,4 +54,16 @@ enum NowPlayingSurface {
     static func bottomShows(nowPlaying: Bool, keyboardUp: Bool, selection: RTab, firstHomeShowing: Bool) -> Bool {
         nowPlaying && !keyboardUp && ShellModel.floatingMiniPlayerAllowed(selection: selection, firstHomeShowing: firstHomeShowing)
     }
+
+    /// F299: the mini player is the journal's now-playing surface: something is playing and first home isn't holding
+    /// it back. The keyboard only hides it for a moment, so it doesn't count (the card must not blink back while typing).
+    static func journalShows(nowPlaying: Bool, firstHomeShowing: Bool) -> Bool {
+        nowPlaying && ShellModel.floatingMiniPlayerAllowed(selection: .journal, firstHomeShowing: firstHomeShowing)
+    }
+
+    /// F299 (founder, 16 Nov): "if there is a mini player there shouldnt be a top your first episode is ready". First
+    /// home's episode card shows only while there is no mini player.
+    nonisolated static func firstEpisodeCardShows(miniPlayer: Bool) -> Bool {
+        !miniPlayer
+    }
 }

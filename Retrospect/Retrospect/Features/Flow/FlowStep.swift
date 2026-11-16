@@ -17,13 +17,15 @@ enum FlowStep: String, CaseIterable, Codable, Sendable {
     case inviteGate
     /// PI2 "you're in", until "begin". The same page as the gate (the ticket is one instance).
     case youreIn
-    /// ON-3–9: the questions (#190).
+    /// ON-3–9: the questions (#190), the first half (change 44).
     case questions
     /// ON-5: privacy (#196). Moves on when Retro finishes reading (decision 3).
     case privacy
     /// ON-6: connect (CN.connect, #199), after privacy.
     case connect
-    /// ON-10: getting ready (GR.ready), after connect.
+    /// ON-3–9: the rest of the questions, after connect (change 44, F150).
+    case questionsRest
+    /// ON-10: getting ready (GR.ready), after the last question.
     case gettingReady
     /// ON-11: the tease, the player sheet risen over getting ready (PS.sheet), playing on its own.
     case tease
@@ -43,13 +45,14 @@ enum FlowEvent: String, CaseIterable, Sendable {
     case ticketTorn
     /// PI2: "begin".
     case begin
-    /// ON-3–9: every question answered.
+    /// ON-3–9: every question of the page's part answered (the first half, or the rest).
     case questionsDone
     /// ON-5: Retro finished reading, or a tap moved on early (decision 3).
     case privacyDone
-    /// ON-5's back chevron, back to the last question. Back between questions stays inside ON-3–9.
+    /// ON-5's back chevron, back to the last question of the first half; and back on the first question of the
+    /// rest, back to connect. Back between questions stays inside ON-3–9.
     case back
-    /// ON-6: "continue" or "later" (both go on to getting ready, founder decision 5).
+    /// ON-6: "continue" or "later" (both go on to the rest of the questions, founder decision 5 and change 44).
     case connectDone
     /// ON-6: the back chevron, back to privacy (ON-5).
     case connectBack
@@ -83,8 +86,10 @@ struct FlowEdge: Equatable, Sendable {
         Self(.questions, .questionsDone, .privacy), // 19
         Self(.privacy, .privacyDone, .connect), // 20
         Self(.privacy, .back, .questions), // 23
-        Self(.connect, .connectDone, .gettingReady), // 29 (continue) and 30 (later)
+        Self(.connect, .connectDone, .questionsRest), // 29 (continue) and 30 (later); change 44
         Self(.connect, .connectBack, .privacy), // 32
+        Self(.questionsRest, .questionsDone, .gettingReady), // change 44
+        Self(.questionsRest, .back, .connect), // change 44
         Self(.gettingReady, .episodeReady, .tease), // 34
         Self(.tease, .teaseEnded, .paywall), // 38 (and 39: the collapse, provisional default)
         Self(.paywall, .subscribed, .firstHome), // 41

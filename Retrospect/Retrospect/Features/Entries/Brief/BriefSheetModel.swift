@@ -136,6 +136,12 @@ final class BriefSheetModel {
         return min(max(position, 0), parts.count - 1)
     }
 
+    /// F312: the part the reading text lights, as the player's transcript lights its line: the part being read
+    /// (paused, it stays lit); none once the brief has played or when it has no audio, so every part rests readable.
+    var readingIndex: Int? {
+        canControlPlayback && !hasPlayed ? currentIndex : nil
+    }
+
     var now: BriefSheetContent.Part? {
         currentIndex.map { parts[$0] }
     }

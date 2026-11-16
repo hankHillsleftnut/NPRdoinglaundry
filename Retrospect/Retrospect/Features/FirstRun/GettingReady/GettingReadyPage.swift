@@ -72,16 +72,15 @@ struct GettingReadyPage: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RProgressHairline(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from))
-                .padding(.horizontal, margin)
-                .accessibilityIdentifier("gettingReady.progress")
-            // Paper's bar row (26N2-0): 16 under the line, 44 tall. Its back chevron is not built
-            // (founder decision 10: no back while the episode is made); the row keeps the question
-            // where every onboarding page puts it.
-            Color.clear
-                .frame(height: RDimension.sizeNavBar)
-                .padding(.top, compactHeight ? RDimension.space2 : RDimension.space4)
-                .accessibilityHidden(true)
+            // the flow's one top row. No back chevron (founder decision 10: no back while the episode is made);
+            // its space is kept, so the bar and the question sit where every onboarding page puts them
+            RFlowTopRow(
+                fraction: GettingReadyModel.flowFraction(
+                    phase: model.phase, shown: shownProgress ?? (reduceMotion ? progress.to : progress.from)
+                ),
+                id: "gettingReady",
+                margin: margin
+            )
             GeometryReader { proxy in
                 ScrollView {
                     // at least the visible height, so the getting-ready block sits at the foot (Paper's

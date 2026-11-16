@@ -65,6 +65,38 @@ enum ShellSwipeRule {
         }
         return across
     }
+
+    /// F308: what the journal lifts the mini-player by: its box, or nothing under a pushed entry (the entry page ends
+    /// at the bar, with the player just above it).
+    static func journalLift(box: CGFloat, entryPushed: Bool) -> CGFloat {
+        entryPushed ? 0 : box
+    }
+
+    /// Where the strip of pages is: the tab up, and the pull on it (the finger's, or what is left of a landing).
+    struct Turn: Equatable {
+        var selection: RTab
+        var strip: [RTab]
+        var pull: CGFloat
+        var width: CGFloat
+
+        /// F300: the tab whose page is mostly on screen: the one up, or its neighbour once the pull passes half a page.
+        var shown: RTab {
+            guard width > 0, let here = strip.firstIndex(of: selection) else { return selection }
+            let steps = Int((-pull / width).rounded())
+            return strip[min(max(here + steps, 0), strip.count - 1)]
+        }
+
+        /// F308: how far the mini-player is lifted above the bar's own gap. At rest, the lift of the tab it rests on
+        /// (the journal's box on the journal, nothing elsewhere); while the strip is pulled, the share of the way from
+        /// the page up to the one coming in, so the player goes from one rest to the other with the finger.
+        func lift(rest: RTab, of tab: (RTab) -> CGFloat) -> CGFloat {
+            guard pull != 0, width > 0, let here = strip.firstIndex(of: selection) else { return tab(rest) }
+            let next = here + (pull < 0 ? 1 : -1)
+            let from = tab(selection)
+            let toward = strip.indices.contains(next) ? tab(strip[next]) : from
+            return from + (toward - from) * min(abs(pull) / width, 1)
+        }
+    }
 }
 
 /// The one answer per touch, shared by the pager and the drawer. Not observed: gestures read it between frames.
@@ -77,7 +109,22 @@ final class ShellSwipeArbiter {
     var entryPushed = false
     /// Cards with their own swipe, in global space.
     var cards: [String: CGRect] = [:]
-    private var decided: ShellSwipeOwner?
+    private var decided: ShellSwipeOwner? {
+        didSet {
+            let taken = decided != nil
+            if claim.taken != taken {
+                claim.taken = taken
+            }
+        }
+    }
+
+    /// F311: observed by a pressed button only, so its pressed look relaxes the moment a drag takes the touch.
+    let claim = ShellTapClaim()
+    /// When the last contact lifted (system uptime); a claim outlives its lift by `claimHold` and no longer.
+    private var liftedAt: TimeInterval?
+    /// How long after the lift a drag still owns the tap: enough for the lift's own tap to be refused, short enough
+    /// that a button the shell never sees touched (a sheet's, VoiceOver's) is not held by an old drag.
+    static let claimHold: TimeInterval = 0.5 // literal-ok: half a second after the lift
     private(set) var touchID = 0
     private(set) var isTouching = false
 
@@ -86,14 +133,20 @@ final class ShellSwipeArbiter {
     func beginTouch() -> Int {
         touchID += 1
         isTouching = true
+        liftedAt = nil
         decided = nil
         return touchID
     }
 
     /// End or cancellation. Keep the drag's decision through its lift; only a new contact clears it.
-    func endTouch(_ id: Int) {
+    func endTouch(_ id: Int, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard id == touchID else { return }
         isTouching = false
+        liftedAt = now
+        // the pressed look is free again; the tap itself stays refused for `claimHold`
+        if claim.taken {
+            claim.taken = false
+        }
     }
 
     func owner(of value: DragGesture.Value) -> ShellSwipeOwner {
@@ -115,9 +168,20 @@ final class ShellSwipeArbiter {
     }
 
     /// f240: any drag that reached the shell claims this touch's lift, including a vertical scroll.
-    func claimsTap() -> Bool {
-        decided != nil
+    /// F311: every button under the shell asks this (`RTap`), so a touch that became a swipe or a scroll never
+    /// fires a tap on release. The claim ends with the next contact, or `claimHold` after the lift.
+    func claimsTap(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard decided != nil else { return false }
+        guard !isTouching, let liftedAt else { return true }
+        return now - liftedAt < Self.claimHold
     }
+}
+
+/// Whether a drag has taken the touch that is down now. Its own object so only what reads it redraws.
+@MainActor
+@Observable
+final class ShellTapClaim {
+    var taken = false
 }
 
 /// The pager's transient displacement and scroll lock, cleared together if the system cancels the drag.
