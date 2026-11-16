@@ -172,7 +172,8 @@ struct PaywallLaunch: View {
                 .background(RColor.backgroundCanvas)
                 .accessibilityIdentifier("paywall.left")
         } else if let model {
-            PaywallPage(model: model)
+            // the still and the nudge film hold everything in place; `paywall` plays the build-up (F330)
+            PaywallPage(model: model, still: scenario != .paywall)
                 .task {
                     guard scenario == .paywallNudge else { return }
                     for wait in PaywallScenario.nudgeFilm {

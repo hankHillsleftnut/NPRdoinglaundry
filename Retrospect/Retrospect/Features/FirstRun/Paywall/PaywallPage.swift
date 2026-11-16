@@ -7,18 +7,88 @@
 //  restore · privacy · terms. Founder, 26 Oct night: no "not now" (22ME-0) and no "yearly works out to…"
 //  line (22MP-0): both removed, PAPER-UPDATE; restore/privacy/terms do nothing yet; the mini-player's
 //  play nudges the lit plan instead of replaying. The thumb zone sits on the bottom safe area (§10).
+//  F330 (founder, 16 Nov: "the paywall should be better than this, and it should have an animation that loads up
+//  into the top area"): the page builds up behind the first episode as it lands in the mini player. The headline,
+//  then each benefit, then the plans rise into place one after another toward the top (`PaywallBuild`), and each
+//  benefit's drawing comes alive once its row has landed. Opened any other way (a relaunch) it builds the same way
+//  under the resting player. Reduce Motion: one short fade, the drawings at rest.
 //
 import SwiftUI
 
+/// F330: the paywall's build-up, apart from the view so it can be tested.
+enum PaywallBuild {
+    /// How far below its place each part starts: it rises up into the top area.
+    static let rise = RDimension.space8
+    /// The headline is part 0, the benefits follow it, then the plans and the links.
+    static let headline = 0
+    static func benefit(_ index: Int) -> Int {
+        1 + index
+    }
+
+    static func plans(benefits: Int) -> Int {
+        1 + benefits
+    }
+
+    static func links(benefits: Int) -> Int {
+        2 + benefits
+    }
+
+    /// When the build starts after the page appears: pulled up behind the collapsing sheet, part way through the
+    /// collapse, so the parts arrive as the sheet lands in the mini player (one continuous move); otherwise at once.
+    static func start(collapsing: Bool) -> Double {
+        collapsing ? FirstEpisodeHandOver.collapseResponse / 2 : RNumber.motionDurationFast
+    }
+
+    /// Each part follows the one above it by one stagger.
+    static func delay(part: Int) -> Double {
+        Double(max(part, 0)) * RNumber.motionStagger
+    }
+
+    /// A part's rise: a settling spring with visible mass; with Reduce Motion one short fade, all together.
+    static func animation(part: Int, reduceMotion: Bool) -> Animation {
+        reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle.delay(delay(part: part))
+    }
+
+    /// How long after the build starts a benefit's drawing comes alive: once its row has landed.
+    static func alive(benefit index: Int) -> Double {
+        delay(part: benefit(index)) + RNumber.motionSpringSettleResponse
+    }
+}
+
+private struct PaywallBuildPart: ViewModifier {
+    let part: Int
+    let built: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(built ? 1 : 0)
+            .offset(y: built || reduceMotion ? 0 : PaywallBuild.rise)
+            .blur(radius: built || reduceMotion ? 0 : RDimension.motionAppearBlurFrom)
+            .animation(PaywallBuild.animation(part: part, reduceMotion: reduceMotion), value: built)
+    }
+}
+
 struct PaywallPage: View {
     @State private var model: PaywallModel
+    /// Held for stills and the nudge film: everything in place from the first frame.
+    private let still: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.firstEpisodeCollapsing) private var collapsing
 
     @Environment(\.openURL) private var openURL
     private let legal = LegalLinks.main
 
-    init(model: PaywallModel) {
+    /// F330: the parts have been told to rise, and how many benefit drawings have come alive.
+    @State private var built: Bool
+    @State private var alive: Int
+
+    init(model: PaywallModel, still: Bool = false) {
         _model = State(initialValue: model)
+        self.still = still
+        _built = State(initialValue: still)
+        _alive = State(initialValue: still ? Benefit.paper.count : 0)
     }
 
     var body: some View {
@@ -42,7 +112,27 @@ struct PaywallPage: View {
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .task { await model.load() }
+        .task { await build() }
         .accessibilityIdentifier("paywall")
+    }
+
+    /// F330: the parts rise one after another, then each benefit's drawing comes alive as its row lands.
+    private func build() async {
+        guard !built else { return }
+        guard !reduceMotion else {
+            alive = Benefit.paper.count
+            built = true
+            return
+        }
+        try? await Task.sleep(for: .seconds(PaywallBuild.start(collapsing: collapsing)))
+        built = true
+        var waited = 0.0
+        for index in Benefit.paper.indices {
+            let due = PaywallBuild.alive(benefit: index)
+            try? await Task.sleep(for: .seconds(due - waited))
+            waited = due
+            alive = index + 1
+        }
     }
 
     // MARK: top (22TP-0)
@@ -70,6 +160,7 @@ struct PaywallPage: View {
                 .rBalancedLines()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
+                .modifier(PaywallBuildPart(part: PaywallBuild.headline, built: built))
         }
         .padding(.vertical, RDimension.space2)
         .padding(.horizontal, RDimension.spaceScreenMargin)
@@ -79,7 +170,10 @@ struct PaywallPage: View {
 
     private var benefitList: some View {
         VStack(spacing: RDimension.space1) {
-            ForEach(Benefit.paper) { BenefitRow(benefit: $0) }
+            ForEach(Array(Benefit.paper.enumerated()), id: \.element.id) { index, benefit in
+                BenefitRow(benefit: benefit, alive: alive > index)
+                    .modifier(PaywallBuildPart(part: PaywallBuild.benefit(index), built: built))
+            }
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.top, RDimension.space4)
@@ -112,8 +206,10 @@ struct PaywallPage: View {
                         .rNudge(trigger: model.nudges)
                 }
                 .padding(.top, RDimension.space2)
+                .modifier(PaywallBuildPart(part: PaywallBuild.plans(benefits: Benefit.paper.count), built: built))
             }
             links
+                .modifier(PaywallBuildPart(part: PaywallBuild.links(benefits: Benefit.paper.count), built: built))
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.top, RDimension.space4)

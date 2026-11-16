@@ -86,6 +86,19 @@ enum FirstEpisodeHandOver {
     }
 }
 
+private struct FirstEpisodeCollapsingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// F330: the page is being pulled up behind the collapsing first-episode sheet right now, so what it builds can
+    /// arrive with the sheet's landing instead of before it (under the sheet, unseen).
+    var firstEpisodeCollapsing: Bool {
+        get { self[FirstEpisodeCollapsingKey.self] }
+        set { self[FirstEpisodeCollapsingKey.self] = newValue }
+    }
+}
+
 extension View {
     /// The paywall's end of the hand-over: marks the mini player the sheet collapses into.
     func firstEpisodeHandOverTarget() -> some View {
@@ -115,6 +128,7 @@ private struct FirstEpisodeCollapse<Sheet: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.firstEpisodeCollapsing, active)
             // measured before the rise below, so it is the mini player's resting place
             .overlayPreferenceValue(FirstEpisodeHandOver.TargetKey.self) { target in
                 GeometryReader { proxy in
