@@ -83,6 +83,9 @@ struct RStretchArrow: Shape {
     /// The head's length along the arrow, and its half angle in radians.
     static let headLength = RDimension.space2 + RDimension.sizeBorderDefault
     static let headSpread: CGFloat = 0.5 // literal-ok: the head's half angle, radians
+    /// How round the head's three corners are (founder, 16 Nov: "this arrow should have rounded corners"): the radius
+    /// of the dotted line's own round dots, doubled, so the head reads as soft as the line.
+    static let headCorner = RDimension.sizeBorderRing
 
     /// Where the arrow leaves its circle: the room's right edge, on the words' line.
     static func start(in rect: CGRect) -> CGPoint {
@@ -122,8 +125,9 @@ struct RStretchArrow: Shape {
     }
 }
 
-/// The arrow's head (F332: "the actual tip of the arrow should be filled in. It should not be dashed"): one closed
-/// triangle at the tip, turned to the curve's last direction, to be filled.
+/// The arrow's head (F332: "the actual tip of the arrow should be filled in. It should not be dashed"; then "this
+/// arrow should have rounded corners"): one closed, filled triangle at the tip, turned to the curve's last direction,
+/// with its point and both base corners rounded. `corners` is the sharp triangle the rounded one sits inside.
 struct RStretchArrowHead: Shape {
     var stretch: CGFloat
 
@@ -147,8 +151,14 @@ struct RStretchArrowHead: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
+        let corners = Self.corners(in: rect, stretch: stretch)
         var path = Path()
-        path.addLines(Self.corners(in: rect, stretch: stretch))
+        // start on the middle of the base, then round each corner in turn
+        path.move(to: CGPoint(x: (corners[1].x + corners[2].x) / 2, y: (corners[1].y + corners[2].y) / 2))
+        for index in [2, 0, 1] { // literal-ok: the triangle's corners, in drawing order
+            let next = corners[(index + 1) % corners.count]
+            path.addArc(tangent1End: corners[index], tangent2End: next, radius: RStretchArrow.headCorner)
+        }
         path.closeSubpath()
         return path
     }

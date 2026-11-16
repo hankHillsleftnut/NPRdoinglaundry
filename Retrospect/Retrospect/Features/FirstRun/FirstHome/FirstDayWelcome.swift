@@ -144,13 +144,9 @@ struct FirstDayPointer: View {
             RStretchArrowDot()
                 .fill(RColor.textSecondary)
                 .opacity(still || tied ? 1 : 0)
-            // solid and filled, never dashed; its corners softened by a round-joined edge of the same ink
+            // solid and filled, never dashed, its three corners rounded
             RStretchArrowHead(stretch: stretch)
                 .fill(RColor.textSecondary)
-                .overlay {
-                    RStretchArrowHead(stretch: stretch)
-                        .stroke(RColor.textSecondary, style: StrokeStyle(lineWidth: RDimension.sizeBorderDefault, lineJoin: .round))
-                }
                 .opacity(still || headed ? 1 : 0)
         }
     }
