@@ -132,12 +132,19 @@ extension Flows {
         func stop()
         /// The live voice level, 0...1, or nil when there is none to show (the bars then rest).
         var level: Double? { get }
+        /// F320: iOS is asking the person for the mic or speech recognition right now. Its prompt makes the app
+        /// inactive; that is not the person leaving, so the page keeps listening behind it.
+        var isAskingAccess: Bool { get }
     }
 }
 
 extension Flows.Listening {
     var level: Double? {
         nil
+    }
+
+    var isAskingAccess: Bool {
+        false
     }
 }
 

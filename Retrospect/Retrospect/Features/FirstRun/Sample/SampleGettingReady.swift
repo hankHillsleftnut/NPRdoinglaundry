@@ -30,6 +30,9 @@ enum GettingReadyScenario: String, CaseIterable {
 
 /// Plays one invented utterance per page, word by word, on the injected clock. A second `listen()`
 /// (back to talking after typing) hears nothing more: the sample has said its piece.
+/// F320: it has said its piece only once a word has been heard. A listen cut during the breath before the first
+/// word (the app going inactive under Control Centre or a system prompt, the page listening again) says it all
+/// on the next listen; before, that cut used the answer up and every later tap listened to nothing.
 @MainActor
 final class SampleListening: Flows.Listening {
     /// Paper's answer (26MX-0).
@@ -78,13 +81,14 @@ final class SampleListening: Flows.Listening {
             }
             return stream
         }
-        hasSpoken = true
-        let task = Task { [clock, ends, waits, words] in
+        let task = Task { [weak self, clock, ends, waits, words] in
             if waits {
                 try? await clock.sleep(for: Self.firstWordAfter)
             }
             for count in 1 ... words.count {
                 guard !Task.isCancelled else { return }
+                // said from the first word on (F320): a listen cut before it leaves the whole answer to say
+                self?.hasSpoken = true
                 if waits || count == words.count {
                     continuation.yield(.partial(Array(words.prefix(count))))
                 }

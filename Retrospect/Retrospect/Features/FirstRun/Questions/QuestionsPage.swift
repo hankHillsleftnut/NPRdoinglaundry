@@ -136,7 +136,7 @@ struct QuestionsPage: View {
             if phase == .active {
                 model.sceneReturned()
             } else {
-                model.sceneLeft()
+                model.sceneLeft(inactive: phase == .inactive)
             }
         }
         .onDisappear { model.disappear() }
