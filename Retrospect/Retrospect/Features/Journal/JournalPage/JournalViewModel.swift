@@ -232,7 +232,7 @@ final class JournalViewModel {
         // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
         pageOpen = false
         writeDraft("", after: nil)
-        let pending = Awaited(words: words, before: Set((data.today.value ?? []).map(\.id)))
+        let pending = Awaited(words: words, before: isLoading ? nil : Set((data.today.value ?? []).map(\.id)))
         awaiting.append(pending)
         if case let .failed(failure) = await data.send(text: words) {
             awaiting.removeAll { $0.id == pending.id }
@@ -263,7 +263,7 @@ final class JournalViewModel {
 
     /// Only this outgoing row takes A/B, before and after delivery bookkeeping claims its stable id (5b).
     func sendArriving(_ entry: Journal.Entry) -> Bool {
-        claimed.contains(entry.id) || awaiting.contains { $0.words == entry.text && !$0.before.contains(entry.id) }
+        claimed.contains(entry.id) || awaiting.contains { $0.words == entry.text && $0.before?.contains(entry.id) == false }
     }
 
     /// Sets `landed` for a watched entry that is now sent, once (it stops being watched).
@@ -280,7 +280,7 @@ final class JournalViewModel {
     private func claimArrivals() {
         guard !awaiting.isEmpty else { return }
         for entry in data.today.value ?? [] where !claimed.contains(entry.id) {
-            guard let index = awaiting.firstIndex(where: { $0.words == entry.text && !$0.before.contains(entry.id) }) else {
+            guard let index = awaiting.firstIndex(where: { $0.words == entry.text && $0.before?.contains(entry.id) == false }) else {
                 continue
             }
             awaiting.remove(at: index)
@@ -592,9 +592,9 @@ extension Flows.JournalData {
     }
 }
 
-/// A send waiting for its row.
+/// A send waiting for its row. `before` is nil only when it began while today was still loading: it then claims no row.
 private struct Awaited {
     let id = UUID()
     let words: String
-    let before: Set<String>
+    let before: Set<String>?
 }
