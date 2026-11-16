@@ -185,7 +185,7 @@ Header `Idempotency-Key: <clientSearchId>` (a UUID per submitted query): the doo
 - `matches`: computed in the door: each query word of 3+ letters, case- and diacritic-insensitive, all occurrences. Semantic hits may have none; that's fine.
 - **As built (BE5.ask):** every sentence is `sure: "unknown"` and `guessCount` is 0 until BE5.4a; the replay map is per process (one server instance); the log line carries counts only (`dropped`), never the query, a snippet or `why`. `fixtures/05/search.found.v1.json` is exactly what the door answers today for the `search.found` scene; `search.found.json` stays the target shape (after BE5.4a).
 
-`POST /v2/you/search/sources` (Y.live-steps; bucket `read`; no model call, not counted against the spend cap; timeout 8 s; retry none; no idempotency key)
+`POST /v2/you/search/sources` (Y.live-steps; bucket `write` (30/min per person); no LLM call; one embedding and hybrid search, not counted against the spend cap; timeout 8 s; retry none; no idempotency key)
 Same body as `POST /v2/you/search`. The app sends it alongside the search, so real rows can show while the answer is written.
 →
 ```ts
@@ -254,7 +254,7 @@ Area titles and each silent area's warm sentence are the app's copy (founder to 
 | `GET /v2/you/portrait` | read | n/a | — |
 | `GET /v2/you/questions` · `POST /v2/you/questions/:id` | read · write | the stored status | `not_found` |
 | `POST /v2/you/search` | expensive | key required (10 min replay) | `spend_limited`, `rate_limited`, `upstream_timeout` |
-| `POST /v2/you/search/sources` | read | none | `rate_limited`, `upstream_timeout` |
+| `POST /v2/you/search/sources` | write | none | `rate_limited`, `upstream_timeout` |
 | `GET /v2/you/sources/:kind/:id` | read | n/a | `not_found` |
 | `GET /v2/you/understanding` | read | n/a | — |
 

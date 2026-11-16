@@ -4,6 +4,7 @@ struct LiveSettingsRoot: View {
     let leave: () -> Void
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var path: [SettingsRoute] = []
+    @State private var goodbye = false
     @State private var inviting = false
     /// Whether this person was given codes (F262: everyone let in is, unless referrals are off); the row waits for it.
     @State private var hasInvites = false
@@ -40,6 +41,14 @@ struct LiveSettingsRoot: View {
             }
         }
         .environment(\.rSheetHostAbove, false)
+        .environment(\.accountGoodbye, $goodbye)
+        .overlay {
+            // account deleted: the goodbye covers the stack until the session ends and the root swaps to the splash
+            if goodbye {
+                GoodbyeView().transition(.opacity.animation(RMotion.standard(RNumber.motionDurationBase)))
+            }
+        }
+        .animation(RMotion.standard(RNumber.motionDurationBase), value: goodbye)
         .task(id: platform.person.map(ObjectIdentifier.init)) {
             await platform.person?.accountData.load()
         }

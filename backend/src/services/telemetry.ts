@@ -1,7 +1,7 @@
 import * as Sentry from '@sentry/node';
 
 type Env = Record<string, string | undefined>;
-type Reported = { request?: { url?: string; data?: unknown; cookies?: unknown; query_string?: unknown } };
+type Reported = { request?: { url?: string; data?: unknown; headers?: Record<string, unknown>; cookies?: unknown; query_string?: unknown } };
 
 /**
  * The sign-in doors: `/v2/auth/*` (Apple, Google, refresh, signout, and the test sign-in) and the old
@@ -20,15 +20,24 @@ export function isSignInPath(url: string | undefined): boolean {
 }
 
 /**
- * The last line of defence: whatever an integration attached, an event or trace from a sign-in door goes out
- * with no body, no cookies and no query string. Everything else is left as it was.
+ * The last line of defence: no event or trace carries a request body or authorization header. Sign-in
+ * doors also lose cookies, query strings and fragments, including those embedded in the URL.
+ * Route, status and counts stay useful.
  */
 export function withoutSignInBody<E extends Reported>(event: E): E {
   const request = event.request;
+  if (request) delete request.data;
+  // RequestData attaches raw headers to events even with sendDefaultPii disabled.
+  const headers = request?.headers;
+  if (headers) {
+    for (const name of Object.keys(headers)) {
+      if (/^(proxy-)?authorization$/i.test(name)) delete headers[name];
+    }
+  }
   if (request && isSignInPath(request.url)) {
-    delete request.data;
     delete request.cookies;
     delete request.query_string;
+    request.url = request.url?.split(/[?#]/, 1)[0];
   }
   return event;
 }
@@ -107,8 +116,8 @@ export function scrubEvent<T extends Event>(event: T): T {
  * Sentry's settings, in one place so a test can run Sentry exactly as the server does.
  *
  * Sentry's Node SDK attaches the incoming request body (up to 10 KB) to every event by default, and
- * `sendDefaultPii: false` does not turn that off. Two locks keep a sign-in body out (f064): the HTTP
- * integration is told not to read those bodies at all, and `beforeSend` strips one if anything attached it anyway.
+ * `sendDefaultPii: false` does not turn that off. The HTTP integration never reads bodies, and both final
+ * hooks strip any body another integration attached. Questions and titles need the same protection as credentials.
  */
 export function sentryOptions(env: Env): Sentry.NodeOptions {
   return {
@@ -117,8 +126,8 @@ export function sentryOptions(env: Env): Sentry.NodeOptions {
     release: env.RENDER_GIT_COMMIT,
     tracesSampleRate: Number(env.SENTRY_TRACES_SAMPLE_RATE ?? 0.1),
     sendDefaultPii: false,
-    integrations: [Sentry.httpIntegration({ ignoreIncomingRequestBody: (url) => isSignInPath(url) })],
-    // Both locks run on everything sent: the sign-in body strip (f064) and the invite-code scrub (L5, f244).
+    // Bodies never go (review M3, #393); both locks also run on everything sent: the sign-in strip (f064) and the invite-code scrub (L5, f244).
+    integrations: [Sentry.httpIntegration({ ignoreIncomingRequestBody: () => true })],
     beforeSend: (event) => scrubEvent(withoutSignInBody(event)),
     beforeSendTransaction: (event) => scrubEvent(withoutSignInBody(event)),
     beforeSendSpan: (span) => scrubSpan(span),

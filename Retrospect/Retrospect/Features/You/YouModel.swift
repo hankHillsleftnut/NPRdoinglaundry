@@ -149,9 +149,14 @@ final class YouModel {
     /// "still true": kept, and the sheet closes.
     func answer(_ answer: Flows.NodeAnswer) async {
         // once: the sheet stays tappable while it closes, so a second tap must not send it again
-        guard let node, node.canConfirm, !node.confirmed, sheetOpen else { return }
+        // a kept belief can still be called wrong, but "still true" is not sent twice
+        guard let node, node.canConfirm, !(node.confirmed && answer == .stillTrue), sheetOpen else { return }
         sheetOpen = false
-        await data.answer(answer, node: node.id)
+        let mine = nodeRequest
+        if await !data.answer(answer, node: node.id), mine == nodeRequest {
+            // the word was not kept: the sheet comes back, the belief unmarked (unless another node opened meanwhile)
+            sheetOpen = true
+        }
     }
 
     /// Asks the field's words; an empty field asks nothing.
@@ -184,10 +189,14 @@ final class YouModel {
         } onCancel: {
             task.cancel()
         }
-        guard mine == submission, !task.isCancelled, !Task.isCancelled, !data.isStopped else { return }
+        guard mine == submission else { return }
         searchTask = nil
         inFlightQuestion = nil
         stopFollowing()
+        guard !task.isCancelled, !Task.isCancelled, !data.isStopped else {
+            phase = previous.map(Phase.answered) ?? .rest
+            return
+        }
         switch result {
         case let .success(answer): phase = .answered(answer)
         case let .failure(failure):

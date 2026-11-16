@@ -26,6 +26,8 @@ jobs:
       - name: Pinned tool versions (a hosted runner downloads them; a self-hosted one must have them)
         run: |
           mkdir -p tools
+          # SwiftLint's Linux build links libxml2.so.2; newer runner images don't ship it.
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxml2 >/dev/null
           if command -v swiftlint >/dev/null && command -v swiftformat >/dev/null; then
             ln -sf "$(command -v swiftlint)" tools/swiftlint && ln -sf "$(command -v swiftformat)" tools/swiftformat
           else

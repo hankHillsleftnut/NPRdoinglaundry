@@ -35,7 +35,7 @@ type SourceRef = {
 ```json
 { "text": "dentist went fine, but why am i still dreading things like this?", "clientTurnId": "<uuid>", "createdAt": "2026-10-21T15:40:02.118Z" }
 ```
-`text` is 1–4,000 UTF-16 code units after trimming; `createdAt` is ISO 8601 UTC with a `Z` and is not part of the idempotency fingerprint. Bucket `expensive`.
+`text` is 1–4,000 UTF-16 code units after trimming; `createdAt` is ISO 8601 UTC with a `Z` and is not part of the idempotency fingerprint. Bucket `expensive`. Optional `entryId` (a uuid, 1P review H1): the server id of the journal entry these words are (Retro's reply to a typed entry). The brain then uses that entry instead of saving a copy and stamps the turns with it, so `DELETE /v2/entries/:id` removes the words, Retro's reply (here and in the brain) and what was learned from them; an id that isn't the person's entry is refused and nothing is written. Not part of the fingerprint.
 
 → `200 { "reply": { "text": string, "intent": "fyi" | "question" | "correction" | "chat", "used": SourceRef[] } }`. `text: ""` is a valid **silent** reply (Retro may say nothing). `used` is what the reply rests on, through §1's SourceRef rules (`item`→`entry`, `said_today`→`turn`; a kind the contract has no name for is dropped, never passed raw). The sentences Retro's own check removed (`cut`) never leave the server. Fixtures: `conversation.request.json`, `conversation.response.json`, `conversation.response.silent.json`.
 

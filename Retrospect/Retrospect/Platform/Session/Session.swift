@@ -386,14 +386,14 @@ extension Session {
             var attempt = 1
             while true {
                 do {
-                    let answer = try await client.send(Backend.Endpoints.Refresh(refreshToken: old.refreshToken))
+                    let answer = try await client.send(Backend.Endpoints.Refresh(refreshToken: old.refreshToken, accessToken: old.accessToken))
                     return await adopt(answer, replacing: old)
                 } catch let failure as Backend.Failure {
+                    if failure.kind == Session.accountDeleted, deletionHold != .none { throw failure } // the deletion's proof (1P review M2)
                     switch failure.kind {
                     case .sessionRevoked where deletionHold != .none, .invalidRequest where deletionHold != .none:
-                        // the deletion's own lock: the deletion ends the session, after its goodbye
                         throw Backend.Failure(.sessionRevoked, message: failure.message)
-                    case .sessionRevoked, .invalidRequest:
+                    case .sessionRevoked, .invalidRequest, Session.accountDeleted:
                         log.record(.sessionRevoked)
                         await endSession(reason: .revoked, serverNotified: false)
                         throw Backend.Failure(.sessionRevoked, message: failure.message)
