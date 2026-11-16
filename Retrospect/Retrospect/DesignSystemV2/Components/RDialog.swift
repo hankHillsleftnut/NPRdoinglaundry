@@ -130,7 +130,7 @@ struct RDialog: View {
                 .frame(height: RDimension.sizeControlLarge)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(RDangerStyle())
+        .rButtonStyle(RDangerStyle())
         .disabled(!Self.canConfirm(status))
         .accessibilityValue(isPending ? "busy" : "")
         .accessibilityIdentifier("dialog.confirm")

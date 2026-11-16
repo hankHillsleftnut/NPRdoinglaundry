@@ -1,22 +1,12 @@
 //
 //  BriefItems.swift
 //  V2.journal J3: JR-2's one-screen parts (components-gap §3: they stay in the feature).
-//  `BriefItemNow` is c:brief-item/now (BI2-0; 1FO0-0 playing, GNY-0 played): a raised panel, 16 in,
-//  8 between lines. `BriefItemNext` is one c:brief-item/next row (BHX-0/BHU-0): the part's number
-//  and its words on a 44 row. `BriefQuietLine` is the quiet day's line and note (GSN-0).
+//  `BriefReading` is the brief as plain reading text (F312, replacing the raised "playing now" card and the
+//  "next" rows). `BriefQuietLine` is the quiet day's line and note (GSN-0).
 //
 import SwiftUI
 
 extension RTextStyle {
-    /// The now card's part (1FO0-0: the ink card face at --text-lg, tracking tight, leading snug).
-    static let inkBriefPart = RTextStyle(
-        family: .inky(axis: -10),
-        size: RDimension.fontSizeLg,
-        weight: .regular,
-        tracking: RNumber.fontTrackingTight,
-        leading: 1.3,
-        relativeTo: .headline
-    )
     /// The quiet day's line (GSN-0: the ink card face at --text-2xl, tracking card, leading tight).
     static let inkBriefQuiet = RTextStyle(
         family: .inky(axis: -10),
@@ -28,73 +18,69 @@ extension RTextStyle {
     )
 }
 
-/// The part playing now, or the last part once the brief has played.
-struct BriefItemNow: View {
-    let label: BriefSheetModel.NowLabel
-    let place: String
-    let part: BriefSheetContent.Part
+/// F312: the brief as reading text, the way the player sheet reads an episode (P.lyrics, #396): every part in
+/// the transcript's face, the part being read bright (`text.primary`) and the others faint (`text.disabled`);
+/// with no part being read, all of them rest readable (`text.secondary`). No card and no header: only words.
+/// The column follows the voice, the part being read a third of the way down.
+struct BriefReading: View {
+    let parts: [BriefSheetContent.Part]
+    /// The part being read; nil lights none.
+    let current: Int?
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: RDimension.space2) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(label.words)
-                    .rText(.briefLabel)
-                    // ink, not blue: blue is the active colour's four jobs only (founder 27 Oct, rule 14;
-                    // Paper 1FO0-0 draws blue: J-48 PAPER-UPDATE); "played" steps back to a label
-                    .foregroundStyle(label == .playingNow ? RColor.inkDefault : RColor.textLabel)
-                Spacer(minLength: RDimension.space2)
-                Text(place)
-                    .rText(.voiceLength)
-                    .foregroundStyle(RColor.textLabel)
-            }
-            // the whole part, so it can be read along with the audio (F68); the title is only its first sentence
-            Text(part.text)
-                .rText(.inkBriefPart)
-                .foregroundStyle(RColor.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let why = part.why {
-                Text(why)
-                    .rText(.textMd)
-                    .foregroundStyle(RColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let source = part.source {
-                // plain text: the source's destination isn't drawn (SCREEN-MAP row 53), so no chevron
-                Text(source)
-                    .rText(.metaLine)
-                    .foregroundStyle(RColor.textLabel)
-                    .fixedSize(horizontal: false, vertical: true)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// What a part wears (#396's `LyricsLook.Ink`).
+    enum Ink: Equatable {
+        case playing, around, resting
+
+        var color: Color {
+            switch self {
+            case .playing: RColor.textPrimary
+            case .around: RColor.textDisabled
+            case .resting: RColor.textSecondary
             }
         }
-        .padding(RDimension.space4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .rRaised(RDimension.radiusPanel)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("brief.now")
     }
-}
 
-/// One part still to come.
-struct BriefItemNext: View {
-    let number: Int
-    let words: String
+    static func ink(part: Int, current: Int?) -> Ink {
+        guard let current else { return .resting }
+        return part == current ? .playing : .around
+    }
+
+    /// Where the part being read lands: a third of the way down (#396's follow anchor).
+    static let followAnchor = UnitPoint(x: 0.5, y: 1.0 / 3.0) // literal-ok: a third of the way down (3B)
 
     var body: some View {
-        HStack(spacing: RDimension.space3) {
-            Text("\(number)")
-                .rText(.voiceLength)
-                .foregroundStyle(RColor.textTertiary)
-                .frame(width: RDimension.space4, alignment: .leading)
-            Text(words)
-                .rText(.textMd)
-                .foregroundStyle(RColor.textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: RDimension.space6) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                        let ink = Self.ink(part: index, current: current)
+                        Text(verbatim: part.text)
+                            .rText(.transcriptLine)
+                            .foregroundStyle(ink.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .animation(RMotion.standard(RNumber.motionDurationFast), value: ink)
+                            .accessibilityValue(ink == .playing ? "being read" : "")
+                            .accessibilityIdentifier("brief.part.\(index + 1)")
+                            .id(index)
+                    }
+                }
+                .padding(.vertical, RDimension.space6)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            // F244: the sheet's own soft edges, on its surface
+            .rInsetEdges()
+            .onChange(of: current) { _, part in
+                guard let part else { return }
+                withAnimation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationTranscriptFollow)) {
+                    proxy.scrollTo(part, anchor: Self.followAnchor)
+                }
+            }
         }
-        .padding(.horizontal, RDimension.space4)
-        .frame(minHeight: RDimension.sizeRowCompact)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("brief.next.\(number)")
+        .accessibilityIdentifier("brief.reading")
     }
 }
 

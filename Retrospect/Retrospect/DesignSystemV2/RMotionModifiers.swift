@@ -26,8 +26,21 @@ enum RPressKind: Equatable {
 /// Everything else uses `rPress(kind:)`.
 struct RPressEffect: ViewModifier {
     let kind: RPressKind
-    let pressed: Bool
+    /// The button's own pressed state.
+    let down: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.shellSwipe) private var arbiter
+
+    init(kind: RPressKind, pressed: Bool) {
+        self.kind = kind
+        down = pressed
+    }
+
+    /// F311: pressed, until a swipe or a scroll takes the touch; then the look relaxes and the lift opens nothing.
+    /// The claim is read only while the button is down, so nothing else redraws when a drag starts.
+    private var pressed: Bool {
+        down && !(arbiter?.claim.taken ?? false)
+    }
 
     /// Dim and wash come in at once and go back slowly; under Reduce Motion both are the 140ms fade.
     private var fade: Animation {
@@ -73,13 +86,63 @@ struct RPressStyle: ButtonStyle {
 extension View {
     /// Applies the press response to a Button's label. `small: true` is the 0.94 scale for small controls.
     func rPress(small: Bool = false, haptic: SensoryFeedback? = nil) -> some View {
-        buttonStyle(RPressStyle(kind: .scale(small: small), haptic: haptic))
+        rButtonStyle(RPressStyle(kind: .scale(small: small), haptic: haptic))
     }
 
     /// The press response of one kind: `.scale` for cards and buttons, `.dim` for words, tabs and links,
     /// `.wash` for rows.
     func rPress(kind: RPressKind, haptic: SensoryFeedback? = nil) -> some View {
-        buttonStyle(RPressStyle(kind: kind, haptic: haptic))
+        rButtonStyle(RPressStyle(kind: kind, haptic: haptic))
+    }
+}
+
+// MARK: - Tap only (F311)
+
+/// A tap is a tap: whether a button's action may fire on this lift. Outside the shell always; under it, never
+/// when the touch became a swipe or a scroll (the pages and the drawer follow the finger 1:1, so the finger is
+/// still on the button when it lifts and the button would otherwise fire).
+enum RTap {
+    @MainActor
+    static func fires(arbiter: ShellSwipeArbiter?) -> Bool {
+        !(arbiter?.claimsTap() ?? false)
+    }
+}
+
+/// Wraps a button style so the action runs only for a tap (`RTap`). The button inside is the system's own, so
+/// press, scroll and accessibility behave as before; only a drag's lift is refused.
+struct RTapOnlyStyle<Styled: View>: PrimitiveButtonStyle {
+    let styled: (Button<PrimitiveButtonStyleConfiguration.Label>) -> Styled
+
+    func makeBody(configuration: Configuration) -> some View {
+        RTapOnlyButton(configuration: configuration, styled: styled)
+    }
+}
+
+private struct RTapOnlyButton<Styled: View>: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let styled: (Button<PrimitiveButtonStyleConfiguration.Label>) -> Styled
+    @Environment(\.shellSwipe) private var arbiter
+
+    var body: some View {
+        styled(Button(role: configuration.role) {
+            guard RTap.fires(arbiter: arbiter) else { return }
+            configuration.trigger()
+        } label: {
+            configuration.label
+        })
+    }
+}
+
+extension View {
+    /// A button style whose action fires only for a tap, never on the lift of a swipe or a scroll (F311).
+    /// Every button on a page the shell swipes uses this instead of `buttonStyle`.
+    func rButtonStyle(_ style: some ButtonStyle) -> some View {
+        buttonStyle(RTapOnlyStyle { $0.buttonStyle(style) })
+    }
+
+    /// The same for a primitive style (`.plain`).
+    func rButtonStyle(_ style: some PrimitiveButtonStyle) -> some View {
+        buttonStyle(RTapOnlyStyle { $0.buttonStyle(style) })
     }
 }
 

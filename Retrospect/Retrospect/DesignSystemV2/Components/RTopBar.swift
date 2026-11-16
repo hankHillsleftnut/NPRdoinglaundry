@@ -118,7 +118,7 @@ struct RTopBar: View {
                 backButton(back)
                 Spacer(minLength: RDimension.space0)
                 Button("edit", action: edit)
-                    .buttonStyle(RBarTextStyle(style: .barTitle, color: RColor.textPrimary))
+                    .rButtonStyle(RBarTextStyle(style: .barTitle, color: RColor.textPrimary))
                     .padding(.horizontal, RDimension.space2)
             }
             .padding(.horizontal, RDimension.space4)
@@ -133,7 +133,7 @@ struct RTopBar: View {
         case let .entry(.editing(canSave, cancel, save)):
             HStack(spacing: RDimension.space2) {
                 Button("cancel", action: cancel)
-                    .buttonStyle(RBarTextStyle(style: .barEditing, color: RColor.textSecondary))
+                    .rButtonStyle(RBarTextStyle(style: .barEditing, color: RColor.textSecondary))
                 Spacer(minLength: RDimension.space0)
                 Text("edit this entry")
                     .rText(.barEditing)
@@ -142,7 +142,7 @@ struct RTopBar: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: RDimension.space0)
                 Button("save", action: save)
-                    .buttonStyle(RBarTextStyle(style: .barEditing, color: canSave ? RColor.textPrimary : RColor.textTertiary))
+                    .rButtonStyle(RBarTextStyle(style: .barEditing, color: canSave ? RColor.textPrimary : RColor.textTertiary))
                     .disabled(!canSave)
                     .animation(RMotion.standard(RNumber.motionDurationFast), value: canSave)
             }

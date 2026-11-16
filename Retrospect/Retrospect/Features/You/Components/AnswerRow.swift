@@ -27,7 +27,7 @@ struct AnswerRow: View {
     var body: some View {
         if let action = Self.opener(for: answer, via: open) {
             Button(action: action) { row }
-                .buttonStyle(RPressStyle())
+                .rButtonStyle(RPressStyle())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Self.spoken(answer))
                 .accessibilityAddTraits(.isButton)

@@ -346,7 +346,7 @@ struct YouPicture: View {
                     .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(RPressStyle())
+            .rButtonStyle(RPressStyle())
             // the target's extra 8 overhangs the bar's layout, so the disc sits where Paper draws it
             .padding(-(RDimension.sizeTouchTarget - RDimension.sizeControlIcon) / 2) // literal-ok: half on each side
             .accessibilityLabel("settings")

@@ -4,9 +4,9 @@
 //  The player sheet's parts, reused as they are (PS.sheet.a): the header (the 22 mark, the brief's
 //  headline, share and collapse), "correct this part" (cosmetic, founder Q1 = C), RScrubber counting
 //  the parts ("1 of 3 · the article") and RTransport with its "…" menu (inert rows, Q2 = B) and 1.0×.
-//  Where ON-11 shows the transcript, JR-2 shows the brief: the part playing now raised, 24 under the
-//  header, and "next" 24 under it; played, the last part and nothing next; a quiet day, one inky line
-//  centred in the open space and no "correct this part" (Paper draws none there).
+//  Where ON-11 shows the transcript, JR-2 shows the brief the same way (F312): its parts as plain reading
+//  text, the part being read bright and the others faint, with no card around any of it; a quiet day, one
+//  inky line centred in the open space and no "correct this part" (Paper draws none there).
 //  Hidden (scope §0): the source line's chevron (no destination drawn) and the mini-player after the
 //  collapse (not drawn): the collapse goes back to the journal.
 //
@@ -54,37 +54,8 @@ struct BriefSheet: View {
                 .padding(.bottom, RDimension.space16)
                 .frame(maxHeight: .infinity)
         case .brief:
-            ScrollView {
-                VStack(alignment: .leading, spacing: RDimension.space6) {
-                    if let now = model.now {
-                        BriefItemNow(label: model.nowLabel, place: model.place, part: now)
-                            .animation(RMotion.standard(RNumber.motionDurationFast), value: model.currentIndex)
-                    }
-                    if !model.next.isEmpty {
-                        VStack(alignment: .leading, spacing: RDimension.space1) {
-                            Text("next")
-                                .rText(.briefLabel)
-                                .foregroundStyle(RColor.textLabel)
-                                .padding(.horizontal, RDimension.space4)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(model.next) { item in
-                                BriefItemNext(number: item.number, words: item.part.title)
-                            }
-                        }
-                    }
-                }
-                .padding(.top, RDimension.space6)
-                .padding(.bottom, RDimension.space6)
-                // room inside the clip for the raised card's shadow at the sides
-                .padding(.horizontal, RDimension.space4)
-            }
-            // the scroll reaches 16 past the sheet's inset, so the card stays on the inset with its shadow
-            // whole; it stays clipped, so nothing scrolls over the header, the pill or the scrubber
-            .padding(.horizontal, -RDimension.space4)
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            // F244: the sheet's own soft edges, on its surface
-            .rInsetEdges()
+            // F312: the brief reads as plain text, like the episode's words; no card, no "playing now" header
+            BriefReading(parts: model.parts, current: model.readingIndex)
         }
     }
 

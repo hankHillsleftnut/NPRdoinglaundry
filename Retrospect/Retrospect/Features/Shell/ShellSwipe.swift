@@ -109,7 +109,21 @@ final class ShellSwipeArbiter {
     var entryPushed = false
     /// Cards with their own swipe, in global space.
     var cards: [String: CGRect] = [:]
-    private var decided: ShellSwipeOwner?
+    private var decided: ShellSwipeOwner? {
+        didSet {
+            let taken = decided != nil
+            if claim.taken != taken {
+                claim.taken = taken
+            }
+        }
+    }
+    /// F311: observed by a pressed button only, so its pressed look relaxes the moment a drag takes the touch.
+    let claim = ShellTapClaim()
+    /// When the last contact lifted (system uptime); a claim outlives its lift by `claimHold` and no longer.
+    private var liftedAt: TimeInterval?
+    /// How long after the lift a drag still owns the tap: enough for the lift's own tap to be refused, short enough
+    /// that a button the shell never sees touched (a sheet's, VoiceOver's) is not held by an old drag.
+    static let claimHold: TimeInterval = 0.5 // literal-ok: half a second after the lift
     private(set) var touchID = 0
     private(set) var isTouching = false
 
@@ -118,14 +132,20 @@ final class ShellSwipeArbiter {
     func beginTouch() -> Int {
         touchID += 1
         isTouching = true
+        liftedAt = nil
         decided = nil
         return touchID
     }
 
     /// End or cancellation. Keep the drag's decision through its lift; only a new contact clears it.
-    func endTouch(_ id: Int) {
+    func endTouch(_ id: Int, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard id == touchID else { return }
         isTouching = false
+        liftedAt = now
+        // the pressed look is free again; the tap itself stays refused for `claimHold`
+        if claim.taken {
+            claim.taken = false
+        }
     }
 
     func owner(of value: DragGesture.Value) -> ShellSwipeOwner {
@@ -147,9 +167,20 @@ final class ShellSwipeArbiter {
     }
 
     /// f240: any drag that reached the shell claims this touch's lift, including a vertical scroll.
-    func claimsTap() -> Bool {
-        decided != nil
+    /// F311: every button under the shell asks this (`RTap`), so a touch that became a swipe or a scroll never
+    /// fires a tap on release. The claim ends with the next contact, or `claimHold` after the lift.
+    func claimsTap(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard decided != nil else { return false }
+        guard !isTouching, let liftedAt else { return true }
+        return now - liftedAt < Self.claimHold
     }
+}
+
+/// Whether a drag has taken the touch that is down now. Its own object so only what reads it redraws.
+@MainActor
+@Observable
+final class ShellTapClaim {
+    var taken = false
 }
 
 /// The pager's transient displacement and scroll lock, cleared together if the system cancels the drag.
