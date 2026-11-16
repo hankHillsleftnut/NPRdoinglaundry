@@ -2,9 +2,9 @@
 import SwiftUI
 import Testing
 
-/// Change 47 (F151, F222, F229): tapping the privacy icon turns a safe's dial. By default the page is the
-/// original icon with no extra rings; on the tap hairline rings grow out, the dial turns notch by notch (a click
-/// each), "locked." shows, and then the rings fade and the page is as it was.
+/// Change 47 (F151, F222, F229), redone for F325: about a second and a half after the privacy page is up the lock
+/// turns into a safe's dial, the dial turns its combination (a click each notch) and turns back into the lock. It
+/// plays once, by itself, with no tap; the page's words never change; at rest the icon is the original.
 struct PrivacyDialTests {
     @Test("the dial's turns click through one notch per 10°")
     func notches() {
@@ -13,40 +13,45 @@ struct PrivacyDialTests {
         #expect(PrivacyDial.notchCount == 28)
     }
 
-    @Test("its line, said once the dial rests")
-    func line() {
-        #expect(PrivacyDial.line == "locked. it stays yours.")
-    }
-
     @Test("rings only while it plays: none at rest, three while open")
-    func ringsOnlyOnTap() {
+    func ringsOnlyWhilePlaying() {
         #expect(PrivacyDial.rings(open: false) == 0)
         #expect(PrivacyDial.rings(open: true) == 3)
     }
-}
 
-/// F276 (changes 2, 3): the dial plays by itself once the page is up, and the text never moves while it plays.
-struct PrivacyDialAutoplayTests {
-    @Test("it plays by itself shortly after the page arrives")
-    func autoplays() {
-        #expect(PrivacyDial.autoplayDelay > 0)
-        #expect(PrivacyDial.autoplayDelay < 1.5)
+    @Test("F325: it plays by itself a second or two after the page is up, and only once")
+    func autoplaysOnce() {
+        #expect(PrivacyDial.autoplayDelay >= 1)
+        #expect(PrivacyDial.autoplayDelay <= 2)
+        #expect(PrivacyDial.autoplays(played: false))
+        #expect(!PrivacyDial.autoplays(played: true))
     }
-}
 
-/// F276 (change 3): the description keeps its height while the dial's shorter line shows, so the title above it and
-/// the orb never move.
-@MainActor
-struct PrivacyDescriptionTests {
-    @Test("as tall saying the dial's line as showing the description, at every reading width")
-    func heightHolds() {
-        for width in [CGFloat(280), 354, 402] {
-            let resting = UIHostingController(rootView: PrivacyDescription(saying: false))
-                .sizeThatFits(in: CGSize(width: width, height: .infinity))
-            let saying = UIHostingController(rootView: PrivacyDescription(saying: true))
-                .sizeThatFits(in: CGSize(width: width, height: .infinity))
-            #expect(resting.height > 0)
-            #expect(abs(resting.height - saying.height) < 0.5, "width \(width): \(resting.height) vs \(saying.height)")
+    @Test("F325: at rest the disc is the lock alone; playing, it is the dial alone; one turns out as the other turns in")
+    func oneGlyphAtATime() {
+        let rest = PrivacyDial.face(open: false, reduceMotion: false)
+        let playing = PrivacyDial.face(open: true, reduceMotion: false)
+        #expect(rest.lockOpacity == 1 && rest.dialOpacity == 0)
+        #expect(rest.lockTurn == 0 && rest.lockBlur == 0, "the resting lock is exactly the original")
+        #expect(playing.lockOpacity == 0 && playing.dialOpacity == 1)
+        #expect(playing.dialTurn == 0 && playing.dialBlur == 0, "the dial is upright and sharp before it turns")
+        // the same way round both times: the lock leaves clockwise, the dial arrives from anticlockwise
+        #expect(playing.lockTurn > 0)
+        #expect(rest.dialTurn < 0)
+    }
+
+    @Test("F325, Reduce Motion: a plain cross-fade, nothing turns or blurs")
+    func reduceMotionCrossFades() {
+        for open in [true, false] {
+            let face = PrivacyDial.face(open: open, reduceMotion: true)
+            #expect(face.lockTurn == 0 && face.dialTurn == 0)
+            #expect(face.lockBlur == 0 && face.dialBlur == 0)
+            #expect(face.lockOpacity + face.dialOpacity == 1)
         }
+    }
+
+    @Test("F325: the page's words are the model's, whatever the dial does")
+    func wordsNeverChange() {
+        #expect(PrivacyModel.body.hasPrefix("i only read what you connect"))
     }
 }

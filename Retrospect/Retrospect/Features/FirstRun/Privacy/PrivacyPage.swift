@@ -85,30 +85,13 @@ struct PrivacyPage: View {
         .accessibilityIdentifier("screen.ON-5")
     }
 
-    /// Change 47: taps on the lock, and whether the dial's line is showing.
-    @State private var dialTaps = 0
-    @State private var dialSaying = false
-
     // MARK: - The column
 
     /// Orb, then the words, centred in the space between the bar and the composer (Paper 1F7X-0).
     private var column: some View {
         VStack(spacing: compactHeight ? RDimension.space6 : RDimension.space8) {
-            PrivacyOrb(compact: compactOrb)
-                // change 47 (F222, F229): the safe's dial turns; F276 (change 2): it plays by itself once the page is
-                // up, and a tap on the lock plays it again
-                .overlay { PrivacyDialOverlay(trigger: dialTaps, saying: $dialSaying) }
-                .contentShape(Circle())
-                .onTapGesture {
-                    guard !dialSaying else { return }
-                    dialTaps += 1
-                }
-                .task {
-                    guard dialTaps == 0 else { return }
-                    try? await Task.sleep(for: .seconds(PrivacyDial.autoplayDelay))
-                    guard !Task.isCancelled, dialTaps == 0 else { return }
-                    dialTaps += 1
-                }
+            // F325: the lock turns into a safe's dial and back, once, by itself; no tap, and nothing else changes
+            PrivacyDialOrb(compact: compactOrb)
                 .rAppear(index: 0)
             VStack(spacing: RDimension.space3) {
                 Text(PrivacyModel.title)
@@ -121,8 +104,15 @@ struct PrivacyPage: View {
                     .accessibilityIdentifier("privacy.title")
                     .rBalancedLines()
                     .rAppear(index: 1)
-                // F276 (change 3): the description and the dial's line share one place, so nothing moves
-                PrivacyDescription(saying: dialSaying) { model.next() }
+                // F325: the description never changes while the dial plays
+                Text(PrivacyModel.body)
+                    .rText(.purposeDescription)
+                    .foregroundStyle(RColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
+                    .accessibilityIdentifier("privacy.body")
+                    .rBalancedLines()
                     .rAppear(index: 2)
                 if model.hasPolicy {
                     policyLink
@@ -174,37 +164,6 @@ struct PrivacyPage: View {
     }
 }
 
-// MARK: - The description
-
-/// F276 (change 3): the page's description and the dial's line in one place, as tall as the longer of the two, so
-/// the title and the description never move while the dial plays; the two cross-fade.
-struct PrivacyDescription: View {
-    let saying: Bool
-    var moveOn: () -> Void = {}
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            line(PrivacyModel.body, shown: !saying)
-                .accessibilityAction(named: PrivacyModel.moveOnAction) { moveOn() }
-                .accessibilityIdentifier("privacy.body")
-            line(PrivacyDial.line, shown: saying)
-                .accessibilityIdentifier("privacy.dialLine")
-        }
-        .animation(RMotion.standard(RNumber.motionDurationBase), value: saying)
-    }
-
-    private func line(_ words: String, shown: Bool) -> some View {
-        Text(words)
-            .rText(.purposeDescription)
-            .foregroundStyle(RColor.textSecondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .rBalancedLines()
-            .opacity(shown ? 1 : 0)
-            .accessibilityHidden(!shown)
-    }
-}
-
 // MARK: - The orb
 
 /// The lock in a raised lit disc inside two soft sky rings (Paper 1F82-0 / 1F83-0 / 1F84-0):
@@ -212,6 +171,9 @@ struct PrivacyDescription: View {
 /// it, and the 76 lit disc. Compact keeps the ring and the disc. Decorative: hidden from VoiceOver.
 struct PrivacyOrb: View {
     var compact = false
+    /// F325: what the lit disc shows (the lock at rest; the safe dial's face while it plays), and the dial's turn.
+    var face = PrivacyDial.face(open: false, reduceMotion: false)
+    var angle: Double = 0
 
     private static let outer: CGFloat = 176 // literal-ok: Paper 1F82-0
     private static let ring: CGFloat = 128 // literal-ok: Paper 1F83-0
@@ -300,16 +262,28 @@ struct PrivacyOrb: View {
                 }
             }
             .overlay {
-                if DesignV2.inkIcons {
-                    // the hero: the shackle drops shut once as the page appears (PLAN.md §2.8)
-                    RIcon(.lock, size: Self.lock, tint: RColor.glowPrimaryForeground, arrives: true)
-                } else {
-                    Image("privacy-lock")
-                        .renderingMode(.template)
-                        .resizable()
-                        .foregroundStyle(RColor.glowPrimaryForeground)
-                        .frame(width: Self.lock, height: Self.lock)
+                Group {
+                    if DesignV2.inkIcons {
+                        // the hero: the shackle drops shut once as the page appears (PLAN.md §2.8)
+                        RIcon(.lock, size: Self.lock, tint: RColor.glowPrimaryForeground, arrives: true)
+                    } else {
+                        Image("privacy-lock")
+                            .renderingMode(.template)
+                            .resizable()
+                            .foregroundStyle(RColor.glowPrimaryForeground)
+                            .frame(width: Self.lock, height: Self.lock)
+                    }
                 }
+                // F325: the lock turns out as the dial turns in
+                .rotationEffect(.degrees(face.lockTurn))
+                .blur(radius: face.lockBlur)
+                .opacity(face.lockOpacity)
+            }
+            .overlay {
+                PrivacyDialFace(angle: angle)
+                    .rotationEffect(.degrees(face.dialTurn))
+                    .blur(radius: face.dialBlur)
+                    .opacity(face.dialOpacity)
             }
     }
 
