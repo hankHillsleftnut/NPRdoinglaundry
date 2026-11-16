@@ -45,12 +45,15 @@ struct RTicketGift: View {
         let fade: CGFloat
     }
 
-    /// Paper's three, in drawing order: amber.200, sky.300 at 80%, red.200 at 45%.
+    /// Paper's three, in drawing order: amber.200, sky.300 at 80%, red.200 at 45%. F319 (founder, 16 Nov: "a
+    /// little compressed. It should be a little bit wider and more meshed"): the same three lights in the same
+    /// places and strengths, each reaching further and fading all the way to its edge, so the fields overlap
+    /// across the band and blend into one another instead of sitting as three separate pools.
     static let blobs = [
-        Blob(strength: 1, radiusX: 0.8, radiusY: 0.9, at: UnitPoint(x: 0.85, y: 0.1), fade: 0.7),
-        Blob(strength: 0.8, radiusX: 0.7, radiusY: 0.8, at: UnitPoint(x: 0.15, y: 0.9), fade: 0.75),
-        Blob(strength: 0.45, radiusX: 0.45, radiusY: 0.4, at: UnitPoint(x: 0.55, y: 0.45), fade: 1),
-    ] // literal-ok: Paper 2IUL-0 gradients
+        Blob(strength: 1, radiusX: 1.05, radiusY: 1.15, at: UnitPoint(x: 0.85, y: 0.1), fade: 0.95),
+        Blob(strength: 0.8, radiusX: 0.95, radiusY: 1.1, at: UnitPoint(x: 0.15, y: 0.9), fade: 1),
+        Blob(strength: 0.45, radiusX: 0.7, radiusY: 0.7, at: UnitPoint(x: 0.55, y: 0.45), fade: 1),
+    ] // literal-ok: Paper 2IUL-0's gradients, spread wider (F319)
 
     let width: CGFloat
     let height: CGFloat
@@ -103,13 +106,13 @@ struct RTicketGift: View {
     static let dark = RArtworkRecipe(
         base: RTicketPalette.amber900,
         blobs: [
-            .init(color: RTicketPalette.amber500, x: 0.85, y: 0.1, radius: 0.8, weight: 0.9),
-            .init(color: RTicketPalette.sky800, x: 0.15, y: 0.9, radius: 0.7, weight: 0.8),
-            .init(color: RTicketPalette.red700, x: 0.55, y: 0.45, radius: 0.4, weight: 0.45),
+            .init(color: RTicketPalette.amber500, x: 0.85, y: 0.1, radius: 1, weight: 0.9),
+            .init(color: RTicketPalette.sky800, x: 0.15, y: 0.9, radius: 0.9, weight: 0.8),
+            .init(color: RTicketPalette.red700, x: 0.55, y: 0.45, radius: 0.6, weight: 0.45),
         ],
-        softness: 0.7,
+        softness: 0.85,
         grain: RArtworkRecipe.Grain(mode: .multi, opacity: 0.12, size: 1.5)
-    ) // literal-ok: the previous dark gift recipe, unchanged
+    ) // literal-ok: the dark gift recipe, its lights spread wider with light's (F319)
 
     private static let colors = [RTicketPalette.amber200, RTicketPalette.sky300, RTicketPalette.red200]
 

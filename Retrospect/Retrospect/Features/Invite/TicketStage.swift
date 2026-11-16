@@ -147,11 +147,6 @@ struct TicketStage: View {
     /// the one fallen pose (−14.8°, 72 below), so the paper flattens as it drops. Rotations and offsets
     /// only: nothing is redrawn per frame, nothing scales, nothing tilts in depth.
     static let strips = 96 // literal-ok: F216, about 3.7pt each on a 354 ticket: the curl reads as a smooth curve
-    /// The bend: radians of curl per point of torn length.
-    private var curl: CGFloat {
-        CGFloat(TearMath.droopDegrees * 1.65 * .pi / 180) / geometry.width // literal-ok: a little over twice the old droop across the ticket
-    }
-
     /// How far the curling stub's lowest corner hangs below the flat ticket, at a tear progress: the
     /// words under the ticket make way by this much, so the paper never covers them.
     static func hang(_ geometry: TicketGeometry, progress: CGFloat) -> CGFloat {
@@ -162,40 +157,53 @@ struct TicketStage: View {
         return max(0, (1 - cos(angle)) / kappa + stub * (cos(angle) - 1) + geometry.width / CGFloat(strips) * sin(angle))
     }
 
-    private struct StripPose {
+    /// One strip's place: its turn in the plane about its hinge (degrees), where the hinge has moved to, and
+    /// how far the paper has bent there (degrees; the shade's depth).
+    struct StripPose: Equatable {
         var angle: Double
         var offset: CGSize
-        /// F225: how far this strip has turned out of the page (the curl), degrees about its own right edge.
         var curl: Double = 0
     }
 
-    /// F227: 2.5D. The torn length bends DOWN in the plane along an arc (seen from the front), each strip
-    /// rotated in plane and placed by arc length, so the paper never squeezes. Depth only from shade and shadow.
-    private var turn: CGFloat {
+    /// The bend: radians of curl per point of torn length (F216's curl; F227: in the plane, never squeezed).
+    static func turn(_ geometry: TicketGeometry) -> CGFloat {
         CGFloat(TearMath.droopDegrees * 1.65 * .pi / 180) / geometry.width // literal-ok: F216's curl
     }
 
-    private func pose(strip index: Int) -> StripPose {
-        let width = geometry.width / CGFloat(Self.strips)
+    /// F319 (founder, 16 Nov: "weird artifacting ... when you have the bottom part of the ticket come down"):
+    /// every strip's pose from two numbers, the tear point and how far the stub has fallen (0 joined, 1 lying
+    /// kept), so the stub is one unbroken sheet at every moment in between. The torn length lies along an arc
+    /// (each strip placed by arc length, F227); as the stub falls the arc flattens, and the whole sheet turns to
+    /// the kept angle about its centre and drops the gap. Before, the fall animated each strip on its own from
+    /// its curled pose to its kept pose: turn and position eased separately, so mid-fall the strips no longer
+    /// met, and the torn edge showed as a staircase with hairline seams between strips.
+    static func pose(strip index: Int, geometry: TicketGeometry, tearX: CGFloat, fall: CGFloat) -> StripPose {
+        let width = geometry.width / CGFloat(strips)
         let hingeX = CGFloat(index + 1) * width
         let seam = geometry.perforationY
-        if stub == .fallen {
-            // one rigid pose for the whole stub, written per strip about its own hinge
-            let centre = CGPoint(x: geometry.width / 2, y: (seam + geometry.height) / 2)
-            let angle = Self.fallenAngle * .pi / 180
-            let dx = hingeX - centre.x
-            let dy = seam - centre.y
-            let moved = CGPoint(x: centre.x + dx * cos(angle) - dy * sin(angle), y: centre.y + dx * sin(angle) + dy * cos(angle))
-            return StripPose(angle: Self.fallenAngle, offset: CGSize(width: moved.x - hingeX, height: moved.y - seam + Self.dropGap(compact: geometry.compact)))
-        }
+        let fallen = min(max(fall, 0), 1)
+        // the sheet's own shape: flat right of the tear point, an arc left of it, flattening with the fall
+        let kappa = turn(geometry) * (1 - fallen)
         let torn = tearX - hingeX // paper length from the tear point to this strip's right edge
-        guard torn > 0 else { return StripPose(angle: 0, offset: .zero) }
-        // laid along the curl by its own length: each strip's edge sits where the paper before it ends
-        let kappa = max(turn, 0.0001) // literal-ok: avoids a divide by zero
-        let bend = kappa * torn
-        let point = CGPoint(x: tearX - sin(bend) / kappa, y: seam + (1 - cos(bend)) / kappa)
-        let mid = Double(kappa * (torn + width / 2)) * 180 / .pi
-        return StripPose(angle: -mid, offset: CGSize(width: point.x - hingeX, height: point.y - seam), curl: mid)
+        var hinge = CGPoint(x: hingeX, y: seam)
+        var bend: CGFloat = 0
+        if torn > 0, kappa > 0.000_001 { // literal-ok: flat paper has no arc to divide by
+            let reach = kappa * torn
+            hinge = CGPoint(x: tearX - sin(reach) / kappa, y: seam + (1 - cos(reach)) / kappa)
+            bend = kappa * (torn + width / 2)
+        }
+        // the whole sheet, turned about its centre and dropped, by the fall's share of the kept pose
+        let lean = Double(fallen) * fallenAngle
+        let radians = lean * .pi / 180
+        let centre = CGPoint(x: geometry.width / 2, y: (seam + geometry.height) / 2)
+        let dx = Double(hinge.x - centre.x)
+        let dy = Double(hinge.y - centre.y)
+        let moved = CGPoint(
+            x: Double(centre.x) + dx * cos(radians) - dy * sin(radians),
+            y: Double(centre.y) + dx * sin(radians) + dy * cos(radians) + Double(fallen * dropGap(compact: geometry.compact))
+        )
+        let curl = Double(bend) * 180 / .pi
+        return StripPose(angle: lean - curl, offset: CGSize(width: moved.x - hingeX, height: moved.y - seam), curl: curl)
     }
 
     private var stubLayers: some View {
@@ -218,11 +226,54 @@ struct TicketStage: View {
             StubTornEdge(geometry: geometry, strength: StubTornEdge.strength)
                 .opacity(stub == .fallen ? 1 : 0)
         }
-        let width = geometry.width / CGFloat(Self.strips)
+        // F319: the strips take their poses from the tear point and the fall as two animated numbers, so the
+        // sheet is whole at every frame of the peel, the spring back and the fall
+        return StubStrips(geometry: geometry, piece: piece, tearX: tearX, fall: stub == .fallen ? 1 : 0)
+            .compositingGroup()
+            // the torn length's soft shade, and the stub's own shadow once it lies apart
+            .shadow(color: RColor.depthShadowCast.opacity(stub == .fallen ? 0 : min(tearProgress * 2, 0.6)), radius: 3, y: 3) // literal-ok: torn-edge shade
+            .rTicketShadow(enabled: stub == .fallen)
+            // F212 B: a slightly firmer contact shadow under the torn stub, so its holes cast a visible edge
+            .shadow(color: RColor.depthShadowContact.opacity(stub == .fallen && StubTornEdge.strength == .firm && scheme == .dark ? 1 : 0), radius: 1, y: 1)
+            // F319: the torn length's shade belongs under the torn length only. Where the stub is still joined it
+            // showed through the holes (grey half-holes) and through the hairline where the two pieces meet (a thin
+            // seam line), so right of the tear point it is cut away along the perforation, holes included
+            .mask {
+                StubJoinedCut(geometry: geometry, tearX: stub == .fallen ? geometry.width : tearX)
+            }
+    }
+
+    private var accessibilityLabel: String {
+        let from = face?.from.map { "invitation from \($0)" } ?? "invitation"
+        return liveTiles ? "\(from), admits one" : "\(from), admits one, code \(TicketCode.spelled(tiles))"
+    }
+}
+
+/// F319: the stub's strips, placed from the tear point and the fall. Both are animated values, so whatever
+/// animation moves them (the finger, the spring back, the fall) every frame is drawn from one consistent sheet
+/// (`TicketStage.pose`): the strips always meet, and the torn edge is the picture's own smooth edge. Rotations
+/// and offsets only; nothing is redrawn or rasterised per frame.
+private struct StubStrips<Piece: View>: View, Animatable {
+    let geometry: TicketGeometry
+    let piece: Piece
+    var tearX: CGFloat
+    var fall: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(tearX, fall) }
+        set {
+            tearX = newValue.first
+            fall = newValue.second
+        }
+    }
+
+    var body: some View {
+        let count = TicketStage.strips
+        let width = geometry.width / CGFloat(count)
         let seam = geometry.perforationY / geometry.height
-        return ZStack(alignment: .topLeading) {
-            ForEach(0 ..< Self.strips, id: \.self) { index in
-                let pose = pose(strip: index)
+        ZStack(alignment: .topLeading) {
+            ForEach(0 ..< count, id: \.self) { index in
+                let pose = TicketStage.pose(strip: index, geometry: geometry, tearX: tearX, fall: fall)
                 piece
                     // F237: the shade is baked into this strip's own paper first (clipped to the stub's
                     // silhouette, so corners, notches and holes stay clear), then the strip is cut out with a
@@ -236,21 +287,50 @@ struct TicketStage: View {
                             .frame(width: width + RDimension.sizeBorderDefault, height: geometry.height)
                             .offset(x: CGFloat(index) * width - RDimension.sizeBorderHairline)
                     }
-                    .rotationEffect(.degrees(pose.angle), anchor: UnitPoint(x: CGFloat(index + 1) / CGFloat(Self.strips), y: seam))
+                    .rotationEffect(.degrees(pose.angle), anchor: UnitPoint(x: CGFloat(index + 1) / CGFloat(count), y: seam))
                     .offset(pose.offset)
             }
         }
-        .compositingGroup()
-        // the torn length's soft shade, and the stub's own shadow once it lies apart
-        .shadow(color: RColor.depthShadowCast.opacity(stub == .fallen ? 0 : min(tearProgress * 2, 0.6)), radius: 3, y: 3) // literal-ok: torn-edge shade
-        .rTicketShadow(enabled: stub == .fallen)
-        // F212 B: a slightly firmer contact shadow under the torn stub, so its holes cast a visible edge
-        .shadow(color: RColor.depthShadowContact.opacity(stub == .fallen && StubTornEdge.strength == .firm && scheme == .dark ? 1 : 0), radius: 1, y: 1)
+    }
+}
+
+/// F319: everything the stub layer may draw (its paper, and its shade, which reaches past its own frame), less
+/// the perforation right of the tear point: a band just above the seam and the holes still joined there. Nothing
+/// of the stub's paper is in that cut (the holes are holes, the band is the top piece's), only its shade.
+struct StubJoinedCut: Shape {
+    let geometry: TicketGeometry
+    var tearX: CGFloat
+
+    var animatableData: CGFloat {
+        get { tearX }
+        set { tearX = newValue }
     }
 
-    private var accessibilityLabel: String {
-        let from = face?.from.map { "invitation from \($0)" } ?? "invitation"
-        return liveTiles ? "\(from), admits one" : "\(from), admits one, code \(TicketCode.spelled(tiles))"
+    /// Room round the stage for the falling stub and its shadows.
+    static let reach = RDimension.space16 * 4 // literal-ok: four steps of 64, past the kept stub's low corner
+
+    /// What is cut away at a tear point: empty once the whole line is torn.
+    static func cuts(geometry: TicketGeometry, tearX: CGFloat) -> Path {
+        var cuts = Path()
+        guard tearX < geometry.width else { return cuts }
+        let seam = geometry.perforationY
+        let hole = RTicketShape.holeRadius
+        let band = hole + RDimension.space1
+        cuts.addRect(CGRect(x: tearX, y: seam - band, width: geometry.width - tearX + reach, height: band))
+        for x in RTicketShape.holeCentres(width: geometry.width) where x > tearX {
+            cuts.addEllipse(in: CGRect(x: x - hole, y: seam - hole, width: hole * 2, height: hole * 2).insetBy(
+                dx: -RDimension.sizeBorderDefault,
+                dy: -RDimension.sizeBorderDefault
+            ))
+        }
+        // the trailing notch, joined until the very end
+        let notch = TicketGeometry.notchRadius + RDimension.sizeBorderDefault
+        cuts.addEllipse(in: CGRect(x: geometry.width - notch, y: seam - notch, width: notch * 2, height: notch * 2))
+        return cuts
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -Self.reach, dy: -Self.reach)).subtracting(Self.cuts(geometry: geometry, tearX: tearX))
     }
 }
 
