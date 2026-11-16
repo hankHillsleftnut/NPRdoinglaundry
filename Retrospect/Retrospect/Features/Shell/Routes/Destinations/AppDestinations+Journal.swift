@@ -42,9 +42,16 @@ extension AppDestinations {
         static let notBuilt: Set<AppRoute.Kind> = []
         static let sheetsNotBuilt: Set<AppSheet.Kind> = []
 
-        /// F313: the brief opens as the full-screen player, the same presentation as an episode.
-        static func detent(for _: AppSheet) -> RSheetDetent {
-            .player
+        /// F317: the words of a brief the player holds (its parts), as the sheet shows them, with no request.
+        static func briefContent(of item: Flows.PlaybackItem) -> BriefSheetContent {
+            BriefSheetContent(kind: .brief(parts: item.parts.map { part in
+                BriefSheetContent.Part(title: part.title ?? BriefSheetContent.title(of: part.text), why: nil, source: nil, text: part.text)
+            }))
+        }
+
+        /// F317: the brief stands in place and its content fades in, as the player does.
+        static func arrival(for _: AppSheet) -> RSheetArrival {
+            .inPlace
         }
     }
 }
@@ -80,11 +87,28 @@ private struct BriefRouteSheet: View {
     @Environment(\.playback) private var playback
     @Environment(Platform.AppEnvironment.self) private var platform: Platform.AppEnvironment?
     @State private var model: BriefSheetModel?
+    /// F317: the brief that is already on the phone, made with the sheet's first frame.
+    @State private var rise = Rise()
+
+    /// Not observed: it is filled while the first frame is built, so that frame already has the brief.
+    @MainActor
+    private final class Rise {
+        var tried = false
+        var model: BriefSheetModel?
+        /// The brief whose audio the player still has to take, once the sheet is up.
+        var toPlay: Flows.Journal.Brief?
+    }
+
+    /// The brief last opened here and its headline, so opening it again (the mini-player's tap) needs no request.
+    @MainActor private static var kept: (brief: Flows.Journal.Brief, headline: String)?
 
     var body: some View {
-        if let model {
+        // F317: a brief that is already here (the demo's, today's, the one last opened, the one in the player) is
+        // on the sheet's first frame. Before, every open made its model in a task after the sheet had appeared,
+        // and waited for the audio to load first: the sheet stood blank for about 300 ms, then the words popped in.
+        if let model = model ?? readyModel() {
             BriefSheet(model: model)
-                .briefPlayerPage()
+                .task { await playKept() }
         } else {
             // a quick open shows nothing new (RLoading's delay); a slow one the brief's bars, never a blank sheet
             RLoading(isLoading: true) {
@@ -97,10 +121,11 @@ private struct BriefRouteSheet: View {
             .background(RColor.backgroundCanvas)
             .accessibilityIdentifier("brief.loading")
             .task {
-                if let source {
-                    model = BriefSheetModel(playback: source.playback, content: source.content, onCollapse: context.back)
-                } else if let live = await liveModel() {
-                    model = live
+                // a brief that has to be fetched: its words go up the moment they are here, then its audio loads
+                if let fetched = await fetch(), let playback {
+                    // the sheet's own task loads it (`playKept`): this one ends with the loading lines
+                    rise.toPlay = fetched.brief
+                    model = Self.sheetModel(fetched.brief, headline: fetched.headline, on: playback, back: context.back)
                 } else if !Task.isCancelled {
                     context.back()
                 }
@@ -108,33 +133,68 @@ private struct BriefRouteSheet: View {
         }
     }
 
-    private func liveModel() async -> BriefSheetModel? {
-        guard let playback, let data = platform?.journalData else { return nil }
+    /// The model for a brief that needs no request, made once, with the first frame.
+    private func readyModel() -> BriefSheetModel? {
+        guard !rise.tried else { return rise.model }
+        rise.tried = true
+        if let source {
+            rise.model = BriefSheetModel(playback: source.playback, content: source.content, onCollapse: context.back)
+            return rise.model
+        }
+        guard let playback else { return nil }
+        if case let .loaded(.ready(today)) = platform?.journalData?.brief, id == nil || today.id == id {
+            // today's slot, the one the journal's card plays
+            rise.model = Self.sheetModel(today, headline: "today's brief", on: playback, back: context.back)
+            rise.toPlay = today
+        } else if let kept = Self.kept, kept.brief.id == id {
+            rise.model = Self.sheetModel(kept.brief, headline: kept.headline, on: playback, back: context.back)
+            rise.toPlay = kept.brief
+        } else if let item = playback.item, item.kind == .brief, item.id == id {
+            // the player holds it (the mini-player's tap): its parts are the brief's words
+            rise.model = BriefSheetModel(
+                playback: playback, content: AppDestinations.Journal.briefContent(of: item), itemID: item.id,
+                headline: "your brief", hasAudio: true, onCollapse: context.back
+            )
+        }
+        return rise.model
+    }
+
+    /// Once the sheet is up: the player takes the brief's audio, unless it already holds it.
+    private func playKept() async {
+        guard let brief = rise.toPlay, let playback else { return }
+        rise.toPlay = nil
+        await Self.play(brief, on: playback)
+    }
+
+    /// A brief that is not on the phone: another day's by its id, or today's while it is still loading.
+    private func fetch() async -> (brief: Flows.Journal.Brief, headline: String)? {
+        guard playback != nil, let data = platform?.journalData else { return nil }
         if let id {
-            // today's slot when it is the one asked for (no fetch); any other brief by its id
-            if case let .loaded(.ready(today)) = data.brief, today.id == id {
-                return await open(today, headline: "today's brief", on: playback)
-            }
             guard let brief = try? await data.brief(id: id), !Task.isCancelled else { return nil }
             let today = await data.repository.localDay()
-            return await open(brief, headline: Self.headline(for: brief, today: today), on: playback)
+            return (brief, Self.headline(for: brief, today: today))
         }
         if case .loading = data.brief {
             await data.load()
         }
         guard case let .loaded(.ready(today)) = data.brief, !Task.isCancelled else { return nil }
-        return await open(today, headline: "today's brief", on: playback)
+        return (today, "today's brief")
     }
 
-    private func open(_ brief: Flows.Journal.Brief, headline: String, on playback: any Flows.Playback) async -> BriefSheetModel {
-        if playback.item?.id != brief.id, let audio = brief.audio {
-            await playback.load(JournalViewModel.item(for: brief, audio: audio))
-            playback.play()
-        }
+    private static func sheetModel(
+        _ brief: Flows.Journal.Brief, headline: String, on playback: any Flows.Playback, back: @escaping () -> Void
+    ) -> BriefSheetModel {
+        kept = (brief, headline)
         return BriefSheetModel(
             playback: playback, content: BriefSheetContent(brief: brief), itemID: brief.id,
-            headline: headline, hasAudio: brief.audio != nil, onCollapse: context.back
+            headline: headline, hasAudio: brief.audio != nil, onCollapse: back
         )
+    }
+
+    private static func play(_ brief: Flows.Journal.Brief, on playback: any Flows.Playback) async {
+        guard playback.item?.id != brief.id, let audio = brief.audio else { return }
+        await playback.load(JournalViewModel.item(for: brief, audio: audio))
+        playback.play()
     }
 
     /// The header: "today's brief" on the person's own day, "your brief" for any other day's.

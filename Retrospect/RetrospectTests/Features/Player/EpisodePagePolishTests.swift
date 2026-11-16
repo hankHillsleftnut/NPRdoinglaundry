@@ -36,12 +36,32 @@ struct EpisodePagePolishTests {
         #expect(TranscriptEdges(accessibilitySize: true).stops(line: CGRect(x: 0, y: 0, width: 346, height: 87), viewport: 700).isEmpty)
     }
 
-    @Test("episodes and briefs open as the full-screen player covering the shell (F313), never an inset sheet")
+    @Test("episodes request a page covering the shell instead of an inset sheet")
     func episodeDetent() {
-        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .player)
-        #expect(AppRoutes.detent(for: .brief(id: nil)) == .player)
-        #expect(RSheetDetent.player.height(in: 812) == 812)
+        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .page)
         #expect(RSheetDetent.page.height(in: 812) == 812)
+    }
+
+    @Test("F317: the player and the brief arrive in place with their content fading in; every other sheet rises")
+    func arrivals() {
+        #expect(AppRoutes.arrival(for: .episode(id: "fixture")) == .inPlace)
+        #expect(AppRoutes.arrival(for: .brief(id: nil)) == .inPlace)
+        #expect(AppRoutes.arrival(for: .signOut) == .rise)
+        // the brief is the sheet it was before F313 (a full sheet with its grabber), the episode the page
+        #expect(AppRoutes.detent(for: .brief(id: nil)) == .full)
+    }
+
+    @Test("F317: a brief the player holds is shown from the player's own parts, with no request")
+    func briefFromThePlayer() {
+        let item = Flows.PlaybackItem(
+            id: "b1", kind: .brief, title: "today's brief",
+            parts: [.init(id: 0, title: nil, text: "Morning. Short one today. One thing moved.", startSeconds: 0)],
+            durationSeconds: 60
+        )
+        let content = AppDestinations.Journal.briefContent(of: item)
+        #expect(content == BriefSheetContent(kind: .brief(parts: [
+            .init(title: "Morning", why: nil, source: nil, text: "Morning. Short one today. One thing moved."),
+        ])))
     }
 
     @Test("17 Pro: the transcript gains at least 60pt and meets the correction pill")

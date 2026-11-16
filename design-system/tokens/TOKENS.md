@@ -82,8 +82,6 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `palette.alpha.ink40` |  | rgba(18,18,18,0.40) |  |  |
 | `palette.alpha.black60` |  | rgba(0,0,0,0.60) |  |  |
 | `palette.alpha.sky16` |  | rgba(47,168,240,0.16) |  |  |
-| `palette.alpha.ink10` |  | rgba(18,18,18,0.10) |  |  |
-| `palette.alpha.black30` |  | rgba(0,0,0,0.30) |  |  |
 
 ## color
 
@@ -98,7 +96,6 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `color.background.scrim` | Dims the page behind a sheet or dialog. | {palette.alpha.ink40} | {palette.alpha.black60} | lime |
 | `color.background.field` | The fill of a text field or composer. | {palette.paper.0} | {palette.night.850} | to set: Lime coverage |
 | `color.background.veil` | The lightest dim behind a menu: enough to separate, not enough to feel modal. | rgba(18,18,18,0.06) | rgba(0,0,0,0.30) | to set: from the title-menu recording (20 Oct) |
-| `color.background.behindPlayer` | Dims the page that sits back behind the full-screen player (episode and brief); lighter than the scrim, so the page still reads as the page. | {palette.alpha.ink10} | {palette.alpha.black30} | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 | `color.surface.subtle` | Quiet grouping of related content, one step off the canvas. | {palette.paper.150} | {palette.night.850} | lime |
 | `color.surface.control` | Ordinary buttons, pills and round controls. | {palette.paper.200} | {palette.night.750} | paywall |
 | `color.surface.controlPressed` | An ordinary control while pressed. | {palette.paper.350} | {palette.night.700} | to set |
@@ -506,7 +503,6 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `size.widget.markGlyph` | The brush glyph's width inside the widget mark. | 9pt |  | Paper EX-1 1H2C-0 / EX-4 1H59-0 (V2.outside, 26 Oct) |
 | `size.widget.small` | A small home-screen widget's side, for the preview (the system sets the real size). | 164pt |  | Paper EX-4 1H55-0 / 1H4L-0 (V2.outside, 26 Oct) |
 | `size.widget.mediumWidth` | A medium home-screen widget's width, for the preview (the system sets the real size). | 344pt |  | Paper EX-4 1H55-0 / 1H4L-0 (V2.outside, 26 Oct) |
-| `size.playerBloom` | The side of the artwork's bloom behind the player's header, before its blur. | 240pt |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 
 ## radius
 
@@ -556,8 +552,8 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.duration.sourceDim` | The tapped title dims before the menu appears, so the press registers first. | 66ms |  | to set: from the title-menu recording (20 Oct) |
 | `motion.duration.skeletonDelay` | How long loading waits before a skeleton shows, so quick loads never flash one. | 400ms |  | ui/C39.md C39.1 (skeleton appears only after 400ms) |
 | `motion.duration.stillWorking` | How long a skeleton waits before "still working" appears under it. | 8000ms |  | ui/C39.md C39.1 (still working after 8s) |
-| `motion.duration.playerOpenHold` | The player stands in place, washed out, this long before its content fades in. | 100ms |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
-| `motion.duration.playerOpenFade` | The player's content fades in and its corners settle over this, after the hold. | 300ms |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
+| `motion.duration.playerOpenHold` | The player's page stands in place, its content washed out, this long before the content fades in. | 100ms |  | founder F317 (16 Nov): his reference open, pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
+| `motion.duration.playerOpenFade` | The player's content fades in over this, after the hold. | 300ms |  | founder F317 (16 Nov): his reference open, pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 | `motion.curve.standard` | Things arriving. | [0.16,1,0.3,1] |  | lime |
 | `motion.curve.exit` | Things leaving. | [0.4,0,1,1] |  | lime |
 | `motion.curve.reveal` | SwiftUI .smooth with a whisper of bounce: the paywall reveal. | {"kind":"smooth","extraBounce":0.02} |  | paywall |
@@ -580,17 +576,12 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.spring.settle` | Dragged through water, ~5% overshoot: tiles lagging the scroll, off-axis cards settling on appear. | {"response":0.45,"dampingFraction":0.7} |  | founder 21 Oct: motion-system.md §3 |
 | `motion.spring.pop` | Delight, ~10% overshoot, used rarely: knows-you-well, a goal met, first episode ready, badges. | {"response":0.35,"dampingFraction":0.6} |  | founder 21 Oct: motion-system.md §3 |
 | `motion.spring.gentle` | Big and calm, no overshoot: large layout changes, the page behind a sheet. | {"response":0.55,"dampingFraction":0.92} |  | founder 21 Oct: motion-system.md §3 |
-| `motion.spring.playerDismiss` | The player leaving downward after a drag past the line or a flick. | {"response":0.35,"dampingFraction":0.9} |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
-| `motion.spring.playerReturn` | The player springing back up when a drag is let go short of the line. | {"response":0.4,"dampingFraction":0.82} |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 | `motion.gesture.dismissDistance` | Drag a sheet down this far, or flick faster than dismissVelocity, and it closes. | 140pt |  | to set: choreography |
 | `motion.gesture.dismissVelocity` | Points per second that count as a flick down. | 800 |  | to set: choreography |
 | `motion.gesture.rubberBand` | How much a sheet resists being pulled up past its top (iOS-like). | 0.55 |  | to set: choreography |
 | `motion.gesture.scrubSnap` | A held scrub this close to a part's start lands on the start. | 12pt |  | docs/team/ui/C25.md (snap to a part start within 12pt) |
 | `motion.gesture.drawerCommit` | A drawer swipe goes through when its projected end passes this share of the travel; otherwise it springs back. | 0.3333 |  | interaction-patterns.md, Drawer Slide (was a literal third in DrawerHost) |
 | `motion.gesture.scrubFineStep` | Dragging a scrub this far off the line halves its rate; twice as far quarters it (the iOS rule). | 50pt |  | docs/team/ui/C25.md (rate halves past 50pt, quarters past 100pt) |
-| `motion.gesture.playerDismissShare` | Drag the player down past this share of its height and it leaves on release. | 0.3 |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
-| `motion.gesture.playerDismissVelocity` | Points per second that count as a flick down on the player. | 900 |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
-| `motion.gesture.playerRubberBand` | How much of an upward pull the player follows once it is already at its top. | 0.15 |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 | `motion.blur.enter` | A menu or sheet arriving is blurred this much and sharpens as it settles. | 8pt |  | to set: from the title-menu recording (20 Oct) |
 | `motion.appear.rise` | How far an appearing item rises into place. | 8pt |  | founder 21 Oct: motion-system.md |
 | `motion.appear.blurFrom` | Blur an appearing item sharpens from. | 8pt |  | founder 21 Oct: motion-system.md |
@@ -673,7 +664,6 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `blur.steps.feather` | Material steps: how far each step fades in, measured in step spacings, so no step has a visible start. | 1.6 |  | founder 14 Nov, F138: picked "B1 material steps x5" on his iPhone Air (120 fps, no hitch); pipeline/state/research/progressive-blur-perf-14nov.md |
 | `blur.steps.overscan` | Material steps: how far the steps run on under the solid colour past the blur zone, so no step ends in sight. | 8pt |  | founder 14 Nov, F138: picked "B1 material steps x5" on his iPhone Air (120 fps, no hitch); pipeline/state/research/progressive-blur-perf-14nov.md |
 | `blur.steps.wake` | A top edge grows in over this much scroll travel from rest, so a page at rest is crisp. | 64pt |  | founder 14 Nov, F138: picked "B1 material steps x5" on his iPhone Air (120 fps, no hitch); pipeline/state/research/progressive-blur-perf-14nov.md |
-| `blur.playerBloom.max` | The blur that turns the artwork into the bloom behind the player's header. | 48pt |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 
 ## haptic
 
@@ -744,8 +734,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `opacity.pending` | Something of yours on its way: a message sending, a save in flight. Same value as opacity.pressed, different meaning. | 0.7 |  | message.md states (sending at 70%), M3 20 Oct |
 | `opacity.declined` | A guess you said isn't right: it stays readable but steps back from the thread. | 0.55 |  | guess-card.md states (declined dims to 55%), C28 review 22 Oct |
 | `opacity.skeletonPulseFloor` | With Reduce Motion, skeleton bars pulse 1 → this → 1 instead of the shine. | 0.6 |  | ui/C39.md C39.1 Reduce Motion (pulse 1 → 0.6 → 1) |
-| `opacity.playerContentFrom` | The player's content the moment it appears in place, before it fades in. | 0.2 |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
-| `opacity.playerBloom` | The artwork's colours blooming behind the player's header. | 0.35 |  | founder F313 (16 Nov): pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
+| `opacity.playerContentFrom` | The player's content on its first frame, laid out and faint, before it fades in. | 0.2 |  | founder F317 (16 Nov): his reference open, pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 
 ## icon
 

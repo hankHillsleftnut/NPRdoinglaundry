@@ -49,12 +49,7 @@ struct EpisodeOpenSheet: View {
         .accessibilityAction(.escape, collapse)
         .sensoryFeedback(RHaptic.confirm, trigger: sheet?.givenVerdict)
         .playerPageTop()
-        // F313: the episode's artwork (the mini-player's) blooms behind the header
-        .rPlayerBloom(Self.artwork)
     }
-
-    /// The episode's artwork, as its mini-player wears it (`MiniPlayerContent`).
-    static let artwork = RArtworkRecipes.weekly
 
     /// The header's title: the episode's own once it has answered with one, else the library's, else none.
     static func shownTitle(loaded: String?, library: String?) -> String {

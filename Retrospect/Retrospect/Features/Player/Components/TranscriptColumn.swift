@@ -160,6 +160,8 @@ struct TranscriptColumn: View {
     /// The column's own height (the scroll room under the last line).
     @State private var columnHeight: CGFloat = 0
     @State private var follow = LyricsFollow()
+    /// The column has been put on its first line (without a glide).
+    @State private var placed = false
     @State private var resume: Task<Void, Never>?
 
     private var look: LyricsLook {
@@ -205,12 +207,17 @@ struct TranscriptColumn: View {
         }
         .scrollIndicators(.hidden)
         .scrollPosition(id: $position, anchor: look.followAnchor)
-        // F313: a drag on the words scrolls them; anywhere else on the player it moves the player
-        .rPlayerWords()
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { columnHeight = $0 }
         // the column follows the voice (3B: "it scrolls itself as Retro talks"), unless a finger has it
         .onChange(of: current, initial: true) { _, _ in
             guard follow.follows(at: .now) else { return }
+            // F317: the column opens already on the line being read (laid out from the first frame); only a
+            // change of line glides
+            guard placed else {
+                placed = true
+                position = edges.followedLine(current: current, in: transcript)
+                return
+            }
             glideToCurrent()
         }
         .onChange(of: dynamicTypeSize) { _, _ in

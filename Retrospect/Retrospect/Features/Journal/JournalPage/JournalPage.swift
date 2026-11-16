@@ -163,8 +163,8 @@ struct JournalPage: View {
             }
             // inside the host: its request travels up by preference, so a sheet asked for outside
             // the host is never seen (the sheet never opened before C26.1)
-            // F313: the brief opens as the full-screen player
-            .rSheet(isPresented: $model.playerShown, detent: .player) {
+            // F317: the brief's sheet stands in place and its content fades in; it leaves as every sheet does
+            .rSheet(isPresented: $model.playerShown, detent: .full, arrival: .inPlace) {
                 briefSheet
             }
             // a swipe down closes the sheet without its collapse: drop the sheet's model with it
@@ -536,7 +536,6 @@ struct JournalPage: View {
     @ViewBuilder private var briefSheet: some View {
         if let sheet = model.briefSheet {
             BriefSheet(model: sheet)
-                .briefPlayerPage()
                 .rMenuHost()
         }
     }

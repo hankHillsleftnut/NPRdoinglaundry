@@ -34,19 +34,24 @@ enum RSheetDetent: Equatable {
     /// A page over the shell, from the top safe area to the screen's bottom edge, without a grabber. Its
     /// surface stops at the top safe area too (F57): nothing of it reaches under the Dynamic Island.
     case page
-    /// The full-screen player (F313, `RPlayerPresentation`): the same place as `.page`, but it opens in place
-    /// instead of rising, the page behind sits back under the status bar, and a drag anywhere off the words
-    /// takes it away. The episode player and the brief.
-    case player
 
     /// The sheet's height at this detent inside a host of `hostHeight`.
     func height(in hostHeight: CGFloat) -> CGFloat {
         switch self {
         case .medium: hostHeight * RNumber.layoutSheetDetentMedium
         case .full: Swift.max(hostHeight - RDimension.layoutSheetTop, .zero)
-        case .page, .player: hostHeight
+        case .page: hostHeight
         }
     }
+}
+
+/// How a sheet arrives. It leaves the same way either way: down, with the finger or on its own.
+enum RSheetArrival: Equatable {
+    /// It rises from below on motion.spring.sheet (every sheet, until F317).
+    case rise
+    /// F317 (the player, the brief): it stands in place from the first frame, its content laid out at
+    /// opacity.playerContentFrom, fading in over motion.duration.playerOpenFade after playerOpenHold.
+    case inPlace
 }
 
 /// Where a sheet is, as one number: 0 is closed (fully below the page), 1 is resting at its
@@ -100,6 +105,12 @@ enum RSheetProgress {
         return 1 - Double(distance / height)
     }
 
+    /// F317: the content of a sheet arriving in place. `reveal` is 0 on its first frame (faint, but all there)
+    /// and 1 at rest.
+    static func arrivalOpacity(reveal: Double) -> Double {
+        RNumber.opacityPlayerContentFrom + (1 - RNumber.opacityPlayerContentFrom) * clamp(reveal)
+    }
+
     private static func clamp(_ p: Double) -> Double {
         Swift.min(Swift.max(p, .zero), 1)
     }
@@ -127,6 +138,7 @@ struct RSheetRequest: Identifiable {
     let id: UUID
     let isPresented: Binding<Bool>
     let detent: RSheetDetent
+    var arrival: RSheetArrival = .rise
     let content: () -> AnyView
 }
 
@@ -140,13 +152,14 @@ private struct RSheetRequestKey: PreferenceKey {
 private struct RSheetModifier<Sheet: View>: ViewModifier {
     @Binding var isPresented: Bool
     let detent: RSheetDetent
+    var arrival: RSheetArrival = .rise
     @ViewBuilder let sheet: () -> Sheet
     @State private var id = UUID()
 
     func body(content: Content) -> some View {
         content.preference(
             key: RSheetRequestKey.self,
-            value: isPresented ? [RSheetRequest(id: id, isPresented: $isPresented, detent: detent, content: { AnyView(sheet()) })] : []
+            value: isPresented ? [RSheetRequest(id: id, isPresented: $isPresented, detent: detent, arrival: arrival, content: { AnyView(sheet()) })] : []
         )
     }
 }
@@ -155,8 +168,11 @@ extension View {
     /// Presents `content` as the tab's sheet while `isPresented` is true. The nearest
     /// `RSheetHost` above draws it; a second request while one is open waits its turn (never
     /// two sheets stacked).
-    func rSheet(isPresented: Binding<Bool>, detent: RSheetDetent = .medium, @ViewBuilder content: @escaping () -> some View) -> some View {
-        modifier(RSheetModifier(isPresented: isPresented, detent: detent, sheet: content))
+    func rSheet(
+        isPresented: Binding<Bool>, detent: RSheetDetent = .medium, arrival: RSheetArrival = .rise,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> some View {
+        modifier(RSheetModifier(isPresented: isPresented, detent: detent, arrival: arrival, sheet: content))
     }
 }
 
@@ -201,16 +217,10 @@ private struct RSheetHostBody<Content: View>: View {
     @State private var dragging = false
     /// Counts settles, so the snap haptic fires once per rest.
     @State private var settled = 0
-    /// F313, the player only: its content's arrival (0 the moment it appears, 1 at rest), whether it is still
-    /// arriving (it stands in place then, never rising), the top safe area and the host's width (for the page
-    /// behind and the display's corner), where its words scroll, and the taps a drag takes with it (F311).
+    /// F317, a sheet arriving in place: its content's fade (0 on its first frame, 1 at rest), and whether it is
+    /// still arriving (it stands in its place then, instead of rising with `progress`).
     @State private var reveal: Double = 1
-    @State private var entering = false
-    @State private var safeTop: CGFloat = 0
-    @State private var width: CGFloat = 0
-    @State private var playerWords: CGRect?
-    @State private var playerTaps = ShellSwipeArbiter()
-    @State private var playerTouch: Int?
+    @State private var arriving = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -225,12 +235,16 @@ private struct RSheetHostBody<Content: View>: View {
                         take(requests.first)
                     }
             }
-            // F313: behind the player the page sits back under the status bar; behind any other sheet, as before
-            .modifier(RPlayerBehind(progress: isPlayer ? progress : 0, safeTop: safeTop, display: displayCorner, reduceMotion: reduceMotion))
-            .scaleEffect(reduceMotion || isPlayer ? 1 : RSheetProgress.behindScale(progress))
+            .scaleEffect(reduceMotion ? 1 : RSheetProgress.behindScale(progress))
             // the clip runs to the screen edges: no bare band under the status bar
             .mask {
-                RShape.rect(isPlayer ? RDimension.space0 : RSheetProgress.behindRadius(progress)).ignoresSafeArea()
+                RShape.rect(RSheetProgress.behindRadius(progress)).ignoresSafeArea()
+            }
+            // F318: whatever shows around the page as it steps back is the canvas, never the window's white
+            .background {
+                if shown != nil {
+                    RColor.backgroundCanvas.ignoresSafeArea()
+                }
             }
             .overlay {
                 scrim
@@ -242,10 +256,7 @@ private struct RSheetHostBody<Content: View>: View {
             }
             // the host's own height, as on main: to the screen's edge, or to the keyboard's top
             .background {
-                Color.clear
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { frame.height = $0 }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-                    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { frame.height = $0 }
             }
             .sensoryFeedback(RHaptic.sheetSnap, trigger: settled)
             .ignoresSafeArea(.container, edges: .bottom)
@@ -261,16 +272,6 @@ private struct RSheetHostBody<Content: View>: View {
 
     private var sheetHeight: CGFloat {
         (shown?.detent ?? .medium).height(in: frame.height)
-    }
-
-    /// The sheet up is the player (F313).
-    private var isPlayer: Bool {
-        shown?.detent == .player
-    }
-
-    /// The phone's own display corner, from the host's measured screen.
-    private var displayCorner: CGFloat {
-        RDisplayCorner.radius(forScreenSize: CGSize(width: width, height: frame.height + safeTop))
     }
 
     /// A new request opens once the current sheet has closed; the same request is left alone.
@@ -292,13 +293,28 @@ private struct RSheetHostBody<Content: View>: View {
     private func show(_ request: RSheetRequest) {
         shown = request
         progress = 0
-        playerWords = nil
-        if request.detent == .player, !reduceMotion {
-            openPlayer()
+        if request.arrival == .inPlace, !reduceMotion {
+            arriveInPlace()
         } else {
             reveal = 1
-            entering = false
+            arriving = false
             open()
+        }
+    }
+
+    /// F317: the sheet is in its place from its first frame, content and all, faint; the page behind settles
+    /// back under it, and after the hold the content fades in. Nothing rises and nothing pops.
+    private func arriveInPlace() {
+        reveal = 0
+        arriving = true
+        withAnimation(RMotion.arriveInPlace) {
+            progress = 1
+        } completion: {
+            arriving = false
+            settled += 1
+        }
+        withAnimation(RMotion.arriveContent) {
+            reveal = 1
         }
     }
 
@@ -310,34 +326,16 @@ private struct RSheetHostBody<Content: View>: View {
         }
     }
 
-    /// F313: the player stands in place from its first frame, washed out, while the page behind settles back;
-    /// after the hold its content fades in and its corners square off. Nothing rises.
-    private func openPlayer() {
-        reveal = 0
-        entering = true
-        withAnimation(RMotion.playerOpen) {
-            progress = 1
-        } completion: {
-            entering = false
-            settled += 1
-        }
-        withAnimation(RMotion.playerReveal) {
-            reveal = 1
-        }
-    }
-
     /// The release's velocity decides whether it closes (`dismisses`) and is handed to the token
     /// spring, so a flick leaves faster than a slow drag past the distance (`velocity`: points a
     /// second, positive down; zero for a tap on the scrim).
     private func close(velocity: CGFloat = 0) {
-        if entering {
-            // closed while still arriving: it leaves from where it stands
-            entering = false
+        if arriving { // it leaves from where it stands
+            arriving = false
             progress = 1
         }
         let toGo = RGesture.release(velocity: velocity, distance: CGFloat(progress) * sheetHeight)
-        let leaving = isPlayer ? RMotion.playerDismissReleased(velocity: toGo) : RMotion.sheetDismissReleased(velocity: toGo)
-        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : leaving) {
+        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetDismissReleased(velocity: toGo)) {
             progress = 0
             stretch = 0
         } completion: {
@@ -357,8 +355,7 @@ private struct RSheetHostBody<Content: View>: View {
     /// that was heading up carries on a little and settles.
     private func snapBack(velocity: CGFloat = 0) {
         let toGo = RSheetProgress.snapRelease(velocity: velocity, progress: progress, stretch: stretch, height: sheetHeight)
-        let returning = isPlayer ? RMotion.playerReturnReleased(velocity: toGo) : RMotion.sheetReleased(velocity: toGo)
-        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : returning) {
+        withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheetReleased(velocity: toGo)) {
             progress = 1
             stretch = 0
         } completion: {
@@ -369,9 +366,11 @@ private struct RSheetHostBody<Content: View>: View {
     // MARK: The layers
 
     private var scrim: some View {
-        RColor.backgroundScrim
-            // the player's page behind carries its own, lighter dim (`RPlayerBehind`)
-            .opacity(isPlayer ? 0 : RSheetProgress.scrimOpacity(progress))
+        // F318 (founder, 16 Nov: "the background behind it to be seamless ... you shouldn't see the white at the top
+        // and the edges"): behind the player and the brief the strip above the sheet is the plain canvas, not a
+        // dimmed, rounded page; every other sheet keeps the scrim
+        (shown?.arrival == .inPlace ? RColor.backgroundCanvas : RColor.backgroundScrim)
+            .opacity(RSheetProgress.scrimOpacity(progress))
             .ignoresSafeArea()
             .allowsHitTesting(shown != nil)
             .onTapGesture {
@@ -382,10 +381,8 @@ private struct RSheetHostBody<Content: View>: View {
 
     private func sheet(_ request: RSheetRequest) -> some View {
         Group {
-            if request.detent == .page || request.detent == .player {
+            if request.detent == .page {
                 sheetContent(request)
-                    // F313: the player's content arrives washed out and fades in; a page's is simply there
-                    .opacity(request.detent == .player ? RPlayerPresentation.contentOpacity(reveal: reveal) : 1)
                     .padding(.horizontal, RDimension.layoutSheetInset)
                     .frame(maxWidth: RDimension.layoutSheetMaxWidth)
                     .frame(maxWidth: .infinity)
@@ -393,7 +390,7 @@ private struct RSheetHostBody<Content: View>: View {
                     // Dynamic Island, whatever the phone), rounded like a sheet, and runs under the home
                     // indicator only; the dimmed page behind shows above it
                     .background { RColor.backgroundRaised.ignoresSafeArea(edges: .bottom) }
-                    .clipShape(pageShape(request.detent))
+                    .clipShape(RShape.top(RDimension.radiusSheet))
             } else {
                 RSheetPanel { sheetContent(request) }
             }
@@ -409,22 +406,9 @@ private struct RSheetHostBody<Content: View>: View {
                 .offset(y: stretch)
         }
         .offset(y: -stretch)
-        // the player stands in place while it arrives (F313); everything else rises with `progress`
-        .offset(y: reduceMotion ? RDimension.space0 : RSheetProgress.offset(entering ? 1 : progress, height: sheetHeight))
+        // arriving in place (F317) it stands where it rests; otherwise it rises and leaves with `progress`
+        .offset(y: reduceMotion ? RDimension.space0 : RSheetProgress.offset(arriving ? 1 : progress, height: sheetHeight))
         .opacity(reduceMotion ? RSheetProgress.scrimOpacity(progress) : 1)
-        .coordinateSpace(.named(RPlayerPresentation.space))
-        // read at rest only: mid-drag the words ride with the player, and where they were is what counts
-        .onRPlayerWords { frame in
-            if !dragging, progress == 1 {
-                playerWords = frame
-            }
-        }
-        // F311: a drag that takes the player takes the touch's tap with it
-        .transformEnvironment(\.shellSwipe) { arbiter in
-            if request.detent == .player {
-                arbiter = playerTaps
-            }
-        }
         .simultaneousGesture(drag)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) {
@@ -433,20 +417,11 @@ private struct RSheetHostBody<Content: View>: View {
         .accessibilityIdentifier("sheet")
     }
 
-    /// A page's surface: a sheet's top corners; the player's own card (F313), the display's corners on top and,
-    /// while it arrives or is off its rest, below.
-    private func pageShape(_ detent: RSheetDetent) -> UnevenRoundedRectangle {
-        guard detent == .player else { return RShape.top(RDimension.radiusSheet) }
-        let lifted = dragging || progress < 1
-        return RShape.card(
-            top: displayCorner,
-            bottom: reduceMotion ? RDimension.space0 : RPlayerPresentation.bottomCorner(display: displayCorner, reveal: reveal, lifted: lifted && !entering)
-        )
-    }
-
     private func sheetContent(_ request: RSheetRequest) -> some View {
         request.content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // F317: arriving in place, the content is all there from the first frame and fades up
+            .opacity(request.arrival == .inPlace ? RSheetProgress.arrivalOpacity(reveal: reveal) : 1)
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= 0 } action: { _, atTop in
                 contentAtTop = atTop
             }
@@ -463,11 +438,7 @@ private struct RSheetHostBody<Content: View>: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: RDimension.space2, coordinateSpace: .local)
             .onChanged { value in
-                if isPlayer {
-                    playerDragChanged(value)
-                    return
-                }
-                guard contentAtTop || dragging else { return }
+                guard contentAtTop || dragging, !arriving else { return }
                 let down = value.translation.height
                 if !dragging, down <= 0 {
                     return
@@ -484,43 +455,13 @@ private struct RSheetHostBody<Content: View>: View {
             .onEnded { value in
                 guard dragging else { return }
                 dragging = false
-                if let playerTouch {
-                    playerTaps.endTouch(playerTouch)
-                    self.playerTouch = nil
-                }
                 let down = value.translation.height
-                let leaves = isPlayer
-                    ? RPlayerPresentation.dismisses(progress: progress, velocity: value.velocity.height)
-                    : RSheetProgress.dismisses(dragDown: down, velocity: value.velocity.height)
-                if leaves {
+                if RSheetProgress.dismisses(dragDown: down, velocity: value.velocity.height) {
                     close(velocity: value.velocity.height)
                 } else {
                     snapBack(velocity: value.velocity.height)
                 }
             }
-    }
-
-    /// F313: the player follows the finger 1:1 from anywhere off its words (or with them at their top), and the
-    /// page behind grows back with the same number; pulled up past its top it gives a little. A drag that is
-    /// more across than down (a scrub) never starts it.
-    private func playerDragChanged(_ value: DragGesture.Value) {
-        if !dragging {
-            guard !entering, RPlayerPresentation.starts(
-                translation: value.translation, at: value.startLocation, words: playerWords, wordsAtTop: contentAtTop
-            ) else { return }
-            dragging = true
-            // F311: from here the touch is a drag, so no button under it fires on release
-            playerTouch = playerTaps.beginTouch()
-            _ = playerTaps.owner(start: value.startLocation, translation: value.translation)
-        }
-        let down = value.translation.height
-        if down >= 0 {
-            progress = RPlayerPresentation.progress(dragDown: down, height: sheetHeight)
-            stretch = 0
-        } else {
-            progress = 1
-            stretch = reduceMotion ? 0 : RPlayerPresentation.pullUp(-down)
-        }
     }
 }
 

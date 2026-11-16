@@ -59,9 +59,6 @@ struct BriefSheet: View {
         }
     }
 
-    /// The brief's own artwork, as its mini-player wears it (`MiniPlayerContent`): what blooms behind the header.
-    static let artwork = RArtworkRecipes.morning
-
     /// The "…" rows, as the player sheet draws them (founder Q2 = B): choosing one only closes the menu.
     private var moreRows: [RMenuRow] {
         PlayerSheetModel.MoreItem.allCases.map { item in
@@ -73,14 +70,5 @@ struct BriefSheet: View {
                 accessibilityNote: PlayerSheetModel.notAvailableYet
             ) {}
         }
-    }
-}
-
-extension View {
-    /// F313: the brief as the full-screen player (the `.player` detent): its content sits a little below the
-    /// card's top edge, as the episode's does, and its artwork's colours bloom behind the header.
-    func briefPlayerPage() -> some View {
-        playerPageTop()
-            .rPlayerBloom(BriefSheet.artwork)
     }
 }

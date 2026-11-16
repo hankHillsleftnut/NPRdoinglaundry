@@ -28,15 +28,6 @@ enum RShape {
     static func bottom(_ radius: CGFloat) -> UnevenRoundedRectangle {
         UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: RCorner.style)
     }
-
-    /// A full-screen card with its own top and bottom corners (the player, F313: the top keeps the display's
-    /// corner, the bottom squares off at rest).
-    static func card(top: CGFloat, bottom: CGFloat) -> UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top,
-            style: RCorner.style
-        )
-    }
 }
 
 extension View {

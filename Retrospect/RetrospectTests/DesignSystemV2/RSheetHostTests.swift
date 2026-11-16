@@ -13,6 +13,19 @@ struct RSheetHostTests {
         #expect(RSheetProgress.scrimOpacity(0.5) == 0.5)
     }
 
+    @Test("F317: arriving in place, the content is on the first frame at 0.2 and whole at rest, after a 100 ms hold and a 300 ms fade")
+    func arrivalInPlace() {
+        #expect(abs(RSheetProgress.arrivalOpacity(reveal: 0) - 0.2) < 0.0001)
+        #expect(abs(RSheetProgress.arrivalOpacity(reveal: 0.5) - 0.6) < 0.0001)
+        #expect(RSheetProgress.arrivalOpacity(reveal: 1) == 1)
+        #expect(RSheetProgress.arrivalOpacity(reveal: 1.5) == 1)
+        #expect(RNumber.opacityPlayerContentFrom == 0.2)
+        #expect(RNumber.motionDurationPlayerOpenHold == 0.1)
+        #expect(RNumber.motionDurationPlayerOpenFade == 0.3)
+        // arriving in place the sheet stands at its rest (offset 0) whatever the page behind is doing
+        #expect(RSheetProgress.offset(1, height: 812) == 0)
+    }
+
     @Test("rubber-banding past the top never moves the page further than at rest")
     func behindClamped() {
         #expect(abs(RSheetProgress.behindScale(1.2) - RNumber.motionScaleBehindSheet) < 0.0001)
