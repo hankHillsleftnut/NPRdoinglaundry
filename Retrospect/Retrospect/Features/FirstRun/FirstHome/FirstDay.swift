@@ -107,7 +107,7 @@ struct FirstDay {
 /// the card stays letter-sized: a longer letter scrolls inside it.
 enum FirstDayLetter {
     /// The most of the card's height the letter takes; longer, it scrolls inside the card.
-    static let maxHeight = RDimension.space16 * 4
+    static let maxHeight = RDimension.space16 * 6
     /// This much of a paragraph's words were in an earlier one: it is the same thing again.
     static let sameShare = 0.6 // literal-ok: more than half the words in common
     /// Words shorter than this carry no meaning to compare ("the", "you", "and").
