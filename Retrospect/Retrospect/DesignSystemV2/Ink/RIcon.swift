@@ -338,7 +338,11 @@ final class RInkPlayer {
     }
 
     func act(_ glyph: String, reduceMotion: Bool) {
-        guard !reduceMotion, run == nil, let track = RInkStore.motion(glyph, .act) else { return }
+        guard !reduceMotion, let track = RInkStore.motion(glyph, .act) else { return }
+        // once per tap: a tap mid-turn restarts the act; any other motion (a pair, a fade) keeps going
+        if let run {
+            guard case let .track(current, _, _) = run.shape, current.name == track.name else { return }
+        }
         begin(.track(track, from: 0, to: 1), curve: .straight(track.ms / 1000), rest: glyph, selected: restSelected)
     }
 

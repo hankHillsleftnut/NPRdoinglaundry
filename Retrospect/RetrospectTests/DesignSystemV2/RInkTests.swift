@@ -201,6 +201,36 @@ struct RInkTests {
         #expect(player.rest == "pause")
     }
 
+    @Test("a second tap mid-turn restarts the act; a pair or a fade in flight is left alone")
+    func actRestartsMidTurn() throws {
+        let track = try #require(RInkStore.track("skip-back-15/act"))
+        let player = RInkPlayer()
+        defer { player.stop() }
+        player.appear(glyph: "skip-back-15", selected: false)
+        player.act("skip-back-15", reduceMotion: false)
+        #expect(player.frame?.progress == 0)
+        #expect(player.tick(CACurrentMediaTime() + track.ms / 2000))
+        #expect((player.frame?.progress ?? 0) > 0.25, "the first turn is under way")
+        player.act("skip-back-15", reduceMotion: false)
+        #expect(player.frame?.track.name == track.name)
+        #expect(player.frame?.progress == 0, "the second tap starts the turn again")
+
+        let pair = RInkPlayer()
+        defer { pair.stop() }
+        pair.appear(glyph: "play", selected: false)
+        pair.change(from: "play", to: "pause", reduceMotion: false)
+        pair.act("skip-back-15", reduceMotion: false)
+        #expect(pair.frame?.track.kind == .pair)
+
+        let fade = RInkPlayer()
+        defer { fade.stop() }
+        fade.appear(glyph: "mic-off", selected: false)
+        fade.change(from: "mic-off", to: "send", reduceMotion: false)
+        fade.act("skip-back-15", reduceMotion: false)
+        #expect(fade.frame == nil)
+        #expect(fade.fade?.to == "send")
+    }
+
     @Test("a fresh contact on an already-selected tab replays selection without changing its weight")
     func selectedTabReplays() {
         let player = RInkPlayer()
