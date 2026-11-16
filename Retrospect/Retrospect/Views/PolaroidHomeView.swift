@@ -5,7 +5,7 @@ struct PolaroidHomeView: View {
     @Environment(\.presentationMode) var presentationMode
     
     // Audio and transcript state
-    @StateObject private var viewModel = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+    @StateObject private var viewModel = TranscriptViewModel(textToSpeechService: .shared)
     @ObservedObject private var goalsManager = GoalsManager.shared
     
     // UI State

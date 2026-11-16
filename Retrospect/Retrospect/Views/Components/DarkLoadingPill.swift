@@ -97,7 +97,7 @@ struct DarkLoadingPill: View {
         LinearColors.Minimal.background
             .ignoresSafeArea()
         
-        DarkLoadingPill(viewModel: TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared))
+        DarkLoadingPill(viewModel: TranscriptViewModel(textToSpeechService: .shared))
         .padding()
     }
 }

@@ -201,7 +201,7 @@ struct ReferenceChip: View {
         // Preview with mock view model
         TransformingLoadingPill(
             viewModel: {
-                let vm = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+                let vm = TranscriptViewModel(textToSpeechService: .shared)
                 vm.isProcessing = true
                 vm.currentProgress = 0.65
                 vm.currentLoadingPhase = "Crafting your personalized podcast..."

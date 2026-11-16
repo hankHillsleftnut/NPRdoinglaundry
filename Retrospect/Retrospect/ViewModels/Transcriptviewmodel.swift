@@ -59,7 +59,6 @@ class TranscriptViewModel: ObservableObject {
     @Published var googleDocsInfo: GoogleDocsContent?
     @Published var processingStatus: String = ""
     @Published var isDeepResearchEnabled: Bool = false
-    @Published var deepResearchCitations: [Citation] = []
     @Published var deepResearchProgress: String = ""
     
     // MARK: - Enhanced Loading System
@@ -79,10 +78,8 @@ class TranscriptViewModel: ObservableObject {
         GenerationType(rawValue: generationTypeRaw) ?? .goodListener
     }
     
-    private let openAIService: OpenAIService
     private let textToSpeechService: TextToSpeechService
     private let elevenLabsService: ElevenLabsService
-    private let googleDocsService: GoogleDocsService
     private var cancellables = Set<AnyCancellable>()
     
     // MARK: - Persistence
@@ -108,15 +105,11 @@ class TranscriptViewModel: ObservableObject {
     }
     
     init(
-        openAIService: OpenAIService,
         textToSpeechService: TextToSpeechService,
-        elevenLabsService: ElevenLabsService = .shared,
-        googleDocsService: GoogleDocsService = .shared
+        elevenLabsService: ElevenLabsService = .shared
     ) {
-        self.openAIService = openAIService
         self.textToSpeechService = textToSpeechService
         self.elevenLabsService = elevenLabsService
-        self.googleDocsService = googleDocsService
         
         // Load saved podcasts on init
         loadSavedPodcasts()
@@ -224,248 +217,6 @@ class TranscriptViewModel: ObservableObject {
         }
     }
     
-    // MARK: - Supercharge Methods
-    
-    func generateDeepResearchTranscript(text: String, goals: [String]) {
-        print("⚡ Starting Supercharge transcript generation...")
-        print("Input text: \(text)")
-        print("Goals: \(goals)")
-        
-        isProcessing = true
-        errorMessage = nil
-        deepResearchCitations = []
-        
-        // Initialize enhanced loading system for deep research
-        initializeContentReferences(text: text, goals: goals)
-        startRealisticProgress()
-        
-        processingStatus = "Initializing supercharge mode..."
-        deepResearchProgress = "Planning research strategy..."
-        
-        // Start by fetching Google Docs content if connected
-        fetchGoogleDocsContent { googleDocsContent in
-            let combinedInput = self.buildCombinedInput(
-                userText: text,
-                goals: goals,
-                googleDocsContent: googleDocsContent,
-                healthSummary: nil
-            )
-            
-            DispatchQueue.main.async {
-                self.processingStatus = "Conducting supercharged research..."
-                self.deepResearchProgress = "Analyzing your patterns and searching for relevant research..."
-            }
-            
-            self.openAIService.generateDeepResearchTranscript(
-                text: combinedInput,
-                goals: goals,
-                generationType: self.generationType
-            ) { [weak self] result in
-                guard let self = self else { return }
-                
-                DispatchQueue.main.async {
-                    switch result {
-                    case .success(let deepResearchResponse):
-                        print("✅ Supercharge mode completed successfully")
-                        print("📚 Citations found: \(deepResearchResponse.citations.count)")
-                        print("🔍 Search queries used: \(deepResearchResponse.searchQueries.count)")
-                        
-                        self.deepResearchCitations = deepResearchResponse.citations
-                        self.processingStatus = "Generating personalized insights..."
-                        
-                        // Now generate the focused podcast using the research
-                        self.generateFocusedPodcastFromResearch(
-                            originalText: text,
-                            goals: goals,
-                            research: deepResearchResponse.content,
-                            citations: deepResearchResponse.citations
-                        )
-                        
-                    case .failure(let error):
-                        print("❌ Supercharge mode failed: \(error)")
-                        self.handleError(error)
-                        self.completeProgress()
-                        self.isProcessing = false
-                        self.processingStatus = ""
-                        self.deepResearchProgress = ""
-                    }
-                }
-            }
-        }
-    }
-    
-    private func generateFocusedPodcastFromResearch(
-        originalText: String,
-        goals: [String],
-        research: String,
-        citations: [Citation]
-    ) {
-        // Use regular OpenAI to create podcast from research
-        let systemPrompt = getFocusedPodcastPrompt(for: generationType)
-        let userPrompt = """
-        Based on the following CBT research findings, create a personalized podcast episode:
-
-        **User's Original Reflections:**
-        \(originalText)
-
-        **User's Goals:**
-        \(goals.joined(separator: ", "))
-
-        **Research Findings:**
-        \(research)
-
-        Create a 5-8 minute podcast episode that:
-        1. Presents EVIDENCE of capability they're dismissing (with specific counts from their data)
-        2. Challenges cognitive distortions by NAME with evidence-based reframes
-        3. Weaves CBT research naturally into personal insights
-        4. Prescribes ONE behavioral experiment to test a belief this week
-        Make it personally relevant, therapeutically focused, and direct — not generic or sycophantic.
-        """
-        
-        openAIService.makeAPICall(
-            messages: [
-                ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": userPrompt]
-            ],
-            maxTokens: 2000,
-            purpose: "research-based podcast generation"
-        ) { [weak self] result in
-            guard let self = self else { return }
-            
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let podcastContent):
-                    print("✅ Research-based podcast generated")
-                    
-                    // Create transcript model with research metadata
-                    let docsInfo: GoogleDocsInfo? = self.googleDocsInfo.map { docsContent in
-                        GoogleDocsInfo(
-                            includedDocuments: docsContent.includedDocuments,
-                            failedDocuments: docsContent.failedDocuments,
-                            totalCharacters: docsContent.totalCharacters
-                        )
-                    }
-                    
-                    HapticManager.shared.playGenerationComplete() // Generation completion haptic
-                    self.transcript = TranscriptModel(
-                        originalText: originalText,
-                        goals: goals,
-                        processedTranscript: podcastContent,
-                        audioFileURL: nil,
-                        mood: "reflective",
-                        generationType: self.generationType,
-                        googleDocsInfo: docsInfo,
-                        isDeepResearch: true,
-                        citations: citations,
-                        researchQueries: [] // Could extract from research response
-                    )
-                    
-                    // Debug logging for deep research transcript
-                    print("🔍 DEBUG: Deep Research Transcript stored successfully")
-                    print("🔍 DEBUG: podcastContent length: \(podcastContent.count)")
-                    print("🔍 DEBUG: First 100 chars: \(String(podcastContent.prefix(100)))")
-                    print("🔍 DEBUG: transcript property is nil: \(self.transcript == nil)")
-                    print("🔍 DEBUG: processedTranscript is nil: \(self.transcript?.processedTranscript == nil)")
-                    
-                    self.isProcessing = false
-                    self.processingStatus = ""
-                    self.deepResearchProgress = ""
-                    
-                case .failure(let error):
-                    print("❌ Podcast generation from research failed: \(error)")
-                    self.handleError(error)
-                    self.isProcessing = false
-                    self.processingStatus = ""
-                    self.deepResearchProgress = ""
-                }
-            }
-        }
-    }
-    
-    private func getFocusedPodcastPrompt(for generationType: GenerationType) -> String {
-        let tone = generationType == .goodListener ? 
-            "warm, direct, evidence-based — no toxic positivity" : 
-            "direct, energizing, action-oriented — challenge harsh self-criticism"
-        
-        return """
-        You are creating a research-backed CBT podcast episode focused on building self-esteem through evidence-based cognitive restructuring.
-
-        Your tone should be \(tone).
-
-        CRITICAL REQUIREMENTS:
-        - MAXIMUM 1,200 words total
-        - Reference CBT research naturally without being academic
-        - Connect scientific findings to their SPECIFIC cognitive distortions and capabilities
-        - Present capability evidence FORCEFULLY — "This isn't luck. Here's proof."
-        - Challenge distortions by NAME with evidence-based reframes
-
-        Create a complete podcast episode (1,000-1,200 words):
-
-        **Introduction (200-300 words)**
-        - Acknowledge their week
-        - Preview the challenge: "I found some research that connects to something you're not seeing clearly..."
-
-        **Evidence & Research (600-800 words)**
-        - Present SPECIFIC capability evidence with counts from their data
-        - Weave CBT research to support challenging their distortions
-        - NAME cognitive distortions and show the evidence against them
-        - Use research to explain WHY they dismiss positive evidence (discounting positives, emotional reasoning)
-        - Trace thought → feeling → behavior chains with research backing
-
-        **Behavioral Experiment (200-300 words)**
-        - ONE specific, research-backed action to test a belief
-        - Frame as experiment: "The research says X, so let's test whether Y is actually true for you"
-        - Self-compassion: "Progress, not perfection"
-
-        The research should SUPPORT the CBT work, not replace it. Use science to give weight to your challenges and reframes.
-        """
-    }
-    
-    private func generateWithOpenAI(text: String) {
-        print("🤖 Starting OpenAI API call...")
-        
-        // Reset previous state
-        errorMessage = nil
-        transcript = nil
-        
-        // Extract goals from the input text
-        let goals = text.components(separatedBy: "User's Goals:\n").last?
-            .components(separatedBy: "\n\n").first?
-            .components(separatedBy: ", ") ?? []
-        
-        print("📊 Extracted goals: \(goals)")
-        print("🎭 Using generation type: \(generationType.displayName)")
-        
-        openAIService.generateTranscript(text: text, goals: goals, generationType: generationType) { [weak self] result in
-            guard let self = self else { return }
-            
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let processedTranscript):
-                    print("✅ OpenAI API call successful")
-                    print("📝 Received transcript length: \(processedTranscript.count)")
-                    
-                    // Extract original text
-                    let originalText = text.components(separatedBy: "User's Weekly Reflections:\n").last?
-                        .components(separatedBy: "\n\n").first ?? ""
-                    
-                    self.processTranscriptWithSpeech(
-                        text: originalText,
-                        goals: goals,
-                        transcript: processedTranscript
-                    )
-                case .failure(let error):
-                    print("❌ OpenAI API call failed: \(error)")
-                    HapticManager.shared.playErrorNotification() // Error feedback
-                    self.handleError(error)
-                }
-                
-                self.isProcessing = false
-                self.processingStatus = ""
-            }
-        }
-    }
-    
     func generateTranscript(
         text: String,
         goals: [String],
@@ -508,34 +259,13 @@ class TranscriptViewModel: ObservableObject {
             DispatchQueue.main.async { self.processingStatus = "Uploading your reflection..." }
             generateWithAgent(reflectionText: text, goals: goals)
         } else {
-            // Unauthenticated fallback: local OpenAI generation
-            fetchGoogleDocsContent { googleDocsContent in
-                if self.healthKitEnabled {
-                    print("🏥 Health data enabled, fetching health summary...")
-                    DispatchQueue.main.async { self.processingStatus = "Fetching health data..." }
-                    HealthKitManager.shared.fetchWeeklyHealthData { healthSummary in
-                        self.updateHealthDataReference(isIncluded: !healthSummary.isEmpty)
-                        let combinedInput = self.buildCombinedInput(
-                            userText: text,
-                            goals: goals,
-                            googleDocsContent: googleDocsContent,
-                            healthSummary: healthSummary,
-                            generationSource: generationSource
-                        )
-                        DispatchQueue.main.async { self.processingStatus = "Generating AI insights..." }
-                        self.generateWithOpenAI(text: combinedInput)
-                    }
-                } else {
-                    let combinedInput = self.buildCombinedInput(
-                        userText: text,
-                        goals: goals,
-                        googleDocsContent: googleDocsContent,
-                        healthSummary: nil,
-                        generationSource: generationSource
-                    )
-                    DispatchQueue.main.async { self.processingStatus = "Generating AI insights..." }
-                    self.generateWithOpenAI(text: combinedInput)
-                }
+            // Signed out: nothing is generated, and nothing leaves the phone. (The old fallback sent the
+            // reflection, Google Docs text and the health summary to OpenAI; removed with OpenAIService, A1.)
+            DispatchQueue.main.async {
+                self.errorMessage = "Please sign in to make a podcast."
+                self.progressTimer?.invalidate()
+                self.isProcessing = false
+                self.processingStatus = ""
             }
         }
     }
@@ -797,187 +527,6 @@ class TranscriptViewModel: ObservableObject {
         }
     }
     
-    // MARK: - Google Docs Integration
-    
-    private func fetchGoogleDocsContent(completion: @escaping (GoogleDocsContent) -> Void) {
-        print("📄 Fetching Google Docs content...")
-        
-        // Check if Google Docs is enabled and connected
-        guard googleDocsService.isConnected && googleDocsService.isGoogleDocsEnabled else {
-            print("📄 Google Docs not enabled or not connected, skipping...")
-            DispatchQueue.main.async {
-                self.processingStatus = "Processing reflections..."
-            }
-            completion(GoogleDocsContent(
-                includedDocuments: [],
-                failedDocuments: [],
-                contentText: "",
-                totalCharacters: 0
-            ))
-            return
-        }
-        
-        DispatchQueue.main.async {
-            self.processingStatus = "Fetching Google Docs..."
-        }
-        
-        // Fetch documents from last 2 weeks
-        Task {
-            do {
-                let documents = try await googleDocsService.fetchLastTwoWeeksDocuments()
-                print("📄 Found \(documents.count) documents from last 2 weeks")
-                
-                DispatchQueue.main.async {
-                    if documents.isEmpty {
-                        self.processingStatus = "No recent Google Docs found"
-                    } else {
-                        self.processingStatus = "Loading \(documents.count) Google Docs..."
-                    }
-                }
-                
-                // Fetch content for each document
-                await fetchDocumentContents(documents: documents, completion: completion)
-                
-            } catch {
-                print("❌ Failed to fetch Google Docs: \(error)")
-                DispatchQueue.main.async {
-                    self.processingStatus = "Google Docs unavailable, continuing..."
-                }
-                completion(GoogleDocsContent(
-                    includedDocuments: [],
-                    failedDocuments: [],
-                    contentText: "",
-                    totalCharacters: 0
-                ))
-            }
-        }
-    }
-    
-    private func fetchDocumentContents(documents: [GoogleDocsModel], completion: @escaping (GoogleDocsContent) -> Void) async {
-        var includedDocuments: [String] = []
-        var failedDocuments: [String] = []
-        var allContent: [String] = []
-        let maxContentLength = 8000 // Reserve space for other content in the prompt
-        
-        for document in documents {
-            do {
-                print("📄 Fetching content for: \(document.name)")
-                let content = try await googleDocsService.fetchContentForDocument(document.id)
-                
-                // Truncate content if too long
-                let truncatedContent = content.count > maxContentLength ? 
-                    String(content.prefix(maxContentLength)) + "...[Content truncated]" : content
-                
-                allContent.append("## \(document.name)\n\n\(truncatedContent)")
-                includedDocuments.append(document.name)
-                
-                // Track successful document inclusion
-                self.addDocumentReference(document.name, isIncluded: true)
-                
-                print("✅ Successfully fetched content for: \(document.name) (\(content.count) characters)")
-                
-            } catch {
-                print("❌ Failed to fetch content for: \(document.name) - \(error)")
-                failedDocuments.append(document.name)
-                allContent.append("## \(document.name)\n\n[Failed to load content: \(error.localizedDescription)]")
-                
-                // Track failed document inclusion
-                self.addDocumentReference(document.name, isIncluded: false)
-            }
-        }
-        
-        let combinedContent = allContent.joined(separator: "\n\n")
-        let result = GoogleDocsContent(
-            includedDocuments: includedDocuments,
-            failedDocuments: failedDocuments,
-            contentText: combinedContent,
-            totalCharacters: combinedContent.count
-        )
-        
-        print("📄 Google Docs content summary:")
-        print("   - Included documents: \(includedDocuments.count)")
-        print("   - Failed documents: \(failedDocuments.count)")
-        print("   - Total characters: \(result.totalCharacters)")
-        
-        DispatchQueue.main.async {
-            self.googleDocsInfo = result
-            completion(result)
-        }
-    }
-    
-    private func buildCombinedInput(
-        userText: String,
-        goals: [String],
-        googleDocsContent: GoogleDocsContent,
-        healthSummary: String?,
-        generationSource: PodcastGenerationSource = .manualJournal
-    ) -> String {
-        let onboardingContext = OnboardingContextManager.persistedPromptContext(
-            fullAnswers: generationSource == .onboardingFirstEpisode
-        )
-
-        var combinedInput = """
-        Generation Source:
-        \(generationSource.rawValue)
-
-        \(generationSource == .onboardingFirstEpisode ? "Episode Intent: Create the user's first Retrospect podcast from onboarding. Make it feel like Retrospect already understands the shape of who they are becoming. Reference specific onboarding answers, goals, and connected data sources. Do not pretend to know anything beyond the provided context." : "Episode Intent: Create a personalized Retrospect podcast using the user's current reflections plus stable context from onboarding.")
-
-        \(onboardingContext.map { "Onboarding Context:\n\($0)\n\n" } ?? "")
-
-        User's Weekly Reflections:
-        \(userText)
-        
-        User's Goals:
-        \(goals.joined(separator: ", "))
-        """
-        
-        // Add Google Docs content if available
-        if !googleDocsContent.contentText.isEmpty {
-            combinedInput += """
-            
-            
-            Recent Google Docs Content:
-            \(googleDocsContent.contentText)
-            """
-            
-            // Add summary of what was included
-            if !googleDocsContent.includedDocuments.isEmpty {
-                combinedInput += """
-                
-                
-                Included Documents: \(googleDocsContent.includedDocuments.joined(separator: ", "))
-                """
-            }
-            
-            if !googleDocsContent.failedDocuments.isEmpty {
-                combinedInput += """
-                
-                
-                Failed to Load: \(googleDocsContent.failedDocuments.joined(separator: ", "))
-                """
-            }
-        }
-        
-        // Add health data if available
-        if let healthSummary = healthSummary {
-            combinedInput += """
-            
-            
-            Health Data:
-            \(healthSummary)
-            """
-        }
-        
-        // Add analysis instructions
-        combinedInput += """
-        
-        
-        Please analyze this data and provide insights about the user's week, including their reflections, onboarding context, progress towards goals, and health patterns. Format the response in markdown with clear sections. At the end, add a single line starting with "MOOD:" followed by one of these exact values: "positive", "neutral", "reflective", "energetic", "calm", "mysterious", "happy", or "melancholic" based on the overall tone of the reflections. Choose the mood that best matches the emotional tone and energy level of the reflections.
-        """
-        
-        return combinedInput
-    }
-    
     // Convert markdown transcript to plain text for audio
     private func convertToPlainText(_ markdown: String) -> String {
         var plainText = markdown
@@ -1115,25 +664,6 @@ class TranscriptViewModel: ObservableObject {
         }
     }
     
-    private func handleError(_ error: Error) {
-        print("❌ Error in transcript generation: \(error)")
-        switch error {
-        case OpenAIError.invalidKey:
-            errorMessage = "Invalid API key. Please check your OpenAI API key configuration."
-        case OpenAIError.networkError:
-            errorMessage = "Network error. Please check your internet connection and try again."
-        case OpenAIError.parseError:
-            errorMessage = "Error processing the response. Please try again."
-        case OpenAIError.apiError(let message):
-            errorMessage = "API Error: \(message)"
-        default:
-            errorMessage = "An unexpected error occurred: \(error.localizedDescription)"
-        }
-        progressTimer?.invalidate()
-        isProcessing = false
-        processingStatus = ""
-    }
-    
     // MARK: - Enhanced Loading System Methods
     
     private func initializeContentReferences(
@@ -1189,21 +719,6 @@ class TranscriptViewModel: ObservableObject {
                 name: documentName,
                 isIncluded: isIncluded
             ))
-        }
-    }
-    
-    private func updateHealthDataReference(isIncluded: Bool) {
-        DispatchQueue.main.async { [weak self] in
-            if let index = self?.contentReferences.firstIndex(where: { 
-                if case .healthData = $0.type { return true }
-                return false
-            }) {
-                self?.contentReferences[index] = ContentReference(
-                    type: .healthData,
-                    name: "Health Data",
-                    isIncluded: isIncluded
-                )
-            }
         }
     }
     
