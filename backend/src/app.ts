@@ -34,6 +34,8 @@ import type { EntryStore } from './entries/store.js';
 import { makeStartTitle } from './entries/title.js';
 import { handOffToAgent } from './services/agent-handoff.js';
 import { createPublicInviteRouter } from './invites/public.js';
+import { MemoryInviteAttempts, type InviteAttempts } from './invites/attempts.js';
+import type { CodeLength } from './invites/codes.js';
 import { supabaseBriefStore, type BriefDbClient, type BriefStore } from './briefs/store.js';
 import { supabaseSignAudio, type SignAudio } from './briefs/audio.js';
 import { supabaseGuessStore, type GuessStore } from './guesses/store.js';
@@ -48,6 +50,7 @@ import { supabaseSessionStore, type RpcClient, type SessionStore } from './sessi
 import { createAppleTokenKeeper, type AppleTokenDb, type KeepAppleToken } from './services/apple-tokens.js';
 import type { AccountDeletion } from './account/deletion.js';
 import type { AccessRpcClient } from './access/store.js';
+import { supabaseDeletionLookup } from './account/store.js';
 import { supabaseAccountSummary, type AccountSummaryDbClient, type AccountSummary } from './account/summary.js';
 import { supabaseFeedbackStore, type FeedbackStore } from './podcasts/feedback.js';
 import { supabasePodcastStore, type PodcastDbClient, type PodcastStore } from './podcasts/store.js';
@@ -101,6 +104,12 @@ export interface AppDeps {
   access: AccessStore;
   /** Invites (BE0.12): as above. */
   invites: InviteStore;
+  /** The one count of wrong invite codes every invite door shares (change 51); built here unless a test passes its own. */
+  inviteAttempts?: InviteAttempts;
+  /** Codes a person gets to pass on when let in; MEMBER_INVITES_PER_PERSON by default (3, F262; 0 turns referrals off). */
+  memberInvitesPerPerson?: number;
+  /** How long new invite codes are; INVITE_CODE_LENGTH by default (tests pass 8). */
+  inviteCodeLength?: CodeLength;
   /** Briefs (BE1.3): the agent's daily_briefs and the switch, in the shared database by default; tests pass PGlite. */
   briefs?: BriefStore;
   /** Signs a link to a brief's audio (BE1.3b); Supabase Storage by default, tests pass a fake. */
@@ -132,6 +141,8 @@ export interface AppDeps {
    * answers `internal`.
    */
   account?: AccountDeletion;
+  /** Whether a person has an account deletion on record (migration 044), for the refresh door's `account_deleted`. */
+  deletionLookup?: { exists(userId: string): Promise<boolean> };
   /** Account summary (BE.account.get): read-only users and deletion preparation by default. */
   accountSummary?: AccountSummary;
   /** Episodes for the podcasts library (BE3.x.lib): podcast_episodes in the shared database by default; tests pass PGlite. */
@@ -164,6 +175,8 @@ export function createApp(deps: AppDeps): express.Express {
   const app = express();
   const legacyAuth = makeAuthMiddleware(deps.users, { now: deps.now });
   const limiter = deps.limiter ?? new MemoryLimiter();
+  const inviteAttempts = deps.inviteAttempts ?? new MemoryInviteAttempts();
+  const inviteCodeLength = deps.inviteCodeLength ?? config.invites.codeLength;
   const { diagnostics } = deps;
   trustRenderProxy(app);
 
@@ -201,10 +214,13 @@ export function createApp(deps: AppDeps): express.Express {
   app.use(createPublicInviteRouter({
     invites: deps.invites,
     limiter,
+    attempts: inviteAttempts,
     now: deps.now,
     log: deps.log ?? log,
     reportBug: (err, where) => captureException(err, { door: where }),
     appUrl: config.invites.appUrl,
+    baseUrl: config.invites.baseUrl,
+    appStoreId: config.invites.appStoreId,
     teamId: config.apple.teamId,
     bundleId: config.apple.clientId,
   }));
@@ -214,7 +230,7 @@ export function createApp(deps: AppDeps): express.Express {
     secret: config.admin.secret,
     publicDir,
     diagnostics,
-    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl },
+    invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
   });
 
   // Auth routes (no auth middleware)
@@ -258,8 +274,15 @@ export function createApp(deps: AppDeps): express.Express {
     settings: config.apple,
     db: supabaseAdmin as unknown as AppleTokenDb,
   });
-  // B.test-signin: null unless TEST_SIGNIN_SECRET is set; then /v2/auth/test exists, for test accounts only.
-  const testSignIn = deps.testSignIn !== undefined ? deps.testSignIn
+  // B.test-signin: validate both labels independently, before any environment precedence.
+  // NODE_ENV uses Node's development/test/production vocabulary; RETROSPECT_ENV names local/test/staging/production.
+  // Either exact production setting vetoes the door, including injected settings; typos are never normalized.
+  const knownNodeEnv = ['development', 'test', 'production'].includes(config.server.nodeEnv);
+  const knownRetrospectEnv = config.app.retrospectEnv === undefined
+    || ['local', 'test', 'staging', 'production'].includes(config.app.retrospectEnv);
+  const allowsTestSignIn = knownNodeEnv && knownRetrospectEnv
+    && config.server.nodeEnv !== 'production' && config.app.retrospectEnv !== 'production';
+  const testSignIn = !allowsTestSignIn ? null : deps.testSignIn !== undefined ? deps.testSignIn
     : config.testSignIn.secret ? { secret: config.testSignIn.secret, keys: config.testSignIn.keys } : null;
   // Sign-in and sessions: public (refresh) or checked inside (signout), so before the /v2 auth.
   app.use('/v2/auth', createSessionRouter({
@@ -280,8 +303,12 @@ export function createApp(deps: AppDeps): express.Express {
         findOrCreateGoogleAccount(supabaseAdmin as unknown as UsersClient, 'users', googleUserId, profile)),
     },
     ...(keepAppleToken ? { keepAppleToken } : {}),
+    deletions: deps.deletionLookup ?? supabaseDeletionLookup(supabaseAdmin as unknown as RpcClient),
     ...(testSignIn ? { testSignIn } : {}),
-  }));
+  }), function authNotFound(_req, res) {
+    // An absent public auth door must not fall through to the signed-in /v2 middleware.
+    res.status(404).json({ success: false, error: 'Endpoint not found' });
+  });
   const onboarding = deps.onboarding ?? supabaseOnboardingStore(supabaseAdmin as unknown as OnboardingDbClient);
   const startIngest = deps.startIngest ?? ((userId, rawContentId) => {
     setImmediate(() => {
@@ -297,7 +324,10 @@ export function createApp(deps: AppDeps): express.Express {
   app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {
-      access: deps.access, invites: deps.invites, limiter, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl,
+      access: deps.access, invites: deps.invites, limiter, attempts: inviteAttempts, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl,
+      codeLength: inviteCodeLength,
+      // codes a person gets to pass on when let in (3 by default, F262; 0 turns referrals off)
+      invitesEach: deps.memberInvitesPerPerson ?? config.invites.perPerson,
     },
     briefs: {
       briefs: deps.briefs ?? supabaseBriefStore(supabaseAdmin as unknown as BriefDbClient),
@@ -348,7 +378,7 @@ export function createApp(deps: AppDeps): express.Express {
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
-    conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient) },
+    conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient), log: deps.log ?? log },
     threads: {
       threads: deps.threads ?? supabaseThreadStore(supabaseAdmin as unknown as ThreadDbClient),
       startIngest,

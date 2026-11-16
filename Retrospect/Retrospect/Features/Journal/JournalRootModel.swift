@@ -19,10 +19,10 @@ final class JournalRootModel {
     @ObservationIgnored let drawer: DrawerModel
 
     var isDrawerOpen = false
-    /// 24b review L1: a delete the server refused says so, calmly, over the stack (the entry stays where it was).
-    var deleteNotice: RToastItem?
-
-    static let deleteFailedLine = "couldn't delete that. it's still here."
+    /// Entries deleted from their page so far: the root's success haptic plays on each (the page has already gone).
+    private(set) var deletes = 0
+    /// The drawer's reload after a delete, kept so a test can wait for it.
+    @ObservationIgnored private(set) var reloading: Task<Void, Never>?
     /// The entry pages pushed over the drawer (JR-4), by entry id. The stack's own back swipe edits it too, so
     /// the drawer's "here" mark follows the path rather than `back()`.
     var path: [String] = [] {
@@ -49,20 +49,18 @@ final class JournalRootModel {
         path.removeLast()
     }
 
+    /// An entry was deleted from its page: the page pops, the warning haptic plays, and the drawer asks the server for
+    /// its list again, so the entry is gone from the drawer (the thread already dropped it).
+    func entryDeleted(id: String) {
+        // the page may already have gone (a back swipe while the server was asked): only this entry's page leaves
+        path.removeAll { $0 == id }
+        deletes += 1
+        reloading = Task { [drawer] in await drawer.load() }
+    }
+
     /// The journal's drawer button.
     func openDrawer() {
         isDrawerOpen = true
-    }
-
-    /// JR-4's "delete it": the page goes back at once; the delete runs, and a refusal says so.
-    func delete(id: String) {
-        back()
-        Task { [journal] in
-            if case .failed = await journal.delete(id: id) {
-                deleteNotice = RToastItem(message: Self.deleteFailedLine, symbol: "exclamationmark.circle")
-            }
-            await reloadDrawer()
-        }
     }
 
     func reloadDrawer() async {

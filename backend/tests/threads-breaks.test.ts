@@ -126,3 +126,25 @@ test('the bar was frozen with the shape the eval reads: 26 same, 24 new, unique 
   assert.equal(new Set(g.cases.map((c) => c.id)).size, g.cases.length);
   for (const k of ['falseBreaksMax', 'caughtBreaksMinRate', 'accuracyMin', 'addedLatencyP95MsMax', 'modelCallsPerSendMax']) assert.ok(k in g.bars, k);
 });
+
+test('PR #407 review: what a failed or timed-out check already cost is still on the decision, so the door records it', async () => {
+  const embedLine = { model: 'text-embedding-3-small', usd: 0.000002 };
+  const judgeLine = { model: 'claude-haiku-5-5', usd: 0.00003 };
+  const billed = (over: Partial<BreakModels>): BreakModels => ({
+    async embed(_t, { onCost }) { onCost?.(embedLine); return [[1, 0], [0, 1]]; },
+    async judge(_t, _n, { onCost }) { onCost?.(judgeLine); return 'new'; },
+    ...over,
+  });
+  // The embedding was billed and came back unusable.
+  const noVector = await detectBreak({ tail: tail(), nextText: LONG, nextAtIso: AT }, billed({ async embed(_t, { onCost }) { onCost?.(embedLine); return [[1, 0]]; } }));
+  assert.deepEqual([noVector.detail.rule, noVector.cost], ['no_embedding', [embedLine]]);
+  // The embedding was billed, then the judge failed after billing.
+  const judgeDown = await detectBreak({ tail: tail(), nextText: LONG, nextAtIso: AT }, billed({ async judge(_t, _n, { onCost }) { onCost?.(judgeLine); throw new Error('down'); } }));
+  assert.deepEqual([judgeDown.detail.rule, judgeDown.cost], ['fallback', [embedLine, judgeLine]]);
+  // The embedding was billed, then the judge timed out.
+  const hung = await detectBreak({ tail: tail(), nextText: LONG, nextAtIso: AT }, billed({ judge: (_t, _n, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))) }), { ...BREAK_RULES, judgeTimeoutMs: 30 });
+  assert.deepEqual([hung.detail.rule, hung.cost], ['fallback', [embedLine]]);
+  // Under the gate: no judge, the embedding's cost stays.
+  const gate = await detectBreak({ tail: tail(), nextText: LONG, nextAtIso: AT }, billed({ async embed(_t, { onCost }) { onCost?.(embedLine); return [[1, 0], [1, 0]]; } }));
+  assert.deepEqual([gate.detail.rule, gate.cost], ['gate', [embedLine]]);
+});

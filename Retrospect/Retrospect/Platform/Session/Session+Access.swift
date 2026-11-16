@@ -7,10 +7,15 @@
 import Foundation
 
 extension Session.Manager {
-    /// `setAccess` for `userID` only: ignored when nobody, or someone else, is signed in. Runs inside the actor,
-    /// so the check and the write are not interleaved with a sign-in from outside.
+    /// The core method checks this account after startup and before mutation, including its storage hop.
     func setAccess(_ access: Session.AccessState, for userID: String) async {
-        guard case let .signedIn(id, _) = await state, id == userID else { return }
-        await setAccess(access)
+        await setAccess(access, expectedUserID: userID)
     }
+
+    #if DEBUG
+    /// One-shot held-mutation seam for real-manager account-switch regressions; absent from Release.
+    func holdAccessMutation(_ before: @escaping @Sendable () async -> Void) {
+        beforeAccessMutation = before
+    }
+    #endif
 }

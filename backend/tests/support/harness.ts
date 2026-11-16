@@ -20,7 +20,8 @@ import jwt from 'jsonwebtoken';
 import type { AuthUser } from '../../src/types/index.js';
 import { createLog } from '../../src/utils/log.js';
 
-export type AgentReply = { status: number; body?: unknown } | 'hang';
+/** `'hang'` never answers (a timeout); `'drop'` closes the connection with no answer (a network failure). */
+export type AgentReply = { status: number; body?: unknown } | 'hang' | 'drop';
 /** Handlers keyed `METHOD /path` (path without the query). */
 export type AgentRoutes = Record<string, (body: unknown, url: URL) => AgentReply | Promise<AgentReply>>;
 
@@ -74,6 +75,9 @@ export async function startHarness(opts: {
   diagnostics?: AppDeps['diagnostics'];
   briefs?: AppDeps['briefs']; signAudio?: AppDeps['signAudio']; guesses?: AppDeps['guesses'];
   access?: AppDeps['access']; invites?: AppDeps['invites']; entries?: AppDeps['entries'];
+  /** The count of wrong invite codes (a fresh one with the shipped limits by default) and the length of new codes (the config's by default). */
+  inviteAttempts?: AppDeps['inviteAttempts']; inviteCodeLength?: AppDeps['inviteCodeLength'];
+  memberInvitesPerPerson?: AppDeps['memberInvitesPerPerson'];
   startIngest?: AppDeps['startIngest'];
   startTitle?: AppDeps['startTitle'];
   versions?: AppDeps['versions'];
@@ -82,6 +86,8 @@ export async function startHarness(opts: {
   keepAppleToken?: AppDeps['keepAppleToken'];
   testSignIn?: AppDeps['testSignIn'];
   account?: AppDeps['account'];
+  /** Deletions on record for the refresh door's account_deleted; none by default. */
+  deletionLookup?: AppDeps['deletionLookup'];
   accountSummary?: AppDeps['accountSummary'];
   podcasts?: AppDeps['podcasts'];
   episodeFeedback?: AppDeps['episodeFeedback'];
@@ -116,6 +122,10 @@ export async function startHarness(opts: {
       hanging.add(res);
       return;
     }
+    if (reply === 'drop') {
+      req.socket.destroy();
+      return;
+    }
     res.writeHead(reply.status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(reply.body ?? {}));
   });
@@ -142,6 +152,9 @@ export async function startHarness(opts: {
     // Tests that use access or invites pass real stores (PGlite); anything else touching them fails loudly.
     access: opts.access ?? notConfigured('access'),
     invites: opts.invites ?? notConfigured('invites'),
+    ...(opts.inviteAttempts ? { inviteAttempts: opts.inviteAttempts } : {}),
+    ...(opts.inviteCodeLength ? { inviteCodeLength: opts.inviteCodeLength } : {}),
+    ...(opts.memberInvitesPerPerson !== undefined ? { memberInvitesPerPerson: opts.memberInvitesPerPerson } : {}),
     briefs: opts.briefs ?? notConfigured<NonNullable<AppDeps['briefs']>>('briefs'),
     ...(opts.signAudio ? { signAudio: opts.signAudio } : {}),
     guesses: opts.guesses ?? notConfigured<NonNullable<AppDeps['guesses']>>('guesses'),
@@ -156,6 +169,7 @@ export async function startHarness(opts: {
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
     ...(opts.testSignIn !== undefined ? { testSignIn: opts.testSignIn } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
+    deletionLookup: opts.deletionLookup ?? { exists: async () => false },
     accountSummary: opts.accountSummary ?? notConfigured<NonNullable<AppDeps['accountSummary']>>('accountSummary'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
     ...(opts.episodeFeedback ? { episodeFeedback: opts.episodeFeedback } : {}),

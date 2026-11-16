@@ -3,9 +3,9 @@
 //  V2.journal (dark) · JR-4 one entry: the page's state. Your words, and one meta line that says
 //  when, how (written, voice) and where it is ("read", "sent", "waiting to send", or "didn't send ·
 //  tap to retry"), as Paper draws them (05: rest N51-0, voice note N6E-0, nothing taken yet N7R-0,
-//  offline N9D-0). Edit is in the cut (founder 27 Oct: your words are editable in the journal, on
-//  sample data until BE1.5b). What the backend can't serve yet stays off (`EntryCapabilities`): delete,
-//  what Retro took and "not right" (founder-review 34), the voice note's play row (no served
+//  offline N9D-0). Edit is in the cut on sample data only (founder 27 Oct; live editing arrives with
+//  JR.edit-delete.b). Delete is on in the live journal (JR.edit-delete.a). What the backend can't serve
+//  yet stays off (`EntryCapabilities`): what Retro took and "not right" (founder-review 34), the voice note's play row (no served
 //  recording: 33) and "show it in the conversation" (no drawn landing: SCREEN-MAP row 66).
 //
 import Foundation
@@ -14,9 +14,9 @@ import Observation
 /// What the entry page may show. The app's cut has edit on (founder 27 Oct) and the rest off until each
 /// door exists; the launcher's `drawn-*` states turn every drawn part on so they can be seen (J-19).
 struct EntryCapabilities: Equatable {
-    /// "edit" and the editing bar (BE1.5b).
+    /// "edit" and the editing bar (live: JR.edit-delete.b).
     var edit = false
-    /// "delete entry" and its dialog (BE1.6).
+    /// "delete entry" and its dialog (live since JR.edit-delete.a; shown only for an entry the server has).
     var delete = false
     /// "what i took from this" and "not right" (BE1.7).
     var took = false

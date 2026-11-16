@@ -11,7 +11,8 @@
       "createdAt": "2026-11-14T15:02:11.410Z",
       "day": "2026-11-14",
       "reading": "waiting",
-      "replyState": "none"
+      "replyState": "none",
+      "entryId": "00000000-0000-4000-8000-000000000a11"
     },
     "thread": {
       "id": "00000000-0000-4000-8000-000000000911",

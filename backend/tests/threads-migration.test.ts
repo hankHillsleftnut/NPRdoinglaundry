@@ -137,7 +137,7 @@ test('change 36: journal_tail reads the latest thread, its last moment and the p
   assert.equal(t.existing, null);
   assert.equal(t.tail.thread_id, TB);
   assert.deepEqual(t.tail.recent, ['b2', 'b3', 'b4'], 'the person\'s last three, oldest first; never Retro\'s words');
-  assert.equal(new Date(t.tail.last_at).toISOString(), '2026-11-14T09:04:00.000Z');
+  assert.equal(new Date(t.tail.last_at).toISOString(), '2026-11-14T09:03:00.000Z', 'the person\'s last moment, not the reply\'s');
   assert.deepEqual((await tail(dan, D(1))).existing, { thread_id: TA }, 'a replay of an older message finds its own thread');
   // Someone else's message id is not "existing" for me.
   assert.equal((await tail(bob, D(1))).existing, null);
@@ -365,4 +365,23 @@ test('only the functions reach the tables; deleting the person deletes everythin
   assert.equal((await db.query(`SELECT 1 FROM journal_threads WHERE user_id = $1`, [alice])).rows.length, 0);
   assert.equal((await db.query(`SELECT 1 FROM journal_messages WHERE user_id = $1`, [alice])).rows.length, 0);
   assert.ok((await db.query(`SELECT 1 FROM journal_messages`)).rows.length > 0, 'other people\'s rows stay');
+});
+
+test('PR #407 review: a reply saved later in an older thread does not move the tail; thread_send refuses a tail that moved', async () => {
+  const eve = await insertUser(db);
+  const X = '10000000-0000-4000-8000-0000000007a1'; const Y = '10000000-0000-4000-8000-0000000007a2';
+  const E = (n: number) => `20000000-0000-4000-8000-0000000007b${n}`;
+  await sendWithBreak(eve, X, E(1), 'x1', 1, { reason: 'first' }, '2026-11-14T08:00:00.000Z');
+  await sendWithBreak(eve, Y, E(2), 'y1', 1, { reason: 'topic' }, '2026-11-14T08:00:05.000Z');
+  await q(`SELECT thread_reply_begin($1,$2,$3,75,$4) AS r`, [eve, X, E(1), '2026-11-14T08:00:01.000Z']);
+  await q(`SELECT thread_reply_finish($1,$2,$3,$4,$5) AS r`, [eve, X, E(1), JSON.stringify({ text: 'Late reply.', intent: 'chat', used: [] }), '2026-11-14T08:03:00.000Z']);
+  const t = await tail(eve, E(9));
+  assert.equal(t.tail.thread_id, Y);
+  assert.equal(new Date(t.tail.last_at).toISOString(), '2026-11-14T08:00:05.000Z');
+  const expecting = (thread: string, id: string, expected: string | null) =>
+    q(`SELECT thread_send($1,$2,$3,'journal_entry','late',$4,'late',NULL,'UTC',$4,2,'journal',NULL,$5,NULL,$6) AS r`, [eve, thread, id, '2026-11-14T08:04:00.000Z', TYPES, JSON.stringify({ expected })]);
+  assert.deepEqual(await expecting(X, E(3), X), { outcome: 'tail_moved' });
+  assert.equal((await db.query(`SELECT 1 FROM raw_content WHERE user_id = $1`, [eve])).rows.length, 2, 'nothing stored for the refused send');
+  assert.equal((await expecting(Y, E(3), Y)).outcome, 'created');
+  assert.equal((await expecting(Y, E(3), X)).outcome, 'replayed', 'a replay is answered whatever the tail did since');
 });

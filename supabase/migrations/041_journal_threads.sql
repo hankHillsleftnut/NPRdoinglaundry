@@ -67,7 +67,7 @@
 --     thread_get(UUID, UUID, TEXT[], TEXT, INT, BIGINT), threads_list(UUID, TEXT[], TEXT, INT, BIGINT, UUID),
 --     thread_reply_forget_attempt(UUID, UUID), thread_reply_finish(UUID, UUID, UUID, JSONB, TIMESTAMPTZ),
 --     thread_reply_begin(UUID, UUID, UUID, INTEGER, TIMESTAMPTZ),
---     thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB),
+--     thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB, JSONB),
 --     thread_adopt_legacy(UUID, UUID, TEXT[], TIMESTAMPTZ), thread_break_detail(JSONB), thread_message_json(journal_messages, TEXT);
 --   DROP TABLE IF EXISTS journal_messages, journal_threads;
 -- ============================================================================
@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS journal_messages (
     -- The person's moment (clamped as entries are) or the moment the reply was saved. Shown, never sorted on.
     created_at       TIMESTAMPTZ NOT NULL,
     server_at        TIMESTAMPTZ NOT NULL,
+    -- The order rows were stored in, across the person's threads (sends are one at a time per person).
+    -- Only for "the person's latest message" (the journal's tail); never shown, never a thread's order.
+    seq              BIGINT GENERATED ALWAYS AS IDENTITY,
     UNIQUE (thread_id, position),
     CHECK ((role = 'person') = (raw_content_id IS NOT NULL)),
     CHECK ((role = 'person') = (reply_state IS NOT NULL)),
@@ -134,6 +137,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS journal_messages_raw_unique ON journal_message
 -- One reply per message; also the index the reply_to cascade needs.
 CREATE UNIQUE INDEX IF NOT EXISTS journal_messages_reply_unique ON journal_messages (reply_to) WHERE reply_to IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_journal_messages_user ON journal_messages (user_id);
+-- journal_tail and thread_send: the person's latest message.
+CREATE INDEX IF NOT EXISTS idx_journal_messages_person_latest ON journal_messages (user_id, seq DESC) WHERE role = 'person';
 
 ALTER TABLE journal_threads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE journal_messages ENABLE ROW LEVEL SECURITY;
@@ -222,11 +227,14 @@ $$;
 --   { outcome: 'mismatch' }    same message id with other words, or already in another thread
 --   { outcome: 'deleted' }     the message or the thread was deleted: the outbox drops the send
 --   { outcome: 'not_found' }   the thread id is someone else's
+--   { outcome: 'tail_moved' }  p_tail ({ expected: thread id | null }) was given and the journal's tail is
+--                              no longer that thread: nothing is stored, the caller decides again
 --   { outcome: 'no_user' }
 CREATE OR REPLACE FUNCTION thread_send(
     p_user UUID, p_thread UUID, p_message_id TEXT, p_content_type TEXT, p_content TEXT, p_content_date TIMESTAMPTZ,
     p_request_hash TEXT, p_app_version TEXT, p_zone TEXT, p_now TIMESTAMPTZ,
-    p_client_seq BIGINT, p_origin TEXT, p_extra JSONB, p_types TEXT[], p_break JSONB DEFAULT NULL
+    p_client_seq BIGINT, p_origin TEXT, p_extra JSONB, p_types TEXT[], p_break JSONB DEFAULT NULL,
+    p_tail JSONB DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -242,10 +250,26 @@ DECLARE
     v_raw UUID;
     v_msg journal_messages%ROWTYPE;
     v_pos BIGINT;
+    v_tail UUID;
 BEGIN
     v_zone := resolve_zone(p_user, p_zone);
     IF v_zone IS NULL THEN
         RETURN jsonb_build_object('outcome', 'no_user');
+    END IF;
+
+    -- One send per person at a time (always taken before the thread's lock): the endless journal chose
+    -- this thread from a tail it read earlier, outside this transaction. If another of the person's
+    -- messages landed since (a second device, two sends in flight), the tail has moved and the choice is
+    -- stale: answer 'tail_moved' and store nothing; the door reads the tail and decides again.
+    PERFORM pg_advisory_xact_lock(hashtext('journal_person'), hashtext(p_user::text));
+    IF p_tail IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM journal_messages WHERE id = p_message_id::uuid AND user_id = p_user) THEN
+        SELECT m.thread_id INTO v_tail FROM journal_messages m JOIN journal_threads t ON t.id = m.thread_id
+         WHERE m.user_id = p_user AND m.role = 'person' AND t.state = 'active'
+         ORDER BY m.seq DESC LIMIT 1;
+        IF v_tail IS DISTINCT FROM NULLIF(p_tail->>'expected', '')::uuid THEN
+            RETURN jsonb_build_object('outcome', 'tail_moved');
+        END IF;
     END IF;
 
     -- One writer per thread: positions are handed out in the order sends commit.
@@ -768,13 +792,16 @@ BEGIN
     END IF;
     SELECT jsonb_build_object('thread_id', m.thread_id) INTO v_existing
       FROM journal_messages m WHERE m.id = p_message_id AND m.user_id = p_user;
-    SELECT * INTO v_thread FROM journal_threads
-     WHERE user_id = p_user AND state = 'active'
-     ORDER BY last_activity_at DESC, id DESC LIMIT 1;
+    -- The thread of the person's latest message. Never last_activity_at: Retro's reply bumps that when it
+    -- is saved (up to 240 s later), which would pull the journal back into an older thread.
+    SELECT t.* INTO v_thread FROM journal_messages m JOIN journal_threads t ON t.id = m.thread_id
+     WHERE m.user_id = p_user AND m.role = 'person' AND t.state = 'active'
+     ORDER BY m.seq DESC LIMIT 1;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('existing', v_existing, 'tail', NULL);
     END IF;
-    SELECT max(m.created_at) INTO v_last FROM journal_messages m WHERE m.thread_id = v_thread.id;
+    -- The person's own moments only: a reply's created_at is the server's clock when it was saved.
+    SELECT max(m.created_at) INTO v_last FROM journal_messages m WHERE m.thread_id = v_thread.id AND m.role = 'person';
     SELECT COALESCE(jsonb_agg(x.content ORDER BY x.position), '[]'::jsonb) INTO v_recent
       FROM (SELECT r.content, m.position FROM journal_messages m JOIN raw_content r ON r.id = m.raw_content_id
              WHERE m.thread_id = v_thread.id AND m.role = 'person'
@@ -820,7 +847,7 @@ $$;
 REVOKE ALL ON FUNCTION thread_message_json(journal_messages, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_break_detail(JSONB) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_adopt_legacy(UUID, UUID, TEXT[], TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB, JSONB) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_reply_begin(UUID, UUID, UUID, INTEGER, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_reply_finish(UUID, UUID, UUID, JSONB, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION thread_reply_forget_attempt(UUID, UUID) FROM PUBLIC, anon, authenticated;
@@ -836,7 +863,7 @@ REVOKE ALL ON FUNCTION thread_spend_since(UUID, TIMESTAMPTZ) FROM PUBLIC, anon, 
 GRANT EXECUTE ON FUNCTION thread_message_json(journal_messages, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_break_detail(JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_adopt_legacy(UUID, UUID, TEXT[], TIMESTAMPTZ) TO service_role;
-GRANT EXECUTE ON FUNCTION thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB) TO service_role;
+GRANT EXECUTE ON FUNCTION thread_send(UUID, UUID, TEXT, TEXT, TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TIMESTAMPTZ, BIGINT, TEXT, JSONB, TEXT[], JSONB, JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_reply_begin(UUID, UUID, UUID, INTEGER, TIMESTAMPTZ) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_reply_finish(UUID, UUID, UUID, JSONB, TIMESTAMPTZ) TO service_role;
 GRANT EXECUTE ON FUNCTION thread_reply_forget_attempt(UUID, UUID) TO service_role;

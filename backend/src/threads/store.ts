@@ -48,7 +48,7 @@ export interface StoredThread extends ThreadHead {
 
 export type SendOutcome =
   | { outcome: 'created' | 'replayed' | 'attached'; message: StoredMessage; thread: ThreadHead }
-  | { outcome: 'mismatch' | 'deleted' | 'not_found' | 'no_user' };
+  | { outcome: 'mismatch' | 'deleted' | 'not_found' | 'no_user' | 'tail_moved' };
 
 export type TailOutcome =
   | { outcome: 'ok'; existing: { threadId: string } | null; tail: { threadId: string; lastAtIso: string; recent: string[] } | null }
@@ -66,7 +66,7 @@ export interface ReplyIn { text: string; intent: 'fyi' | 'question' | 'correctio
  * What the brain's conversation_turns say about one entry (review M1):
  *   none     its turn isn't there: the brain never started (or never got the words)
  *   running  its turn is there and no reply yet, and it is younger than the brain can take: still being written
- *   replied  the reply that answered it (matched by the entry id when the brain stamps it, else the next turn)
+ *   replied  the reply that answered it (matched by the entry id the brain stamps it with, never by order)
  *   silent   its turn is there, older than the brain can take, and nothing followed: Retro said nothing
  */
 export type Landed =
@@ -84,6 +84,8 @@ export interface ThreadStore {
     requestHash: string; appVersion: string | null; zone: string | null; nowIso: string; clientSeq: number | null;
     origin: 'journal' | 'share'; extra: Record<string, unknown> | null; types: readonly string[];
     breakInfo: { reason: string; detail: Record<string, unknown> } | null;
+    /** The journal's tail this send's thread was chosen from (null: there was none). Given, a tail that has moved since answers `tail_moved` and stores nothing. */
+    expectedTail?: { threadId: string | null };
   }): Promise<SendOutcome>;
   tail(input: { userId: string; messageId: string; context: number }): Promise<TailOutcome>;
   list(input: { userId: string; types: readonly string[]; zone: string | null; limit: number; cursor: { atUs: number; id: string } | null }): Promise<{ outcome: 'ok'; threads: StoredThread[] } | { outcome: 'no_user' }>;
@@ -162,11 +164,12 @@ export function supabaseThreadStore(db: ThreadDbClient): ThreadStore {
         p_user: i.userId, p_thread: i.threadId, p_message_id: i.messageId, p_content_type: i.contentType, p_content: i.text,
         p_content_date: i.contentDateIso, p_request_hash: i.requestHash, p_app_version: i.appVersion, p_zone: i.zone, p_now: i.nowIso,
         p_client_seq: i.clientSeq, p_origin: i.origin, p_extra: i.extra, p_types: [...i.types], p_break: i.breakInfo,
+        ...(i.expectedTail ? { p_tail: { expected: i.expectedTail.threadId } } : {}),
       });
       if (raw.outcome === 'created' || raw.outcome === 'replayed' || raw.outcome === 'attached') {
         return { outcome: raw.outcome, message: message('thread_send', raw.message), thread: head('thread_send', raw.thread) };
       }
-      if (raw.outcome === 'deleted' || raw.outcome === 'not_found' || raw.outcome === 'no_user') return { outcome: raw.outcome };
+      if (raw.outcome === 'deleted' || raw.outcome === 'not_found' || raw.outcome === 'no_user' || raw.outcome === 'tail_moved') return { outcome: raw.outcome };
       return { outcome: 'mismatch' };
     },
     async tail({ userId, messageId, context }) {
@@ -225,14 +228,9 @@ export function supabaseThreadStore(db: ThreadDbClient): ThreadStore {
       const turns = Array.isArray(rows) ? rows.filter(isObject) : [];
       const person = turns.find((t) => t.role === 'person');
       if (!person) return { state: 'none' };
-      // The brain (BR1) stamps its reply with the entry it answers; an older brain's reply is the turn right after.
-      let reply = turns.find((t) => t.role === 'companion');
-      if (!reply) {
-        const after = data<unknown>('conversation_turns lookup', await db.from('conversation_turns')
-          .select('role,text,used,raw_content_id,created_at').eq('user_id', userId).gte('created_at', new Date(person.created_at as string).toISOString()).order('created_at', { ascending: true }).limit(2));
-        const next = (Array.isArray(after) ? after.filter(isObject) : []).find((t) => t.role === 'companion' && (t.raw_content_id === null || t.raw_content_id === undefined));
-        reply = next;
-      }
+      // The brain (BR1) stamps its reply with the entry it answers. A reply without the stamp can't be told from
+      // another message's, so it is never taken: no stamped reply is `running` or `silent` (the brain deploys first).
+      const reply = turns.find((t) => t.role === 'companion');
       if (reply && typeof reply.text === 'string') return { state: 'replied', companion: { text: reply.text, used: reply.used } };
       const started = new Date(person.created_at as string).getTime();
       const ageSeconds = Number.isFinite(started) ? Math.max(0, (Date.parse(nowIso) - started) / 1000) : Infinity;

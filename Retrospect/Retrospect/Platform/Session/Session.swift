@@ -2,9 +2,7 @@ import Foundation
 import Security
 
 extension Session {
-    /// Where the session stands, as screens see it. Inside `.signedIn` the
-    /// access token may be fresh, expiring, expired or refreshing; none of
-    /// that is published.
+    /// The screen's session state; token freshness and refresh activity inside signedIn are not published.
     enum State: Sendable, Equatable {
         /// The phone hasn't been unlocked since it started (or the Keychain
         /// couldn't be read): nothing wiped, nothing read as signed out. Leaves
@@ -60,16 +58,10 @@ extension Session {
         case unknown
     }
 
-    /// The one session: reads it at start, hands the client its token, renews
-    /// it quietly (single flight, once per 401, before it expires, on every
-    /// active scene), signs this device out, and publishes `State`. Exactly
-    /// one per process, held by `Platform.AppEnvironment`.
-    ///
-    /// Clock skew: the server's clock is read from each sign-in and refresh
-    /// answer (`accessTokenExpiresAt` − 15 min = the server's now), so a phone
-    /// whose clock is off never refreshes on every request. A token received
-    /// under 60 seconds ago on the monotonic clock is never refreshed early,
-    /// whatever either clock says.
+    /// The one session, held by AppEnvironment: reads at start, supplies/renews tokens (single flight,
+    /// once per 401, before expiry and on active scenes), signs out and publishes State.
+    /// Clock skew comes from each sign-in/refresh answer (accessTokenExpiresAt − 15 min = server now).
+    /// A token received less than 60 seconds ago on the monotonic clock is never refreshed early.
     actor Manager: Backend.TokenProviding, Installing {
         /// The access token's lifetime on the server (`ACCESS_TOKEN_TTL_SECONDS`).
         static let accessTokenLifetime: TimeInterval = 15 * 60
@@ -95,6 +87,9 @@ extension Session {
         /// The first read, so every caller that arrives during it waits for it.
         private var starting: Task<Void, Never>?
         private var credentials: Credentials?
+        #if DEBUG
+        var beforeAccessMutation: (@Sendable () async -> Void)?
+        #endif
         /// Access tokens of people who have since signed out or been replaced by someone else. A 401 on a request
         /// made with one of these is never answered with the current person's token (the request is theirs, not theirs to replay).
         private var retiredTokens: [String] = []
@@ -268,20 +263,6 @@ extension Session {
             publish(.signedIn(userID: credentials.userID, access: credentials.access))
         }
 
-        /// A changed access state (an invite redeemed): kept with the session.
-        func setAccess(_ access: AccessState) async {
-            await ensureStarted()
-            guard let credentials else { return }
-            let updated = Credentials(
-                accessToken: credentials.accessToken, accessTokenExpiresAt: credentials.accessTokenExpiresAt,
-                refreshToken: credentials.refreshToken, userID: credentials.userID, access: access,
-                firstName: credentials.firstName, provider: credentials.provider, appleUserID: credentials.appleUserID
-            )
-            self.credentials = updated
-            await save(updated)
-            publish(.signedIn(userID: updated.userID, access: access))
-        }
-
         // MARK: Sign-out
 
         /// Signs this device out: the server is told (best effort, never
@@ -302,8 +283,7 @@ extension Session {
             return .signedOut
         }
 
-        /// The old client's 401 (`Platform.Bridges.refreshLegacy`): refresh
-        /// and re-mirror, or say why not.
+        /// The old client's 401: refresh and re-mirror, or say why not (Platform.Bridges.refreshLegacy).
         func refreshForLegacy() async -> Platform.Bridges.LegacyRefresh {
             await ensureStarted()
             let outcome: Platform.Bridges.LegacyRefresh
@@ -351,9 +331,7 @@ extension Session {
             starting = nil
         }
 
-        /// The stored session, or why it can't be read yet. A sign-out whose
-        /// delete failed is finished here first: the item is never adopted
-        /// while the sign-out mark stands.
+        /// Reads the session after finishing any failed sign-out delete; never adopts an item while its mark stands.
         private func read() async {
             do {
                 if await store.isSessionEnded {
@@ -400,24 +378,22 @@ extension Session {
             return try await task.value
         }
 
-        /// `POST /v2/auth/refresh` with the stored refresh token, sent again
-        /// once if the answer was dropped (never on a server code: a refused
-        /// token is refused). A revoked or malformed token ends the session;
-        /// anything else keeps the credentials and surfaces to the caller.
+        /// Refresh with the stored token; retry a dropped answer once, never a server refusal. Revoked/malformed
+        /// tokens end the session; other failures keep credentials and surface to the caller.
         private func performRefresh() async throws -> Credentials {
             guard let old = credentials else { throw Backend.Failure(.unauthenticated) }
             let client = try door()
             var attempt = 1
             while true {
                 do {
-                    let answer = try await client.send(Backend.Endpoints.Refresh(refreshToken: old.refreshToken))
+                    let answer = try await client.send(Backend.Endpoints.Refresh(refreshToken: old.refreshToken, accessToken: old.accessToken))
                     return await adopt(answer, replacing: old)
                 } catch let failure as Backend.Failure {
+                    if failure.kind == Session.accountDeleted, deletionHold != .none { throw failure } // the deletion's proof (1P review M2)
                     switch failure.kind {
                     case .sessionRevoked where deletionHold != .none, .invalidRequest where deletionHold != .none:
-                        // the deletion's own lock: the deletion ends the session, after its goodbye
                         throw Backend.Failure(.sessionRevoked, message: failure.message)
-                    case .sessionRevoked, .invalidRequest:
+                    case .sessionRevoked, .invalidRequest, Session.accountDeleted:
                         log.record(.sessionRevoked)
                         await endSession(reason: .revoked, serverNotified: false)
                         throw Backend.Failure(.sessionRevoked, message: failure.message)
@@ -436,8 +412,7 @@ extension Session {
             }
         }
 
-        /// The refreshed pair, unless the session changed meanwhile (a
-        /// sign-out or a new sign-in): then the answer is dropped.
+        /// Drops the refreshed pair if a sign-out or new sign-in changed the session meanwhile.
         private func adopt(_ answer: Backend.AuthResponse, replacing old: Credentials) async -> Credentials {
             let fresh = Credentials(
                 accessToken: answer.accessToken, accessTokenExpiresAt: answer.accessTokenExpiresAt,
@@ -462,17 +437,24 @@ extension Session {
 
         // MARK: Writing
 
-        /// Saves the pair; a failure is logged and tried again on the next
-        /// refresh or active scene (the stored token is in grace for 30 s).
-        private func save(_ credentials: Credentials) async {
+        /// Saves the pair, logging failures for retry on refresh/active (the stored token has 30 s grace).
+        private func save(_ credentials: Credentials, accessOnlyFor userID: String? = nil) async {
             do {
+                if let userID {
+                    _ = try await store.setAccess(credentials.access, for: userID)
+                    return // an earlier token save may still need retrying
+                }
                 try await store.save(credentials)
                 pendingSave = false
             } catch let error as KeychainError {
-                pendingSave = true
+                if userID == nil || self.credentials == credentials {
+                    pendingSave = true
+                }
                 log.record(.keychainWriteFailed(.session, status: error.status))
             } catch {
-                pendingSave = true
+                if userID == nil || self.credentials == credentials {
+                    pendingSave = true
+                }
                 log.record(.keychainWriteFailed(.session, status: errSecInternalError))
             }
         }
@@ -579,9 +561,25 @@ extension Session {
     }
 }
 
-// MARK: - Deleting the account (PL3.7g.min; the rest is in AccountDeletion.swift)
+// MARK: - Access and deleting the account (PL3.7g.min; the rest is in AccountDeletion.swift)
 
 extension Session.Manager {
+    /// A changed access state (an invite redeemed): kept with the session.
+    func setAccess(_ access: Session.AccessState, expectedUserID: String? = nil) async {
+        await ensureStarted()
+        #if DEBUG
+        let before = beforeAccessMutation
+        beforeAccessMutation = nil
+        await before?()
+        #endif
+        guard let credentials, expectedUserID == nil || credentials.userID == expectedUserID else { return }
+        let updated = credentials.changingAccess(to: access)
+        self.credentials = updated
+        await save(updated, accessOnlyFor: expectedUserID)
+        guard self.credentials == updated else { return }
+        publish(.signedIn(userID: updated.userID, access: access))
+    }
+
     var signedInCredentials: Session.Credentials? {
         get async {
             await ensureStarted()

@@ -3,7 +3,8 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { AgentCallError, DoorError, SPEND_RETRY_FALLBACK_SECONDS } from '../doors/errors.js';
-import type { ConversationReply, ConversationStore } from './store.js';
+import type { DoorLogLine } from '../utils/log.js';
+import { MarkerUnreadableError, type ConversationReply, type ConversationStore } from './store.js';
 
 /**
  * `POST /v2/conversation` (BE.conversation; contract 02 §2): what the person
@@ -14,20 +15,35 @@ import type { ConversationReply, ConversationStore } from './store.js';
  * The brain's POST /conversation is not idempotent, so this door is, by the
  * `clientTurnId` (the Idempotency-Key): migration 031 keeps one row per
  * (person, key) with a hash of the text and the reply.
+ *   tombstoned key               not_found, before any replay or new brain call (checked inside
+ *                                conversation_send_begin, under the lock the delete holds; 044)
  *   new key                      pending row, call the brain (60 s, no retry), done with the reply
  *   same key, other text         409 idempotency_mismatch, brain not called
  *   same key, done               the stored reply, brain not called
  *   same key, pending < 75 s     upstream_timeout with retryAfterSeconds, brain not called (in flight)
- *   same key, pending, older     look in the shared `conversation_turns` for the person's words
- *                                since the attempt began: found -> they landed, answer the reply
- *                                that follows (or silence) and mark done, no brain call; not found ->
- *                                call the brain once more
+ *   same key, pending, older     look for the owner's exact client-key marker: complete -> exact reply
+ *                                pointer (or confirmed silence), no brain call; pending -> retry with its
+ *                                stored entry link, never finalize silence. Unmarked turns, and a brain
+ *                                whose schema has no marker columns yet, use the text/time fallback;
+ *                                nothing landed -> call the brain once more.
+ *   what ends a pending marker   its entry link is gone (the entry was deleted): not_found. Refused 3 times
+ *                                for a reason a retry cannot change (the brain's 400 on the stored link, or
+ *                                a marker that cannot be read): not_found, and later retries are not_found
+ *                                with no brain call. The count is of refusals, never of time: a send first
+ *                                retried hours later still recovers. The row is kept (not forgotten), so a
+ *                                stray retry cannot ask without the link. That holds for 48 h only: the
+ *                                prune then makes the key new, and where the link went NULL through a
+ *                                brain-side forget there is no tombstone, so a retry after 48 h would
+ *                                reach the brain unlinked. not_found is final for the outbox, so no retry
+ *                                is expected then.
  *   brain refused before writing (400, 429 spend, no connection and nothing landed)
  *                                the pending row is deleted so the retry calls again
  * `cut` (the sentences the guard removed) is never read past the brain's answer.
  */
 export interface ConversationDoorDeps {
   store: ConversationStore;
+  /** Where a swallowed recovery-lookup failure is noted: the door name, the person's id and a database code, nothing else. */
+  log?: { door(line: DoorLogLine): void };
 }
 
 export const ConversationBody = z.object({
@@ -59,6 +75,17 @@ export type ConversationOut = z.infer<typeof ConversationOut>;
 /** Longer than the brain call's 60 s: a pending row younger than this may still be in flight. */
 export const IN_FLIGHT_SECONDS = 75;
 const BRAIN_TIMEOUT_MS = 60_000;
+/**
+ * How many refusals end a send the brain holds as a pending marker. A refusal is an answer a retry cannot
+ * change: the brain's 400 on the stored entry link (the entry is gone and no tombstone says so), or a
+ * marker that cannot be read. Counted on the row (044), not by the clock: time passing is not a refusal.
+ */
+export const PENDING_REFUSALS_MAX = 3;
+/** The door name on the log line for a recovery lookup whose failure was swallowed. */
+export const LOOKUP_FAILED_LOG = 'conversation.send.lookup';
+
+/** The database code inside a store error (`... failed (42501)`); never its text. */
+const dbCodeOf = (err: unknown): string | undefined => (err instanceof Error ? /failed \(([A-Z0-9]{5,8})\)$/.exec(err.message)?.[1] : undefined);
 /** The brain stamps its turns with its own clock; this much slack keeps a skewed clock from hiding the person's words. */
 const CLOCK_SLACK_MS = 2_000;
 
@@ -118,7 +145,7 @@ function toReply(brain: BrainReply): ConversationReply {
 const hashOf = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 export function mountConversationDoors(router: Router, door: DoorFactory, deps: ConversationDoorDeps): void {
-  const { store } = deps;
+  const { store, log } = deps;
   router.post('/conversation', door({
     name: 'conversation.send',
     bucket: 'expensive',
@@ -131,21 +158,39 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
 
       const began = await store.begin({ ...base, textHash: hashOf(body.text), nowIso });
       if (began.outcome === 'no_user') throw new DoorError('unauthenticated');
+      if (began.outcome === 'deleted') throw new DoorError('not_found');
       if (began.outcome === 'mismatch') throw new DoorError('idempotency_mismatch');
       if (began.outcome === 'done') return began.reply;
+      let rawContentId = body.entryId?.toLowerCase();
+      let pendingMarker = false;
       if (began.outcome === 'pending') {
         if (began.ageSeconds < IN_FLIGHT_SECONDS) {
           throw new DoorError('upstream_timeout', { retryAfterSeconds: Math.max(1, Math.ceil(IN_FLIGHT_SECONDS - began.ageSeconds)) });
         }
         // Lost or timed out: did the words land? Look in the shared database before any second call.
         const since = new Date(Date.parse(began.startedAtIso) - CLOCK_SLACK_MS).toISOString();
-        const found = await store.findLanded({ userId: ctx.userId, text: body.text, sinceIso: since });
-        if (found.landed) {
+        const refusedOut = began.refusals >= PENDING_REFUSALS_MAX;
+        const found = await store.findLanded({ ...base, text: body.text, sinceIso: since }).catch(async (err: unknown) => {
+          // Only a marker that cannot be read counts as a refusal; a database error is thrown as it is and stays retryable.
+          if (!(err instanceof MarkerUnreadableError)) throw err;
+          if (refusedOut || await store.refuse(base) >= PENDING_REFUSALS_MAX) throw new DoorError('not_found');
+          throw err;
+        });
+        if (found.landed && found.state === 'complete') {
           const reply: ConversationReply = found.companion
             ? { text: found.companion.text, intent: 'chat', used: mapUsed(found.companion.used) }
             : { text: '', intent: 'fyi', used: [] };
           await store.finish({ ...base, reply, nowIso });
           return reply;
+        }
+        if (found.landed && found.state === 'pending') {
+          // The person committed but the reply did not. The stored link owns the retry, whatever the body says.
+          // The link only goes NULL when the entry's row is deleted: there is nothing left to reply to. The
+          // row stays (not forgotten), so a later retry of this key cannot reach the brain without the link.
+          // Refused out: the brain is not asked again, however old or young the send is.
+          if (!found.rawContentId || refusedOut) throw new DoorError('not_found');
+          rawContentId = found.rawContentId;
+          pendingMarker = true;
         }
       }
 
@@ -153,20 +198,28 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
       let brain: BrainReply;
       try {
         brain = await ctx.agent.post<BrainReply>('/conversation', {
-          userId: ctx.userId, text: body.text, ...(body.entryId ? { rawContentId: body.entryId.toLowerCase() } : {}),
+          userId: ctx.userId, text: body.text, ...(rawContentId ? { rawContentId, clientTurnId } : {}),
         }, { timeoutMs: BRAIN_TIMEOUT_MS, retry: 'none' });
       } catch (err) {
         const f = err instanceof AgentCallError ? err.failure : null;
         if (f?.kind === 'http' && f.status === 429) {
-          // The brain's spend cap answers before it writes anything.
-          await store.forgetAttempt(base);
+          // This call wrote nothing, but a recovered pending marker already owns words and an entry link.
+          if (!pendingMarker) await store.forgetAttempt(base);
           throw new DoorError('spend_limited', { retryAfterSeconds: SPEND_RETRY_FALLBACK_SECONDS });
         }
         if (f?.kind === 'http' && f.status === 400) {
-          await store.forgetAttempt(base);
+          if (!pendingMarker) await store.forgetAttempt(base);
+          // A recovered marker keeps its row; a refusal that repeats ends it instead of asking for ever.
+          else if (await store.refuse(base) >= PENDING_REFUSALS_MAX) throw new DoorError('not_found');
         } else if (f?.kind === 'network') {
           // No answer at all: if the connection never opened nothing landed; check before letting the retry call again.
-          const landed = await store.findLanded({ userId: ctx.userId, text: body.text, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString() });
+          // A lookup that fails proves nothing: keep the row pending and let the network error through.
+          const landed = await store.findLanded({ ...base, text: body.text, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString() })
+            .catch((lookupErr: unknown) => {
+              const dbCode = dbCodeOf(lookupErr);
+              log?.door({ door: LOOKUP_FAILED_LOG, userId: ctx.userId, status: 500, code: 'internal', ms: 0, ...(dbCode ? { dbCode } : {}) });
+              return { landed: true } as const;
+            });
           if (!landed.landed) await store.forgetAttempt(base);
         }
         // Timeouts and 5xx stay pending: the brain may have written, so the retry resolves from the database first.

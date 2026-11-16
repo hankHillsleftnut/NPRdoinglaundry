@@ -145,9 +145,6 @@ extension YouWordsTests {
             // Y.source-names: the door's title; your own words in quotes; "kind · month year"
             #expect(row.title == (ownWords.contains(source.via) ? "\"\(source.snippet)\"" : source.snippet))
             #expect(row.meta == "\(source.kindLabel ?? "") · \(source.date == "2026-09-02" ? "sep" : "oct") 2026")
-            let expectedOpen: Flows.SourceOpen = ownWords.contains(source.via)
-                ? .entry(id: source.source.id) : .source(kind: source.source.kind.rawValue, id: source.source.id)
-            #expect(row.open == expectedOpen)
         }
         for (name, reason) in [
             ("search.abstained.nothing", Flows.AbstainReason.nothingFound),
@@ -164,6 +161,19 @@ extension YouWordsTests {
 }
 
 extension YouWordsTests {
+    @Test func sourceKindsChooseSupportedDestinationsBeforeVia() {
+        for via in Backend.You.Via.allCases {
+            #expect(Flows.YouWords.open(.init(kind: .fact, id: "fact-id", label: nil), via: via) == .node(.init(kind: "fact", id: "fact-id")))
+            #expect(Flows.YouWords.open(.init(kind: .answer, id: "answer-id", label: nil), via: via) == .node(.init(kind: "answer", id: "answer-id")))
+            #expect(Flows.YouWords.open(.init(kind: .unknown, id: "unknown-id", label: nil), via: via) == nil)
+            #expect(Flows.YouWords.open(.init(kind: .pattern, id: "pattern-id", label: nil), via: via) == nil)
+            #expect(Flows.YouWords.open(.init(kind: .turn, id: "turn-id", label: nil), via: via) == nil)
+            #expect(Flows.YouWords.open(.init(kind: .saved, id: "saved-id", label: nil), via: via) == .source(kind: "saved", id: "saved-id"))
+        }
+        #expect(Flows.YouWords.open(.init(kind: .entry, id: "entry-id", label: nil), via: .journal) == .entry(id: "entry-id"))
+        #expect(Flows.YouWords.open(.init(kind: .entry, id: "entry-id", label: nil), via: .document) == .source(kind: "entry", id: "entry-id"))
+    }
+
     @Test func searchUnknownsUncitedSentencesAndEverySourceVia() {
         let wire = Backend.You.Search(
             id: "fixture", query: "fixture question", outcome: .unknown,
@@ -202,7 +212,14 @@ extension YouWordsTests {
 /// Change 22 (F102): a source shows a real name, a kind and a date; never "#" and never "unknown".
 extension YouWordsTests {
     private func row(title: String?, kindLabel: String?, via: Backend.You.Via, snippet: String, date: String? = "2024-03-02") -> Flows.SourceResult {
-        var source = Backend.You.Search.Source(n: 1, source: .init(kind: .entry, id: "fixture", label: nil), via: via, date: date, snippet: snippet, matches: [])
+        var source = Backend.You.Search.Source(
+            n: 1,
+            source: .init(kind: .entry, id: "fixture", label: nil),
+            via: via,
+            date: date,
+            snippet: snippet,
+            matches: []
+        )
         source.title = title
         source.kindLabel = kindLabel
         let wire = Backend.You.Search(id: "fixture", query: "q", outcome: .found, sentences: [], guessCount: 0, abstain: nil, sources: [source])
@@ -236,7 +253,15 @@ extension YouWordsTests {
         #expect(entry.meta == "doc · dec 2023")
         #expect(entry.words == "- kettle")
         // an older server's title is the via word: the name falls back to the first line
-        let older = Backend.You.Source(source: source.source, via: .calendar, date: nil, title: "calendar", body: "board prep until 8", url: nil, yourReason: nil)
+        let older = Backend.You.Source(
+            source: source.source,
+            via: .calendar,
+            date: nil,
+            title: "calendar",
+            body: "board prep until 8",
+            url: nil,
+            yourReason: nil
+        )
         let record = Flows.YouWords.source(older)
         #expect(record.title == "board prep until 8")
         #expect(record.words.isEmpty)

@@ -16,7 +16,8 @@ final class InviteModel {
         /// Signed out, a code waiting (T1).
         case promise
         case signingIn
-        /// Signed in, no code: the ticket takes a typed one (T-alt).
+        /// No code: the ticket takes a typed one (T-alt). Signed in, or signed out (`signedOut`, change 39:
+        /// the first thing a new person sees).
         case typed
         /// The check couldn't finish; the code is kept and checked again.
         case waiting(Session.Wait)
@@ -36,6 +37,8 @@ final class InviteModel {
     /// The words under the ticket, other than the phase's own.
     enum Notice: Equatable {
         case signInFailed, wrongCode, rateLimited, typeOffline, typeFailed
+        /// f190: signed out, the public door couldn't confirm the code; the signed-in check will decide.
+        case unconfirmed
         case sealing, sealOffline, sealFailed, justUsed
     }
 
@@ -44,14 +47,29 @@ final class InviteModel {
     }
 
     private(set) var phase: Phase
-    private(set) var notice: Notice?
+    /// Set by the model and its typing extension (`InviteModel+Typing.swift`) only.
+    internal(set) var notice: Notice?
     private(set) var face: Session.TicketFace?
     private(set) var firstName: String?
     private(set) var youreIn: Session.YoureIn?
     /// The tiles, while typing (C41.4). Never logged.
-    private(set) var tiles = ""
+    internal(set) var tiles = ""
     /// True while a wrong code's tiles are clearing: the field ignores edits.
-    private var clearing = false
+    private(set) var clearing = false
+    /// The row's length while a wrong code clears, so it doesn't re-flow half way through.
+    private(set) var clearingSlots: Int?
+    /// Review finding 4: whether a pause after 8 characters is checked (tests of the 8-character path turn it on).
+    var shortCodesMinted = InviteModel.shortCodesMintedDefault
+    /// How long the field is locked for after too many tries, as the server said (review finding 3).
+    private(set) var lockSeconds = 60
+    /// f190: one per typed code the signed-out preview couldn't confirm (said aloud).
+    internal(set) var unconfirmedCodes = 0
+    /// One per 8 the server quietly refused: said aloud, never shaken (see `InviteModel+Typing.swift`).
+    internal(set) var quietRefusals = 0
+    /// The typed code's checks in flight (`InviteModel+Typing.swift`).
+    @ObservationIgnored var typing = InviteTypingState()
+    /// VoiceOver or Switch Control is on: keys come seconds apart, so 8 characters rest longer before the check.
+    var slowKeys = false
     /// The code on a printed stub (a link's), for the tiles. Never logged.
     private(set) var printedCode = ""
     private(set) var codeLocked = false
@@ -75,15 +93,20 @@ final class InviteModel {
     private(set) var preview: Session.TicketFace?
     /// The phone's connection: offline, sign-in and the waitlist rest disabled with the reason.
     private(set) var isOnline = true
+    /// Nobody is signed in on this page yet (change 39). On the typed ticket this is the invite-first screen: a
+    /// typed code is asked of the public door and a live one becomes the promise; "already a member? sign in"
+    /// shows; the waitlist asks for sign-in first. False from the moment a sign-in succeeds.
+    private(set) var signedOut: Bool
     /// Where the page hands on to ("begin", or a member who is already in).
     var onFinish: () -> Void = {}
+    /// Signed out, the person took one of the gate's doors to the sign-in page (F178, the waitlist).
+    var onSignIn: (FirstRunRoute.Door) -> Void = { _ in }
 
-    @ObservationIgnored private let source: any InviteSource
+    @ObservationIgnored let source: any InviteSource
     @ObservationIgnored private let signIn: any SignInCoordinating
-    @ObservationIgnored private let sleep: @Sendable (Duration) async -> Void
+    @ObservationIgnored let sleep: @Sendable (Duration) async -> Void
     @ObservationIgnored private var tearTask: Task<Session.TearOutcome, Never>?
     @ObservationIgnored private var lockTask: Task<Void, Never>?
-    @ObservationIgnored private var typedCheck: Task<Void, Never>?
 
     init(
         phase: Phase,
@@ -93,8 +116,10 @@ final class InviteModel {
         face: Session.TicketFace? = nil,
         firstName: String? = nil,
         youreIn: Session.YoureIn? = nil,
+        signedOut: Bool = false,
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
+        self.signedOut = signedOut
         self.phase = phase
         self.source = source
         self.signIn = signIn
@@ -134,6 +159,7 @@ final class InviteModel {
             notice = .signInFailed
             warnings += 1
         case let .signedIn(name, access):
+            signedOut = false
             firstName = name
             preview = nil
             if access == .suspended {
@@ -161,7 +187,7 @@ final class InviteModel {
     // MARK: Connection
 
     /// Follows the phone's connection. When it returns, a waiting check runs again, and a typed code
-    /// that couldn't be checked offline is sent again (the 13 characters stay in the field).
+    /// that couldn't be checked offline is sent again (the characters stay in the field).
     func watch(_ changes: AsyncStream<Bool>) async {
         for await online in changes {
             await connection(online)
@@ -173,7 +199,7 @@ final class InviteModel {
         guard online else { return }
         if case .waiting = phase {
             await retry()
-        } else if phase == .typed, notice == .typeOffline || notice == .typeFailed, tiles.count == TicketCode.length {
+        } else if phase == .typed, notice == .typeOffline || notice == .typeFailed, TicketCode.isWhole(tiles) {
             await submitTyped()
         }
     }
@@ -186,42 +212,47 @@ final class InviteModel {
         }
     }
 
-    // MARK: A typed code
-
-    /// Whatever the field holds now: normalised onto the tiles; the 13th character checks it.
-    func setCode(_ raw: String) {
-        guard phase == .typed, !codeLocked, !clearing else { return }
-        let next = TicketCode.tiles(from: raw)
-        guard next != tiles else { return }
-        tiles = next
-        if notice == .wrongCode || notice == .typeFailed || notice == .typeOffline {
-            notice = nil
-        }
-        if next.count == TicketCode.length {
-            Task { await submitTyped() }
-        }
+    /// A code is waiting (a link opened while the signed-out ticket was up): the page is the promise, as a
+    /// link's always was. Only from the signed-out ticket: signed in, a waiting code is checked instead.
+    func linkArrived(_ face: Session.TicketFace?) {
+        guard signedOut, phase == .typed else { return }
+        promise(face)
     }
 
-    func submitTyped() async {
-        guard phase == .typed, tiles.count == TicketCode.length else { return }
-        // one check at a time: the 13th character already started it
-        if let running = typedCheck {
-            await running.value
-            return
-        }
-        let code = tiles
-        let task = Task { [source] in
-            let ticket = await source.type(code: code)
-            await receive(ticket, access: .waitlisted, typed: true)
-        }
-        typedCheck = task
-        await task.value
-        typedCheck = nil
+    /// The signed-out ticket becomes the promise: who kept the place (when known), and Sign in with Apple.
+    private func promise(_ face: Session.TicketFace?) {
+        preview = face
+        notice = nil
+        phase = .promise
+    }
+
+    /// f190: signed out, a code the preview couldn't confirm can still be checked: sign in, keeping it.
+    var offersCheckBySignIn: Bool {
+        signedOut && phase == .typed && notice == .unconfirmed
+    }
+
+    /// "sign in to check it": the typed code is kept as pending and the page becomes the promise, the first-time
+    /// sign-in (second review, finding 3: never "welcome back" for someone who has never signed in). After Sign in
+    /// with Apple the signed-in check of the kept code decides.
+    func checkBySignIn() async {
+        guard offersCheckBySignIn else { return }
+        await source.keepForSignIn(code: tiles)
+        promise(nil)
+    }
+
+    /// "already a member? sign in" (F178): the signed-out ticket hands to the sign-in page.
+    func memberSignIn() {
+        guard offersMemberSignIn else { return }
+        invalidateTypedCheck()
+        onSignIn(.member)
     }
 
     // MARK: The ticket is known
 
     func receive(_ ticket: Session.Ticket, access: Session.AccessState, typed: Bool) async {
+        if await receivedSignedOut(ticket) {
+            return
+        }
         switch ticket {
         case let .printing(face):
             self.face = face
@@ -251,9 +282,37 @@ final class InviteModel {
             youreIn = stub
             phase = .youreIn
             beginVisible = true
-        case .none:
+        case .none, .promised: // `.promised` never gets here (`receivedSignedOut`)
             phase = Self.phase(forNoTicket: access, typed: typed)
             beginVisible = phase == .youreIn
+        }
+    }
+
+    /// The answers that belong to the signed-out ticket (change 39); true when the answer was dealt with here.
+    /// Signed out, only the public door answers, and it knows three things: live (the promise, and sign-in),
+    /// not a code, try later; the last two take the typed path's own words. Anything else is never shown as
+    /// known: nothing is printed, refused by name or let in. Signed in, the check answers, and never "promised".
+    private func receivedSignedOut(_ ticket: Session.Ticket) async -> Bool {
+        switch ticket {
+        case let .promised(face) where signedOut:
+            promise(face)
+            confirms += 1
+            return true
+        case .refused(nil, .invalid) where signedOut:
+            // f190: the public door's "not live" is never "wrong" here: past the day's cap it answers that even
+            // for a right code. The tiles stay (no shake, no clear) and sign-in can check it for real.
+            notice = .unconfirmed
+            unconfirmedCodes += 1
+            return true
+        case .waiting where signedOut:
+            return false
+        case .promised:
+            await waiting(.failed, typed: true)
+            return true
+        default:
+            guard signedOut else { return false }
+            await waiting(.failed, typed: true)
+            return true
         }
     }
 
@@ -275,6 +334,7 @@ final class InviteModel {
         case .offline: notice = .typeOffline
         case let .rateLimited(seconds):
             notice = .rateLimited
+            lockSeconds = seconds ?? 60
             lock(for: .seconds(seconds ?? 60))
         case .failed: notice = .typeFailed
         }
@@ -286,7 +346,11 @@ final class InviteModel {
         wrongCodes += 1
         // the tiles clear right to left, 30ms apart; the field is locked meanwhile so typing is not eaten
         clearing = true
-        defer { clearing = false }
+        clearingSlots = TicketCode.slots(for: tiles.count)
+        defer {
+            clearing = false
+            clearingSlots = nil
+        }
         while !tiles.isEmpty {
             await sleep(.milliseconds(30))
             _ = tiles.popLast()
@@ -393,7 +457,11 @@ final class InviteModel {
             warnings += 1
         case .offline:
             springBack(.sealOffline)
-        case .rateLimited, .failed, .nothingToRedeem:
+        case let .rateLimited(seconds):
+            // second review, finding 8: the real wait (F240), not "that didn't go through"
+            lockSeconds = seconds ?? 60 // literal-ok: a minute when the server says nothing
+            springBack(.rateLimited)
+        case .failed, .nothingToRedeem:
             springBack(.sealFailed)
         }
     }
@@ -434,7 +502,14 @@ final class InviteModel {
 
     // MARK: The waitlist
 
+    /// The list is per account (`POST /v2/waitlist`): signed out, the button leads to sign-in first, and the
+    /// gate opens the sheet once the person is back, signed in.
     func openWaitlist() {
+        guard !signedOut else {
+            invalidateTypedCheck()
+            onSignIn(.waitlist)
+            return
+        }
         waitlist = .sheet
     }
 
@@ -471,7 +546,8 @@ extension InviteModel {
         waitlist = setup.waitlist
         keepGoing = setup.keepGoing
         printAnimates = setup.printAnimates
-        printedCode = setup.hasCode ? SampleInvite.code : ""
+        printedCode = setup.hasCode ? (setup.shortCode ? SampleInvite.shortCode : SampleInvite.code) : ""
+        signedOut = setup.signedOut
         beginVisible = setup.phase == .youreIn
     }
 }

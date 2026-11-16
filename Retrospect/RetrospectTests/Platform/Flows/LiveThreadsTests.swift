@@ -65,13 +65,15 @@ struct LiveThreadsTests {
     private let noThreadsYet = Backend.Failure(.upstreamUnavailable, message: "try again soon", fromServer: true)
 
     /// The door's answer to a send, for whatever id the outbox gave the message.
-    private func landed(thread: String? = nil, starts: Bool = false, reason: Backend.Threads.Break.Reason = .first) -> (String) -> Sent {
+    private func landed(
+        thread: String? = nil, starts: Bool = false, reason: Backend.Threads.Break.Reason = .first, entry: String? = nil
+    ) -> (String) -> Sent {
         { id in
             let thread = thread ?? id
             return Sent(
                 message: Message(
                     id: id, threadId: thread, position: 1, role: .person, text: "words", createdAt: now, day: "2026-10-21",
-                    reading: .waiting, replyState: .notAsked, replyTo: nil
+                    reading: .waiting, replyState: .notAsked, replyTo: nil, entryId: entry
                 ),
                 thread: .init(id: thread, startsThread: starts, break: .init(reason: reason, at: now))
             )
@@ -375,6 +377,19 @@ struct LiveThreadsTests {
         #expect(data.today.value?.contains { $0.clientEntryId == gone } == false)
         #expect(try threads.reply(for: entry(keep)) == .silent, "silenced at once from what it cited (M2), not by the failed read")
         #expect(try source.retroWords(for: entry(keep)) == "", "the citing reply is gone; nothing shows, never a tombstone")
+    }
+
+    @Test("a message sent through the threads door is deleted by the entry id its send brought, with no list of its day (an earlier day's message)")
+    func deleteNeedsNoListOfTheDay() async throws {
+        let server = "00000000-0000-4000-8000-0000000009ae"
+        scripted.script(Backend.Endpoints.ThreadReply.self, [.success(.init(reply: nil))])
+        // the day's list never brings this entry (as for any day but today): only the send's own answer names it
+        let id = try await sendAndDeliver("written on an earlier day", answer: landed(entry: server))
+        scripted.script(Backend.Endpoints.DeleteEntry.self, [.success(.init(deleted: true))])
+        #expect(await data.delete(id: id) == .done)
+        #expect(scripted.sent(Backend.Endpoints.DeleteEntry.self).map(\.id) == [server])
+        #expect(scripted.sent(Backend.Endpoints.EntryByID.self).isEmpty, "the phone's own id is never looked up as a server id")
+        #expect(data.today.value?.contains { $0.clientEntryId == id } == false)
     }
 
     @Test("a delete the server refuses leaves the entry where it was")

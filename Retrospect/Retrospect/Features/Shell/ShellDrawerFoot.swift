@@ -36,7 +36,8 @@ extension EnvironmentValues {
     @Entry var shellDrawerFoot: (ShellDrawerFoot?) -> Void = { _ in }
 }
 
-/// The two pages' feet in the bar's room, behind the bar (the bar rides the conversation page's foot).
+/// The two pages' feet in the bar's room, beneath the pages and the bar (the bar rides the conversation page's
+/// foot). Never over the pages: the journal box's shadow falls past the page's end onto them (f281).
 struct ShellDrawerFootLayer: View {
     let foot: ShellDrawerFoot
     let screenWidth: CGFloat

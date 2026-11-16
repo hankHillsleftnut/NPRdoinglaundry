@@ -36,6 +36,10 @@ final class SignInModel {
     /// second hand-off is ignored); a root that keeps the page mounted must make a new model.
     var onSignedIn: (_ firstName: String?, _ access: Session.AccessState) -> Void = { _, _ in }
 
+    /// Set when this page was opened from the invite gate (change 39): "new here? get started" hands back to the
+    /// gate, where a new person starts, instead of turning into the splash.
+    @ObservationIgnored var onNewHere: (() -> Void)?
+
     @ObservationIgnored private let coordinator: any SignInCoordinating
 
     init(look: Look, coordinator: any SignInCoordinating, phase: Phase = .rest, isOnline: Bool = true) {
@@ -84,8 +88,22 @@ final class SignInModel {
     /// The failure goes with the look (it belonged to the welcome-back try); the connection stays.
     func startFresh() {
         guard look == .returning, phase != .signingIn else { return }
+        if let onNewHere {
+            onNewHere()
+            return
+        }
         look = .splash
         phase = .rest
+    }
+
+    /// f191: the splash reached through one of the gate's doors (the waitlist) leads back to the code boxes.
+    var offersBackToCode: Bool {
+        look == .splash && onNewHere != nil
+    }
+
+    func backToCode() {
+        guard offersBackToCode, phase != .signingIn else { return }
+        onNewHere?()
     }
 
     /// Welcome back carries the link (AC-1 `1GY6-0`, top-right by the founder's choice); the splash doesn't.
@@ -152,4 +170,6 @@ final class SignInModel {
     static let splashLine = "retrospect gets to know you, and tells you what it sees."
     static let legal = "by continuing you agree to the terms · privacy"
     static let newHere = "new here? get started"
+    /// f191: the way back from the splash a signed-out person reached through "join the waitlist".
+    static let backToCode = "have an invite code?"
 }

@@ -38,9 +38,8 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var briefPoll: Task<Void, Never>?
     /// The guesses as the server last gave them, before the person's own taps and queued answers.
     @ObservationIgnored private var offered: [Journal.Guess]?
-    /// Today as the server last listed it (the Threads extension drops a deleted entry from it).
     @ObservationIgnored var server: [Journal.Entry]?
-    @ObservationIgnored private var rows: [Store.EntryRow] = []
+    @ObservationIgnored var rows: [Store.EntryRow] = []
     @ObservationIgnored private var acknowledgements: [String: String] = [:]
     /// Where Retro's reply is asked for; nil sends no reply (the fixed line stays).
     @ObservationIgnored private let conversation: (any Backend.Sending)?
@@ -52,7 +51,10 @@ final class LiveJournalData: Flows.JournalData {
     private var replies: [String: String] = [:]
     /// The entries each of those replies rests on, so a delete can silence a reply that cited one at once (review M2).
     @ObservationIgnored private var replyCites: [String: Set<String>] = [:]
-    @ObservationIgnored private var replyTasks: [Task<Void, Never>] = []
+    /// Retro's reply asks under way, by entry: a deleted entry's ask is cancelled, so its words are never sent again.
+    @ObservationIgnored private var replyTasks: [String: Task<Void, Never>] = [:]
+    /// 24b: the looks at the threads under way (cancelled on stop).
+    @ObservationIgnored private var threadLooks: [Task<Void, Never>] = []
     /// How many times a reply that timed out is asked for again, and the wait between.
     static let replyRetries = 2
     static let replyRetryWait: Duration = .seconds(20)
@@ -70,6 +72,14 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored var reads: [UUID: () -> Void] = [:]
     /// Tests only: runs on a drawer read's own task as soon as the read has answered, before its caller resumes.
     @ObservationIgnored var readAnswered: (@MainActor () -> Void)?
+    /// The look at today after a delete (tests wait for it).
+    @ObservationIgnored var afterDelete: Task<Void, Never>?
+    /// Ids (server and client) of entries deleted from this phone: a list that resumes here after the delete, though
+    /// fetched before it, never puts one back on the page.
+    @ObservationIgnored var deletedIDs: Set<String> = []
+    /// Entries a delete has looked up on the server (by the id it was asked under): a retry after a lost answer reuses the
+    /// verified identity, so the server's `not_found` then reads as gone instead of as an unknown id.
+    @ObservationIgnored var verifiedDeleteTargets: [String: DeleteTarget] = [:]
 
     init(
         repository: Platform.Repositories.Journal,
@@ -94,12 +104,15 @@ final class LiveJournalData: Flows.JournalData {
     /// Stops watching the rows and the connection. Called before the person's store is erased.
     func stop() {
         stopped = true
+        afterDelete?.cancel()
         reads.values.forEach { $0() }
         reads = [:]
         observing?.cancel()
         watchingReachability?.cancel()
-        replyTasks.forEach { $0.cancel() }
-        replyTasks = []
+        replyTasks.values.forEach { $0.cancel() }
+        replyTasks = [:]
+        threadLooks.forEach { $0.cancel() }
+        threadLooks = []
         threads?.stop()
         briefPoll?.cancel()
         briefPoll = nil
@@ -153,7 +166,7 @@ final class LiveJournalData: Flows.JournalData {
     }
 
     /// An answer asked for on `loadDay` may still be written: not stopped, and still the same day.
-    private func isCurrent(_ loadDay: String) -> Bool {
+    func isCurrent(_ loadDay: String) -> Bool {
         !stopped && day == loadDay
     }
 
@@ -341,7 +354,8 @@ final class LiveJournalData: Flows.JournalData {
         observing = Task { [weak self] in
             for await changed in stream {
                 guard !Task.isCancelled, let self else { return }
-                rows = changed
+                // a snapshot read before a delete's write can still arrive after it: a deleted entry stays off the page
+                rows = withoutDeleted(rows: changed)
                 publish()
             }
         }
@@ -369,7 +383,22 @@ final class LiveJournalData: Flows.JournalData {
         if server == nil, rows.isEmpty, case .loading = today {
             return
         }
-        today = .loaded(Self.merged(server: server ?? [], rows: rows))
+        today = .loaded(Self.merged(server: withoutDeleted(server ?? []), rows: rows))
+    }
+
+    /// `entries` less any this phone has deleted (by the server's id, the client's id or the page's id).
+    func withoutDeleted(_ entries: [Journal.Entry]) -> [Journal.Entry] {
+        deletedIDs.isEmpty ? entries : entries.filter { entry in
+            !deletedIDs.contains(entry.id) && !(entry.serverId.map(deletedIDs.contains) ?? false)
+                && !(entry.clientEntryId.map(deletedIDs.contains) ?? false)
+        }
+    }
+
+    /// `rows` less any this phone has deleted (by the server's id or the client's id).
+    func withoutDeleted(rows: [Store.EntryRow]) -> [Store.EntryRow] {
+        deletedIDs.isEmpty ? rows : rows.filter { row in
+            !deletedIDs.contains(row.localID) && !(row.serverID.map(deletedIDs.contains) ?? false)
+        }
     }
 
     // MARK: Sending
@@ -440,8 +469,13 @@ final class LiveJournalData: Flows.JournalData {
                   // the entry's server id goes with it, so deleting the entry deletes the reply and what came of it (H1)
                   let request = Backend.Endpoints.Conversation(turnID: id, text: row.text, createdAt: row.createdAt, entryID: row.serverID)
             else { continue }
-            replyTasks.append(Task { [weak self] in await self?.fetchReply(request, entry: row.localID) })
+            replyTasks[row.localID] = Task { [weak self] in await self?.fetchReply(request, entry: row.localID) }
         }
+    }
+
+    /// A deleted entry's reply ask stops: a retry waiting out its pause never sends the entry's words again.
+    func cancelReply(for entry: String) {
+        replyTasks.removeValue(forKey: entry)?.cancel()
     }
 
     private func fetchReply(_ request: Backend.Endpoints.Conversation, entry: String) async {
@@ -472,7 +506,9 @@ final class LiveJournalData: Flows.JournalData {
         default: false
         }
     }
+}
 
+extension LiveJournalData {
     /// After a delete (24b review M2): a reply that rested on the deleted entry says nothing from now on.
     func silenceReplies(citing ids: Set<String>) {
         for (entry, cites) in replyCites where !cites.isDisjoint(with: ids) {
@@ -484,10 +520,10 @@ final class LiveJournalData: Flows.JournalData {
     private func lookAtThreads() {
         guard let threads, !stopped else { return }
         let entries = today.value ?? []
-        replyTasks.append(Task { await threads.refresh(covering: entries) })
+        threadLooks.append(Task { await threads.refresh(covering: entries) })
     }
 
-    // MARK: Not yet (PL3.1e)
+    // MARK: Not yet (PL3.1e); `delete` is in LiveJournalData+Delete.
 
     func edit(id _: String, text _: String) async -> Journal.WriteOutcome {
         .failed(Flows.Failure(.unknown))

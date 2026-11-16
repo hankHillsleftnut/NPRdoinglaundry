@@ -191,16 +191,16 @@ private struct LiveJournalMount: View {
             // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
             .environment(\.playback, platform.playback)
         } entry: { id in
-            // no edit on live data: a save that never reached the server would lose the person's words (JR.edit-delete).
-            // 24b: "delete entry" deletes it on the server (the entry, what was taken from it, Retro's replies that quoted it)
+            // delete only on live data: a save that never reached the server would lose the person's words
+            // (edit arrives with JR.edit-delete.b)
             EntryScreen(
                 id: id, data: model.entries, capabilities: EntryCapabilities(delete: true),
-                onDelete: { [model] in model.delete(id: id) },
-                back: model.back
+                onDelete: { model.entryDeleted(id: id) }, back: model.back
             )
         }
         .environment(\.entriesData, model.entries)
-        .rToast($model.deleteNotice, bottomInset: RDimension.space4)
+        // the delete went through (M10): the success haptic, not the warning one (the dialog already warned)
+        .sensoryFeedback(RHaptic.confirm, trigger: model.deletes)
         .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
     }
 }
@@ -220,6 +220,8 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
     var body: some View {
         NavigationStack(path: $path) {
             DrawerHost(isOpen: $isOpen, drawer: drawer, journal: journal)
+                // f281: the box's shadow falls past the stack's foot into the bar's room, never cut square
+                .shellStackUnclipped()
                 .shellMiniPlayerRoom()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: String.self) { id in

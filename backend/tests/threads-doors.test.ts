@@ -497,7 +497,7 @@ test('recovery: a stale attempt whose turn landed is answered from the brain\'s 
   const entry = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
   h.setAgent({ 'POST /conversation': () => 'hang' });
   await ask(h, id(1), id(1));
-  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'Did the brain hear this?', $2, $3), ($1, 'companion', 'It did.', NULL, $4)`,
+  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'Did the brain hear this?', $2, $3), ($1, 'companion', 'It did.', $2, $4)`,
     [USER, entry, new Date(T0).toISOString(), new Date(T0 + 1).toISOString()]);
   h.clock.now = T0 + 80_000;
   const calls = h.agentCalls.filter((c) => c.path === '/conversation').length;
@@ -573,3 +573,70 @@ doorSuite({
   stores: suiteStores,
   agentTimer: quickTimer,
 });
+
+// ── PR #407 review ──────────────────────────────────────────────────────────
+
+test('Retro\'s late reply never moves the journal\'s tail: the next message is judged against the thread of the person\'s latest message', async () => {
+  const fake = fakeModels(0.9, 'new');
+  await withDoors(async (h) => {
+    // 1. Message 1 goes into thread X; Retro starts thinking.
+    await journal(h, 1, 'Writing my talk for the meetup.', '2026-11-14T09:00:00.000Z');
+    // 2. Message 2 breaks on topic and starts thread Y.
+    const two = data<Sent>(await journal(h, 2, 'My sister just told me she is pregnant!', '2026-11-14T09:00:05.000Z'));
+    assert.deepEqual([two.thread.id, two.thread.break.reason], [id(2), 'topic']);
+    // 3. Retro's reply to message 1 is saved later: X's last activity is now after Y's.
+    h.clock.now = T0 + 200_000;
+    h.setAgent({ 'POST /conversation': () => ({ status: 200, body: { intent: 'chat', reply: 'Good luck with the talk.', used: [] } }) });
+    assert.equal(ReplyResponse.parse(data(await ask(h, id(1), id(1)))).reply?.text, 'Good luck with the talk.');
+    const activity = (await db.query<{ id: string }>(`SELECT id FROM journal_threads ORDER BY last_activity_at DESC LIMIT 1`)).rows[0]!.id;
+    assert.equal(activity, id(1), 'the reply did bump the old thread');
+    // 4. Message 3 (short: never breaks) lands in Y, the thread of the person's latest message.
+    const three = data<Sent>(await journal(h, 3, 'so happy', '2026-11-14T09:04:00.000Z'));
+    assert.deepEqual([three.thread.id, three.message.position], [id(2), 2]);
+  }, { models: fake.models });
+});
+
+test('the thread choice is redone when the tail moved between the read and the write (two sends in flight)', async () => {
+  let other: Promise<unknown> | null = null;
+  let hRef: Harness | null = null;
+  const calls = { embed: 0 };
+  const models: BreakModels = {
+    // While message 2's topic check runs, message 3 (another device) lands and breaks into its own thread.
+    async embed() {
+      calls.embed += 1;
+      if (calls.embed === 1) { other = journal(hRef!, 3, 'Six hours later, a new day.', '2026-11-14T08:00:01.000Z'); await other; }
+      return [[1, 0], [1, 0]];
+    },
+    async judge() { return 'same'; },
+  };
+  await withDoors(async (h) => {
+    hRef = h;
+    await journal(h, 1, 'Writing my talk for the meetup.', '2026-11-14T02:00:00.000Z');
+    const two = data<Sent>(await journal(h, 2, 'Still writing the talk, slides next.', '2026-11-14T07:59:00.000Z'));
+    assert.ok(other, 'the other send ran inside the first one\'s topic check');
+    assert.deepEqual([two.thread.id, two.message.position], [id(3), 2], 'decided again against the new tail: it joins the thread that began meanwhile, never the one that ended before it');
+  }, { models });
+});
+
+test('an older brain\'s unstamped reply is never taken as this message\'s: interleaved turns from two entries', () => withDoors(async (h) => {
+  await journal(h, 1, 'Question A about the talk?', '2026-11-14T09:00:00.000Z');
+  await journal(h, 2, 'Question B about the talk?', '2026-11-14T09:00:10.000Z');
+  const entryOf = async (n: number) => (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(n)])).rows[0]!.id;
+  const [a, b] = [await entryOf(1), await entryOf(2)];
+  const at = (ms: number) => new Date(T0 + ms).toISOString();
+  // person A, person B, then the reply to A with no stamp (a brain from before BR1).
+  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1,'person','Question A about the talk?',$2,$3), ($1,'person','Question B about the talk?',$4,$5), ($1,'companion','Answer to A.',NULL,$6)`, [USER, a, at(0), b, at(1000), at(2000)]);
+  const s = store();
+  const landedB = await s.findLanded({ userId: USER, entryId: b, sinceIso: at(0), nowIso: at(5000) });
+  assert.equal(landedB.state, 'running', 'A\'s reply is not B\'s');
+  assert.equal((await s.findLanded({ userId: USER, entryId: b, sinceIso: at(0), nowIso: at(400_000) })).state, 'silent');
+  await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1,'companion','Answer to B.',$2,$3)`, [USER, b, at(3000)]);
+  const stamped = await s.findLanded({ userId: USER, entryId: b, sinceIso: at(0), nowIso: at(5000) });
+  assert.deepEqual(stamped, { state: 'replied', companion: { text: 'Answer to B.', used: stamped.state === 'replied' ? stamped.companion.used : null } });
+}));
+
+test('a person\'s message carries its entry id (what DELETE /v2/entries/:id takes)', () => withDoors(async (h) => {
+  const sent = data<Sent & { message: { entryId?: string } }>(await journal(h, 1, 'Delete me tomorrow.', '2026-11-14T09:00:00.000Z'));
+  const entry = (await db.query<{ id: string }>(`SELECT id FROM raw_content WHERE metadata->>'client_entry_id' = $1`, [id(1)])).rows[0]!.id;
+  assert.equal(sent.message.entryId, entry);
+}));

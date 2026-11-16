@@ -34,6 +34,10 @@ struct SignOutPathTests {
         sites(matching: pattern, in: code().filter { !(outsideSandbox && inSandbox($0.path)) })
     }
 
+    private static func files(naming needle: String, outsideSandbox: Bool = true) -> [String] {
+        code().filter { $0.text.contains(needle) && !(outsideSandbox && inSandbox($0.path)) }.map(\.path).sorted()
+    }
+
     @Test("exactly one call site outside the sandbox mounts LiveAccountPage")
     func oneAccountPageMount() {
         #expect(Self.sites(matching: #"\bLiveAccountPage\s*[({]"#) == [Self.accountPageMount])
@@ -94,5 +98,21 @@ struct SignOutPathTests {
         #expect(!presenter.isShown)
         openAccount()
         #expect(presenter.isShown)
+    }
+
+    @Test("(v) deleteAccount(apple: is named by the live account page only; account.delete by the account page only")
+    func oneDeletePath() {
+        #expect(Self.files(naming: "deleteAccount(apple:", outsideSandbox: false) == [
+            "Features/Account/LiveAccountPage.swift",
+            "Platform/Session/AccountDeletion.swift",
+        ])
+        #expect(Self.files(naming: "finishAccountDeletion()", outsideSandbox: false) == [
+            "Features/Account/LiveAccountPage.swift",
+            "Platform/Session/AccountDeletion.swift",
+        ])
+        let page = Self.code().first { $0.path == "Features/Account/LiveAccountPage.swift" }?.text ?? ""
+        #expect(page.contains("deletion: deletion"), "the live page hands its model to the account page, or the row never shows")
+        let raw = Scan.swiftFiles(in: Scan.appRoot).filter { $0.text.contains("\"account.delete\"") }.map(\.path).sorted()
+        #expect(raw == ["Features/Settings/Trust/AccountSettingsPage.swift"])
     }
 }

@@ -64,9 +64,10 @@ enum DrawerTurn {
         return raw
     }
 
-    /// The release's start speed toward its rest (a share of the distance left per second), capped.
+    /// The release's start speed toward its rest (a share of the distance left per second), capped both ways:
+    /// an outward flick (away from the rest) is held to the same cap, so it can't carry the drawer past the 28 pt stop.
     static func releaseSpeed(velocity: CGFloat, distance: CGFloat) -> Double {
-        min(RGesture.release(velocity: velocity, distance: distance), releaseCap)
+        max(-releaseCap, min(RGesture.release(velocity: velocity, distance: distance), releaseCap))
     }
 
     /// F194: one tick as the drawer comes to rest somewhere new; nothing for a spring back to where it was.

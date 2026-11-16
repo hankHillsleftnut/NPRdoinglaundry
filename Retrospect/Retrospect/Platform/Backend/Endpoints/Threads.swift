@@ -35,6 +35,8 @@ extension Backend {
             /// Retro's only: what the reply rests on. Read only so a delete can silence a reply that cited the deleted
             /// entry at once (24b review M2); never shown, never stored.
             var used: [Flows.Journal.SourceRef]?
+            /// A person's only: the entry behind the message (the server's id for it, what a delete names).
+            var entryId: String?
         }
 
         /// How a thread began. The app draws its quiet divider only for `gap` and `topic`.
@@ -204,40 +206,11 @@ extension Backend.Endpoints {
             .seconds(60)
         }
     }
-
-    /// `DELETE /v2/entries/:id` (contract 02 §5): deletes the entry and everything taken from it; with threads,
-    /// Retro's replies that quoted it go too (the server sweeps them). A repeat is the same delete.
-    struct DeleteEntry: Backend.Endpoint {
-        struct Deleted: Decodable, Sendable, Equatable {
-            let deleted: Bool
-        }
-
-        typealias Response = Deleted
-
-        /// The server's id for the entry.
-        let id: String
-
-        var method: Backend.Method {
-            .delete
-        }
-
-        var path: Backend.PathTemplate {
-            .entryByID
-        }
-
-        var pathParameters: [String: String] {
-            ["id": id]
-        }
-
-        var timeout: Duration {
-            .seconds(40)
-        }
-    }
 }
 
 extension Backend.Threads.Message {
     private enum CodingKeys: String, CodingKey {
-        case id, threadId, position, role, text, createdAt, day, reading, replyState, replyTo, used
+        case id, threadId, position, role, text, createdAt, day, reading, replyState, replyTo, used, entryId
     }
 
     /// `used` is read leniently: a citation this build can't read never costs the message.
@@ -256,5 +229,6 @@ extension Backend.Threads.Message {
             replyTo: container.decodeIfPresent(String.self, forKey: .replyTo)
         )
         used = try? container.decodeIfPresent([Flows.Journal.SourceRef].self, forKey: .used)
+        entryId = try? container.decodeIfPresent(String.self, forKey: .entryId)
     }
 }

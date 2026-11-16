@@ -95,6 +95,7 @@ export const Message = z.object({
   reading: z.enum(['waiting', 'reading', 'read', 'failed']).optional(),
   replyState: z.enum(['none', 'pending', 'done', 'silent']).optional(),
   clientSeq: z.number().int().optional(),
+  entryId: z.string().regex(UUID).optional(),
   replyTo: z.string().regex(UUID).optional(),
   intent: z.enum(INTENTS).optional(),
   used: z.array(z.object({ kind: z.enum(SOURCE_KINDS), id: z.string().min(1) }).strict()).optional(),
@@ -135,6 +136,8 @@ export function toMessage(m: StoredMessage): Message {
     reading: readingOf(m.processingStatus),
     replyState: m.replyState ?? 'none',
     ...(m.clientSeq !== null ? { clientSeq: m.clientSeq } : {}),
+    // the entry behind the message: what `DELETE /v2/entries/:id` takes (the message's own id is the phone's)
+    ...(m.entryId ? { entryId: m.entryId } : {}),
   };
 }
 const toBreak = (h: ThreadHead) => ({ reason: h.breakReason, at: h.brokeAt });
@@ -179,6 +182,9 @@ function checkKey(ctx: DoorContext, clientMessageId: string): string {
 const topicOff = (d: BreakDecision | null): BreakDecision =>
   d && d.breaks ? d : { breaks: false, reason: null, detail: { gapSeconds: d?.detail.gapSeconds ?? null, distance: null, judge: null, rule: 'topic_off' } };
 
+/** How many times the journal door chooses a thread for one send; the last one is stored whatever the tail did since. */
+const TAIL_TRIES = 3;
+
 interface SendResult { created: boolean; skewed: boolean; message: StoredMessage; thread: ThreadHead; broke: BreakDecision | null; costUsd: number }
 
 /**
@@ -203,12 +209,13 @@ export function notReadyAware(store: ThreadStore): ThreadStore {
 export function mountThreadDoors(router: Router, door: DoorFactory, deps: ThreadDoorDeps): void {
   const threads = notReadyAware(deps.threads);
 
-  async function store(ctx: DoorContext, threadId: string, messageId: string, p: Prepared, body: MessageBody, breakInfo: BreakDecision | null) {
+  async function store(ctx: DoorContext, threadId: string, messageId: string, p: Prepared, body: MessageBody, breakInfo: BreakDecision | null, expectedTail?: { threadId: string | null }) {
     return threads.send({
       userId: ctx.userId, threadId, messageId, contentType: p.contentType, text: p.content, contentDateIso: p.atIso,
       requestHash: requestHash(p.contentType, p.content), appVersion: ctx.appVersion, zone: ctx.timeZone, nowIso: new Date(ctx.now).toISOString(),
       clientSeq: body.clientSeq ?? null, origin: 'journal', extra: p.extra, types: SENT_TYPES,
       breakInfo: breakInfo?.breaks && breakInfo.reason ? { reason: breakInfo.reason, detail: { ...breakInfo.detail } } : null,
+      ...(expectedTail ? { expectedTail } : {}),
     });
   }
 
@@ -240,38 +247,47 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
     call: async (ctx, body): Promise<SendResult> => {
       const messageId = checkKey(ctx, body.clientMessageId);
       const p = prepare(ctx, body);
-      const t = await threads.tail({ userId: ctx.userId, messageId, context: BREAK_RULES.contextMessages });
-      if (t.outcome === 'no_user') throw new DoorError('unauthenticated');
-      // A retry lands where the first send did; the detector is not asked again.
-      if (t.existing) return finish(ctx, await store(ctx, t.existing.threadId, messageId, p, body, null), p, null);
+      // The thread is chosen from a tail read here, then stored under the person's lock (thread_send). If another of
+      // their messages landed in between (a second device, two sends in flight), the store answers `tail_moved` and
+      // the choice is made again from the new tail. The last try stores without the check, so a send always lands.
+      let costUsd = 0;
+      for (let attempt = 1; ; attempt++) {
+        const t = await threads.tail({ userId: ctx.userId, messageId, context: BREAK_RULES.contextMessages });
+        if (t.outcome === 'no_user') throw new DoorError('unauthenticated');
+        // A retry lands where the first send did; the detector is not asked again.
+        if (t.existing) return finish(ctx, await store(ctx, t.existing.threadId, messageId, p, body, null), p, null);
 
-      const tail = t.tail ? { threadId: t.tail.threadId, lastAtIso: t.tail.lastAtIso, recent: t.tail.recent } : null;
-      const rules = deps.breakRules ?? BREAK_RULES;
-      const clockOnly = () => topicOff(clockDecision(tail, p.atIso, p.breakText ?? '', { ...rules, minWords: Number.MAX_SAFE_INTEGER }));
-      let decision: BreakDecision;
-      const nowIso = new Date(ctx.now).toISOString();
-      if (p.breakText === null || !deps.breakModels || !deps.spend) {
-        decision = clockOnly();
-      } else if (clockDecision(tail, p.atIso, p.breakText, rules) === null && !(await deps.spend.allowed(ctx.userId, nowIso))) {
-        // Over the daily cap: the message is stored as usual, the topic check is skipped and the record says why.
-        const d = clockOnly();
-        decision = { ...d, detail: { ...d.detail, rule: d.breaks ? d.detail.rule : 'spend_capped' } };
-      } else {
-        decision = await detectBreak({ tail, nextText: p.breakText, nextAtIso: p.atIso }, deps.breakModels, rules);
-        if (decision.cost?.length) await deps.spend.record(ctx.userId, decision.cost, nowIso);
-      }
-      // A new thread made by a break takes the id of the message that starts it: a retry of the same
-      // send makes the same thread, so a break can never make two.
-      const threadId = decision.breaks || !tail ? messageId : tail.threadId;
-      const r = await store(ctx, threadId, messageId, p, body, decision);
-      if (r.outcome === 'mismatch') {
-        // Two copies of one send raced and the other chose a different thread first: answer as its replay.
-        const again = await threads.tail({ userId: ctx.userId, messageId, context: 1 });
-        if (again.outcome === 'ok' && again.existing && again.existing.threadId !== threadId) {
-          return finish(ctx, await store(ctx, again.existing.threadId, messageId, p, body, null), p, null);
+        const tail = t.tail ? { threadId: t.tail.threadId, lastAtIso: t.tail.lastAtIso, recent: t.tail.recent } : null;
+        const rules = deps.breakRules ?? BREAK_RULES;
+        const clockOnly = () => topicOff(clockDecision(tail, p.atIso, p.breakText ?? '', { ...rules, minWords: Number.MAX_SAFE_INTEGER }));
+        let decision: BreakDecision;
+        const nowIso = new Date(ctx.now).toISOString();
+        if (p.breakText === null || !deps.breakModels || !deps.spend) {
+          decision = clockOnly();
+        } else if (clockDecision(tail, p.atIso, p.breakText, rules) === null && !(await deps.spend.allowed(ctx.userId, nowIso))) {
+          // Over the daily cap: the message is stored as usual, the topic check is skipped and the record says why.
+          const d = clockOnly();
+          decision = { ...d, detail: { ...d.detail, rule: d.breaks ? d.detail.rule : 'spend_capped' } };
+        } else {
+          decision = await detectBreak({ tail, nextText: p.breakText, nextAtIso: p.atIso }, deps.breakModels, rules);
+          if (decision.cost?.length) await deps.spend.record(ctx.userId, decision.cost, nowIso);
         }
+        // A new thread made by a break takes the id of the message that starts it: a retry of the same
+        // send makes the same thread, so a break can never make two.
+        const threadId = decision.breaks || !tail ? messageId : tail.threadId;
+        if (decision.cost?.length) costUsd += decision.cost.reduce((n, l) => n + l.usd, 0);
+        const r = await store(ctx, threadId, messageId, p, body, decision, attempt < TAIL_TRIES ? { threadId: tail?.threadId ?? null } : undefined);
+        if (r.outcome === 'tail_moved') continue;
+        if (r.outcome === 'mismatch') {
+          // Two copies of one send raced and the other chose a different thread first: answer as its replay.
+          const again = await threads.tail({ userId: ctx.userId, messageId, context: 1 });
+          if (again.outcome === 'ok' && again.existing && again.existing.threadId !== threadId) {
+            return finish(ctx, await store(ctx, again.existing.threadId, messageId, p, body, null), p, null);
+          }
+        }
+        const done = finish(ctx, r, p, decision);
+        return { ...done, costUsd: Math.max(done.costUsd, costUsd) };
       }
-      return finish(ctx, r, p, decision);
     },
     map: sendMap,
     status: (r) => (r.created ? 201 : 200),

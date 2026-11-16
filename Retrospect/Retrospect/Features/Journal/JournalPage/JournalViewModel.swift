@@ -96,12 +96,8 @@ final class JournalViewModel {
     /// when one of these turns `.sent` in the data, whenever that happens, so it works the same
     /// for a send that returns at once (the outbox) and one that waits (the sample).
     @ObservationIgnored private var watching: Set<String> = []
-    /// Sends that saved but whose row hasn't shown up yet: the live store delivers the row after
-    /// `send` returns (its observation is asynchronous), so the row is claimed when it arrives:
-    /// an id that wasn't in the thread when the send began, with the words that were sent.
-    @ObservationIgnored private var awaiting: [Awaited] = []
-    /// Every row ever claimed for a send, so one row is never claimed twice.
-    @ObservationIgnored private var claimed: Set<String> = []
+    /// Which rows are this session's sends (`JournalSendClaims`).
+    @ObservationIgnored private var claims = JournalSendClaims()
     /// The last entry this session completed to reach the thread: it ends the thread, and the page rests on it.
     private(set) var arrival: String?
     /// Counts failed loads, for the error announcement.
@@ -229,8 +225,16 @@ final class JournalViewModel {
         // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
         pageOpen = false
         writeDraft("", after: nil)
-        let before = Set((data.today.value ?? []).map(\.id))
-        if case let .failed(failure) = await data.send(text: words) {
+        let pending = claims.begin(words: words, today: data.today)
+        let rested = arrival
+        let outcome = await data.send(text: words)
+        if case let .failed(failure) = outcome {
+            // a row it claimed on the way was never its own: not watched, and nothing rests on it
+            if let row = claims.end(pending, saved: false) {
+                watching.remove(row)
+                arrival = arrival == row ? rested : arrival
+                landed = landed == row ? nil : landed
+            }
             // nothing was saved: the words go back in the composer, ahead of anything typed
             // since, and the person is told
             draft = Self.restored(failed: text, typed: draft)
@@ -239,8 +243,8 @@ final class JournalViewModel {
             sendFailures += 1
             return
         }
+        _ = claims.end(pending, saved: true)
         sendFailure = nil
-        awaiting.append(Awaited(words: words, before: before))
         noteDeliveries()
     }
 
@@ -257,9 +261,9 @@ final class JournalViewModel {
         (data.today.value ?? []).map { "\($0.id):\($0.delivery)" }
     }
 
-    /// A send is on its way to the thread: the next row to arrive is yours, and takes the send motion (5b).
-    var sendArriving: Bool {
-        !awaiting.isEmpty
+    /// Only this outgoing row takes A/B, before and after delivery bookkeeping claims its stable id (5b).
+    func sendArriving(_ entry: Journal.Entry) -> Bool {
+        claims.arriving(entry)
     }
 
     /// Sets `landed` for a watched entry that is now sent, once (it stops being watched).
@@ -274,15 +278,9 @@ final class JournalViewModel {
 
     /// Watches the rows of sends that arrived since the last look (oldest send first).
     private func claimArrivals() {
-        guard !awaiting.isEmpty else { return }
-        for entry in data.today.value ?? [] where !claimed.contains(entry.id) {
-            guard let index = awaiting.firstIndex(where: { $0.words == entry.text && !$0.before.contains(entry.id) }) else {
-                continue
-            }
-            awaiting.remove(at: index)
-            claimed.insert(entry.id)
-            watching.insert(entry.id)
-            arrival = entry.id
+        for row in claims.claim(in: data.today.value ?? []) {
+            watching.insert(row)
+            arrival = row
         }
     }
 
@@ -456,12 +454,6 @@ final class JournalViewModel {
             return Flows.PlaybackItem.Part(id: index, title: BriefSheetContent.title(of: part.text), text: part.text, startSeconds: start)
         }
         return Flows.PlaybackItem(id: brief.id, kind: .brief, title: "today's brief", parts: parts, durationSeconds: audio.durationSeconds)
-    }
-
-    /// A send waiting for its row.
-    private struct Awaited {
-        let words: String
-        let before: Set<String>
     }
 
     /// The guess card's source line: "from 3 things", "from 1 thing".

@@ -97,8 +97,8 @@ final class LiveThreads {
 
     /// The entry was deleted: nothing of its thread state stays (its replies are swept by the server), and a reply to
     /// another message that cited it says nothing from now on, before the next look confirms the sweep (review M2, L2).
-    func forget(_ entry: Journal.Entry) {
-        let gone = Set(Self.keys(entry))
+    func forget(serverID: String, localID: String?) {
+        let gone = Set([localID, serverID].compactMap { $0?.lowercased() })
         for (key, cited) in cites where !cited.isDisjoint(with: gone) {
             replies[key] = .silent
             cites[key] = nil

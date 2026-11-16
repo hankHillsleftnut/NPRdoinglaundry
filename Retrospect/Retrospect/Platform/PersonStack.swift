@@ -133,7 +133,7 @@ extension Platform {
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
             stack.register(podcasts)
-            stack.register(You.open(client: client))
+            stack.register(You.open(client: client, outbox: outbox))
             stack.register(Goals.open(client: client))
             stack.register(Connect.open(client: client, reachability: reachability, outbox: outbox))
             return stack

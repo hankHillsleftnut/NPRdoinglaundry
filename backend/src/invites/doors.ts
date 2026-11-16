@@ -5,7 +5,8 @@ import { DoorError, sendError } from '../doors/errors.js';
 import type { Limiter } from '../doors/limits.js';
 import type { AccessStore } from '../access/store.js';
 import { localDay } from '../services/dedup-key.js';
-import { hashCode, inviteLink, mintCodes, normaliseCode, openCode } from './codes.js';
+import { addressKey, type InviteAttempts } from './attempts.js';
+import { type CodeLength, DEFAULT_MINT_LENGTH, hashCode, INVITES_EACH, inviteLink, mintCodes, normaliseCode, openCode, withFreshCodes } from './codes.js';
 import type { InviteFace, InviteStore } from './store.js';
 
 /**
@@ -19,19 +20,29 @@ import type { InviteFace, InviteStore } from './store.js';
  *   GET  /v2/invites/mine    your three invites, with their links while unused
  * All five are open to waitlisted people: contract 00 §4 keeps its own doors
  * open (a waitlisted person simply has no invites yet).
+ *
+ * Check and redeem also count wrong codes per account over a day (change 51,
+ * attempts.ts): a locked account is answered `rate_limited` before anything is
+ * looked up, for a right code too.
  */
 export interface InviteDoorDeps {
   access: AccessStore;
   invites: InviteStore;
   limiter: Limiter;
+  /** Wrong codes over a day; the one counter the public doors share (attempts.ts). */
+  attempts: InviteAttempts;
   now: () => number;
   /** INVITE_CODE_KEY; null until the founder sets it (then minting refuses). */
   codeKey: string | null;
   baseUrl: string;
+  /** How long new codes are (INVITE_CODE_LENGTH); 13 when not given. */
+  codeLength?: CodeLength;
+  /** How many codes a person gets to pass on when let in (MEMBER_INVITES_PER_PERSON); INVITES_EACH (3) when not given, 0 turns referrals off. */
+  invitesEach?: number;
 }
 
-/** Each person who gets in receives this many single-use invites (founder, 21 Oct). */
-export const INVITES_EACH = 3;
+/** Answers that mean the code was not a live one: these stay counted as wrong guesses. Every other answer gives the try back. */
+const WRONG_CODE: ReadonlySet<string> = new Set(['invalid', 'used', 'expired']);
 
 /**
  * The link for a sealed code, or null when it can't be opened: a code sealed
@@ -112,14 +123,32 @@ export function mountInviteDoors(router: Router, door: DoorFactory, deps: Invite
 
   // Per address as well as per person: one device can't try codes faster by
   // signing in as several people. Check and redeem count in separate buckets,
-  // so looking at a code never uses up the tear's tries.
+  // so looking at a code never uses up the tear's tries. Keyed like the public doors (addressKey: IPv4, mapped
+  // IPv4 as its IPv4, IPv6 by /56), so one machine can't rotate through its block (third review, M2).
   const perAddress = (bucket: 'redeemAddress' | 'inviteCheckAddress') => (req: Request, res: Response, next: NextFunction) => {
-    const taken = deps.limiter.take(`ip:${req.ip ?? 'unknown'}`, bucket, deps.now());
+    const taken = deps.limiter.take(addressKey(req.ip), bucket, deps.now());
     if (!taken.ok) {
       sendError(res, new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds }));
       return;
     }
     next();
+  };
+
+  // A lookup of a well-formed code, counted against the account until it comes
+  // back as anything but "not a live code". A locked account never reaches the
+  // database. A failure of ours (the lookup throws) is not the person's guess.
+  const counted = async <T extends { outcome: string }>(userId: string, now: number, lookup: () => Promise<T>): Promise<T> => {
+    const admit = deps.attempts.account(userId, now);
+    if (!admit.ok) throw new DoorError('rate_limited', { retryAfterSeconds: admit.retryAfterSeconds });
+    let result: T;
+    try {
+      result = await lookup();
+    } catch (err) {
+      admit.right();
+      throw err;
+    }
+    if (!WRONG_CODE.has(result.outcome)) admit.right();
+    return result;
   };
 
   // The print (contract 01 §2.2): read-only, and the sealed code is never
@@ -134,7 +163,7 @@ export function mountInviteDoors(router: Router, door: DoorFactory, deps: Invite
     call: async (ctx, body) => {
       const code = normaliseCode(body.code);
       if (!code) throw new DoorError('invite_invalid');
-      const result = await deps.invites.check({ userId: ctx.userId, codeHash: hashCode(code), nowIso: new Date(ctx.now).toISOString() });
+      const result = await counted(ctx.userId, ctx.now, () => deps.invites.check({ userId: ctx.userId, codeHash: hashCode(code), nowIso: new Date(ctx.now).toISOString() }));
       switch (result.outcome) {
         case 'usable': return { usable: true as const, face: toFace(result.face) };
         case 'yours': return { usable: false as const, reason: 'yours' as const, face: toFace(result.face) };
@@ -165,15 +194,20 @@ export function mountInviteDoors(router: Router, door: DoorFactory, deps: Invite
       if (ctx.idempotencyKey !== null && !IDEMPOTENCY_KEY.test(ctx.idempotencyKey)) throw new DoorError('invalid_request');
       const code = normaliseCode(body.code);
       if (!code) throw new DoorError('invite_invalid');
-      if (!deps.codeKey) throw new Error('invites.redeem: INVITE_CODE_KEY is not set');
-      // The three new invites are minted first, so the redeem is one transaction.
-      const fresh = mintCodes(INVITES_EACH, deps.codeKey);
-      const result = await deps.invites.redeem({
-        userId: ctx.userId, codeHash: hashCode(code), nowIso: new Date(ctx.now).toISOString(), newHashes: fresh.hashes, newSealed: fresh.sealed,
-        redeemKey: ctx.idempotencyKey === null ? null : ctx.idempotencyKey.toLowerCase(),
-        // The stub's date: the tear's calendar day where the person is (X-Time-Zone), UTC without a usable header.
-        redeemedOn: localDay(new Date(ctx.now), ctx.timeZone),
-      });
+      const codeKey = deps.codeKey;
+      if (!codeKey) throw new Error('invites.redeem: INVITE_CODE_KEY is not set');
+      // The person's own invites (MEMBER_INVITES_PER_PERSON, 3 by default, F262) are minted first, so the redeem
+      // is one transaction; if one clashes with a code that exists, the whole redeem is tried again with new ones
+      // (the refused try left nothing behind).
+      const result = await counted(ctx.userId, ctx.now, () => withFreshCodes(
+        () => mintCodes(deps.invitesEach ?? INVITES_EACH, codeKey, undefined, deps.codeLength ?? DEFAULT_MINT_LENGTH),
+        (fresh) => deps.invites.redeem({
+          userId: ctx.userId, codeHash: hashCode(code), nowIso: new Date(ctx.now).toISOString(), newHashes: fresh.hashes, newSealed: fresh.sealed,
+          redeemKey: ctx.idempotencyKey === null ? null : ctx.idempotencyKey.toLowerCase(),
+          // The stub's date: the tear's calendar day where the person is (X-Time-Zone), UTC without a usable header.
+          redeemedOn: localDay(new Date(ctx.now), ctx.timeZone),
+        }),
+      ));
       switch (result.outcome) {
         case 'redeemed': return { state: 'approved' as const, invitedBy: result.invitedBy, invite: { serial: result.serial, redeemedOn: result.redeemedOn } };
         case 'already_in': return { state: result.access, invitedBy: null, invite: null };
