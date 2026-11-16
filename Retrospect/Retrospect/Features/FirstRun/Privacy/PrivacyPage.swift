@@ -90,7 +90,7 @@ struct PrivacyPage: View {
     /// Orb, then the words, centred in the space between the bar and the composer (Paper 1F7X-0).
     private var column: some View {
         VStack(spacing: compactHeight ? RDimension.space6 : RDimension.space8) {
-            // F325: the lock turns into a safe's dial and back, once, by itself; no tap, and nothing else changes
+            // F325: the rings and marks round the lock turn like a safe's dial, once, by itself; the lock stays the lock
             PrivacyDialOrb(compact: compactOrb)
                 .rAppear(index: 0)
             VStack(spacing: RDimension.space3) {
@@ -171,9 +171,6 @@ struct PrivacyPage: View {
 /// it, and the 76 lit disc. Compact keeps the ring and the disc. Decorative: hidden from VoiceOver.
 struct PrivacyOrb: View {
     var compact = false
-    /// F325: what the lit disc shows (the lock at rest; the safe dial's face while it plays), and the dial's turn.
-    var face = PrivacyDial.face(open: false, reduceMotion: false)
-    var angle: Double = 0
 
     private static let outer: CGFloat = 176 // literal-ok: Paper 1F82-0
     private static let ring: CGFloat = 128 // literal-ok: Paper 1F83-0
@@ -274,16 +271,6 @@ struct PrivacyOrb: View {
                             .frame(width: Self.lock, height: Self.lock)
                     }
                 }
-                // F325: the lock turns out as the dial turns in
-                .rotationEffect(.degrees(face.lockTurn))
-                .blur(radius: face.lockBlur)
-                .opacity(face.lockOpacity)
-            }
-            .overlay {
-                PrivacyDialFace(angle: angle)
-                    .rotationEffect(.degrees(face.dialTurn))
-                    .blur(radius: face.dialBlur)
-                    .opacity(face.dialOpacity)
             }
     }
 

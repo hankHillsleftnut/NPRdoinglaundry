@@ -1,17 +1,15 @@
 //
 //  PrivacyDial.swift
 //  Change 47 (F151, F222, F229), redone for F325 (founder, 16 Nov: "I don't want the subtitle on the privacy page
-//  to change, and I don't want to have to tap the privacy lock icon ... it should take a second or two, and then the
-//  privacy icon should turn into a safe dial, and then it should revert back ... a smooth animation that
-//  automatically plays").
+//  to change, and I don't want to have to tap the privacy lock icon ... a smooth animation that automatically
+//  plays"; and, on seeing the centre become a dial face: "the icon should not change from the lock to a safe dial").
 //  About a second and a half after the page is up, once, by itself:
-//  - the lock turns out of the lit disc as a safe's dial turns into it (one object changing, never two at once);
 //  - hairline rings grow out round the icon (staggered, on the pop spring) and the dial's marks show on the ring;
-//  - the dial turns its combination notch by notch, in the icon's own blues, with a click for each notch;
-//  - the dial turns back into the lock, the rings fade, and the page is exactly as it was.
-//  Nothing else on the page changes or moves: the title and the description are never touched, and there is no tap.
-//  At rest nothing is added to the original icon (F229). Reduce Motion: the lock cross-fades to the dial and back;
-//  nothing turns and nothing grows.
+//  - the marks turn the safe's combination notch by notch, in the icon's own blues, with a click for each notch;
+//  - the marks and rings fade, and the page is exactly as it was.
+//  The lock in the centre stays the lock the whole time: only what is round it turns. Nothing else on the page
+//  changes or moves: the title and the description are never touched, and there is no tap. At rest nothing is added
+//  to the original icon (F229). Reduce Motion: the rings and marks fade in and out; nothing turns and nothing grows.
 //
 import SwiftUI
 
@@ -39,34 +37,6 @@ enum PrivacyDial {
     static func rings(open: Bool) -> Int {
         open ? 3 : 0 // literal-ok: three rings
     }
-
-    /// What the lit disc shows: the lock, or the dial's face.
-    struct Face: Equatable {
-        var lockOpacity: Double
-        var dialOpacity: Double
-        /// The lock turns away as the dial turns in, a quarter turn, so one becomes the other.
-        var lockTurn: Double
-        var dialTurn: Double
-        /// The leaving glyph softens as it goes.
-        var lockBlur: CGFloat
-        var dialBlur: CGFloat
-    }
-
-    static let quarter: Double = 90 // literal-ok: a quarter turn
-    static let soften: CGFloat = RDimension.space1
-
-    static func face(open: Bool, reduceMotion: Bool) -> Face {
-        let turn = reduceMotion ? 0 : quarter
-        let blur = reduceMotion ? 0 : soften
-        return open
-            ? Face(lockOpacity: 0, dialOpacity: 1, lockTurn: turn, dialTurn: 0, lockBlur: blur, dialBlur: 0)
-            : Face(lockOpacity: 1, dialOpacity: 0, lockTurn: 0, dialTurn: -turn, lockBlur: 0, dialBlur: blur)
-    }
-
-    /// The glyph's change: a settling spring with visible mass; with Reduce Motion a plain short fade.
-    static func morph(reduceMotion: Bool) -> Animation {
-        reduceMotion ? RMotion.standard(RNumber.motionDurationSlow) : RMotion.settle
-    }
 }
 
 /// The privacy page's orb with its moment: plays the dial once, by itself.
@@ -80,9 +50,9 @@ struct PrivacyDialOrb: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        PrivacyOrb(compact: compact, face: PrivacyDial.face(open: open, reduceMotion: reduceMotion), angle: angle)
+        // the orb itself never changes (the lock stays the lock): the dial is only what is laid round it
+        PrivacyOrb(compact: compact)
             .overlay { PrivacyDialMarks(open: open, angle: angle) }
-            .animation(PrivacyDial.morph(reduceMotion: reduceMotion), value: open)
             .sensoryFeedback(RHaptic.tearTick, trigger: clicks)
             .sensoryFeedback(RHaptic.reveal, trigger: lands)
             .task {
@@ -101,7 +71,7 @@ struct PrivacyDialOrb: View {
         if reduceMotion {
             try? await Task.sleep(for: .seconds(PrivacyDial.stillRest))
         } else {
-            // the dial is in before it turns
+            // the rings and marks are in before they turn
             try? await Task.sleep(for: .seconds(RNumber.motionDurationSlow * 2))
             for turn in PrivacyDial.turns {
                 for _ in 0 ..< Int(abs(turn) / PrivacyDial.notch) {
@@ -114,7 +84,7 @@ struct PrivacyDialOrb: View {
             }
             try? await Task.sleep(for: .seconds(PrivacyDial.rest))
         }
-        // back to the lock: the page is exactly as it was
+        // the rings and marks go: the page is exactly as it was
         lands += 1
         open = false
     }
@@ -165,38 +135,5 @@ struct PrivacyDialMarks: View {
     private func ringOpacity(_ ring: Int) -> Double {
         guard ring < PrivacyDial.rings(open: open) else { return 0 }
         return 1 - Double(ring) * 0.25 // literal-ok: fainter outward
-    }
-}
-
-/// The safe dial's face, drawn in the lit disc in the lock's own white: a knurled edge of short marks with a longer
-/// one each quarter, a hub, and the index mark the combination is read against. It turns with `angle`.
-struct PrivacyDialFace: View {
-    let angle: Double
-
-    private static let marks = 24 // literal-ok: marks round the face
-    private static let edge: CGFloat = 26 // literal-ok: inside the 76 disc's rim
-    private static let hub: CGFloat = 18 // literal-ok: the knob at the centre
-
-    var body: some View {
-        ZStack {
-            ForEach(0 ..< Self.marks, id: \.self) { mark in
-                let long = mark % 6 == 0 // literal-ok: a long mark each quarter
-                RShape.pill
-                    .fill(RColor.glowPrimaryForeground.opacity(long ? 1 : RNumber.opacityDimmed * 2))
-                    .frame(width: RDimension.sizeBorderRing, height: long ? RDimension.space2 : RDimension.space1)
-                    .offset(y: -Self.edge)
-                    .rotationEffect(.degrees(Double(mark) * 360 / Double(Self.marks))) // literal-ok: round the face
-            }
-            Circle()
-                .strokeBorder(RColor.glowPrimaryForeground, lineWidth: RDimension.sizeBorderRing)
-                .frame(width: Self.hub, height: Self.hub)
-            // the index: from the hub toward the top mark
-            RShape.pill
-                .fill(RColor.glowPrimaryForeground)
-                .frame(width: RDimension.sizeBorderRing, height: RDimension.space2)
-                .offset(y: -(Self.hub / 2 + RDimension.space1))
-        }
-        .rotationEffect(.degrees(angle))
-        .accessibilityHidden(true)
     }
 }
