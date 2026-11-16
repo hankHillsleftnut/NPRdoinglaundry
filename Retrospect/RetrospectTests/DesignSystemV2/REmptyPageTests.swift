@@ -12,7 +12,7 @@ import Testing
 struct REmptyPageTests {
     /// Each page, and how many of its empty states sit in the page through `rEmptyPage`.
     private static let pages: [(path: String, centred: Int)] = [
-        ("Features/Goals/GoalsReadPage.swift", 3),
+        ("Features/Goals/GoalsReadPage.swift", 4),
         ("Features/Settings/Invite/InviteSettingsPage.swift", 5),
         ("Features/You/WhatIKnowPage.swift", 3),
         ("Features/You/YouSourcePage.swift", 1),

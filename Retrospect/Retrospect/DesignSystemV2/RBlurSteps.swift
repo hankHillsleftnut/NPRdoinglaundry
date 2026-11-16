@@ -5,7 +5,8 @@
 //  than its place and drawn back down with a plain transform, which shrinks its blur on screen by
 //  the same share; each fades in through the effect view's own mask (a mask on any view above an
 //  effect view switches the blur off). The steps overlap towards the outer edge, so the blur adds
-//  up there. Public API only. The private variable-blur filter stays banned.
+//  up there. Public materials, with F286's guarded saturation exception below. The private
+//  variable-blur filter stays banned.
 //
 //  If a future iOS stops shrinking the blur with the transform, every step draws the plain
 //  material and the edge becomes a soft fade into one blur: plainer, never broken.
@@ -271,7 +272,9 @@ final class RBlurStepView: UIView {
     /// Which of Apple's materials a step is made of. Light: the thinnest system material, the one
     /// picked on the phone. Dark: that material lifts dark colours towards grey (17 became 41 on
     /// the canvas: a clear grey stripe above the mini-player), and nothing public switches that off,
-    /// so dark uses the older dark blur, which only blurs and deepens colour once its plate is cleared.
+    /// so dark uses the older dark blur, which only blurs once its plate is cleared and its
+    /// saturation boost set to 1 (RPlainBlurView, F241). Both are drawn neutral when the guarded
+    /// saturation input is available (F286); otherwise they keep the plain material.
     static func material(for style: UIUserInterfaceStyle) -> UIBlurEffect.Style {
         style == .dark ? .dark : .systemUltraThinMaterialLight
     }
@@ -282,16 +285,28 @@ final class RBlurStepView: UIView {
     }
 }
 
-/// A material that only blurs. Its colour plates sit above its backdrop and would turn the edge
-/// grey (a clear grey stripe in dark), so they are cleared; the material puts them back whenever
-/// it rebuilds itself (a new effect, light to dark), so they are cleared again each time it does.
+/// A neutral material when supported: what passes under it keeps its hue and saturation, only
+/// softened (F241). Two things in a material change colour, and both are taken out:
+/// - its colour plates sit above its backdrop and would turn the edge grey (a clear grey stripe in
+///   dark), so they are cleared;
+/// - its backdrop boosts saturation (about 1.8 times). Five steps stack, each boosting what the one
+///   below already boosted, so warm artwork turned red-brown and orange under the edge. The boost is
+///   set to 1: no change.
+/// The material puts both back whenever it rebuilds itself (a new effect, light to dark), so they
+/// are taken out again each time it does. F286 keeps the saturation-to-1 tweak for TestFlight,
+/// guarded by metadata, an Objective-C exception boundary and a verified read-back before plates
+/// are cleared. Missing or unexpected input leaves the plain material. Re-decide before App Store.
 final class RPlainBlurView: UIVisualEffectView {
+    /// The backdrop filter that boosts saturation, and its strength; 1 changes nothing.
+    static let saturateFilter = "colorSaturate" // literal-ok: the system filter's name
+    static let saturateAmount = "inputAmount" // literal-ok: the system filter's key
+
     override init(effect: UIVisualEffect?) {
         super.init(effect: effect)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: RPlainBlurView, _: UITraitCollection) in
-            view.clearPlates()
+            view.neutralise()
             // the material restyles itself after this call returns: clear once more behind it
-            DispatchQueue.main.async { [weak view] in view?.clearPlates() }
+            DispatchQueue.main.async { [weak view] in view?.neutralise() }
         }
     }
 
@@ -301,23 +316,92 @@ final class RPlainBlurView: UIVisualEffectView {
     }
 
     override var effect: UIVisualEffect? {
-        didSet { clearPlates() }
+        didSet { neutralise() }
     }
 
     override func didAddSubview(_ subview: UIView) {
         super.didAddSubview(subview)
-        clearPlates()
+        neutralise()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        clearPlates()
+        neutralise()
     }
 
-    private func clearPlates() {
-        for subview in subviews.dropFirst() where subview.backgroundColor != .clear {
+    /// F286: clear plates only after an exception-safe, verified saturation change.
+    func neutralise() {
+        guard let backdrop = subviews.first?.layer else { return }
+        Self.neutralise(self, backdrop: backdrop)
+    }
+
+    /// Shared with fallback tests, which keep synthetic filters away from UIKit's compositor.
+    static func neutralise(_ view: UIVisualEffectView, backdrop: CALayer) {
+        neutralise(plates: { Array(view.subviews.dropFirst()) }, backdrop: backdrop)
+    }
+
+    /// The production guard and clear loop, also checked with detached plates outside UIKit's compositor.
+    static func neutralise(plates: () -> [UIView], backdrop: CALayer) {
+        guard neutraliseSaturation(backdrop) else { return }
+        for subview in plates() where subview.backgroundColor != .clear {
             subview.backgroundColor = .clear
         }
+    }
+
+    /// Whether the backdrop supports neutral saturation, so its material's plates can be cleared.
+    static func neutraliseSaturation(_ backdrop: CALayer) -> Bool {
+        var verified = false
+        let completed = RObjCTry.tryBlock {
+            guard let amount = saturationInput(backdrop) else { return }
+            let path = "filters.\(saturateFilter).\(saturateAmount)"
+            if amount != 1 {
+                backdrop.setValue(1.0, forKeyPath: path)
+            }
+            guard let readBack = backdrop.value(forKeyPath: path) as? NSNumber,
+                  readBack.doubleValue == 1 else { return }
+            verified = true
+        }
+        return completed && verified
+    }
+
+    /// Call only inside RObjCTry: metadata cannot guarantee that a private KVC accessor will not raise.
+    private static func saturationInput(_ layer: CALayer) -> Double? {
+        let name = NSSelectorFromString("name")
+        let inputKeys = NSSelectorFromString("inputKeys")
+        var saturation: Double?
+        for case let filter as NSObject in layer.filters ?? [] {
+            guard filter.responds(to: name),
+                  filter.value(forKey: "name") as? String == saturateFilter else { continue } // literal-ok: the filter's key
+            guard saturation == nil, // an ambiguous filter name cannot safely address the layer's key path
+                  filter.responds(to: inputKeys),
+                  let keys = filter.value(forKey: "inputKeys") as? [String], // literal-ok: the filter's input metadata
+                  keys.contains(saturateAmount),
+                  let amount = filter.value(forKey: saturateAmount) as? NSNumber,
+                  amount.doubleValue.isFinite else { return nil }
+            saturation = amount.doubleValue
+        }
+        return saturation
+    }
+
+    /// The names of a backdrop's filters, read only where a filter has one.
+    static func filterNames(_ layer: CALayer) -> [String] {
+        var names: [String] = []
+        let completed = RObjCTry.tryBlock {
+            let name = NSSelectorFromString("name")
+            names = (layer.filters ?? []).compactMap { filter in
+                guard let filter = filter as? NSObject, filter.responds(to: name) else { return nil }
+                return filter.value(forKey: "name") as? String // literal-ok: the filter's key
+            }
+        }
+        return completed ? names : []
+    }
+
+    /// The validated saturation: 1 changes nothing; nil when the filter or its input is unsupported.
+    var saturation: Double? {
+        guard let backdrop = subviews.first?.layer else { return nil }
+        var amount: Double?
+        let completed = RObjCTry.tryBlock { amount = Self.saturationInput(backdrop) }
+        return completed ? amount : nil
     }
 }
 

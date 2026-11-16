@@ -21,6 +21,8 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         IntegrationBackgroundTasks.schedule()
         // Bridge (PL2.2b): the outbox's background drain, registered before launch finishes.
         backgroundDrain.register()
+        // L-live (F163): the recording intents reach the capture through this, even when iOS starts the app in the background
+        MainActor.assumeIsolated { Platform.Capture.Controller.shared.connect() }
         return true
     }
 

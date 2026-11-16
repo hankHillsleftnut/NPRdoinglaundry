@@ -1,6 +1,37 @@
 import Foundation
 
 extension Session {
+    /// The current invite operation, shared with the store so an actor hop cannot commit an obsolete write.
+    /// The lock covers only synchronous ownership changes and Keychain writes, never an await.
+    final class InviteGeneration: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+
+        var current: Int {
+            lock.withLock { value }
+        }
+
+        @discardableResult
+        func advance() -> Int {
+            lock.withLock {
+                value += 1
+                return value
+            }
+        }
+
+        func isCurrent(_ candidate: Int) -> Bool {
+            lock.withLock { value == candidate }
+        }
+
+        func whileCurrent(_ candidate: Int, write: () throws -> Void) rethrows -> Bool {
+            try lock.withLock {
+                guard value == candidate, !Task.isCancelled else { return false }
+                try write()
+                return true
+            }
+        }
+    }
+
     /// Who's signed in: the tokens from contract 00 §3, the user's id, and
     /// what the gate and the old screens need offline at launch (their access
     /// state, first name, which provider signed them in, and Apple's id for
@@ -34,6 +65,13 @@ extension Session {
             self.firstName = firstName
             self.provider = provider
             self.appleUserID = appleUserID
+        }
+
+        func changingAccess(to access: AccessState) -> Credentials {
+            Credentials(
+                accessToken: accessToken, accessTokenExpiresAt: accessTokenExpiresAt, refreshToken: refreshToken,
+                userID: userID, access: access, firstName: firstName, provider: provider, appleUserID: appleUserID
+            )
         }
     }
 
@@ -115,6 +153,14 @@ extension Session {
             try keychain.write(Self.encode(credentials), account: Account.session.rawValue)
         }
 
+        /// A receipt for one account changes only that account's access, never a replacement account or its tokens.
+        /// The read, owner check and write are synchronous on this actor.
+        func setAccess(_ access: AccessState, for userID: String) throws -> Bool {
+            guard let current = try credentials(), current.userID == userID else { return false }
+            try save(current.changingAccess(to: access))
+            return true
+        }
+
         /// Sign-out: the session goes; `hasSignedInBefore` and a pending invite stay.
         func clearCredentials() throws {
             try keychain.delete(Account.session.rawValue)
@@ -158,6 +204,24 @@ extension Session {
             } else {
                 try keychain.delete(Account.pendingInviteCode.rawValue)
             }
+        }
+
+        /// The invite center's conditional write. Its generation stays locked through the synchronous Keychain
+        /// call, so a newer edit/link and an older actor hop cannot commit in the wrong order.
+        func setPendingInviteCode(_ code: String?, generation: InviteGeneration, matching value: Int) throws -> Bool {
+            try generation.whileCurrent(value) { try setPendingInviteCode(code) }
+        }
+
+        /// The pending check's clear: under the same lock, the slot is deleted only while it still holds the code
+        /// that was checked. False: the generation moved, or another code is there now (it is left alone).
+        func clearPendingInviteCode(holding code: String, generation: InviteGeneration, matching value: Int) throws -> Bool {
+            var cleared = false
+            let current = try generation.whileCurrent(value) {
+                guard try pendingInviteCode() == code else { return }
+                try setPendingInviteCode(nil)
+                cleared = true
+            }
+            return current && cleared
         }
 
         // MARK: The first authorization Apple sends once

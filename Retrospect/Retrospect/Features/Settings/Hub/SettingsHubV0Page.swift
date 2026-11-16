@@ -23,27 +23,28 @@ struct SettingsHubV0Page: View {
     /// The kept account, for the value the brief row shows.
     var account: Flows.Account?
     let open: (SettingsRoute) -> Void
-    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route.
-    var openInvite: () -> Void = {}
+    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route. Nil only while the
+    /// person was never given codes (the server's MEMBER_INVITES_PER_PERSON at 0, referrals off): no row at all.
+    var openInvite: (() -> Void)?
     /// The sign-out sheet's flow; nil (no button yet) while it is being made.
     var signOut: (any SignOutFlowing)?
     /// "apple", "google": named in the line over the button and in the sheet.
     var provider: String?
-    /// Deleting the account; nil leaves the row out (the live page doesn't offer it yet: a protected bite wires it).
-    var delete: (() async throws -> Void)?
+    /// The stored sign-in provider, used only until the server's deletion metadata is loaded.
+    var signedInWith: Backend.Account.SignedInWith = .unknown
+    /// The protected deletion flow; nil leaves the row out while it is being made.
+    var deletion: AccountDeletionModel?
     let back: () -> Void
 
     @Environment(\.reportSender) private var reportSender
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
     @State private var signingOut = false
-    @State private var deleting = false
-    @State private var deleteStatus = RDialog.Status.rest
 
     var body: some View {
         RSheetHost {
             SettingsPageFrame(title: "settings", topPadding: RDimension.space2, pinsDanger: true, back: back) {
-                ForEach(Self.parts(report: reportSender != nil, delete: delete != nil), id: \.self) { part in
+                ForEach(Self.parts(report: reportSender != nil, delete: deletion != nil), id: \.self) { part in
                     section(part)
                 }
             } danger: {
@@ -59,16 +60,16 @@ struct SettingsHubV0Page: View {
                     }
                 }
             }
-            .rDialog(isPresented: $deleting) {
+            .rDialog(isPresented: dialogShown) {
                 RDialog(
                     title: "delete your account?",
-                    line: "this removes your entries, episodes and everything retro knows. it can't be undone.",
+                    line: AccountSettingsPage.deleteLine(asksApple: deleteAsksApple),
                     confirmTitle: "delete account",
-                    status: deleteStatus
+                    status: AccountSettingsPage.deleteStatus(deletion?.state ?? .idle)
                 ) {
-                    Task { await confirmDelete() }
+                    deletion?.confirm()
                 } cancel: {
-                    deleting = false
+                    deletion?.cancel()
                 }
             }
         }
@@ -102,8 +103,7 @@ struct SettingsHubV0Page: View {
                     trailing: .none,
                     danger: true
                 ) {
-                    deleteStatus = .rest
-                    deleting = true
+                    deletion?.ask()
                 }
                 .accessibilityIdentifier("settings.delete")
             }
@@ -126,8 +126,10 @@ struct SettingsHubV0Page: View {
                             .accessibilityIdentifier(row.identifier)
                     }
                 }
-                RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
-                    .accessibilityIdentifier("settings.row.invite")
+                if let openInvite {
+                    RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
+                        .accessibilityIdentifier("settings.row.invite")
+                }
             }
         }
     }
@@ -140,7 +142,10 @@ struct SettingsHubV0Page: View {
                 .foregroundStyle(RColor.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Button { signingOut = true } label: {
+            Button {
+                signOut?.refresh()
+                signingOut = true
+            } label: {
                 Text("sign out")
                     .rText(.buttonLabel)
                     .foregroundStyle(RColor.textInverse)
@@ -159,6 +164,16 @@ struct SettingsHubV0Page: View {
     static func signOutLine(provider: String?) -> String {
         let providerClause = provider.map { "signed in with \($0). " } ?? ""
         return providerClause + "your entries stay; sign back in any time."
+    }
+
+    /// F262 (supersedes F254): everyone let in has their three codes, and the row stays for them, used up or not
+    /// (the page says which). It hides only when the door says the person was never given any (referrals off), and
+    /// until the first answer, so it never shows and then vanishes; offline or failing, it shows and the page says so.
+    static func showsInvite(_ state: InviteListState) -> Bool {
+        switch state {
+        case .content, .notReady, .noneLeft, .offline, .failed: true
+        case .loading, .noneYet: false
+        }
     }
 
     static func row(for page: SettingsRoute) -> Row? {
@@ -183,15 +198,23 @@ struct SettingsHubV0Page: View {
         }
     }
 
-    private func confirmDelete() async {
-        guard let delete, deleteStatus != .pending else { return }
-        deleteStatus = .pending
-        do {
-            try await delete()
-            deleteStatus = .rest
-            deleting = false
-        } catch {
-            deleteStatus = .error(message: "retro couldn't be reached. try again.")
-        }
+    var deleteAsksApple: Bool {
+        let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
+        return Session.AccountDeletion.asksApple(
+            needsAppleConfirmation: account?.needsAppleConfirmation, signedInWith: knownProvider ?? signedInWith
+        )
+    }
+
+    var dialogShown: Binding<Bool> {
+        Binding(
+            get: { deletion?.showsDialog ?? false },
+            set: { shown in
+                if shown {
+                    deletion?.ask()
+                } else {
+                    deletion?.cancel()
+                }
+            }
+        )
     }
 }

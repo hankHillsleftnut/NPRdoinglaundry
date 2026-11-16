@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 
-import { displayCode, inviteLink, mintCodes } from './codes.js';
+import { type CodeLength, DEFAULT_MINT_LENGTH, displayCode, inviteLink, mintCodes, withFreshCodes } from './codes.js';
 
 import type { InviteStore } from './store.js';
 
@@ -23,6 +23,8 @@ export interface AdminInviteDeps {
   now: () => number;
   codeKey: string | null;
   baseUrl: string;
+  /** How long new codes are (INVITE_CODE_LENGTH); 13 when not given. */
+  codeLength?: CodeLength;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,6 +50,9 @@ export function createAdminInviteRouter(deps: AdminInviteDeps): Router {
     return null;
   };
   const id = (req: Request) => String(req.params.id ?? '');
+  // Codes at the set length; a clash with a code that exists is tried again with new ones (codes.ts).
+  const minting = <T>(n: number, key: string, run: (minted: ReturnType<typeof mintCodes>) => Promise<T>) =>
+    withFreshCodes(() => mintCodes(n, key, undefined, deps.codeLength ?? DEFAULT_MINT_LENGTH), async (minted) => ({ minted, result: await run(minted) }));
 
   router.get('/waitlist', async (req, res) => {
     const status = typeof req.query.status === 'string' ? req.query.status : null;
@@ -62,8 +67,7 @@ export function createAdminInviteRouter(deps: AdminInviteDeps): Router {
     const key = needKey(res);
     if (!key) return;
     try {
-      const minted = mintCodes(1, key);
-      const ok = await deps.invites.approve(id(req), minted.hashes[0]!, minted.sealed[0]!, iso());
+      const { minted, result: ok } = await minting(1, key, (m) => deps.invites.approve(id(req), m.hashes[0]!, m.sealed[0]!, iso()));
       if (!ok) return void res.status(409).json({ success: false, error: 'That person is not waiting' });
       res.json({ success: true, data: shown(minted.codes[0]!) });
     } catch (err) { failed(res, err); }
@@ -84,10 +88,9 @@ export function createAdminInviteRouter(deps: AdminInviteDeps): Router {
     const key = needKey(res);
     if (!key) return;
     try {
-      const minted = mintCodes(body.data.count, key);
-      await deps.invites.create({
-        kind: body.data.kind, ownerUserId: null, hashes: minted.hashes, sealed: minted.sealed, expiresAt: body.data.expiresAt ?? null, nowIso: iso(),
-      });
+      const { minted } = await minting(body.data.count, key, (m) => deps.invites.create({
+        kind: body.data.kind, ownerUserId: null, hashes: m.hashes, sealed: m.sealed, expiresAt: body.data.expiresAt ?? null, nowIso: iso(),
+      }));
       res.json({ success: true, data: { invites: minted.codes.map(shown) } });
     } catch (err) { failed(res, err); }
   });
@@ -114,10 +117,9 @@ export function createAdminInviteRouter(deps: AdminInviteDeps): Router {
     const key = needKey(res);
     if (!key) return;
     try {
-      const minted = mintCodes(body.data.add, key);
-      const ids = await deps.invites.create({
-        kind: 'member', ownerUserId: id(req), hashes: minted.hashes, sealed: minted.sealed, expiresAt: null, nowIso: iso(),
-      });
+      const { result: ids } = await minting(body.data.add, key, (m) => deps.invites.create({
+        kind: 'member', ownerUserId: id(req), hashes: m.hashes, sealed: m.sealed, expiresAt: null, nowIso: iso(),
+      }));
       // The person sees these in "your invites"; nothing is shown here.
       res.json({ success: true, data: { added: ids.length } });
     } catch (err) { failed(res, err); }

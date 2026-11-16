@@ -52,9 +52,18 @@ extension Flows {
             }
         }
 
-        /// Your own words open the journal's page; anything else its source page.
-        static func open(_ source: Backend.You.SourceRef, via: Backend.You.Via) -> SourceOpen {
-            ownWords.contains(via) ? .entry(id: source.id) : .source(kind: source.kind.rawValue, id: source.id)
+        /// Claims open their node sheet; entries and saved links use their supported pages.
+        static func open(_ source: Backend.You.SourceRef, via: Backend.You.Via) -> SourceOpen? {
+            switch source.kind {
+            case .fact, .answer: return .node(.init(kind: source.kind.rawValue, id: source.id))
+            case .entry:
+                if ownWords.contains(via) {
+                    return .entry(id: source.id)
+                }
+                return .source(kind: "entry", id: source.id)
+            case .saved: return .source(kind: "saved", id: source.id)
+            case .pattern, .turn, .unknown: return nil
+            }
         }
 
         /// The glyph for a kind of source, in a row's well before the row has a number.

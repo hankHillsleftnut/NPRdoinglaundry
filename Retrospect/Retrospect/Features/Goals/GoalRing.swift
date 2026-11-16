@@ -20,14 +20,25 @@ struct GoalRing: Equatable {
         let label: String
         let text: String
         let isGuess: Bool
+
+        /// The label over the line, marked when the line is Retro's guess.
+        var heading: String {
+            GoalReadWords.marked(label, isGuess: isGuess)
+        }
     }
 
     /// The goal, in the read's words: what you're shooting towards, else what you want.
     let title: String
-    /// The next step: what you could achieve (always Retro's guess), when the read has one.
+    /// The title is Retro's guess, not your words: the card says so wherever it shows the title.
+    let titleIsGuess: Bool
+    /// The next step: what you could achieve (nearly always Retro's guess), when the read has one.
     let next: String?
+    /// The next step is Retro's guess: the card says so wherever it shows it.
+    let nextIsGuess: Bool
     /// 0.1...0.9, in tenths: the rough guess the ring draws.
     let progress: Double
+    /// Too early to tell (a demo goal with no "did" yet): the ring draws no arc, and VoiceOver says so.
+    let isEarly: Bool
     /// The lines the card doesn't show at rest, in the read's order.
     let details: [Detail]
 
@@ -39,11 +50,16 @@ struct GoalRing: Equatable {
     /// Nil when the read has neither a goal line nor a want to name the card by.
     init?(_ read: Flows.GoalsRead) {
         let byKey = Dictionary(read.lines.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        guard let titleLine = byKey["shootingToward"] ?? byKey["wants"] else { return nil }
+        // the first line with words in it: a blank goal line doesn't hide a usable want
+        let named = ["shootingToward", "wants"].compactMap { byKey[$0] }.first { $0.text.contains { !$0.isWhitespace } }
+        guard let titleLine = named else { return nil }
         title = titleLine.text
+        titleIsGuess = titleLine.isGuess
         let nextLine = byKey["couldAchieve"]
         next = nextLine?.text
+        nextIsGuess = nextLine?.isGuess ?? false
         progress = Self.guess(read)
+        isEarly = false
         details = read.lines
             .filter { $0.key != titleLine.key && $0.key != nextLine?.key }
             .compactMap { line in
@@ -52,12 +68,15 @@ struct GoalRing: Equatable {
     }
 
     /// A goal on GL-1 (the demo's sample goals, G.polish change 13): the same card as the live read. The ring is
-    /// how far its "did" reaches, in the same rough tenths (too early to tell: the lowest); the line
+    /// how far its "did" reaches, in the same rough tenths (no "did" yet: too early to tell, `isEarly`); the line
     /// under the goal is its next step, when it has one. It opens to GL-2, not in place, so no details.
     init(_ goal: GoalSummary) {
         title = goal.title
+        titleIsGuess = false
         next = goal.next
+        nextIsGuess = false
         progress = Self.rough(goal.did?.fraction ?? 0)
+        isEarly = goal.did == nil
         details = []
     }
 
@@ -73,9 +92,30 @@ struct GoalRing: Equatable {
         return rough(Double(Set(backed).count) / Double(pathKeys.count))
     }
 
+    /// The next step as the card prints it: "next: …", marked when it's Retro's guess.
+    var nextLine: String? {
+        next.map { GoalReadWords.next($0, isGuess: nextIsGuess) }
+    }
+
+    /// What VoiceOver says for the card: every guess is said as one, as the card shows it.
+    func spoken(open: Bool) -> String {
+        var parts = titleIsGuess ? [GoalReadWords.guess] : []
+        parts += [title, spokenProgress]
+        if let nextLine {
+            parts.append(nextLine)
+        }
+        if open {
+            parts += details.map { "\($0.heading): \($0.text)" }
+        }
+        return parts.joined(separator: ". ")
+    }
+
     /// What VoiceOver says for the ring: words, not a number (the ring is a guess).
     var spokenProgress: String {
-        switch progress {
+        if isEarly {
+            return "too early to tell"
+        }
+        return switch progress {
         case ..<0.3: "just starting"
         case ..<0.6: "about halfway"
         default: "well along"

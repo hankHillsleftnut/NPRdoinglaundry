@@ -7,6 +7,8 @@ struct GoalsReadPage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(title: GoalReadWords.title, trailing: .none))
+                // F244: rows pass under the title to the status bar, where the page's top edge softens them
+                .zIndex(1)
             ScrollView {
                 VStack(alignment: .leading, spacing: RDimension.space4) {
                     switch data.state {
@@ -42,6 +44,7 @@ struct GoalsReadPage: View {
                 .padding(.bottom, RDimension.space8)
             }
             .scrollIndicators(.hidden)
+            .rPageEdges()
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .accessibilityIdentifier("goals.read")
@@ -50,13 +53,17 @@ struct GoalsReadPage: View {
     /// The padding the page puts around its column inside the scroll view (top and bottom).
     static let around = RDimension.space3 + RDimension.space8
 
+    /// A read with no goal or want to name the card by (GoalRing is nil) is the empty page, never a blank one.
     @ViewBuilder
     private func cards(_ read: Flows.GoalsRead) -> some View {
         if let ring = GoalRing(read) {
             GoalRingCard(ring: ring)
+            Text(GoalReadWords.footer)
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+        } else {
+            REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol)
+                .rEmptyPage(around: Self.around)
         }
-        Text(GoalReadWords.footer)
-            .rText(.textMd)
-            .foregroundStyle(RColor.textSecondary)
     }
 }

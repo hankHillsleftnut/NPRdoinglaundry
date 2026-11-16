@@ -19,7 +19,7 @@ struct RPageTopEdgeTests {
     func tint() {
         let tinted = RProgressiveBlurStyle.pageTop()
         #expect(tinted.tint?.endOpacity == RNumber.blurEdgePeak)
-        #expect(RNumber.blurEdgePeak == 0.85)
+        #expect(RNumber.blurEdgePeak == 0.95)
         #expect(tinted.tint?.startOpacity == 0)
         #expect(RProgressiveBlurStyle.pageTop(tint: nil).tint == nil)
     }
