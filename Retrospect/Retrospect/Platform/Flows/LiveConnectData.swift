@@ -77,6 +77,12 @@ final class LiveConnectData: Flows.Connect {
         _ = await readSources()
     }
 
+    /// `refresh()` that says whether the read landed: false (offline, a failed or superseded read, stopped) leaves
+    /// `sources` as it was, so an empty or old list is never taken for the server's answer.
+    func refreshed() async -> Bool {
+        await readSources()
+    }
+
     /// Reports a failed or superseded source read so a completed consent never resets silently.
     private func readSources() async -> Bool {
         guard !stopped, !Task.isCancelled else { return false }

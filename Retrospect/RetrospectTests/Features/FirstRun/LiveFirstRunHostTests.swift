@@ -24,6 +24,30 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil, questions: core, answered: [], connected: false) == .questions)
     }
 
+    @Test("F263: a heard person whose sources can't be read stays on the paywall; only a read that shows none connected opens connect")
+    func unreadableSourcesNeverSendAHeardPersonBack() {
+        let core = Flows.FirstRunQuestion.core
+        let all = Set(core.map(\.key))
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: true, questions: core, answered: all, connected: nil) == .paywall)
+        #expect(LiveFirstRunHost.Step.afterTease(connected: nil) == .paywall)
+        #expect(LiveFirstRunHost.Step.afterTease(connected: true) == .paywall)
+        #expect(LiveFirstRunHost.Step.afterTease(connected: false) == .connect)
+        // before the tease, unknown still never skips connect (its page reads the sources again)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: false, questions: core, answered: all, connected: nil) == .connect)
+        #expect(LiveFirstRunHost.Step.startStep(teaseHeard: nil, questions: core, answered: all, connected: nil) == .connect)
+        // a read that did not land is unknown, whatever list is held; one that landed is the list's answer
+        func source(_ id: String, _ state: Flows.ConnectSource.State) -> Flows.ConnectSource {
+            Flows.ConnectSource(id: id, name: id, purpose: "", symbol: "calendar", group: .yourOtherApps, kind: .account, state: state)
+        }
+        let row = source("google_calendar", .connected)
+        let open = source("google_docs", .available)
+        #expect(LiveFirstRunHost.Step.connected(read: false, sources: []) == nil)
+        #expect(LiveFirstRunHost.Step.connected(read: false, sources: [row]) == nil)
+        #expect(LiveFirstRunHost.Step.connected(read: true, sources: []) == false)
+        #expect(LiveFirstRunHost.Step.connected(read: true, sources: [open]) == false)
+        #expect(LiveFirstRunHost.Step.connected(read: true, sources: [open, row]) == true)
+    }
+
     @Test("a first-run person goes questions, privacy, connect, the rest of the questions, getting ready, tease, paywall; the paywall ends the run")
     func steps() {
         #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .connect, .questionsRest, .gettingReady, .tease, .paywall])

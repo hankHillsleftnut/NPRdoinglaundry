@@ -23,6 +23,12 @@ enum FirstEpisodeHandOver {
     static func landing(reduceMotion: Bool) -> CGFloat {
         reduceMotion ? 0 : landing
     }
+
+    /// Whether the paywall plays its landing (the low start, the spring up and its haptic): only when a sheet was
+    /// handed over to it. A paywall opened any other way (a relaunch, outside the first run) rests in place, silent.
+    static func lands(handedOver: Bool, reduceMotion: Bool) -> Bool {
+        handedOver && !reduceMotion
+    }
 }
 
 private struct FirstEpisodeHandOverKey: EnvironmentKey {

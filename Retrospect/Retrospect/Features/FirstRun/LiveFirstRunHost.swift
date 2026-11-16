@@ -49,20 +49,34 @@ struct LiveFirstRunHost: View {
         /// passed, so the rest of the questions open (and hand straight on when all are answered); otherwise
         /// privacy, the page after the fourth answer.
         /// F263: connecting is required, so a relaunch never lands past connect without a connected source: anywhere
-        /// after connect (the rest, or the paywall) opens connect instead. `connected` false or unknown is "not connected".
+        /// after connect (the rest, or the paywall) opens connect instead. `connected` nil is "couldn't tell" (offline, no
+        /// person yet, a failed read): before the tease that opens connect, whose page reads the sources again; after the
+        /// tease it never sends a person back (`afterTease`).
         @MainActor
         static func startStep(
-            teaseHeard: Bool?, questions: [Flows.FirstRunQuestion], answered: Set<Flows.QuestionKey>, connected: Bool
+            teaseHeard: Bool?, questions: [Flows.FirstRunQuestion], answered: Set<Flows.QuestionKey>, connected: Bool?
         ) -> Step {
             if teaseHeard == true {
-                return connected ? .paywall : .connect
+                return afterTease(connected: connected)
             }
+            let connected = connected ?? false
             let parts = QuestionsModel.parts(of: questions)
             if parts.first.contains(where: { !answered.contains($0.key) }) || parts.rest.isEmpty {
                 return .questions
             }
             guard parts.rest.contains(where: { answered.contains($0.key) }) else { return .privacy }
             return connected ? .questionsRest : .connect
+        }
+
+        /// Where a person who heard the tease starts: the paywall, unless the sources were read and none is connected
+        /// (F263). Unknown keeps the paywall: they connected to get this far, and connect would walk the tail again.
+        static func afterTease(connected: Bool?) -> Step {
+            connected == false ? .connect : .paywall
+        }
+
+        /// F263: whether a source is connected, from a read of the server's sources; nil when the read did not land.
+        static func connected(read: Bool, sources: [Flows.ConnectSource]) -> Bool? {
+            read ? sources.contains { $0.state == .connected } : nil
         }
 
         /// F263: whether a step lies past connect, so it needs a connected source to be shown.
@@ -99,6 +113,8 @@ struct LiveFirstRunHost: View {
     @State private var step: Step?
     @State private var cameBack = false
     @State private var tease: TeaseModel?
+    /// Change 49: true once the tease's sheet has collapsed into the paywall; a relaunch straight onto the paywall has no hand-over.
+    @State private var handedOver = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func next(after step: Step) -> Step? {
@@ -112,7 +128,7 @@ struct LiveFirstRunHost: View {
         content
             // behind the keyboard and the home indicator too: the keyboard's rounded corners would show the window's white (F48)
             .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
-            .environment(\.firstEpisodeHandOver, reduceMotion ? nil : handOver)
+            .environment(\.firstEpisodeHandOver, reduceMotion || !handedOver ? nil : handOver)
             // a haptic as the run moves to its next page (F51); not for the first page appearing
             .sensoryFeedback(trigger: step) { old, new in
                 old != nil && new != nil ? RHaptic.select : nil
@@ -121,11 +137,12 @@ struct LiveFirstRunHost: View {
             .task(id: platform.firstRun?.isLoaded) {
                 guard step == nil else { return }
                 let heard = await platform.personFlags?.teaseHeard()
-                // F263: read the sources before choosing, so a relaunch never lands past connect without one
+                // F263: read the sources before choosing, so a relaunch never lands past connect without one;
+                // nil (offline, no person yet, a failed read) is "can't tell", which never sends a heard person back
                 let connected = await hasConnectedSource()
                 guard step == nil else { return }
                 if heard == true {
-                    step = connected ? .paywall : .connect
+                    step = Step.afterTease(connected: connected)
                 } else if let seam = platform.firstRun, seam.isLoaded {
                     step = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
                 }
@@ -247,7 +264,11 @@ struct LiveFirstRunHost: View {
             _ = await flags?.markTeaseHeard()
             step = .tease
             // change 49: one move, the sheet into the mini player with the paywall behind it
-            withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : FirstEpisodeHandOver.collapse) { advance() }
+            withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : FirstEpisodeHandOver.collapse) {
+                // only a sheet that rose is handed over; a skipped tease moves on with nothing to collapse
+                handedOver = tease?.sheet != nil
+                advance()
+            }
         }
     }
 
@@ -268,11 +289,12 @@ struct LiveFirstRunHost: View {
         return paywallTease(title: nil, durationSeconds: nil)
     }
 
-    /// F263: at least one source connected, as the server's sources say now; unknown (no person, offline) is false.
-    private func hasConnectedSource() async -> Bool {
-        guard let connect = platform.person?.connectData else { return false }
-        await connect.refresh()
-        return connect.sources.contains { $0.state == .connected }
+    /// F263: whether a source is connected, as the server's sources say now; nil when that can't be read (no person,
+    /// offline, a failed read).
+    private func hasConnectedSource() async -> Bool? {
+        guard let connect = platform.person?.connectData else { return nil }
+        let read = await connect.refreshed()
+        return Step.connected(read: read, sources: connect.sources)
     }
 
     private func advance() {

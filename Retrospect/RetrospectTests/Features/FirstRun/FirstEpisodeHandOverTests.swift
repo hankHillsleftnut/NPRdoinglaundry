@@ -20,6 +20,14 @@ struct FirstEpisodeHandOverTests {
         #expect(FirstEpisodeHandOver.landing(reduceMotion: false) == RDimension.space4)
     }
 
+    @Test("the landing and its haptic play only when a sheet was handed over, and never with Reduce Motion")
+    func landsOnlyAfterAHandOver() {
+        #expect(FirstEpisodeHandOver.lands(handedOver: true, reduceMotion: false))
+        #expect(!FirstEpisodeHandOver.lands(handedOver: false, reduceMotion: false), "a relaunch onto the paywall, or a paywall outside the first run")
+        #expect(!FirstEpisodeHandOver.lands(handedOver: true, reduceMotion: true))
+        #expect(!FirstEpisodeHandOver.lands(handedOver: false, reduceMotion: true))
+    }
+
     @Test("the sheet and the mini player share one id, so they are one object moving")
     func sharedIdentity() {
         #expect(FirstEpisodeHandOver.id == "firstEpisode.player")
