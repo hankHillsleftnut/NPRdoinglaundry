@@ -56,6 +56,12 @@ struct DrawerTurnTests {
         #expect(DrawerTurn.releaseCap == 10)
     }
 
+    @Test("an outward flick is held to the same cap, so it never carries the drawer past the stop")
+    func releaseCapOutward() {
+        #expect(DrawerTurn.releaseSpeed(velocity: -9000, distance: 100) == -DrawerTurn.releaseCap)
+        #expect(DrawerTurn.releaseSpeed(velocity: -300, distance: 100) == -3)
+    }
+
     @Test("the settle tick plays only when the drawer comes to rest somewhere new")
     func settleTick() {
         #expect(DrawerTurn.ticks(landedOpen: true, restedOpen: false))

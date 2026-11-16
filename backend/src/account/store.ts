@@ -144,3 +144,12 @@ export function supabaseDeletionStore(db: Pick<RpcClient, 'rpc'>): DeletionStore
     },
   };
 }
+
+/** Whether the person has a deletion under way or done (migration 044), for the refresh door's `account_deleted`. */
+export function supabaseDeletionLookup(db: Pick<RpcClient, 'rpc'>): { exists(userId: string): Promise<boolean> } {
+  return {
+    async exists(userId) {
+      return check<unknown>('account_deletion_exists', await db.rpc('account_deletion_exists', { p_user: userId })) === true;
+    },
+  };
+}

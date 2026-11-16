@@ -137,7 +137,7 @@ extension Platform {
             self.floor = floor
             let pendingInvite = Platform.PendingInvite(read: pendingInviteCode)
             self.pendingInvite = pendingInvite
-            router = Routing.Router(inviteBase: configuration.baseURL, log: log, receiveInvite: {
+            router = Routing.Router(inviteBase: configuration.inviteBase, log: log, receiveInvite: {
                 await invites.received(code: $0)
                 await pendingInvite.refresh() // a link that arrives signed out moves the root to the gate
             })

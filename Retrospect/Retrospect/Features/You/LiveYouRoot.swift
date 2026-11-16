@@ -31,7 +31,7 @@ private struct LiveYouContent: View {
     }
 
     var body: some View {
-        YouStack(data: data, navigator: navigator, joinsApp: true) {
+        YouStack(data: data, navigator: navigator, joinsApp: true, opensBeliefs: true) {
             YouPage(model: model, navigator: navigator, loadsOnAppear: false)
         }
         .task(id: shellTab.isShown) {

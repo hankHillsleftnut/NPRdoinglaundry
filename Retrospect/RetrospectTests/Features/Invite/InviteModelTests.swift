@@ -17,6 +17,7 @@ final class ScriptedInviteSource: InviteSource, SignInCoordinating {
     private(set) var tearTouchDowns = 0
     private(set) var begun = 0
     private(set) var typedCodes: [String] = []
+    private(set) var keptForSignIn: [String] = []
 
     func prepare(_: ASAuthorizationAppleIDRequest) {}
     func complete(_: Result<ASAuthorization, any Error>) async -> SignInResult { signIn }
@@ -36,6 +37,7 @@ final class ScriptedInviteSource: InviteSource, SignInCoordinating {
     }
 
     func pendingCode() async -> String? { SampleInvite.code }
+    func keepForSignIn(code: String) async { keptForSignIn.append(code) }
     func joinWaitlist(reason _: String?) async -> Bool { joins }
     func begin() { begun += 1 }
 

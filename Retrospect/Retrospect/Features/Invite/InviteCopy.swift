@@ -35,6 +35,19 @@ extension InviteModel {
     // MARK: Under the ticket
 
     /// The line under the ticket (SF 17, secondary).
+    /// F240: the real remaining wait, in words: "a minute", "12 minutes", "an hour", "3 hours" (rounded up).
+    static func wait(seconds: Int) -> String {
+        let minutes = max(1, (seconds + 59) / 60)
+        if minutes < 60 {
+            return minutes == 1 ? "a minute" : "\(minutes) minutes"
+        }
+        let hours = (minutes + 59) / 60
+        return hours == 1 ? "an hour" : "\(hours) hours"
+    }
+
+    /// f190: the action under a code the signed-out preview couldn't confirm.
+    static let checkBySignInAction = "sign in to check it"
+
     var caption: String? {
         switch phase {
         case .typed: typedCaption
@@ -54,7 +67,8 @@ extension InviteModel {
         }
         switch notice {
         case .wrongCode: return "that code didn't work. check it, or ask for a new one."
-        case .rateLimited: return "too many tries. try again in a minute."
+        case .unconfirmed: return "we couldn't check that code yet. sign in to check it."
+        case .rateLimited: return "too many tries. try again in \(Self.wait(seconds: lockSeconds))." // F240
         case .typeOffline: return "no connection. nothing was used; try again."
         case .typeFailed: return "that didn't go through. try again."
         default: return nil
@@ -65,6 +79,7 @@ extension InviteModel {
         switch notice {
         case .sealOffline: "waiting for a connection. nothing was used."
         case .sealFailed: "that didn't go through. nothing was used; try again."
+        case .rateLimited: "too many tries. try again in \(Self.wait(seconds: lockSeconds))."
         default: keepGoing ? "keep going." : (firstName.map { "it's yours to take, \($0)." } ?? "it's yours to take.")
         }
     }
@@ -110,7 +125,8 @@ extension InviteModel {
     /// whenever the caption has words (a failure, "you're on the list.") they take its place.
     var hint: String? {
         switch phase {
-        case .typed where typedCaption == nil: "the link didn't bring the code? type it in."
+        // f192: nobody signed in and no link: most people never had one
+        case .typed where typedCaption == nil: signedOut ? "have an invite code? type it in." : "the link didn't bring the code? type it in."
         case .ready where !keepGoing && notice == nil: "swipe along the line to tear →"
         default: nil
         }
@@ -135,6 +151,19 @@ extension InviteModel {
     }
 
     static let waitlistAction = "no invitation? join the waitlist"
+
+    /// F178: how an existing member gets in on a new phone, a quiet link under the code boxes.
+    static let memberAction = "already a member? sign in"
+    /// #39: beside the system Paste button, when a link or a code may be on the pasteboard.
+    static let pasteLead = "got your invite link?"
+    /// The Paste button's spoken name (its own label is the system's "Paste").
+    static let pasteSpoken = "paste invite"
+
+    /// Only on the signed-out ticket (change 39): signed in there is nobody to sign in, and the promise has its own button.
+    var offersMemberSignIn: Bool {
+        // second review, finding 9: one way to sign in at a time; "sign in to check it" wins while it shows
+        signedOut && phase == .typed && notice != .unconfirmed
+    }
 
     var waitlistPlace: WaitlistPlace? {
         switch phase {

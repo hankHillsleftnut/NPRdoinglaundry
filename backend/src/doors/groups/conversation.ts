@@ -7,6 +7,7 @@ const conversationNotConfigured: ConversationDoorDeps = {
     begin: () => Promise.reject(new Error('conversation is not configured')),
     finish: () => Promise.reject(new Error('conversation is not configured')),
     forgetAttempt: () => Promise.reject(new Error('conversation is not configured')),
+    refuse: () => Promise.reject(new Error('conversation is not configured')),
     findLanded: () => Promise.reject(new Error('conversation is not configured')),
   },
 };

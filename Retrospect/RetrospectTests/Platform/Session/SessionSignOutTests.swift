@@ -374,7 +374,7 @@ struct SessionSignOutTests {
     // MARK: The sign-out rule, from the fixtures
 
     @Test(
-        "error.session_revoked and error.invalid_request on refresh sign out; every other error fixture keeps the credentials",
+        "error.session_revoked, error.account_deleted and error.invalid_request on refresh sign out; every other error fixture keeps the credentials",
         arguments: FailureTests.errorFixtures.filter { $0.hasPrefix("00/") }
     )
     func theSignOutRuleFromTheFixtures(_ fixture: String) async throws {
@@ -386,7 +386,7 @@ struct SessionSignOutTests {
 
         _ = await failure { _ = try await h.manager.refreshAfterUnauthorized(failedToken: "invented.access.token") }
 
-        let signsOut = ["error.session_revoked", "error.invalid_request"].contains(parts[1])
+        let signsOut = ["error.session_revoked", "error.account_deleted", "error.invalid_request"].contains(parts[1])
         #expect((h.stored() == nil) == signsOut, "\(fixture)")
     }
 }

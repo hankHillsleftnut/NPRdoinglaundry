@@ -437,7 +437,7 @@ struct JournalPage: View {
             JournalEntryRow(entry: entry, model: model)
                 // 5b: what you just sent arrives with the send motion; anything else comes to rest as before (Set Down)
                 .transition(
-                    model.sendArriving
+                    model.sendArriving(entry)
                         ? JournalSendMotion.current.transition(rise: composerHeight + Self.composerBottomPadding, reduceMotion: reduceMotion)
                         : .rSetDown(reduceMotion: reduceMotion)
                 )
