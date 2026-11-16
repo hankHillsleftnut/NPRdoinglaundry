@@ -109,8 +109,8 @@ enum RTap {
     }
 
     @MainActor
-    static func fires(arbiter: ShellSwipeArbiter?, assistive: Bool = RTap.assistive) -> Bool {
-        assistive || !(arbiter?.claimsTap() ?? false)
+    static func fires(arbiter: ShellSwipeArbiter?, assistive: Bool? = nil) -> Bool {
+        (assistive ?? RTap.assistive) || !(arbiter?.claimsTap() ?? false)
     }
 }
 
