@@ -661,6 +661,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Retrospect/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
+				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";
@@ -707,6 +708,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Retrospect/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
+				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";

@@ -49,7 +49,7 @@ struct InviteCenterTests {
     @Test("codes normalise: dashes, spaces, lowercase, O/0, I/1, L/1; anything else isn't a code", arguments: [
         ("7KQ2-M9XD-4RTA-B", "7KQ2M9XD4RTAB"), ("7kq2 m9xd 4rta b", "7KQ2M9XD4RTAB"), ("7KQ2M9XD4RTAB", "7KQ2M9XD4RTAB"),
         ("7KQ2M9XD4RTAO", "7KQ2M9XD4RTA0"), ("7KQ2M9XD4RTAI", "7KQ2M9XD4RTA1"), ("7KQ2M9XD4RTAl", "7KQ2M9XD4RTA1"),
-        ("7KQ2M9XD4RTA", nil), ("7KQ2M9XD4RTABB", nil), ("7KQ2M9XD4RTAU", nil), ("", nil), ("not a code", nil),
+        ("7KQ2M9XD4RTA", nil), ("7KQ2M9XD4RTABB", nil), ("7KQ2M9XD4RTAU", nil), ("", nil), ("not a code!", nil), ("7KQ2M9XD", "7KQ2M9XD"), ("7KQ2M9XD4", nil),
     ] as [(String, String?)])
     func codesNormalise(_ raw: String, _ expected: String?) {
         #expect(Session.InviteCode.normalise(raw) == expected)
@@ -64,7 +64,7 @@ struct InviteCenterTests {
         // A real code is checked whatever the access state: the server decides.
         let before = h.requests(to: "/v2/invites/check").count
 
-        await center.received(code: "nonsense")
+        await center.received(code: "nonsense!")
         #expect(center.ticket == .refused(nil, .invalid))
         #expect(h.requests(to: "/v2/invites/check").count == before, "a string that isn't a code sends nothing")
     }
@@ -94,11 +94,83 @@ struct InviteCenterTests {
         h.serve(["/public/invites/\(Self.code)": { _, _ in (200, notLive) }])
 
         #expect(await center.preview(code: Self.code) == nil)
-        #expect(await center.preview(code: "nonsense") == nil)
+        #expect(await center.preview(code: "nonsense!") == nil)
         #expect(h.requests(to: "/public/invites/nonsense").isEmpty)
 
         h.serve(["/public/invites/\(Self.code)": { _, _ in try (429, Fixtures.data("00", "error.rate_limited")) }])
         #expect(await center.preview(code: Self.code) == nil)
+    }
+
+    // MARK: A code typed signed out (change 39)
+
+    /// Nobody signed in, nothing waiting.
+    /// Every request to the public preview door, by prefix (a path match on a code that can't be one can never hit).
+    private func previews(_ h: SessionHarness) -> Int {
+        StubProtocol.requests(on: h.session).filter { $0.url?.path.hasPrefix("/public/invites") == true }.count
+    }
+
+    private func signedOutHarness() throws -> (SessionHarness, Session.InviteCenter) {
+        let h = try SessionHarness(stored: nil)
+        let center = Session.InviteCenter(store: h.store, client: h.client, session: h.manager, log: h.recorder, makeKey: { Self.key })
+        return (h, center)
+    }
+
+    @Test(
+        "typed signed out, a live code is asked of the public door with no token, kept as the waiting code, and promised with its face; the signed-in check is never called"
+    )
+    func typedSignedOutLive() async throws {
+        let (h, center) = try signedOutHarness()
+        let live = try fixture("01", "invite.preview.live")
+        h.serve(["/public/invites/\(Self.code)": { _, _ in (200, live) }])
+
+        await center.type(code: "7kq2-m9xd-4rta-b")
+
+        #expect(center.ticket == .promised(face))
+        #expect(center.previewFace == face)
+        #expect(pending(h) == Self.code)
+        #expect(center.hasPendingCode)
+        let sent = h.requests(to: "/public/invites/\(Self.code)")
+        #expect(sent.count == 1)
+        #expect(sent.first?.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(h.requests(to: "/v2/invites/check").isEmpty)
+        #expect(h.requests(to: "/v2/invites/redeem").isEmpty)
+        #expect(h.recorder.events.allSatisfy { !String(describing: $0).contains(Self.code) })
+    }
+
+    @Test("typed signed out, a code that isn't live is refused as not a code and nothing is kept; a string that isn't a code sends nothing")
+    func typedSignedOutNotLive() async throws {
+        let (h, center) = try signedOutHarness()
+        let notLive = try fixture("01", "invite.preview.notlive")
+        h.serve(["/public/invites/\(Self.code)": { _, _ in (200, notLive) }])
+
+        await center.type(code: Self.code)
+        #expect(center.ticket == .refused(nil, .invalid))
+        #expect(pending(h) == nil)
+        #expect(center.previewFace == nil)
+
+        // (merge with change 51: "nonsense" is 8 Crockford characters, N0NSENSE, so it now *is* a code's shape)
+        let previewsBefore = previews(h)
+        await center.type(code: "not a code!")
+        #expect(center.ticket == .refused(nil, .invalid))
+        #expect(previews(h) == previewsBefore, "nothing more is sent to the public door, whatever its path")
+        #expect(h.requests(to: "/v2/invites/check").isEmpty)
+    }
+
+    @Test("typed signed out, too many tries or no connection waits and keeps nothing")
+    func typedSignedOutWaits() async throws {
+        let (h, center) = try signedOutHarness()
+        h.serve(["/public/invites/\(Self.code)": { _, _ in try (429, Fixtures.data("00", "error.rate_limited")) }])
+        await center.type(code: Self.code)
+        guard case .waiting(.rateLimited) = center.ticket else {
+            Issue.record("expected rate limited, got \(center.ticket)")
+            return
+        }
+        #expect(pending(h) == nil)
+
+        h.serve(["/public/invites/\(Self.code)": { _, _ in throw URLError(.notConnectedToInternet) }])
+        await center.type(code: Self.code)
+        #expect(center.ticket == .waiting(.offline))
+        #expect(pending(h) == nil)
     }
 
     // MARK: Check after sign-in
@@ -246,9 +318,15 @@ struct InviteCenterTests {
         #expect(pending(h) == Self.code)
         #expect(h.bodies(to: "/v2/invites/check").last?["code"] as? String == Self.code, "the normalised code is sent")
 
+        // F161: an 8-character code is checked and kept the same way
+        await center.type(code: "m9xd-7kq2")
+        #expect(center.ticket == .printing(face))
+        #expect(h.bodies(to: "/v2/invites/check").last?["code"] as? String == "M9XD7KQ2", "the 8 characters are sent as they are")
+        #expect(pending(h) == "M9XD7KQ2")
+
         await center.type(code: "nope")
         #expect(center.ticket == .refused(nil, .invalid))
-        #expect(h.requests(to: "/v2/invites/check").count == 2)
+        #expect(h.requests(to: "/v2/invites/check").count == 3)
     }
 
     // MARK: The tear

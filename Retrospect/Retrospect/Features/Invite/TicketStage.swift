@@ -22,8 +22,9 @@ struct TicketStage: View {
     var tiles: String
     var date: String
     var label: RTicketStubLabel = .admitsOne
-    var typed = false
-    var caretOn = true
+    /// The typed ticket: the page draws the tiles live over the stub (`InviteCodeEntry`), so typing never
+    /// redraws the paper, its bend or its shadow. `tiles` is empty then.
+    var liveTiles = false
     /// 0...1 along the perforation; the tear point is `tearProgress` of the width.
     var tearProgress: CGFloat = 0
     var stub: TicketStubState = .joined
@@ -99,7 +100,7 @@ struct TicketStage: View {
     @ViewBuilder private var ticket: some View {
         if let physical {
             TearTicket(
-                geometry: geometry, frame: physical, face: face, tiles: tiles, date: date, label: label, typed: typed, caretOn: caretOn
+                geometry: geometry, frame: physical, face: face, tiles: tiles, date: date, label: label, liveTiles: liveTiles
             )
         } else {
             drawnTicket
@@ -120,7 +121,7 @@ struct TicketStage: View {
 
     @ViewBuilder private var stubLayers: some View {
         let piece = RTicketStubPiece(
-            geometry: geometry, tiles: tiles, date: date, label: label, typed: typed, caretOn: caretOn, hiddenHoles: hidden
+            geometry: geometry, tiles: tiles, date: date, label: label, liveTiles: liveTiles, hiddenHoles: hidden
         )
         switch stub {
         case .joined:
@@ -146,6 +147,6 @@ struct TicketStage: View {
 
     private var accessibilityLabel: String {
         let from = face?.from.map { "invitation from \($0)" } ?? "invitation"
-        return "\(from), admits one, code \(TicketCode.spelled(tiles))"
+        return liveTiles ? "\(from), admits one" : "\(from), admits one, code \(TicketCode.spelled(tiles))"
     }
 }
