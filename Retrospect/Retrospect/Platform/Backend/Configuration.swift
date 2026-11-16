@@ -12,6 +12,10 @@ extension Backend {
         let baseURL: URL
         /// `CFBundleShortVersionString (CFBundleVersion)`, e.g. `1.0 (42)`: sent as `X-App-Version`.
         let appVersion: String
+        /// Where invite links live (#39, F255): `https://<INVITE_LINK_DOMAIN>`, the build setting the
+        /// associated-domains entitlement is made from, so the links the app opens and the links it parses
+        /// always name the same host. The API host by default; the local backend's own address when local.
+        let inviteBase: URL
 
         /// The configuration for `environment`, with the version read from `info`
         /// (the app's Info.plist by default).
@@ -30,7 +34,30 @@ extension Backend {
         /// `resolve(_:info:)` with the build kind passed in, so tests can check the release rule.
         static func resolve(_ environment: Backend.Environment, info: [String: Any]?, isRelease: Bool) -> Configuration {
             let target = isRelease ? Backend.Environment.production : environment.resolved
-            return Configuration(environment: target, baseURL: target.baseURL, appVersion: appVersion(from: info))
+            return Configuration(
+                environment: target, baseURL: target.baseURL, appVersion: appVersion(from: info),
+                inviteBase: inviteBase(for: target, info: info)
+            )
+        }
+
+        /// The Info.plist key the `INVITE_LINK_DOMAIN` build setting is written into.
+        static let inviteDomainKey = "RetrospectInviteDomain"
+
+        /// `https://<domain>` from the build setting; the environment's server when it is missing, unexpanded
+        /// or not a bare host name (a path, a port, a scheme). Local always uses the backend on this Mac.
+        static func inviteBase(for environment: Backend.Environment, info: [String: Any]?) -> URL {
+            guard environment.resolved != .local,
+                  let domain = (info?[inviteDomainKey] as? String)?.trimmingCharacters(in: .whitespaces).lowercased(),
+                  isHostName(domain),
+                  let url = URL(string: "https://\(domain)")
+            else { return environment.baseURL }
+            return url
+        }
+
+        /// Letters, digits, dots and hyphens, with at least one dot: `links.example.com`, never `$(X)` or `a/b`.
+        private static func isHostName(_ value: String) -> Bool {
+            !value.isEmpty && value.count <= 253 && value.contains(".") && !value.hasPrefix(".") && !value.hasSuffix(".")
+                && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
         }
 
         /// `1.0 (42)`. A bundle without a version reads `0 (0)`, which the server

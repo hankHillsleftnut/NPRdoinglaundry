@@ -55,7 +55,9 @@ extension JournalViewModel {
             if showsReplies, !words.isEmpty {
                 items.append(.retro(after: entry.id, text: words))
             }
-            lastAcknowledged = entry.id == newest ? mine : items.count
+            // the line is drawn with the entry it opens: the guess goes before the line, never between the two
+            let opensHere = mine > 0 && items[mine - 1].isTopicBreak
+            lastAcknowledged = entry.id == newest ? (opensHere ? mine - 1 : mine) : items.count
         }
         // A declined guess stays for the session, dimmed (C28); an expired or unknown one is gone.
         if let guess, guess.status == .offered || guess.status == .confirmed || guess.status == .declined, let at = lastAcknowledged {

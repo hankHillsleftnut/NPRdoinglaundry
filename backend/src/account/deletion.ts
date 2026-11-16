@@ -22,7 +22,13 @@ import type { AppleResult, DeletionNote, DeletionRow, DeletionStore, StepResult 
  *   -> brain sweep again (files written mid-way) -> deleted.
  * An external step that keeps failing is retried a few times in a run and
  * over MAX_RUNS runs with backoff, then recorded as `failed` and the deletion
- * goes on: the users-row delete is never gated on Apple or the brain. A
+ * goes on: the users-row delete is never gated on Apple. One exception (security
+ * sweep P5): the users row cascades `integration_credentials`, the only copy of
+ * a Google (OAuth) grant, and the brain revokes from that copy. So while the
+ * sweep before has not answered ok and a stored grant may still be live (or the
+ * check can't tell), the row is kept and the sweep retried on the longer
+ * schedule, up to GRANTS_GIVE_UP_RUNS (about a week); only then is the grant
+ * given up, alerted and logged (`sweep_before: given_up`), and the row goes. A
  * failing users-row delete is retried for as long as it takes, with an alert
  * each time. The sweep AFTER the row delete is never given up on either: the
  * deletion stays 'user_deleted' (sweep_after 'failed') and is retried up to
@@ -35,6 +41,11 @@ import type { AppleResult, DeletionNote, DeletionRow, DeletionStore, StepResult 
 
 /** A run past this many claims records a failing external step as failed and goes on. */
 export const MAX_RUNS = 5;
+/**
+ * While a stored OAuth grant may still be live and the sweep before hasn't revoked it, the users row is kept up to this
+ * many runs (on afterRowBackoffMs: about a week), then the grant is given up with a logged reason (P5).
+ */
+export const GRANTS_GIVE_UP_RUNS = MAX_RUNS + 28;
 /** How long a worker holds a row; longer than the slowest run (two sweeps x three tries x the brain timeout). */
 export const LEASE_SECONDS = 30 * 60;
 /** Tries per external step inside one run. */
@@ -129,6 +140,7 @@ export function createBrainSweep(cfg: {
 export const DELETION_STEPS = ['request', 'apple', 'sweep_before', 'diagnostics', 'user_row', 'sweep_after', 'run'] as const;
 export const DELETION_RESULTS = [
   'locked', 'already_locked', 'revoked', 'already_revoked', 'no_token', 'skipped', 'ok', 'failed', 'retry', 'deferred', 'deleted',
+  'given_up',
 ] as const;
 export interface DeletionLogLine {
   deletionId: string;
@@ -170,6 +182,11 @@ export interface AccountDeletionDeps {
   /** Undefined while APPLE_REVOKE_ENABLED is off: then nothing calls Apple and nothing answers 409. */
   apple?: AppleDeletionTools;
   brain: BrainSweep;
+  /**
+   * How many OAuth grants (integration_credentials rows) the person still has stored: the copy the brain revokes from,
+   * which the users-row delete cascades away. Absent or throwing reads as "may be live" (P5).
+   */
+  grants?: GrantCheck;
   diagnostics: { deleteFor(userId: string): Promise<number> };
   now: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -178,6 +195,36 @@ export interface AccountDeletionDeps {
   log?: (line: DeletionLogLine) => void;
   /** How the finish is started after the 202; setImmediate by default, tests may run it inline. */
   schedule?: (run: () => void) => void;
+}
+
+export interface GrantCheck {
+  live(userId: string): Promise<number>;
+}
+
+type GrantRead = PromiseLike<{ data: unknown; error: { code?: string } | null }>;
+/** How many stored grants are still live: a credential row on a connection the brain has not marked revoked or absent. */
+export function supabaseGrantCheck(db: {
+  from(table: string): { select(columns: string): { eq(column: string, value: string): { limit(n: number): GrantRead } } };
+}): GrantCheck {
+  return {
+    async live(userId) {
+      // The code only: a database message can carry row values.
+      const read = async (table: string, columns: string) => {
+        const r = await db.from(table).select(columns).eq('user_id', userId).limit(1000);
+        if (r.error) throw new Error(`${table} lookup failed (${r.error.code ?? 'unknown'})`);
+        return (Array.isArray(r.data) ? r.data : []) as Array<Record<string, unknown>>;
+      };
+      const stored = new Set((await read('integration_credentials', 'connection_id')).map((c) => String(c.connection_id)));
+      if (stored.size === 0) return 0;
+      // The brain's sweep marks a grant it revoked (or found with nothing to revoke) on its connection and keeps the
+      // credential row (agent delete-everything.ts): those are not live (1P review L1).
+      const connections = await read('integration_connections', 'id,metadata');
+      const done = (m: unknown) => !!m && typeof m === 'object' && (!!(m as Record<string, unknown>).grant_revoked_at || !!(m as Record<string, unknown>).grant_absent_at);
+      const known = new Map(connections.map((c) => [String(c.id), c.metadata]));
+      // A credential with no connection row read is counted live: it can't be shown done.
+      return [...stored].filter((id) => !known.has(id) || !done(known.get(id))).length;
+    },
+  };
 }
 
 export interface AccountDeletion {
@@ -204,6 +251,15 @@ export function createAccountDeletion(deps: AccountDeletionDeps): AccountDeletio
   const log = deps.log ?? stdoutLog;
   const schedule = deps.schedule ?? ((run: () => void) => { setImmediate(run); });
   const iso = (ms: number) => new Date(ms).toISOString();
+  /** Whether a stored OAuth grant may still be live; an absent or failing check can't say no. */
+  const grantsMayBeLive = async (userId: string): Promise<boolean> => {
+    if (!deps.grants) return true;
+    try {
+      return (await deps.grants.live(userId)) > 0;
+    } catch {
+      return true;
+    }
+  };
   const alert = (what: string, where: string) => {
     try {
       deps.report(new Error(`account deletion: ${what}`), where);
@@ -323,8 +379,38 @@ export function createAccountDeletion(deps: AccountDeletionDeps): AccountDeletio
           return defer();
         }
         const done = 'done' in s ? s.done : s.partial ?? { result: 'failed' as const, grantsFailed: 0, objectsSkipped: 0 };
-        await note({ sweepBefore: done.result, grantsFailed: done.grantsFailed, objectsSkipped: done.objectsSkipped });
-        step('sweep_before', done.result, { grantsFailed: done.grantsFailed, objectsSkipped: done.objectsSkipped });
+        const counts = { grantsFailed: done.grantsFailed, objectsSkipped: done.objectsSkipped };
+        let gaveUpGrants = false;
+        if ((done.result !== 'ok' || done.grantsFailed > 0) && await grantsMayBeLive(row.userId)) {
+          // P5: the users row cascades the only stored copy of the grant. Keep it until the brain revokes, or a week passes.
+          if (row.runs < GRANTS_GIVE_UP_RUNS) {
+            // Alerted once, on the first hold, so a week of holding is never silent (1P review L2).
+            if (row.runs === MAX_RUNS) alert('the users row is held: stored OAuth grants not yet revoked', 'account.delete.sweep_before');
+            step('sweep_before', 'retry', counts);
+            step('user_row', 'deferred');
+            await store.defer(row.id, iso(deps.now() + afterRowBackoffMs(row.runs)));
+            step('run', 'deferred');
+            return 'deferred';
+          }
+          alert('stored OAuth grants could not be revoked for a week; giving them up', 'account.delete.sweep_before');
+          gaveUpGrants = true;
+        }
+        await note({ sweepBefore: done.result, ...counts });
+        step('sweep_before', gaveUpGrants ? 'given_up' : done.result, counts);
+      } else if (row.sweepBefore === 'failed' && row.runs < GRANTS_GIVE_UP_RUNS && await grantsMayBeLive(row.userId)) {
+        // A row that recorded a failed sweep before the hold existed (a deletion in flight at deploy; CodeRabbit on
+        // #391): a grant may still be live, so it is swept again and held like any other until the brain revokes it.
+        const s = await sweepStep(row, 'sweep_before');
+        if (!('done' in s) || s.done.result !== 'ok' || s.done.grantsFailed > 0) {
+          alert('the users row is held: stored OAuth grants not yet revoked', 'account.delete.sweep_before');
+          step('sweep_before', 'retry');
+          step('user_row', 'deferred');
+          await store.defer(row.id, iso(deps.now() + afterRowBackoffMs(row.runs)));
+          step('run', 'deferred');
+          return 'deferred';
+        }
+        await note({ sweepBefore: 'ok', grantsFailed: 0, objectsSkipped: s.done.objectsSkipped });
+        step('sweep_before', 'ok', { grantsFailed: 0, objectsSkipped: s.done.objectsSkipped });
       }
 
       if (row.diagnostics === null) {

@@ -36,13 +36,18 @@
       "typed",
       "typedWrong",
       "typedFilled",
+      "typedLong",
       "used",
       "expired",
       "offline",
       "rateLimited",
       "waitlistSheet",
       "waitlisted",
-      "suspended"
+      "suspended",
+      "typedSignedOut",
+      "typedSignedOutUnconfirmed",
+      "typedSignedOutOffline",
+      "typedSignedOutPlay"
     ]
   },
   {
@@ -59,6 +64,7 @@
       "youreIn",
       "youreInStatic",
       "noName",
+      "readyShort",
       "reduceMotion.ready"
     ]
   },
@@ -419,6 +425,23 @@
     ]
   },
   {
+    "group": "outside the app",
+    "id": "liveActivities",
+    "states": [
+      "capture-lock",
+      "capture-island",
+      "capture-standby",
+      "capture-dimmed",
+      "session-lock",
+      "session-island",
+      "session-standby",
+      "small",
+      "film-capture",
+      "film-session",
+      "live"
+    ]
+  },
+  {
     "group": "shell",
     "id": "shell",
     "states": [
@@ -431,7 +454,8 @@
       "journalMini",
       "journalBriefMini",
       "everyPlayer",
-      "batchB"
+      "batchB",
+      "journalEntryMini"
     ]
   }
 ]

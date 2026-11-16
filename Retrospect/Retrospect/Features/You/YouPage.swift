@@ -102,13 +102,18 @@ struct YouPage: View {
                             action: .init(title: "try again") { Task { await model.retryNode() } }
                         )
                     case let .failed(failure): REmptyLine(
-                            line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
+                            line: failure.isSaidNotRight
+                                ? Flows.Failure.saidNotRightLine
+                                : (failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again."),
                             action: failure.isRetryable ? .init(title: "try again") { Task { await model.retryNode() } } : nil
                         )
                     case .content: EmptyView()
                     }
                 }
             }
+        }
+        .onChange(of: navigator.pendingNode) {
+            Task { await Self.openPending(navigator, in: model) }
         }
         .onChange(of: model.query) { _, query in
             // the field's × (or deleting every word) goes back to the map
@@ -136,6 +141,19 @@ struct YouPage: View {
     /// The width the pending sources line takes (redacted, never read).
     static let sourcesPlaceholder = "4 connected · 4 need you"
 
+    /// Reserve the longest canonical source lines at the row's actual width and text size. The
+    /// hidden copies share its font and never enter the accessibility tree.
+    static func sourcesRow(_ subline: String?) -> some View {
+        YouNavRow(
+            title: "your sources",
+            subline: subline ?? sourcesPlaceholder,
+            information: true,
+            prominent: true,
+            pending: subline == nil,
+            reservedSublines: [sourcesPlaceholder, "0 connected · 1 needs you", sourcesLine([]), sourcesOffline, sourcesFailed]
+        )
+    }
+
     /// The sources row, counted the way the sources page counts it: connected (or syncing) are "connected",
     /// the ones that stopped working are "need you", and a source that was never connected is not counted.
     static func sourcesLine(_ sources: [Flows.SourceSummary]) -> String {
@@ -160,6 +178,29 @@ struct YouPage: View {
         return rows
     }
 
+    /// The rows for the read's state. Only a read still on its way leaves the sources line pending;
+    /// one that failed with nothing held says so in the row (#399: the quiet bar would look like
+    /// loading for good, and VoiceOver would read the row with no line).
+    static func restRows(in state: Flows.YouState<Flows.YouAtRest>) -> [RestRow] {
+        switch state {
+        case .loading: restRows(for: nil)
+        case let .content(rest): restRows(for: rest)
+        case let .offline(rest): rest.map { restRows(for: $0) } ?? [.whatIKnow, .sources(sourcesOffline)]
+        case .failed: [.whatIKnow, .sources(sourcesFailed)]
+        }
+    }
+
+    /// The sources line when the first read failed: the failure line's own words, short.
+    static let sourcesOffline = "you're offline"
+    static let sourcesFailed = "couldn't load this"
+
+    /// A belief picked on a pushed page opens in this page's sheet, once.
+    static func openPending(_ navigator: YouNavigator, in model: YouModel) async {
+        guard let ref = navigator.pendingNode else { return }
+        navigator.pendingNode = nil
+        await model.openNode(ref: ref)
+    }
+
     private var openOrb: ((String) -> Void)? {
         guard !model.nodeRefs.isEmpty else { return nil }
         return { name in
@@ -180,7 +221,7 @@ struct YouPage: View {
                 YouMap(open: openOrb, labels: false, areaLabels: model.mapLabels)
             }
             REvidenceGroup {
-                ForEach(Array(Self.restRows(for: model.restState.value).enumerated()), id: \.offset) { _, row in
+                ForEach(Array(Self.restRows(in: model.restState).enumerated()), id: \.offset) { _, row in
                     switch row {
                     case .whatIKnow:
                         YouNavRow(
@@ -190,20 +231,14 @@ struct YouPage: View {
                             prominent: true
                         )
                     case let .sources(subline):
-                        YouNavRow(
-                            title: "your sources",
-                            subline: subline ?? Self.sourcesPlaceholder,
-                            information: true,
-                            prominent: true,
-                            pending: subline == nil
-                        )
+                        Self.sourcesRow(subline)
                     case let .question(about):
                         // The sample keeps Paper's waiting row; live data invents no question.
                         YouNavRow(title: "one question waiting", subline: "about \(about)", prominent: true)
                     }
                 }
             }
-            .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState.value)
+            .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState)
             switch model.restState {
             case .loading, .content: EmptyView()
             case .offline: REmptyLine(
@@ -251,10 +286,7 @@ struct YouPage: View {
                 // found so far, then the answer's: the list settles as a whole when the answer lands (rows
                 // changing places one by one cross over each other and print double for a few frames)
                 SourceList(label: model.search == nil ? "sources" : "sources so far", sources: model.rows) { destination in
-                    switch destination {
-                    case let .entry(id): navigator.push(.app(.entry(id: id)))
-                    case let .source(kind, id): navigator.push(.source(kind + ":" + id))
-                    }
+                    Task { await openSource(destination) }
                 }
                 .id(model.search == nil)
                 .transition(.rBlurReplace(reduceMotion: reduceMotion))
@@ -263,6 +295,14 @@ struct YouPage: View {
                 OnlyCertainRow(isOn: $model.onlyCertain)
                     .padding(.top, RDimension.space2) // Paper 1G91-0: 8 more than the 32
             }
+        }
+    }
+
+    func openSource(_ destination: Flows.SourceOpen) async {
+        switch destination {
+        case let .entry(id): navigator.push(.app(.entry(id: id)))
+        case let .source(kind, id): navigator.push(.source(kind + ":" + id))
+        case let .node(ref): await model.openNode(ref: ref)
         }
     }
 }
@@ -285,15 +325,21 @@ private struct ListPill: View {
 /// Your picture (1G7Z-0): a 36 sky disc with a warm light at its top right, a rim and a hairline. Paper
 /// says it opens settings (ST-1, another group): it does when a stack above can push ST-1 (the app route
 /// table, G0); otherwise it is drawn as Paper but inert (YO-D14).
-private struct YouPicture: View {
+struct YouPicture: View {
     var opensSettings = true
     @Environment(\.appRouter) private var router
+    @Environment(\.settingsData) private var settingsData
+
+    /// The picture opens settings only where the settings page has its data; without it the page would be blank (inert instead).
+    static func opensSettingsPage(hasSettingsData: Bool, opener: (() -> Void)?) -> (() -> Void)? {
+        hasSettingsData ? opener : nil
+    }
 
     var body: some View {
         if !opensSettings {
             disc
                 .accessibilityLabel("your picture")
-        } else if let open = router.opener(.settings(.hub)) {
+        } else if let open = Self.opensSettingsPage(hasSettingsData: settingsData != nil, opener: router.opener(.settings(.hub))) {
             Button(action: open) {
                 // the 36 disc, in a 44 target
                 disc

@@ -17,6 +17,8 @@ final class SampleInviteSource: InviteSource, SignInCoordinating {
         /// The sample flow (FLOW.host): any whole code prints the ticket, so code entry can be walked
         /// without knowing the fixture's code. Off everywhere else.
         var acceptsAnyCode = false
+        /// Nobody is signed in (change 39): a typed code is answered as the public door would, with the promise.
+        var signedOut = false
     }
 
     private let script: Script
@@ -39,13 +41,15 @@ final class SampleInviteSource: InviteSource, SignInCoordinating {
         script.afterSignIn
     }
 
-    /// The sample code is usable; anything else is not a code.
+    /// The sample codes (the 13-character one and the 8-character one) are usable; anything else is not a code.
     func type(code: String) async -> Session.Ticket {
         if script.typedNeverFinishes {
             await Self.forever()
         }
-        let usable = script.acceptsAnyCode || Session.InviteCode.normalise(code) == SampleInvite.code
-        return usable ? .printing(SampleInvite.face) : .refused(nil, .invalid)
+        let whole = Session.InviteCode.normalise(code)
+        let usable = whole != nil && (script.acceptsAnyCode || whole == SampleInvite.code || whole == SampleInvite.shortCode)
+        guard usable else { return .refused(nil, .invalid) }
+        return script.signedOut ? .promised(SampleInvite.face) : .printing(SampleInvite.face)
     }
 
     func beginTear() {
@@ -65,6 +69,8 @@ final class SampleInviteSource: InviteSource, SignInCoordinating {
         await sleep(.milliseconds(600))
         return true
     }
+
+    func keepForSignIn(code _: String) async {}
 
     func pendingCode() async -> String? {
         SampleInvite.code
@@ -95,6 +101,10 @@ struct InviteSetup {
     var printAnimates = false
     /// A printed ticket carries the invented code.
     var hasCode = true
+    /// Nobody signed in: the invite-first ticket (change 39).
+    var signedOut = false
+    /// The printed code is the 8-character one.
+    var shortCode = false
 
     static func of(_ scenario: InviteScenario) -> Self {
         table[scenario] ?? Self()
@@ -113,6 +123,16 @@ struct InviteSetup {
         .typed: typed,
         .typedWrong: Self(phase: .typed, notice: .wrongCode, hasCode: false),
         .typedFilled: Self(phase: .typed, tiles: String(SampleInvite.code.prefix(7)), hasCode: false),
+        .typedSignedOut: Self(phase: .typed, face: nil, firstName: nil, hasCode: false, signedOut: true),
+        .typedSignedOutPlay: Self(phase: .typed, face: nil, firstName: nil, hasCode: false, signedOut: true),
+        .typedSignedOutUnconfirmed: Self(
+            phase: .typed, face: nil, firstName: nil, notice: .unconfirmed, tiles: SampleInvite.code, hasCode: false, signedOut: true
+        ),
+        .typedSignedOutOffline: Self(
+            phase: .typed, face: nil, firstName: nil, notice: .typeOffline, tiles: SampleInvite.code, hasCode: false, signedOut: true
+        ),
+        .typedLong: Self(phase: .typed, tiles: String(SampleInvite.code.prefix(10)), hasCode: false),
+        .readyShort: Self(shortCode: true),
         .rateLimited: Self(phase: .typed, notice: .rateLimited, locked: true, hasCode: false),
         .waitlistSheet: Self(phase: .typed, waitlist: .sheet, hasCode: false),
         .waitlisted: Self(phase: .typed, waitlist: .joined, hasCode: false),
@@ -138,13 +158,14 @@ extension InviteModel {
         let setup = InviteSetup.of(scenario)
         var script = SampleInviteSource.Script()
         script.tear = setup.tear
+        script.signedOut = setup.signedOut
         let youreIn = setup.phase == .youreIn || setup.phase == .torn
             ? Session.YoureIn(invitedBy: SampleInvite.youreIn.invitedBy, serial: 412, redeemedOn: "2026-10-21", animate: false)
             : nil
         let sample = SampleInviteSource(script: script)
         let model = InviteModel(
             phase: setup.phase, source: sample, signIn: sample, preview: setup.preview,
-            face: setup.face, firstName: setup.firstName, youreIn: youreIn
+            face: setup.face, firstName: setup.firstName, youreIn: youreIn, signedOut: setup.signedOut
         )
         model.applySample(setup)
         return model

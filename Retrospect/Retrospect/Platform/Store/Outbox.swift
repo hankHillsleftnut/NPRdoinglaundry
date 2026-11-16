@@ -380,9 +380,9 @@ extension Store {
             var due: [OutboxRow] = []
             // `onboarding.complete` is decided after every other row: it goes only once no answer is on its way (OutboxOnboarding)
             for row in rows where row.operation != .unknown && row.operation != .onboardingComplete {
-                // A refused verdict is final for that tap, not for every later choice on the episode.
-                // Keep pending feedback ordered, and preserve refused-row barriers for other operations.
-                if row.operation == .episodeFeedback, row.status == .dead {
+                // A refused verdict is final for that tap, not for every later choice on the episode or belief.
+                // Keep pending feedback and belief verdicts ordered, and preserve refused-row barriers for other operations.
+                if row.operation == .episodeFeedback || row.operation == .youVerdict, row.status == .dead {
                     continue
                 }
                 // a source's batches wait for its `source.connected` (OutboxSources)

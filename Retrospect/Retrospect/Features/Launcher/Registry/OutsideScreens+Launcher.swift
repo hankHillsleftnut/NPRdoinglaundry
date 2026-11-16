@@ -8,6 +8,7 @@
 //  share presentation (the real one is the extension's). `typed` has your why filled in. Cancel and
 //  save close it; a quiet line says which, as the core launch stand-ins do.
 //  EX-4 `rest`: both widgets at their system sizes on the page colour (the views a widget target will show).
+//  liveActivities (L-live): the Live Activities in the slip look, each state, plus `live` (the real ones, DEBUG trigger).
 //  EX-2 and EX-3 are drawn by the system: their content is code with tests, not a launcher screen.
 //
 #if DEBUG
@@ -21,6 +22,10 @@ enum OutsideScreens: ScreenGroup {
         },
         LaunchableScreen(id: "EX-4", states: ["rest"]) { _ in
             AnyView(WidgetsPreviewPage())
+        },
+        // L-live: every Live Activity state in the slip look (LiveActivities/LiveActivityGallery.swift)
+        LaunchableScreen(id: "liveActivities", states: LiveActivityGallery.states) { arguments in
+            AnyView(LiveActivityGallery.page(arguments.state))
         },
     ]
 }

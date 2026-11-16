@@ -12,10 +12,21 @@ final class LiveYouData: YouData {
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var generation: [String: Int] = [:]
     @ObservationIgnored private var nodes: [Flows.NodeRef: Flows.YouState<Flows.Node>] = [:]
+    /// The claim a requested node stands for (the node's own `ref`): the verdict door and its queued rows are by claim.
+    @ObservationIgnored private var claims: [Flows.NodeRef: Flows.NodeRef] = [:]
     @ObservationIgnored private var sources: [Flows.NodeRef: Flows.YouState<Flows.SourceEntry>] = [:]
+    /// Nodes whose kept state may predate the door hearing the person's word (a kept copy, a read begun before the word
+    /// was delivered, or anything shown when the word was given): a delivered word is laid over them as a queued one is.
+    @ObservationIgnored private var mayPredateVerdict: Set<Flows.NodeRef> = []
+    /// Moves on every word the person gives here, by claim, so a read of that claim on its way when one is given knows it
+    /// may predate it (a word on another claim says nothing about this read; CodeRabbit on #391).
+    @ObservationIgnored private var wordsGiven: [String: Int] = [:]
 
-    init(repository: any Platform.Repositories.YouReading, now: @escaping @Sendable () -> Date = { Date() }) {
+    @ObservationIgnored private let outbox: Store.Outbox
+
+    init(repository: any Platform.Repositories.YouReading, outbox: Store.Outbox, now: @escaping @Sendable () -> Date = { Date() }) {
         self.repository = repository
+        self.outbox = outbox
         self.now = now
     }
 
@@ -42,7 +53,12 @@ final class LiveYouData: YouData {
         generation = [:]
         restState = .loading
         understandingState = .loading
+        understandingOut = false
+        releaseUnderstandingWaiters()
         nodes = [:]
+        claims = [:]
+        mayPredateVerdict = []
+        wordsGiven = [:]
         sources = [:]
         await repository.close()
     }
@@ -93,13 +109,52 @@ final class LiveYouData: YouData {
         return restState
     }
 
+    /// The newest read of the areas is still out, and the older reads waiting for what it brings (#399).
+    @ObservationIgnored private var understandingOut = false
+    @ObservationIgnored private var understandingWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// YO-5 and the map's labels both read the areas. The newest read still wins; an older one that
+    /// overlaps it answers with what the newest brought, never with the `.loading` it was passed by.
     func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> {
         guard !stopped else { return .loading }
         let mine = begin("understanding")
+        understandingOut = true
+        await readUnderstanding(mine)
+        guard generation["understanding"] != mine else {
+            understandingOut = false
+            releaseUnderstandingWaiters()
+            return understandingState
+        }
+        // checked again on every wake: when the newest read was cancelled, every waiter wakes at once, the
+        // first reads again, and the rest wait for that read, never answering "loading" while it is out
+        while understandingOut, !stopped {
+            await withCheckedContinuation { understandingWaiters.append($0) }
+        }
+        // the read that passed this one was cancelled and brought nothing: read again, not "loading" for good
+        if case .loading = understandingState, !stopped, !Task.isCancelled {
+            return await whatIKnow()
+        }
+        return understandingState
+    }
+
+    /// Reads parked on the newest one (tests only).
+    var understandingWaiting: Int {
+        understandingWaiters.count
+    }
+
+    private func releaseUnderstandingWaiters() {
+        let waiters = understandingWaiters
+        understandingWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func readUnderstanding(_ mine: Int) async {
         if case .loading = understandingState, let kept = await repository.lastUnderstanding(), newest(mine, "understanding") {
             understandingState = .content(Flows.YouWords.understanding(kept))
         }
-        guard newest(mine, "understanding") else { return understandingState }
+        guard newest(mine, "understanding") else { return }
         do {
             let value = try await repository.understanding()
             if newest(mine, "understanding") {
@@ -112,7 +167,6 @@ final class LiveYouData: YouData {
                 understandingState = Self.failed(error, keeping: understandingState)
             }
         }
-        return understandingState
     }
 
     func refresh() async {
@@ -125,14 +179,26 @@ final class LiveYouData: YouData {
         guard !stopped else { return .loading }
         let key = "node:" + ref.kind + ":" + ref.id
         let mine = begin(key)
+        // what the person had said when this read began: the server may answer from before a word it hadn't heard yet
+        let (queuedAtStart, deliveredAtStart, givenAtStart) = (outbox.queuedVerdicts(), outbox.deliveredVerdicts(), wordsGiven)
         if nodes[ref] == nil, let kept = await repository.lastNode(ref), newest(mine, key) {
             nodes[ref] = .content(Flows.YouWords.node(kept, now: now()))
+            mayPredateVerdict.insert(ref)
         }
-        guard newest(mine, key) else { return nodes[ref] ?? .loading }
+        guard newest(mine, key) else { return merged(nodes[ref] ?? .loading, ref) }
         do {
             let value = try await repository.node(ref)
             if newest(mine, key) {
-                nodes[ref] = .content(Flows.YouWords.node(value, now: now()))
+                let shown = Flows.YouWords.node(value, now: now())
+                nodes[ref] = .content(shown)
+                let claim = Store.Outbox.claim(shown.ref)
+                let predates = givenAtStart[claim] != wordsGiven[claim] || queuedAtStart[claim] != nil
+                    || deliveredAtStart[claim] != outbox.deliveredVerdicts()[claim]
+                if predates {
+                    mayPredateVerdict.insert(ref)
+                } else {
+                    mayPredateVerdict.remove(ref)
+                }
             }
         } catch is CancellationError {
             // Cancellation changes nothing.
@@ -141,7 +207,25 @@ final class LiveYouData: YouData {
                 nodes[ref] = Self.failed(error, keeping: nodes[ref] ?? .loading, resource: true)
             }
         }
-        return nodes[ref] ?? .loading
+        return merged(nodes[ref] ?? .loading, ref)
+    }
+
+    /// A node with the person's queued word on it, until the server's own read agrees. Once a "not right" has been
+    /// delivered, the claim's `not_found` (or an offline kept copy) still reads as the person's own word, not as gone.
+    private func merged(_ state: Flows.YouState<Flows.Node>, _ ref: Flows.NodeRef) -> Flows.YouState<Flows.Node> {
+        if let claim = state.value?.ref {
+            claims[ref] = claim
+        }
+        let claim = Store.Outbox.claim(claims[ref] ?? ref)
+        if let queued = outbox.queuedVerdicts()[claim] {
+            return Platform.Repositories.You.merging(state, verdict: queued)
+        }
+        let delivered = outbox.deliveredVerdicts()[claim]
+        if delivered != nil, mayPredateVerdict.contains(ref) {
+            // read before the door heard the word: the word stands over it until a read begun after delivery
+            return Platform.Repositories.You.merging(state, verdict: delivered)
+        }
+        return Platform.Repositories.You.delivered(state, verdict: delivered)
     }
 
     func source(kind: String, id: String) async -> Flows.YouState<Flows.SourceEntry> {
@@ -205,10 +289,29 @@ final class LiveYouData: YouData {
     /// search itself says what went wrong, if anything did.
     func found(_ question: String) async -> [Flows.SourceResult]? {
         let query = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !stopped, !Task.isCancelled, !query.isEmpty, query.count <= 200 else { return nil }
-        guard let value = try? await repository.found(.init(query: query, clientSearchId: UUID())), !stopped, !Task.isCancelled else { return nil }
+        guard !stopped, !Task.isCancelled, !query.isEmpty, query.count <= 200, let value = try? await repository.found(.init(
+            query: query,
+            clientSearchId: UUID()
+        )), !stopped, !Task.isCancelled else { return nil }
         return Flows.YouWords.found(value)
     }
 
-    func answer(_: Flows.NodeAnswer, node _: String) async {}
+    /// Queues the person's word on a belief this seam has read (the outbox sends it, offline or not). The kept node stays the
+    /// server's; the word is merged over it when read. False when nothing was queued.
+    @discardableResult
+    func answer(_ answer: Flows.NodeAnswer, node id: String) async -> Bool {
+        guard !stopped, let ref = nodes.keys.first(where: { nodes[$0]?.value?.id == id }), let claim = nodes[ref]?.value?.ref else { return false }
+        claims[ref] = claim
+        // what is shown now, under any ref of this claim, predates the word; a read on its way learns it from `wordsGiven`
+        wordsGiven[Store.Outbox.claim(claim), default: 0] += 1
+        for (shown, state) in nodes where state.value?.ref == claim {
+            mayPredateVerdict.insert(shown)
+        }
+        do {
+            try await outbox.enqueueVerdict(ref: claim, verdict: answer)
+            return true
+        } catch {
+            return false
+        }
+    }
 }

@@ -79,9 +79,17 @@ private struct YouTabLaunch: View {
     /// F256 `live`: YO-1 as the live tab opens it (no named orbs; rows and labels arrive late), built
     /// at once so the film shows the first frame and everything after it.
     var live = false
-    @State private var data = SampleYou()
+    /// One seam for the page and what it pushes, so YO-5 shows the areas the map is labelled by.
+    @State private var data: SampleYou
     @State private var navigator = YouNavigator()
     @State private var model: YouModel?
+
+    init(asking: YouSearchState?, opensNode: Bool, live: Bool = false) {
+        self.asking = asking
+        self.opensNode = opensNode
+        self.live = live
+        _data = State(initialValue: live ? SampleYou(scenario: .liveRest) : SampleYou())
+    }
 
     var body: some View {
         YouStack(data: data, navigator: navigator) {
@@ -110,7 +118,7 @@ private struct YouTabLaunch: View {
     private func prepared() async -> YouModel {
         if live {
             // the page loads itself on appear, as the live root does when the tab shows
-            return YouModel(data: SampleYou(scenario: .liveRest))
+            return YouModel(data: data)
         }
         guard let asking else {
             let model = YouModel(data: data, nodeRefs: ["maya": SampleYou.priya.ref])

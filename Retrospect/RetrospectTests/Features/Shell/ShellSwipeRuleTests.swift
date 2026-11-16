@@ -4,8 +4,8 @@
 //  lands, and how the strip gives past its ends.
 //
 import CoreGraphics
-import Testing
 @testable import Retrospect
+import Testing
 
 struct ShellSwipeRuleTests {
     typealias Touch = ShellSwipeRule.Touch
@@ -56,5 +56,22 @@ struct ShellSwipeRuleTests {
         #expect(past < 0 && past > -80)
         let before = ShellSwipeRule.pull(80, index: 0, count: 4, width: 402)
         #expect(before > 0 && before < 80)
+    }
+
+    @Test("cancelling a page drag clears displacement and restores vertical scrolling")
+    func cancellationClearsPaging() {
+        var drag = ShellPagerDrag()
+        drag.paging = true
+        drag.pull = ShellSwipeRule.pull(-120, index: 1, count: 4, width: 402)
+        #expect(drag.paging && drag.pull != 0)
+        drag.cancel()
+        #expect(drag.pull == 0)
+        #expect(!drag.paging)
+        // A cancellation at rest is harmless; the following drag starts from the page's resting position.
+        drag.cancel()
+        drag.paging = true
+        drag.pull = ShellSwipeRule.pull(50, index: 1, count: 4, width: 402)
+        #expect(drag.pull == 50)
+        #expect(drag.paging)
     }
 }

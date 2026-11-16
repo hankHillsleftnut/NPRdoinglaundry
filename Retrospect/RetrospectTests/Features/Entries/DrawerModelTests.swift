@@ -220,6 +220,10 @@ private final class CountingEntries: EntriesData {
         return found.map { .success($0) } ?? .failure(Flows.Failure(.notFound))
     }
 
+    func delete(id _: String) async -> Flows.Journal.WriteOutcome {
+        .done
+    }
+
     func retry(clientEntryId _: String) async {
         retries += 1
         try? await Task.sleep(for: .milliseconds(20))

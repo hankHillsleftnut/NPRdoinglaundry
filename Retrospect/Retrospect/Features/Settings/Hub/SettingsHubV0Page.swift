@@ -13,8 +13,9 @@ struct SettingsHubV0Page: View {
     /// The kept account, for the value the brief row shows.
     var account: Flows.Account?
     let open: (SettingsRoute) -> Void
-    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route.
-    var openInvite: () -> Void = {}
+    /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route. Nil only while the
+    /// person was never given codes (the server's MEMBER_INVITES_PER_PERSON at 0, referrals off): no row at all.
+    var openInvite: (() -> Void)?
     let back: () -> Void
 
     var body: some View {
@@ -27,10 +28,22 @@ struct SettingsHubV0Page: View {
                                 .accessibilityIdentifier(row.identifier)
                         }
                     }
-                    RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
-                        .accessibilityIdentifier("settings.row.invite")
+                    if let openInvite {
+                        RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
+                            .accessibilityIdentifier("settings.row.invite")
+                    }
                 }
             }
+        }
+    }
+
+    /// F262 (supersedes F254): everyone let in has their three codes, and the row stays for them, used up or not
+    /// (the page says which). It hides only when the door says the person was never given any (referrals off), and
+    /// until the first answer, so it never shows and then vanishes; offline or failing, it shows and the page says so.
+    static func showsInvite(_ state: InviteListState) -> Bool {
+        switch state {
+        case .content, .notReady, .noneLeft, .offline, .failed: true
+        case .loading, .noneYet: false
         }
     }
 

@@ -14,8 +14,7 @@
  */
 
 /**
- * `redeem`: invite codes, 5 per 10 minutes per person (a code is 65 bits, but
- * guessing should still be slow). `redeemAddress`: 20 per 10 minutes per
+ * `redeem`: invite codes, 5 per 10 minutes per person (guessing should be slow). `redeemAddress`: 20 per 10 minutes per
  * address, looser, so a household or a café on one Wi-Fi isn't locked out by
  * one person's typos. `publicWaitlist`: the website's form, 5 an hour per address.
  * `invitePage`: the link page (GET /i/:code), 60 per 10 minutes per address;
@@ -25,6 +24,8 @@
  * (POST /v2/invites/check), 20 per 10 minutes per person and 60 per address,
  * its own buckets so checking never eats the tear's five. `invitePreview`:
  * the signed-out preview (GET /public/invites/:code), 30 a minute per address.
+ * These are about speed. How many WRONG codes a day anyone may try is counted
+ * separately (DOOR_LIMITS.inviteWrongCodes, src/invites/attempts.ts).
  */
 export type LimitBucket = 'read' | 'write' | 'expensive' | 'redeem' | 'redeemAddress' | 'publicWaitlist' | 'invitePage' | 'inviteCheck' | 'inviteCheckAddress' | 'invitePreview';
 
@@ -65,6 +66,16 @@ export const DOOR_LIMITS = {
     inviteCheckAddress: [{ windowMs: 10 * MINUTE, max: 60 }],
     invitePreview: [{ windowMs: MINUTE, max: 30 }],
   } satisfies Record<LimitBucket, readonly LimitWindow[]>,
+  /**
+   * Wrong invite codes over a rolling day (change 51, F161; src/invites/attempts.ts counts them).
+   * These four numbers are what makes an 8-character code safe, and the bar in
+   * tests/fixtures/gates/invite-code.json is computed from them: loosen one and a test fails.
+   * `total`: across every invite door and every caller; past it the public doors answer
+   * "not live" without looking and an account gets `perAccountPastTotal` more wrong tries.
+   * `perAccount`: then the account is locked until its oldest wrong code is a day old.
+   * `perAddress`: on the two public doors; past it that address gets "not live" without a lookup.
+   */
+  inviteWrongCodes: { windowMs: DAY, total: 5000, perAccount: 30, perAccountPastTotal: 5, perAddress: 300 },
   /** Rolling window for model spend. */
   spendWindowMs: DAY,
   /** Dollars per user per rolling 24 hours; matches the agent's USER_DAILY_SPEND_CAP_USD default. */
