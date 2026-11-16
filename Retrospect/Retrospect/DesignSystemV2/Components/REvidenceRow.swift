@@ -133,10 +133,17 @@ struct REvidenceRow: View {
                 .accessibilityHidden(true)
         case .calendar:
             // Paper draws the glyph at size.icon.inWell 18, centred in the 32 well
-            RCalendarGlyph()
-                .frame(width: RDimension.sizeSourceIcon, height: RDimension.sizeSourceIcon)
-                .background(onTint ? RColor.surfaceLifted : RColor.surfaceWash, in: RShape.rect(RDimension.radiusDefault))
-                .accessibilityHidden(true)
+            Group {
+                if DesignV2.inkIcons {
+                    // one calendar drawing for both places (D5)
+                    RIcon(.calendar, size: RDimension.sizeIconDefault, tint: RColor.iconDefault)
+                } else {
+                    RCalendarGlyph()
+                }
+            }
+            .frame(width: RDimension.sizeSourceIcon, height: RDimension.sizeSourceIcon)
+            .background(onTint ? RColor.surfaceLifted : RColor.surfaceWash, in: RShape.rect(RDimension.radiusDefault))
+            .accessibilityHidden(true)
         }
     }
 }

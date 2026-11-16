@@ -89,9 +89,7 @@ struct REntryRow: View {
     /// A glyph on the words' baseline, sized by their font, 4 apart (Paper 1FQ8-0).
     private func statusLine(_ text: String, glyph: String, color: Color, glyphTint: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: RDimension.space1) {
-            Image(systemName: glyph)
-                .imageScale(.small)
-                .foregroundStyle(glyphTint)
+            RInlineGlyph(symbol: glyph, tint: glyphTint)
             Text(text).foregroundStyle(color)
         }
         .rText(.metaLine)
