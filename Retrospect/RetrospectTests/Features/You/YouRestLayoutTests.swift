@@ -18,7 +18,7 @@ struct YouRestLayoutTests {
         func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> { .content(SampleYou.liveWhatIKnow) }
         func source(kind _: String, id _: String) async -> Flows.YouState<Flows.SourceEntry> { .failed(.gone) }
         func node(_: Flows.NodeRef) async -> Flows.YouState<Flows.Node> { .failed(.gone) }
-        func answer(_: Flows.NodeAnswer, node _: String) async {}
+        func answer(_: Flows.NodeAnswer, node _: String) async -> Bool { false }
     }
 
     @Test("the two rows stand before the data does, so nothing grows under the map")
