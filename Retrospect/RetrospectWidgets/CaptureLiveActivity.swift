@@ -65,19 +65,26 @@ struct CaptureLockScreen: View {
 }
 
 /// The iOS 27 limited-width island (landscape, two or more activities): a 28 pt circle.
+/// `isDynamicIslandLimitedInWidth` is in the iOS 27 SDK only (Xcode 27, Swift 6.4). An older Xcode
+/// (CI builds with 26) has no such island, so it compiles the full view alone.
 struct LimitedWidth<Limited: View, Full: View>: View {
     @ViewBuilder let limited: () -> Limited
     @ViewBuilder let full: () -> Full
 
     var body: some View {
+        #if compiler(>=6.4)
         if #available(iOS 27.0, *) {
             LimitedWidthReader(limited: limited, full: full)
         } else {
             full()
         }
+        #else
+        full()
+        #endif
     }
 }
 
+#if compiler(>=6.4)
 @available(iOS 27.0, *)
 private struct LimitedWidthReader<Limited: View, Full: View>: View {
     let limited: () -> Limited
@@ -92,3 +99,4 @@ private struct LimitedWidthReader<Limited: View, Full: View>: View {
         }
     }
 }
+#endif
