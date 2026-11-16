@@ -2,7 +2,8 @@
  * Migration 031 (conversation_sends), on a database built the way staging is:
  * it applies after 001-029; nothing but service_role's functions reach the
  * table; deleting the person deletes their rows; rows older than 48 hours are
- * pruned by `conversation_send_begin`.
+ * pruned by `conversation_send_begin`. Migration 044 re-declares that function
+ * with the tombstone check, under the replay-key lock `entry_tombstone` holds.
  */
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
@@ -87,4 +88,79 @@ test('deleting the person deletes their rows (and only theirs)', async () => {
   const left = (await db.query<{ user_id: string }>('SELECT DISTINCT user_id FROM conversation_sends')).rows.map((r) => r.user_id);
   assert.equal(left.includes(bob), false);
   assert.equal(left.includes(alice), true);
+});
+
+// ── 044: a deleted entry's key (PR #408 review) ──────────────────────────────
+
+const ENTRY_KEY = '00000000-0000-4000-8000-000000000a0c';
+
+async function putEntry(user: string, clientEntryId: string | null): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO raw_content (user_id, content_type, content, content_date, metadata, processing_status)
+     VALUES ($1, 'entry', 'words', $2, $3::jsonb, 'pending') RETURNING id`,
+    [user, NOW, JSON.stringify(clientEntryId === null ? {} : { client_entry_id: clientEntryId })],
+  );
+  return rows[0]!.id;
+}
+
+/** The transaction-level advisory locks this session holds, as (classid, objid) pairs. */
+const heldKeyLocks = async () => (await db.query<{ k: string }>(
+  `SELECT classid::int4 || ':' || objid::int4 AS k FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2 AND pid = pg_backend_pid()`,
+)).rows.map((r) => r.k);
+const keyLock = async (user: string, key: string) => (await db.query<{ k: string }>(
+  `SELECT hashtext($1::text) || ':' || hashtext($2::text) AS k`, [user, key],
+)).rows[0]!.k;
+
+for (const stored of ['lower', 'upper'] as const) {
+  test(`044: begin answers deleted for a tombstoned key stored in ${stored} case, makes no row, and the stored reply is gone`, async () => {
+    const key = `00000000-0000-4000-8000-000000000b0${stored === 'lower' ? 'a' : 'b'}`;
+    assert.deepEqual(await begin(alice, key, 'h'), { outcome: 'new' });
+    const entry = await putEntry(alice, stored === 'upper' ? key.toUpperCase() : key);
+    await asServiceRole(db, () => db.query(`SELECT entry_tombstone($1, $2, ARRAY['entry'], $3)`, [alice, entry, NOW]));
+    assert.equal((await db.query('SELECT 1 FROM conversation_sends WHERE client_turn_id = $1', [key])).rows.length, 0);
+    assert.deepEqual(await begin(alice, key, 'h'), { outcome: 'deleted' });
+    assert.deepEqual(await begin(alice, key, 'other-words'), { outcome: 'deleted' }, 'before the mismatch check');
+    assert.equal((await db.query('SELECT 1 FROM conversation_sends WHERE client_turn_id = $1', [key])).rows.length, 0, 'no fresh row for the brain call');
+  });
+}
+
+test('044: another person\'s tombstone, and a tombstone with no key, block nobody', async () => {
+  const carol = await insertUser(db);
+  const keyed = await putEntry(carol, ENTRY_KEY);
+  const unkeyed = await putEntry(alice, null);
+  await asServiceRole(db, async () => {
+    await db.query(`SELECT entry_tombstone($1, $2, ARRAY['entry'], $3)`, [carol, keyed, NOW]);
+    await db.query(`SELECT entry_tombstone($1, $2, ARRAY['entry'], $3)`, [alice, unkeyed, NOW]);
+  });
+  assert.deepEqual(await begin(alice, ENTRY_KEY, 'h'), { outcome: 'new' });
+});
+
+test('044: begin and entry_tombstone take the same replay-key lock, whatever case the key was stored in', async () => {
+  const key = '00000000-0000-4000-8000-000000000b0c';
+  const lower = await keyLock(alice, key);
+  await db.exec('BEGIN');
+  try {
+    await db.query(`SELECT conversation_send_begin($1, $2, 'h', $3)`, [alice, key, NOW]);
+    assert.deepEqual(await heldKeyLocks(), [lower]);
+  } finally {
+    await db.exec('ROLLBACK');
+  }
+  for (const storedKey of [key, key.toUpperCase()]) {
+    const entry = await putEntry(alice, storedKey);
+    await db.exec('BEGIN');
+    try {
+      await db.query(`SELECT entry_tombstone($1, $2, ARRAY['entry'], $3)`, [alice, entry, NOW]);
+      const held = await heldKeyLocks();
+      assert.equal(held.includes(lower), true, 'the lock begin waits on');
+      assert.equal(held.includes(await keyLock(alice, storedKey)), true, 'the lock entry_create waits on (034)');
+    } finally {
+      await db.exec('ROLLBACK');
+    }
+  }
+});
+
+test('044: the tombstone lookup has its own index on the lower-cased key', async () => {
+  const defs = (await db.query<{ indexdef: string }>(`SELECT indexdef FROM pg_indexes WHERE indexname = 'entry_tombstones_client_key_lower'`)).rows;
+  assert.equal(defs.length, 1);
+  assert.match(defs[0]!.indexdef, /user_id, lower\(client_entry_id\)/);
 });

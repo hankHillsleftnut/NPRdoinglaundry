@@ -14,15 +14,21 @@ import type { ConversationReply, ConversationStore } from './store.js';
  * The brain's POST /conversation is not idempotent, so this door is, by the
  * `clientTurnId` (the Idempotency-Key): migration 031 keeps one row per
  * (person, key) with a hash of the text and the reply.
- *   tombstoned key               not_found, before any replay or new brain call
+ *   tombstoned key               not_found, before any replay or new brain call (checked inside
+ *                                conversation_send_begin, under the lock the delete holds; 044)
  *   new key                      pending row, call the brain (60 s, no retry), done with the reply
  *   same key, other text         409 idempotency_mismatch, brain not called
  *   same key, done               the stored reply, brain not called
  *   same key, pending < 75 s     upstream_timeout with retryAfterSeconds, brain not called (in flight)
- *   same key, pending, older     look for the owner's exact brain165 client key: complete -> exact reply
+ *   same key, pending, older     look for the owner's exact client-key marker: complete -> exact reply
  *                                pointer (or confirmed silence), no brain call; pending -> retry with its
- *                                stored entry link, never finalize silence. Old unmarked turns retain the
- *                                text/time fallback; nothing landed -> call the brain once more.
+ *                                stored entry link, never finalize silence. Unmarked turns, and a brain
+ *                                whose schema has no marker columns yet, use the text/time fallback;
+ *                                nothing landed -> call the brain once more.
+ *   what ends a pending marker   its entry link is gone (the entry was deleted): not_found. Still pending
+ *                                (or unreadable) after 30 min of retries: not_found. Neither calls the
+ *                                brain, and the row is kept so a stray retry cannot ask without the link;
+ *                                the 48 h prune removes it.
  *   brain refused before writing (400, 429 spend, no connection and nothing landed)
  *                                the pending row is deleted so the retry calls again
  * `cut` (the sentences the guard removed) is never read past the brain's answer.
@@ -60,6 +66,12 @@ export type ConversationOut = z.infer<typeof ConversationOut>;
 /** Longer than the brain call's 60 s: a pending row younger than this may still be in flight. */
 export const IN_FLIGHT_SECONDS = 75;
 const BRAIN_TIMEOUT_MS = 60_000;
+/**
+ * How long a send that the brain holds as a pending marker is retried. Past it the door answers
+ * `not_found` (final for the outbox) instead of asking the brain again on every retry: a refusal that
+ * repeats (the linked entry is gone and no tombstone says so) would otherwise loop until the 48 h prune.
+ */
+export const PENDING_GIVE_UP_SECONDS = 30 * 60;
 /** The brain stamps its turns with its own clock; this much slack keeps a skewed clock from hiding the person's words. */
 const CLOCK_SLACK_MS = 2_000;
 
@@ -121,7 +133,12 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
         }
         // Lost or timed out: did the words land? Look in the shared database before any second call.
         const since = new Date(Date.parse(began.startedAtIso) - CLOCK_SLACK_MS).toISOString();
-        const found = await store.findLanded({ ...base, text: body.text, sinceIso: since });
+        const gaveUp = began.ageSeconds >= PENDING_GIVE_UP_SECONDS;
+        const found = await store.findLanded({ ...base, text: body.text, sinceIso: since }).catch((err: unknown) => {
+          // A marker that cannot be read (its entry or reply is unavailable) will not read better later.
+          if (gaveUp) throw new DoorError('not_found');
+          throw err;
+        });
         if (found.landed && found.state === 'complete') {
           const reply: ConversationReply = found.companion
             ? { text: found.companion.text, intent: 'chat', used: mapUsed(found.companion.used) }
@@ -131,7 +148,9 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
         }
         if (found.landed && found.state === 'pending') {
           // The person committed but the reply did not. The stored link owns the retry, whatever the body says.
-          if (!found.rawContentId) throw new DoorError('upstream_timeout', { retryAfterSeconds: IN_FLIGHT_SECONDS });
+          // The link only goes NULL when the entry's row is deleted: there is nothing left to reply to. The
+          // row stays (not forgotten), so a later retry of this key cannot reach the brain without the link.
+          if (!found.rawContentId || gaveUp) throw new DoorError('not_found');
           rawContentId = found.rawContentId;
           pendingMarker = true;
         }
@@ -154,7 +173,9 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
           if (!pendingMarker) await store.forgetAttempt(base);
         } else if (f?.kind === 'network') {
           // No answer at all: if the connection never opened nothing landed; check before letting the retry call again.
-          const landed = await store.findLanded({ ...base, text: body.text, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString() });
+          // A lookup that fails proves nothing: keep the row pending and let the network error through.
+          const landed = await store.findLanded({ ...base, text: body.text, sinceIso: new Date(ctx.now - CLOCK_SLACK_MS).toISOString() })
+            .catch(() => ({ landed: true }) as const);
           if (!landed.landed) await store.forgetAttempt(base);
         }
         // Timeouts and 5xx stay pending: the brain may have written, so the retry resolves from the database first.

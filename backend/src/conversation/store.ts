@@ -5,7 +5,9 @@
  * hash of the text and the reply the app was given; never the text itself.
  *
  * Recovery reads the brain's `conversation_turns` (retrospect-agent migration
- * 150) in the shared database, owner-scoped: did the person's words land?
+ * 150) in the shared database, owner-scoped: did the person's words land? The
+ * client-key marker columns are a later brain migration that may not be applied:
+ * a database without them is read the 150 way (text and time), never an error.
  */
 export interface ConversationReply {
   text: string;
@@ -34,7 +36,7 @@ export interface ConversationStore {
   finish(input: { userId: string; clientTurnId: string; reply: ConversationReply; nowIso: string }): Promise<boolean>;
   /** Deletes the pending attempt, so the retry calls the brain again. */
   forgetAttempt(input: { userId: string; clientTurnId: string }): Promise<void>;
-  /** Exact owner/key completion first (brain165); only unmarked legacy turns use the text/time fallback. */
+  /** Exact owner/key completion first (the brain's marker columns); unmarked turns, and a brain without those columns, use the text/time fallback. */
   findLanded(input: { userId: string; clientTurnId: string; text: string; sinceIso: string }): Promise<Landed>;
 }
 
@@ -43,7 +45,6 @@ type DbResult = { data: unknown; error: { code?: string } | null };
 interface TurnsQuery extends PromiseLike<DbResult> {
   eq(column: string, value: unknown): TurnsQuery;
   gte(column: string, value: unknown): TurnsQuery;
-  ilike(column: string, value: string): TurnsQuery;
   order(column: string, opts: { ascending: boolean }): TurnsQuery;
   limit(n: number): TurnsQuery;
 }
@@ -61,13 +62,21 @@ function data<T>(fn: string, r: DbResult): T {
   return r.data as T;
 }
 
+/** Postgres undefined_column, and PostgREST's own "column not in the schema cache". */
+const MISSING_COLUMN_CODES = new Set(['42703', 'PGRST204']);
+const missingColumn = (r: DbResult): boolean => r.error !== null && MISSING_COLUMN_CODES.has(r.error.code ?? '');
+/** The brain's schema has no marker columns yet: no send was ever marked, so only the 150 lookup applies. */
+const NO_MARKERS = Symbol('no marker columns');
+
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Completed attempts sort first before the bound: a newer failed retry cannot hide an earlier finished one. */
-async function markedLanded(db: ConversationDbClient, userId: string, clientTurnId: string): Promise<Landed | null> {
-  const rows = data<unknown>('conversation_turns marker lookup', await db.from('conversation_turns')
+async function markedLanded(db: ConversationDbClient, userId: string, clientTurnId: string): Promise<Landed | typeof NO_MARKERS | null> {
+  const answer = await db.from('conversation_turns')
     .select('reply_state,reply_turn_id,raw_content_id').eq('user_id', userId).eq('role', 'person').eq('client_turn_id', clientTurnId)
-    .order('reply_state', { ascending: true }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1));
+    .order('reply_state', { ascending: true }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+  if (missingColumn(answer)) return NO_MARKERS;
+  const rows = data<unknown>('conversation_turns marker lookup', answer);
   if (!Array.isArray(rows)) throw new Error('conversation_turns marker lookup: malformed answer');
   if (rows.length === 0) return null;
   const marker = rows[0];
@@ -97,13 +106,8 @@ async function markedLanded(db: ConversationDbClient, userId: string, clientTurn
 export function supabaseConversationStore(db: ConversationDbClient): ConversationStore {
   return {
     async begin({ userId, clientTurnId, textHash, nowIso }) {
-      // A completed forget may remove both brain markers and the replay row. The old key must stay deleted,
-      // even when an older client's retry omits entryId. UUID keys have no ILIKE wildcard characters; ignore
-      // case so historical metadata agrees with044's lower(v_key) replay-row deletion.
-      const tombstones = data<unknown>('entry_tombstones lookup', await db.from('entry_tombstones')
-        .select('entry_id').eq('user_id', userId).ilike('client_entry_id', clientTurnId).limit(1));
-      if (!Array.isArray(tombstones)) throw new Error('entry_tombstones lookup: malformed answer');
-      if (tombstones.length > 0) return { outcome: 'deleted' };
+      // The tombstone check is inside conversation_send_begin (044), under the lock entry_tombstone holds:
+      // a deleted entry's key answers 'deleted' there, so a delete that is committing cannot be missed.
       const raw = data<unknown>('conversation_send_begin', await db.rpc('conversation_send_begin', {
         p_user: userId, p_client_turn_id: clientTurnId, p_text_hash: textHash, p_now: nowIso,
       }));
@@ -112,6 +116,7 @@ export function supabaseConversationStore(db: ConversationDbClient): Conversatio
         case 'new': return { outcome: 'new' };
         case 'mismatch': return { outcome: 'mismatch' };
         case 'no_user': return { outcome: 'no_user' };
+        case 'deleted': return { outcome: 'deleted' };
         case 'done':
           if (!isObject(raw.reply) || typeof raw.reply.text !== 'string') throw new Error('conversation_send_begin: malformed reply');
           return { outcome: 'done', reply: raw.reply as unknown as ConversationReply };
@@ -133,12 +138,20 @@ export function supabaseConversationStore(db: ConversationDbClient): Conversatio
     },
     async findLanded({ userId, clientTurnId, text, sinceIso }) {
       const marked = await markedLanded(db, userId, clientTurnId);
-      if (marked) return marked;
-      const rows = data<unknown>('conversation_turns lookup', await db.from('conversation_turns')
-        .select('role,text,used,created_at,client_turn_id,reply_state').eq('user_id', userId).gte('created_at', sinceIso)
-        .order('created_at', { ascending: true }).limit(LOOKUP_LIMIT));
+      if (marked !== null && marked !== NO_MARKERS) return marked;
+      const lookup = (columns: string) => db.from('conversation_turns').select(columns).eq('user_id', userId).gte('created_at', sinceIso)
+        .order('created_at', { ascending: true }).limit(LOOKUP_LIMIT);
+      let hasMarkers = marked !== NO_MARKERS;
+      let answer = hasMarkers ? await lookup('role,text,used,created_at,client_turn_id,reply_state') : null;
+      if (answer === null || missingColumn(answer)) {
+        hasMarkers = false;
+        answer = await lookup('role,text,used,created_at');
+      }
+      const rows = data<unknown>('conversation_turns lookup', answer);
       const turns = Array.isArray(rows) ? rows.filter(isObject) : [];
-      const at = turns.findIndex((t) => t.role === 'person' && t.text === text && t.client_turn_id === null && t.reply_state === null);
+      // A marked turn belongs to its own key's lookup above; without the columns no turn is marked.
+      const unmarked = (t: Record<string, unknown>) => !hasMarkers || (t.client_turn_id === null && t.reply_state === null);
+      const at = turns.findIndex((t) => t.role === 'person' && t.text === text && unmarked(t));
       if (at < 0) return { landed: false };
       const next = turns[at + 1];
       return { landed: true, state: 'complete', companion: next && next.role === 'companion' && typeof next.text === 'string' ? { text: next.text, used: next.used } : null };

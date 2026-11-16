@@ -21,7 +21,8 @@ import { doorSuite } from './support/door-suite.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { asServiceRole, freshDatabase, type PGlite } from './support/database.js';
 import { createAgentConversationTables, insertTurn, pgliteConversation } from './support/pglite-conversation.js';
-import { supabaseConversationStore } from '../src/conversation/store.js';
+import { PENDING_GIVE_UP_SECONDS } from '../src/conversation/doors.js';
+import { supabaseConversationStore, type ConversationStore } from '../src/conversation/store.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '02');
 const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8')) as { data: unknown };
@@ -63,9 +64,9 @@ const brainCalls = (h: Harness) => h.agentCalls.filter((c) => c.path === '/conve
 const send = (h: Harness, userId = USER, body: Record<string, unknown> = request, key: string | null = (body.clientTurnId as string)) =>
   h.request('POST', '/v2/conversation', body, { Authorization: `Bearer ${h.asUser(userId)}`, ...(key === null ? {} : { 'Idempotency-Key': key }) });
 
-async function withDoor(fn: (h: Harness) => Promise<void>, opts: { quick?: boolean } = {}): Promise<void> {
+async function withDoor(fn: (h: Harness) => Promise<void>, opts: { quick?: boolean; conversation?: ConversationStore } = {}): Promise<void> {
   await reset();
-  const h = await startHarness({ conversation: store(), ...(opts.quick ? { agentTimer: quickTimer } : {}) });
+  const h = await startHarness({ conversation: opts.conversation ?? store(), ...(opts.quick ? { agentTimer: quickTimer } : {}) });
   try {
     await fn(h);
   } finally {
@@ -428,18 +429,90 @@ test('brain165: forgetting a companion sets its complete marker pointer NULL and
   assert.equal(brainCalls(h).length, 1);
 }));
 
-test('brain165: a pending marker with no raw link is never silence or an unlinked model retry', () => withDoor(async (h) => {
+test('brain165: a pending marker with no raw link ends as not_found: never silence, never an unlinked model retry', () => withDoor(async (h) => {
   h.setAgent({ 'POST /conversation': async () => {
     await recoveryTurn({ role: 'person', at: at(h), clientTurnId: KEY, replyState: 'pending' });
     return { status: 500, body: { error: 'pending with lost raw link' } };
   } });
   assert.equal((await send(h)).status, 502);
   h.clock.now += 75_000;
-  const retry = await send(h, USER, { ...request, entryId: SECOND_ENTRY });
-  assert.equal(retry.status, 504);
+  for (const body of [{ ...request, entryId: SECOND_ENTRY }, request]) {
+    const retry = await send(h, USER, body);
+    assert.equal(retry.status, 404);
+    assert.equal(code(retry.body), 'not_found', 'final for the outbox: no retryAfterSeconds loop');
+  }
+  // The row is kept: forgetting it would let the next retry of this key reach the brain without the link.
   assert.equal(await sendState(), 'pending');
   assert.equal(brainCalls(h).length, 1);
 }));
+
+test('brain165: a pending marker the brain keeps refusing stops at the age cap: not_found, no further brain calls', () => withDoor(async (h) => {
+  await putRecoveryEntry();
+  h.setAgent({ 'POST /conversation': async () => {
+    if (brainCalls(h).length === 1) {
+      await recoveryTurn({ role: 'person', at: at(h), rawContentId: ENTRY, clientTurnId: KEY, replyState: 'pending' });
+      return { status: 500, body: { error: 'after person commit' } };
+    }
+    return { status: 400, body: { error: 'not their entry' } };
+  } });
+  assert.equal((await send(h, USER, { ...request, entryId: ENTRY })).status, 502);
+  h.clock.now += (PENDING_GIVE_UP_SECONDS - 1) * 1000;
+  assert.equal((await send(h)).status, 400);
+  assert.equal(brainCalls(h).length, 2, 'inside the cap the stored link is still retried');
+  h.clock.now += 1000;
+  for (let i = 0; i < 2; i += 1) {
+    const capped = await send(h);
+    assert.equal(capped.status, 404);
+    assert.equal(code(capped.body), 'not_found');
+  }
+  assert.equal(brainCalls(h).length, 2, 'past the cap the brain is not asked again');
+  assert.equal(await sendState(), 'pending');
+}));
+
+test('brain165: past the age cap a completed marker is still answered, and an unreadable one is not_found instead of internal', () => withDoor(async (h) => {
+  await putRecoveryEntry(SECOND_ENTRY, OTHER);
+  let marker = '';
+  h.setAgent({ 'POST /conversation': async () => {
+    marker = await recoveryTurn({ role: 'person', at: at(h), rawContentId: SECOND_ENTRY, clientTurnId: KEY, replyState: 'pending' });
+    return { status: 500, body: { error: 'after person commit' } };
+  } });
+  assert.equal((await send(h)).status, 502);
+  h.clock.now += 75_000;
+  assert.equal((await send(h)).status, 500, 'unreadable inside the cap: fail closed, row kept');
+  h.clock.now += PENDING_GIVE_UP_SECONDS * 1000;
+  const capped = await send(h);
+  assert.equal(capped.status, 404);
+  assert.equal(code(capped.body), 'not_found');
+  assert.equal(brainCalls(h).length, 1);
+  await db.query(`UPDATE conversation_turns SET reply_state = 'complete', raw_content_id = NULL WHERE id = $1`, [marker]);
+  assert.deepEqual((await send(h)).body, fixture('conversation.response.silent.json'), 'a completion found late is still the answer');
+  assert.equal(await sendState(), 'done');
+}));
+
+// ── A connection that never opened (PR #408 review) ─────────────────────────
+
+test('(e) no connection and nothing landed: the attempt is forgotten and the retry calls again', () => withDoor(async (h) => {
+  h.setAgent({ 'POST /conversation': () => 'drop' });
+  const down = await send(h);
+  assert.equal(down.status, 502);
+  assert.equal(code(down.body), 'upstream_unavailable');
+  assert.equal((await db.query('SELECT 1 FROM conversation_sends')).rows.length, 0);
+  h.setAgent({ 'POST /conversation': brainReply });
+  assert.equal((await send(h)).status, 200);
+  assert.equal(brainCalls(h).length, 2);
+}));
+
+test('(e) no connection and the landed lookup fails: the network error is the answer and the row stays pending', async () => {
+  const real = store();
+  const failing: ConversationStore = { ...real, findLanded: async () => { throw new Error('conversation_turns marker lookup failed (unknown)'); } };
+  await withDoor(async (h) => {
+    h.setAgent({ 'POST /conversation': () => 'drop' });
+    const down = await send(h);
+    assert.equal(down.status, 502);
+    assert.equal(code(down.body), 'upstream_unavailable', 'not a generic internal');
+    assert.equal(await sendState(), 'pending', 'a failed lookup proves nothing: not forgotten');
+  }, { conversation: failing });
+});
 
 test('brain165: a pending marker carries its stored raw link rather than masquerading as a completed silent send', () => withDoor(async (h) => {
   await putRecoveryEntry();

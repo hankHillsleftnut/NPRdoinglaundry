@@ -45,8 +45,8 @@ export async function insertTurn(db: PGlite, turn: { userId: string; role: 'pers
 /**
  * The supabase-js calls the conversation store makes, on real SQL: `rpc` with
  * named arguments (the functions of migration 031) and owner-scoped
- * selects on `conversation_turns`, `raw_content` and `entry_tombstones`
- * (`eq`, `ilike`, `gte`, `order`, `limit`). Every `eq`
+ * selects on `conversation_turns` and `raw_content`
+ * (`eq`, `gte`, `order`, `limit`). Every `eq`
  * is a WHERE clause, so a dropped `eq('user_id')` shows up as another person's
  * turns. `asService` runs each call as service_role, as production does.
  */
@@ -59,7 +59,7 @@ export function pgliteConversation(db: PGlite, asService: <T>(fn: () => Promise<
   return {
     rpc: (fn, args) => asService(async () => rpc.rpc(fn, Object.fromEntries(Object.entries(args).map(([k, v]) => [k, v !== null && typeof v === 'object' ? JSON.stringify(v) : v])))),
     from(table) {
-      if (table !== 'conversation_turns' && table !== 'raw_content' && table !== 'entry_tombstones') throw new Error(`pglite-conversation: ${table} is not read`);
+      if (table !== 'conversation_turns' && table !== 'raw_content') throw new Error(`pglite-conversation: ${table} is not read`);
       return {
         select(columns) {
           const cols = columns.split(',').map((c) => ident(c.trim())).join(', ');
@@ -78,7 +78,6 @@ export function pgliteConversation(db: PGlite, asService: <T>(fn: () => Promise<
           });
           const self = {
             eq(c: string, v: unknown) { params.push(v); where.push(`${ident(c)} = $${params.length}`); return self; },
-            ilike(c: string, v: string) { params.push(v); where.push(`${ident(c)} ILIKE $${params.length}`); return self; },
             gte(c: string, v: unknown) { params.push(v); where.push(`${ident(c)} >= $${params.length}`); return self; },
             order(c: string, o: { ascending: boolean }) { order.push(`${ident(c)} ${o.ascending ? 'ASC' : 'DESC'}`); return self; },
             limit(n: number) { max = Math.max(0, Math.floor(n)); return self; },
