@@ -2,15 +2,23 @@
 //  DrawerHost.swift
 //  V2.journal (dark) · JR-3: the journal and its drawer (Paper 1FOQ-0; build notes, journal pages
 //  M4; screen rule 29). Closed, the journal fills the screen. Open, the journal slides right until
-//  74 of its edge is left (the way back), rounded to radius.display (the phone's own corner, read per model by RDisplayCorner,
-//  radius.display when unknown; tied to drag progress, 0 closed and full when open) with the overlay shadow (Paper
-//  1FP7-0), and the drawer lies behind it on background.underlay, as wide as the screen less 74.
-//  The status bar stays over both layers. Opens from the journal's drawer button or a swipe from
-//  the screen's leading edge; closes from a tap or a swipe on the journal's edge, or VoiceOver's
-//  escape. Moves on the sheet spring; with Reduce Motion it fades instead of sliding far.
+//  74 of its edge is left (the way back), and the drawer, as wide as the screen less 74 and the gutter,
+//  slides in beside it. The status bar stays over both. Opens from the journal's drawer button or a
+//  swipe from the screen's leading edge; closes from a tap or a swipe on the journal's edge, or
+//  VoiceOver's escape.
+//  B.drawer-b3 (change 7 · F145 F162 F167 F172 F194 F204 F209), the founder's B3-L1: the two pages turn
+//  on a darker desk (`background.gutter`) with a wide gutter between them (`DrawerTurn.gap`). As they
+//  pass they dip to motion.scale.behindSheet and come back (`DrawerTurn.depth`), each page's surface
+//  growing by what the scale takes away so its edges stay on the screen's own edges, under the status
+//  bar and under the tab bar (the shell says how far, `\.shellBarRoom`). Corners are the phone's own
+//  (RDisplayCorner) at every moment, concentric with the glass. Each page has the soft 0.5 hairline
+//  (depth.stroke.outer) wholly outside it; the drawer keeps background.underlay and the journal the canvas,
+//  in light and dark (no fill changes in dark, F172).
 //  Drawer Slide (principles/interaction-patterns.md): the journal follows the finger 1:1, stiffens past
-//  either end (RGesture.rubberBand), goes through when its projected end passes motion.gesture.drawerCommit
-//  of the travel, and lands on the spring carrying the finger's speed (a flick arrives faster than a nudge).
+//  either end toward a 28 pt stop it never passes (F204), goes through when its projected end passes
+//  motion.gesture.drawerCommit of the travel, and lands on the sheet spring carrying the finger's speed,
+//  capped so it settles inside the stop. One light tick (haptic.press) as it comes to rest open, and
+//  one as it comes to rest closed (F194). Reduce Motion: the drawer fades, nothing slides or dips.
 //
 import SwiftUI
 
@@ -18,6 +26,18 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     @Binding var isOpen: Bool
     @ViewBuilder let drawer: (_ onHomeIndicator: Bool) -> Drawer
     @ViewBuilder let journal: () -> Journal
+
+    init(
+        isOpen: Binding<Bool>,
+        @ViewBuilder drawer: @escaping (_ onHomeIndicator: Bool) -> Drawer,
+        @ViewBuilder journal: @escaping () -> Journal
+    ) {
+        _isOpen = isOpen
+        self.drawer = drawer
+        self.journal = journal
+        _shownOpen = State(initialValue: isOpen.wrappedValue)
+        _restsOpen = State(initialValue: isOpen.wrappedValue)
+    }
 
     /// How much of the journal stays in view when the drawer is open (build notes: screen − 74).
     static var journalEdge: CGFloat {
@@ -31,41 +51,86 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
 
     /// The finger's travel while it is down (leading is positive); back to zero on release.
     @State private var drag: CGFloat = 0
+    /// Where the pages are laid out: follows `isOpen` on a spring whose end is known, so the tick plays
+    /// as it comes to rest (an open from the button and a release alike).
+    @State private var shownOpen: Bool
+    /// Where the drawer last came to rest, for the settle tick (F194).
+    @State private var restsOpen: Bool
+    /// Counts settles somewhere new: each one plays the tick.
+    @State private var settles = 0
     /// True while a finger is down on either swipe; its end without `onEnded` (the system took the
     /// touch) puts the journal back on the spring.
     @GestureState private var touching = false
-    /// The release's spring, carrying the finger's speed, for the change of `isOpen` it causes.
-    @State private var releasing: Animation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How far the screen runs on below this view: the tab bar's room, when the shell draws one.
+    @Environment(\.shellBarRoom) private var barRoom
+    /// The screen's height in the shell (0 outside it), so the room under this view is measured, not summed.
+    @Environment(\.shellScreenHeight) private var screenHeight
+    /// F259: tells the shell where the pages are, so it draws their feet under the bar and moves the bar with the page.
+    @Environment(\.shellDrawerFoot) private var reportFoot
+    /// The last turn's geometry, so a settle can tell the shell where the pages are going on the same spring.
+    @State private var turnTravel: CGFloat = 0
+    @State private var turnScreen: CGSize = .zero
+    /// In the shell, the one owner per touch (B.tab-swipe, change 2): a swipe right on the journal, or any
+    /// swipe with the drawer open, is the drawer's, from anywhere on the page; a swipe left turns the pages.
+    @Environment(\.shellSwipe) private var arbiter
 
     var body: some View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
             let width = proxy.size.width + insets.leading + insets.trailing
             let travel = max(width - Self.journalEdge, RDimension.space0)
-            let offset = Self.position(isOpen: isOpen, drag: drag, travel: travel)
+            let offset = Self.position(isOpen: shownOpen, drag: drag, travel: travel)
             let progress = travel > 0 ? offset / travel : 0
-            let screen = CGSize(width: width, height: proxy.size.height + insets.top + insets.bottom)
+            // in the shell, measured against the screen (safe area added by stacks and pads doesn't add up there)
+            let frame = proxy.frame(in: .global)
+            let below = screenHeight > 0 ? max(screenHeight - frame.maxY, 0) : insets.bottom + barRoom
+            let above = screenHeight > 0 ? max(frame.minY, 0) : insets.top
+            let screen = CGSize(width: width, height: proxy.size.height + above + below)
+            let depth = reduceMotion ? 1 : DrawerTurn.depth(progress: progress)
+            let bleed = DrawerTurn.bleed(screenHeight: screen.height, depth: depth)
+            let reach = PageReach(
+                top: above + bleed,
+                bottom: below + bleed,
+                corner: DrawerTurn.corner(display: RDisplayCorner.radius(forScreenSize: screen), depth: depth)
+            )
 
             ZStack(alignment: .topLeading) {
-                RColor.backgroundUnderlay
-                    .ignoresSafeArea()
+                // the desk: the deepest tone, under both pages and the tab bar
+                RColor.backgroundGutter
+                    .padding(.top, -above)
+                    .padding(.bottom, -below)
+                    .allowsHitTesting(false)
 
-                drawer(insets.bottom > 0)
-                    .frame(width: travel)
-                    .frame(maxHeight: .infinity)
-                    .ignoresSafeArea(.keyboard)
-                    .opacity(reduceMotion ? progress : 1)
-                    .allowsHitTesting(isOpen)
-                    .accessibilityHidden(!isOpen)
-
-                journalLayer(insets: insets, progress: progress, screen: screen)
-                    .offset(x: reduceMotion ? (isOpen ? travel : 0) : offset)
-                    // closed: a swipe that starts on the leading edge opens; taps still reach the journal
-                    .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: true), including: isOpen ? .subviews : .all)
-                    .overlay(alignment: .leading) { closeStrip(offset: offset, travel: travel) }
+                ZStack(alignment: .topLeading) {
+                    drawerLayer(insets: insets, reach: reach, travel: travel, progress: progress)
+                        .offset(x: reduceMotion ? RDimension.space0 : offset - travel)
+                    journalLayer(reach: reach, progress: progress)
+                        .offset(x: reduceMotion ? (isOpen ? travel : 0) : offset)
+                        // closed: a swipe that starts on the leading edge opens; taps still reach the journal
+                        .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: true), including: arbiter == nil && !isOpen ? .all : .subviews)
+                        .overlay(alignment: .leading) { closeStrip(offset: offset, travel: travel) }
+                }
+                // in the shell: a swipe anywhere on either page, when the shell's rule gives it to the drawer
+                .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: false), including: arbiter == nil ? .subviews : .all)
+                // about the screen's centre, which sits below this view's own when the tab bar's room is under it
+                .scaleEffect(depth, anchor: Self.centre(height: proxy.size.height, top: above, below: below))
             }
-            .animation(Self.motion(releasing: releasing, reduceMotion: reduceMotion), value: isOpen)
+            .onChange(
+                of: Self.foot(offset: reduceMotion ? (isOpen ? travel : 0) : offset, travel: travel, depth: depth, screen: screen),
+                initial: true
+            ) { _, foot in
+                reportFoot(foot)
+            }
+            .onDisappear { reportFoot(nil) }
+            .onChange(of: travel, initial: true) { _, now in turnTravel = now }
+            .onChange(of: screen, initial: true) { _, now in turnScreen = now }
+            .onChange(of: isOpen, initial: true) { _, open in
+                arbiter?.drawerOpen = open
+                guard open != shownOpen else { return }
+                // the button, VoiceOver's escape, a route: the plain sheet spring
+                settle(open: open, animation: RMotion.sheet)
+            }
             .onChange(of: touching) { _, down in
                 guard !down else { return }
                 // after onEnded had its turn: a cancelled drag never got one
@@ -74,33 +139,84 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                     withAnimation(RMotion.gated(RMotion.sheet, reduceMotion: reduceMotion)) { drag = 0 }
                 }
             }
+            // F194: one light tick as the drawer comes to rest open or closed
+            .sensoryFeedback(RHaptic.press, trigger: settles)
             // VoiceOver's two-finger scrub closes the drawer
             .accessibilityAction(.escape) { isOpen = false }
         }
     }
 
-    /// The journal, drawn as a card while it is pushed: a canvas card with the overlay shadow
-    /// behind it, and the page masked to the card's corners (the card runs under the status bar
-    /// and the home indicator, as Paper draws it).
-    private func journalLayer(insets: EdgeInsets, progress: CGFloat, screen: CGSize) -> some View {
-        // the phone's own corner (RDisplayCorner) times the drag, held to 0...1 so the rubber band
-        // past either end never over-rounds or goes negative
-        let radius = RDisplayCorner.radius(forScreenSize: screen) * min(max(progress, 0), 1)
-        let card = RShape.rect(radius)
-        return journal()
+    /// How far a page's surface runs past this view (to the screen's edges and the depth's bleed), and its corner.
+    private struct PageReach {
+        let top: CGFloat
+        let bottom: CGFloat
+        let corner: CGFloat
+    }
+
+    /// What the shell needs to draw the pages' feet under the bar (F259), flat and closed included, so the
+    /// feet settle with the pages instead of vanishing as they come to rest.
+    static func foot(offset: CGFloat, travel: CGFloat, depth: CGFloat, screen: CGSize) -> ShellDrawerFoot {
+        ShellDrawerFoot(offset: offset, travel: travel, depth: depth, corner: RDisplayCorner.radius(forScreenSize: screen))
+    }
+
+    /// The screen's centre as a point of this view, for the depth's anchor.
+    static func centre(height: CGFloat, top: CGFloat, below: CGFloat) -> UnitPoint {
+        guard height > 0 else { return .center }
+        return UnitPoint(x: 0.5, y: (height + below - top) / (2 * height))
+    }
+
+    /// The journals page: the drawer on background.underlay, its corners the display's, the hairline outside it.
+    private func drawerLayer(insets: EdgeInsets, reach: PageReach, travel: CGFloat, progress: CGFloat) -> some View {
+        drawer(insets.bottom + barRoom > 0)
+            .frame(width: max(travel - DrawerTurn.gap, RDimension.space0))
+            .frame(maxHeight: .infinity)
+            .ignoresSafeArea(.keyboard)
+            .background {
+                surface(RColor.backgroundUnderlay, reach: reach, edge: 1)
+            }
+            .mask {
+                // the hairline sits just outside the page: the mask leaves it room
+                RShape.rect(reach.corner)
+                    .padding(-RDimension.sizeBorderHairline)
+                    .padding(.top, -reach.top)
+                    .padding(.bottom, -reach.bottom)
+            }
+            .opacity(reduceMotion ? progress : 1)
+            .allowsHitTesting(isOpen)
+            .accessibilityHidden(!isOpen)
+    }
+
+    /// The conversation page: the journal on the canvas, its corners the display's, the hairline
+    /// outside it fading in over the first sixth of the turn.
+    private func journalLayer(reach: PageReach, progress: CGFloat) -> some View {
+        journal()
             .allowsHitTesting(!isOpen)
             .accessibilityHidden(isOpen)
-            .mask {
-                card.padding(.top, -insets.top).padding(.bottom, -insets.bottom)
-            }
             .background {
-                // the shared overlay depth (Paper 1FP7-0: outer 0.5, 0 4 12 and 0 24 48 −12), only while pushed
-                Color.clear
-                    .rOverlay(radius)
-                    .padding(.top, -insets.top)
-                    .padding(.bottom, -insets.bottom)
-                    .opacity(progress > 0 ? 1 : 0)
+                surface(RColor.backgroundCanvas, reach: reach, edge: DrawerTurn.edgeShown(progress: progress))
             }
+            .mask {
+                // the hairline sits just outside the page: the mask leaves it room
+                RShape.rect(reach.corner)
+                    .padding(-RDimension.sizeBorderHairline)
+                    .padding(.top, -reach.top)
+                    .padding(.bottom, -reach.bottom)
+            }
+    }
+
+    /// A page's surface run out to the screen's edges, with the 0.5 hairline wholly outside it (stroked
+    /// at twice its width behind the page, so only the outer half shows over the desk).
+    private func surface(_ colour: Color, reach: PageReach, edge: CGFloat) -> some View {
+        let page = RShape.rect(reach.corner)
+        return colour
+            .clipShape(page)
+            .background {
+                page.stroke(RColor.depthStrokeOuter, lineWidth: RDimension.sizeBorderHairline * 2)
+                    .opacity(edge)
+            }
+            .padding(.top, -reach.top)
+            .padding(.bottom, -reach.bottom)
+            .allowsHitTesting(false)
     }
 
     /// Open: the journal's visible edge takes the tap or swipe that closes it, and is VoiceOver's way back.
@@ -113,7 +229,8 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                 .contentShape(Rectangle())
                 .offset(x: offset)
                 .onTapGesture { isOpen = false }
-                .gesture(swipe(travel: travel, fromEdgeOnly: false))
+                // in the shell the drawer's own swipe already covers this edge
+                .gesture(swipe(travel: travel, fromEdgeOnly: false), including: arbiter == nil ? .all : .subviews)
                 .ignoresSafeArea()
                 .accessibilityElement()
                 .accessibilityLabel("back to the journal")
@@ -123,21 +240,16 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         }
     }
 
-    /// The animation for a change of `isOpen`: the release's own spring while one is settling, else the sheet spring.
+    /// The animation for a change of `isOpen`: the release's own spring while one is settling, else the
+    /// sheet spring (Reduce Motion: the fade).
     static func motion(releasing: Animation?, reduceMotion: Bool) -> Animation {
         RMotion.gated(releasing ?? RMotion.sheet, reduceMotion: reduceMotion)
     }
 
-    /// Where the journal's leading edge is: the resting place plus the finger, stiffening past either end.
+    /// Where the journal's leading edge is: the resting place plus the finger, stiffening past either
+    /// end toward the 28 pt stop (`DrawerTurn.position`).
     static func position(isOpen: Bool, drag: CGFloat, travel: CGFloat) -> CGFloat {
-        let raw = (isOpen ? travel : 0) + drag
-        if raw < 0 {
-            return RGesture.rubberBand(overshoot: raw, range: travel)
-        }
-        if raw > travel {
-            return travel + RGesture.rubberBand(overshoot: raw - travel, range: travel)
-        }
-        return raw
+        DrawerTurn.position(isOpen: isOpen, drag: drag, travel: travel)
     }
 
     /// Whether a release changes the drawer: the projected end (where the finger was heading) has
@@ -149,32 +261,49 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         return RGesture.commits(projected: projected, travel: travel, share: RNumber.motionGestureDrawerCommit)
     }
 
+    /// Lays the pages out at `open` on `animation`; when they come to rest somewhere new, the tick.
+    private func settle(open: Bool, animation: Animation) {
+        withAnimation(Self.motion(releasing: animation, reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
+            drag = 0
+            shownOpen = open
+            // the shell's feet and bar move on this same spring (F259)
+            reportFoot(Self.foot(offset: open ? turnTravel : 0, travel: turnTravel, depth: 1, screen: turnScreen))
+        } completion: {
+            guard shownOpen == open, drag == 0, DrawerTurn.ticks(landedOpen: open, restedOpen: restsOpen) else { return }
+            restsOpen = open
+            settles += 1
+        }
+    }
+
+    /// Whether this drag moves the drawer. In the shell, the shell's rule decides for the anywhere swipe
+    /// (`fromEdgeOnly` false) and the edge swipe stands aside; outside it, the edge swipe opens and the
+    /// open journal's edge closes.
+    private func owns(_ value: DragGesture.Value, fromEdgeOnly: Bool) -> Bool {
+        if let arbiter {
+            return !fromEdgeOnly && arbiter.owner(of: value) == .drawer
+        }
+        return !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth
+    }
+
     /// `fromEdgeOnly`: only a drag that starts within the leading edge counts (the open swipe).
     private func swipe(travel: CGFloat, fromEdgeOnly: Bool) -> some Gesture {
         DragGesture(minimumDistance: RDimension.space2, coordinateSpace: .global)
             .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
-                guard !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth else { return }
-                releasing = nil
-                drag = value.translation.width
+                guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { drag = value.translation.width }
             }
             .onEnded { value in
-                guard !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth else { return }
-                let from = Self.position(isOpen: isOpen, drag: drag, travel: travel)
-                let opens = Self.opensAfterRelease(isOpen: isOpen, projected: value.predictedEndTranslation.width, travel: travel)
-                // the finger's speed toward where the drawer will rest
+                guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
+                let from = Self.position(isOpen: shownOpen, drag: drag, travel: travel)
+                let opens = Self.opensAfterRelease(isOpen: shownOpen, projected: value.predictedEndTranslation.width, travel: travel)
+                // the finger's speed toward where the drawer will rest, capped so it settles inside the stop (F204)
                 let target = opens ? travel : 0
-                let toGo = RGesture.release(velocity: (target >= from ? 1 : -1) * value.velocity.width, distance: target - from)
-                let spring = RMotion.sheetReleased(velocity: toGo)
-                releasing = spring
-                withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : spring) {
-                    drag = 0
-                    isOpen = opens
-                } completion: {
-                    // the flick's spring and start speed belong to this release alone: a later change of
-                    // `isOpen` (the button, VoiceOver's escape, a route) goes back to the plain spring
-                    releasing = nil
-                }
+                let toGo = DrawerTurn.releaseSpeed(velocity: (target >= from ? 1 : -1) * value.velocity.width, distance: target - from)
+                settle(open: opens, animation: RMotion.sheetReleased(velocity: toGo))
+                isOpen = opens
             }
     }
 }

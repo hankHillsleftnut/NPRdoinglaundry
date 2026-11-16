@@ -8,6 +8,7 @@
  * with "#" and is never the word "unknown".
  */
 
+/** UTF-16 code units, matching Zod's string.max() in both search response schemas. */
 export const MAX_TITLE_CHARS = 80;
 
 /** What kind of thing an entry is, from the brain's `raw_content.content_type`. Anything unlisted is `item`. */
@@ -97,9 +98,10 @@ export function plainLine(line: string): string {
 const says = (s: string): boolean => (s.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 2 && !PLACEHOLDER.test(s);
 
 function cut(s: string): string {
-  const chars = [...s];
-  if (chars.length <= MAX_TITLE_CHARS) return s;
-  const head = chars.slice(0, MAX_TITLE_CHARS - 1).join('');
+  if (s.length <= MAX_TITLE_CHARS) return s;
+  let head = s.slice(0, MAX_TITLE_CHARS - 1);
+  // Leave room for the ellipsis without cutting an astral character's surrogate pair in half.
+  if (/[\uD800-\uDBFF]$/.test(head)) head = head.slice(0, -1);
   const at = head.lastIndexOf(' ');
   return `${(at >= MAX_TITLE_CHARS / 2 ? head.slice(0, at) : head).replace(/[\s.,;:!?-]+$/, '')}…`;
 }

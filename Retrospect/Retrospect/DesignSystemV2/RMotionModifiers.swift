@@ -199,6 +199,33 @@ extension AnyTransition {
 }
 
 extension AnyTransition {
+    /// B.drawer-b3 (F194): a page's title changing. The old name leaves first, quickly, on curve.exit;
+    /// the new one sharpens in a beat later on curve.standard (motion-system "text that changes": a 4pt
+    /// blur, 280ms), so the two never print over each other. Reduce Motion: the 140ms cross-fade.
+    static func rTitleSwap(reduceMotion: Bool) -> AnyTransition {
+        if reduceMotion {
+            return AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast))
+        }
+        let soft = AnyTransition.modifier(active: RTitleSoft(on: true), identity: RTitleSoft(on: false))
+        return .asymmetric(
+            insertion: soft.animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationInstant)),
+            removal: soft.animation(RMotion.exit(RNumber.motionDurationFast))
+        )
+    }
+}
+
+/// A title's soft state on the swap: gone, with a 4pt blur.
+private struct RTitleSoft: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: on ? RDimension.space1 : 0)
+            .opacity(on ? 0 : 1)
+    }
+}
+
+extension AnyTransition {
     /// Set Down (interaction-patterns.md 14): something you finished comes to rest on the page, a
     /// little low and a little small, on `settle`, just after the surface it came from closes.
     /// Reduce Motion: the 140ms cross-fade.

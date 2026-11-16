@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bodyWithoutTitle, firstMeaningfulLine, kindLabelFor, MAX_TITLE_CHARS, plainLine, titleFor, UNKNOWN_KIND_LABEL } from '../src/you/source-title.js';
-import { BrainSearch, mapSearch, SearchBody } from '../src/you/search-map.js';
+import { BrainFound, BrainSearch, FoundResponse, mapFound, mapSearch, SearchBody, SearchResponse } from '../src/you/search-map.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const KEY = '00000000-0000-4000-8000-000000000801';
@@ -94,4 +94,17 @@ test('bodyWithoutTitle drops only a first marked heading that repeats the title'
   assert.equal(bodyWithoutTitle('Packing list\n\n- kettle', 'Packing list'), 'Packing list\n\n- kettle');
   assert.equal(bodyWithoutTitle('# Other\n\ntext', 'Packing list'), '# Other\n\ntext');
   assert.equal(bodyWithoutTitle('', 'x'), '');
+});
+
+test('astral titles fit both response schemas in UTF-16 units, without splitting surrogate pairs', () => {
+  for (const stored of ['AB' + '😀'.repeat(78), '𐐀'.repeat(80), 'A' + '😀'.repeat(39), 'AB' + '😀'.repeat(39)]) {
+    const title = titleFor({ stored, kindLabel: 'doc' });
+    assert.ok(title.length <= MAX_TITLE_CHARS);
+    assert.doesNotMatch(title, /\p{Surrogate}/u);
+    const input = { clientSearchId: KEY, query: 'q', contentTypes: new Map([[id(1), 'google_docs']]), storedTitles: new Map([[id(1), stored]]) };
+    const { search } = mapSearch(BrainSearch.parse({ summary: 'x[1].', sources: [{ n: 1, kind: 'item', id: id(1) }] }), input);
+    const { found } = mapFound(BrainFound.parse({ sources: [{ kind: 'item', id: id(1) }] }), input);
+    assert.equal(SearchResponse.parse({ search }).search.sources[0]!.title, title);
+    assert.equal(FoundResponse.parse({ found }).found.sources[0]!.title, title);
+  }
 });

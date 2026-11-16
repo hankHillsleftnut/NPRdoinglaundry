@@ -77,6 +77,9 @@ struct YouPage: View {
                 .rAnimation(RMotion.snappy, value: model.onlyCertain)
             }
             .scrollDismissesKeyboard(.interactively)
+            // F256: a page that fits the screen doesn't move under a pull (it rubber-banded down 120 pt
+            // and sprang back on the phone, read as the page jumping); it scrolls once it is taller
+            .scrollBounceBehavior(.basedOnSize)
             // rows run on under the title and the tabs, where the page's edges soften them
             .scrollClipDisabled()
             .rProgressiveBlur(.pageTop())
@@ -99,13 +102,18 @@ struct YouPage: View {
                             action: .init(title: "try again") { Task { await model.retryNode() } }
                         )
                     case let .failed(failure): REmptyLine(
-                            line: failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again.",
+                            line: failure.isSaidNotRight
+                                ? Flows.Failure.saidNotRightLine
+                                : (failure.kind == .notFound ? "this isn't here any more" : "couldn't load this. try again."),
                             action: failure.isRetryable ? .init(title: "try again") { Task { await model.retryNode() } } : nil
                         )
                     case .content: EmptyView()
                     }
                 }
             }
+        }
+        .onChange(of: navigator.pendingNode) {
+            Task { await Self.openPending(navigator, in: model) }
         }
         .onChange(of: model.query) { _, query in
             // the field's × (or deleting every word) goes back to the map
@@ -125,8 +133,25 @@ struct YouPage: View {
 
     enum RestRow: Equatable {
         case whatIKnow
-        case sources(String)
+        /// nil: not known yet (the row is drawn, its line pending).
+        case sources(String?)
         case question(String)
+    }
+
+    /// The width the pending sources line takes (redacted, never read).
+    static let sourcesPlaceholder = "4 connected · 4 need you"
+
+    /// Reserve the longest canonical source lines at the row's actual width and text size. The
+    /// hidden copies share its font and never enter the accessibility tree.
+    static func sourcesRow(_ subline: String?) -> some View {
+        YouNavRow(
+            title: "your sources",
+            subline: subline ?? sourcesPlaceholder,
+            information: true,
+            prominent: true,
+            pending: subline == nil,
+            reservedSublines: [sourcesPlaceholder, "0 connected · 1 needs you", sourcesLine([]), sourcesOffline, sourcesFailed]
+        )
     }
 
     /// The sources row, counted the way the sources page counts it: connected (or syncing) are "connected",
@@ -140,15 +165,40 @@ struct YouPage: View {
         return needs == 0 ? "\(connected) connected" : "\(connected) connected · \(needs) \(needs == 1 ? "needs" : "need") you"
     }
 
-    static func restRows(for rest: Flows.YouAtRest) -> [RestRow] {
+    /// The rows at rest. Both standing rows are there before the data is (F256: the page never grows
+    /// under the map); only the sample's waiting question is added once it is known.
+    static func restRows(for rest: Flows.YouAtRest?) -> [RestRow] {
         var rows: [RestRow] = [
             .whatIKnow,
-            .sources(sourcesLine(rest.sources)),
+            .sources(rest.map { sourcesLine($0.sources) }),
         ]
-        if let about = rest.questionAbout {
+        if let about = rest?.questionAbout {
             rows.append(.question(about))
         }
         return rows
+    }
+
+    /// The rows for the read's state. Only a read still on its way leaves the sources line pending;
+    /// one that failed with nothing held says so in the row (#399: the quiet bar would look like
+    /// loading for good, and VoiceOver would read the row with no line).
+    static func restRows(in state: Flows.YouState<Flows.YouAtRest>) -> [RestRow] {
+        switch state {
+        case .loading: restRows(for: nil)
+        case let .content(rest): restRows(for: rest)
+        case let .offline(rest): rest.map { restRows(for: $0) } ?? [.whatIKnow, .sources(sourcesOffline)]
+        case .failed: [.whatIKnow, .sources(sourcesFailed)]
+        }
+    }
+
+    /// The sources line when the first read failed: the failure line's own words, short.
+    static let sourcesOffline = "you're offline"
+    static let sourcesFailed = "couldn't load this"
+
+    /// A belief picked on a pushed page opens in this page's sheet, once.
+    static func openPending(_ navigator: YouNavigator, in model: YouModel) async {
+        guard let ref = navigator.pendingNode else { return }
+        navigator.pendingNode = nil
+        await model.openNode(ref: ref)
     }
 
     private var openOrb: ((String) -> Void)? {
@@ -159,15 +209,38 @@ struct YouPage: View {
         }
     }
 
+    /// The at-rest column, laid out at its final size from the first frame (F256): the map, then the
+    /// rows, always. While the rows' data is on its way they keep their place and height (the sources
+    /// line a quiet bar), so nothing arrives under the drawn map and nothing below it moves. A failure
+    /// line goes under the rows, never between the map and them.
     private var rest: some View {
         VStack(alignment: .leading, spacing: RDimension.space6) {
             if !model.nodeRefs.isEmpty {
                 YouMap(open: openOrb)
             } else {
-                YouMap(open: openOrb, labels: false)
+                YouMap(open: openOrb, labels: false, areaLabels: model.mapLabels)
             }
+            REvidenceGroup {
+                ForEach(Array(Self.restRows(in: model.restState).enumerated()), id: \.offset) { _, row in
+                    switch row {
+                    case .whatIKnow:
+                        YouNavRow(
+                            title: "what i know about you",
+                            subline: "every fact and guess, each one you can fix",
+                            action: { navigator.push(.whatIKnow) },
+                            prominent: true
+                        )
+                    case let .sources(subline):
+                        Self.sourcesRow(subline)
+                    case let .question(about):
+                        // The sample keeps Paper's waiting row; live data invents no question.
+                        YouNavRow(title: "one question waiting", subline: "about \(about)", prominent: true)
+                    }
+                }
+            }
+            .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState)
             switch model.restState {
-            case .loading: REmptyLine(line: "loading…")
+            case .loading, .content: EmptyView()
             case .offline: REmptyLine(
                     line: "you're offline. try again when you're connected.",
                     action: .init(title: "try again") { Task { await model.load() } }
@@ -177,26 +250,6 @@ struct YouPage: View {
                     line: "couldn't load this. try again.",
                     action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
                 )
-            case .content: EmptyView()
-            }
-            if let atRest = model.restState.value {
-                REvidenceGroup {
-                    ForEach(Array(Self.restRows(for: atRest).enumerated()), id: \.offset) { _, row in
-                        switch row {
-                        case .whatIKnow:
-                            YouNavRow(
-                                title: "what i know about you",
-                                subline: "every fact and guess, each one you can fix",
-                                action: { navigator.push(.whatIKnow) }
-                            )
-                        case let .sources(subline):
-                            YouNavRow(title: "your sources", subline: subline, information: true)
-                        case let .question(about):
-                            // The sample keeps Paper's waiting row; live data invents no question.
-                            YouNavRow(title: "one question waiting", subline: "about \(about)")
-                        }
-                    }
-                }
             }
         }
     }
@@ -233,10 +286,7 @@ struct YouPage: View {
                 // found so far, then the answer's: the list settles as a whole when the answer lands (rows
                 // changing places one by one cross over each other and print double for a few frames)
                 SourceList(label: model.search == nil ? "sources" : "sources so far", sources: model.rows) { destination in
-                    switch destination {
-                    case let .entry(id): navigator.push(.app(.entry(id: id)))
-                    case let .source(kind, id): navigator.push(.source(kind + ":" + id))
-                    }
+                    Task { await openSource(destination) }
                 }
                 .id(model.search == nil)
                 .transition(.rBlurReplace(reduceMotion: reduceMotion))
@@ -245,6 +295,14 @@ struct YouPage: View {
                 OnlyCertainRow(isOn: $model.onlyCertain)
                     .padding(.top, RDimension.space2) // Paper 1G91-0: 8 more than the 32
             }
+        }
+    }
+
+    func openSource(_ destination: Flows.SourceOpen) async {
+        switch destination {
+        case let .entry(id): navigator.push(.app(.entry(id: id)))
+        case let .source(kind, id): navigator.push(.source(kind + ":" + id))
+        case let .node(ref): await model.openNode(ref: ref)
         }
     }
 }
@@ -267,15 +325,21 @@ private struct ListPill: View {
 /// Your picture (1G7Z-0): a 36 sky disc with a warm light at its top right, a rim and a hairline. Paper
 /// says it opens settings (ST-1, another group): it does when a stack above can push ST-1 (the app route
 /// table, G0); otherwise it is drawn as Paper but inert (YO-D14).
-private struct YouPicture: View {
+struct YouPicture: View {
     var opensSettings = true
     @Environment(\.appRouter) private var router
+    @Environment(\.settingsData) private var settingsData
+
+    /// The picture opens settings only where the settings page has its data; without it the page would be blank (inert instead).
+    static func opensSettingsPage(hasSettingsData: Bool, opener: (() -> Void)?) -> (() -> Void)? {
+        hasSettingsData ? opener : nil
+    }
 
     var body: some View {
         if !opensSettings {
             disc
                 .accessibilityLabel("your picture")
-        } else if let open = router.opener(.settings(.hub)) {
+        } else if let open = Self.opensSettingsPage(hasSettingsData: settingsData != nil, opener: router.opener(.settings(.hub))) {
             Button(action: open) {
                 // the 36 disc, in a 44 target
                 disc

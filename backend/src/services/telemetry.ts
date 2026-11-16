@@ -6,7 +6,9 @@ type Env = Record<string, string | undefined>;
  * What a bug report (a Sentry event, transaction or span) may carry. Security sweep 15 Nov, P1: Sentry's Node
  * SDK attaches the incoming request body (up to 10 KB) to every event by default, and `sendDefaultPii: false`
  * does not turn that off, so a 5xx on /v2/entries sent the entry's text, and one on the invite doors sent the
- * code. Nothing personal is block-listed here: everything is dropped except the fields named below.
+ * code. Requests, spans, breadcrumbs and `extra` are not block-listed: each is rebuilt from the fields named
+ * below. `user` is dropped. Not filtered: an exception's own message and stack go out as thrown (apart from the
+ * invite-code scrub), so never put a person's words or a row's values in an Error message.
  *
  * Three locks, each enough on its own:
  *   1. the HTTP integration never reads an incoming body (`maxIncomingRequestBodySize: 'none'`);
@@ -117,6 +119,22 @@ function keptData(data: Fields): Fields {
   return kept;
 }
 
+/**
+ * The `extra` an event keeps (review of #402): `captureException(error, context)` sends its context as `extra`,
+ * so only these named labels (short strings, invite codes scrubbed) and plain numbers and booleans go out. A
+ * body, a text or anything nested is dropped.
+ */
+const KEPT_EXTRA_KEYS = new Set(['job', 'door', 'path', 'method']);
+
+export function keptExtra(extra: object): Fields {
+  const kept: Fields = {};
+  for (const [key, value] of Object.entries(extra)) {
+    if (typeof value === 'number' || typeof value === 'boolean') kept[key] = value;
+    else if (typeof value === 'string' && KEPT_EXTRA_KEYS.has(key)) kept[key] = scrubInviteCodes(value).slice(0, 200);
+  }
+  return kept;
+}
+
 /** Scrubs strings at any depth (arrays and plain objects, in place), for `extra`, whose shape callers choose (f244). */
 function scrubDeep(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return scrubInviteCodes(value);
@@ -145,6 +163,7 @@ type Event = {
   request?: object;
   extra?: object;
   tags?: object;
+  user?: unknown;
   spans?: Span[];
   contexts?: { trace?: Span };
   breadcrumbs?: Crumb[];
@@ -170,7 +189,9 @@ export function scrubSpan<T extends Span>(span: T): T {
 export function scrubEvent<T extends Event>(event: T): T {
   if (event.transaction !== undefined) event.transaction = withoutQuery(event.transaction);
   if (event.request) event.request = keptRequest(event.request);
-  if (event.extra) scrubDeep(event.extra);
+  if (event.extra) event.extra = keptExtra(event.extra);
+  // Not on the allow-list: who the person is (whatever integration or setUser attached it).
+  delete event.user;
   if (event.tags) scrubDeep(event.tags);
   for (const span of event.spans ?? []) scrubSpan(span);
   if (event.contexts?.trace) scrubSpan(event.contexts.trace);
@@ -179,16 +200,26 @@ export function scrubEvent<T extends Event>(event: T): T {
 }
 
 /**
- * f064's lock, kept under its own name: an event or trace from a sign-in door goes out with no body, no
- * cookies and no query string. scrubEvent now does this (and more) on every route; this stays as the
- * explicit sign-in check that f064's tests name.
+ * f064's lock, kept under its own name, with main's wider strip (review M3, #393): no event or trace carries
+ * a request body or an authorization header, and one from a sign-in door also loses its cookies, query string
+ * and any query or fragment in its URL. scrubEvent then rebuilds the request from the allow-list on every route.
  */
 export function withoutSignInBody<E extends { request?: object }>(event: E): E {
   const request = event.request as Fields | undefined;
-  if (request && isSignInPath(typeof request.url === 'string' ? request.url : undefined)) {
-    delete request.data;
+  if (!request) return event;
+  delete request.data;
+  // RequestData attaches raw headers to events even with sendDefaultPii disabled.
+  const headers = request.headers;
+  if (headers && typeof headers === 'object') {
+    for (const name of Object.keys(headers)) {
+      if (/^(proxy-)?authorization$/i.test(name)) delete (headers as Fields)[name];
+    }
+  }
+  const url = typeof request.url === 'string' ? request.url : undefined;
+  if (isSignInPath(url)) {
     delete request.cookies;
     delete request.query_string;
+    request.url = url?.split(/[?#]/, 1)[0];
   }
   return event;
 }

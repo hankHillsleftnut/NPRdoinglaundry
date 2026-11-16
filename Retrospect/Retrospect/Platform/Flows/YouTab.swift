@@ -22,6 +22,7 @@ extension Flows {
     enum SourceOpen: Hashable, Sendable {
         case entry(id: String)
         case source(kind: String, id: String)
+        case node(NodeRef)
     }
 
     /// A run of an answer's words, with the source numbers it rests on ("after days you run" + 1).

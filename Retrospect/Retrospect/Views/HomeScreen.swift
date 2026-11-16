@@ -1051,6 +1051,7 @@ struct HomeScreen: View {
                     let goalsList = goalsManager.goalContextForGeneration
 
         // Deep Research ran on OpenAI and went with OpenAIService (security sweep 15 Nov, A1).
+        viewModel.deepResearchMode = false
         viewModel.generateTranscript(text: combinedInput, goals: goalsList)
     }
     

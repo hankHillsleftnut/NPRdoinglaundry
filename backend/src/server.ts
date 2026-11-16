@@ -13,7 +13,7 @@ import { supabaseInviteStore } from './invites/store.js';
 import { supabaseEntryStore } from './entries/store.js';
 import { supabaseAdmin } from './utils/supabase.js';
 import { supabaseDeletionStore } from './account/store.js';
-import { createAccountDeletion, createBrainSweep, startDeletionSweeper } from './account/deletion.js';
+import { createAccountDeletion, createBrainSweep, startDeletionSweeper, supabaseGrantCheck } from './account/deletion.js';
 import { createAppleDeletionTools } from './services/apple-tokens.js';
 
 const diagnostics = createDiagnosticsStore(supabaseDiagnosticsBackend(supabaseAdmin));
@@ -27,6 +27,8 @@ const account = createAccountDeletion({
   store: supabaseDeletionStore(rpc),
   ...(appleForDeletion ? { apple: appleForDeletion } : {}),
   brain: createBrainSweep({ baseUrl: config.agent.serviceUrl, internalSecret: config.agent.internalSecret }),
+  // P5: the users row isn't deleted while a stored Google grant may still be live and unrevoked.
+  grants: supabaseGrantCheck(supabaseAdmin as unknown as Parameters<typeof supabaseGrantCheck>[0]),
   diagnostics,
   now: Date.now,
   report: (err, where) => captureException(err, { job: where }),

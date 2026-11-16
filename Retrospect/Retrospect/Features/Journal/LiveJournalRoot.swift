@@ -191,11 +191,16 @@ private struct LiveJournalMount: View {
             // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
             .environment(\.playback, platform.playback)
         } entry: { id in
-            // read-only on live data: a save that never reached the server would lose the person's words
-            // (edit arrives with JR.edit-delete)
-            EntryScreen(id: id, data: model.entries, capabilities: EntryCapabilities(), back: model.back)
+            // delete only on live data: a save that never reached the server would lose the person's words
+            // (edit arrives with JR.edit-delete.b)
+            EntryScreen(
+                id: id, data: model.entries, capabilities: EntryCapabilities(delete: true),
+                onDelete: { model.entryDeleted(id: id) }, back: model.back
+            )
         }
         .environment(\.entriesData, model.entries)
+        // the delete went through (M10): the success haptic, not the warning one (the dialog already warned)
+        .sensoryFeedback(RHaptic.confirm, trigger: model.deletes)
         .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
     }
 }
@@ -209,10 +214,14 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
     @ViewBuilder let drawer: (_ onHomeIndicator: Bool) -> Drawer
     @ViewBuilder let journal: () -> Journal
     @ViewBuilder let entry: (_ id: String) -> Entry
+    /// B.tab-swipe: an entry pushed over the journal keeps every sideways swipe off the pages and the drawer.
+    @Environment(\.shellSwipe) private var arbiter
 
     var body: some View {
         NavigationStack(path: $path) {
             DrawerHost(isOpen: $isOpen, drawer: drawer, journal: journal)
+                // f281: the box's shadow falls past the stack's foot into the bar's room, never cut square
+                .shellStackUnclipped()
                 .shellMiniPlayerRoom()
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: String.self) { id in
@@ -221,5 +230,6 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
                         .toolbar(.hidden, for: .navigationBar)
                 }
         }
+        .onChange(of: path.isEmpty, initial: true) { _, empty in arbiter?.entryPushed = !empty }
     }
 }

@@ -282,7 +282,8 @@
     "group": "you",
     "id": "YO-1",
     "states": [
-      "rest"
+      "rest",
+      "live"
     ]
   },
   {
@@ -424,6 +425,23 @@
     ]
   },
   {
+    "group": "outside the app",
+    "id": "liveActivities",
+    "states": [
+      "capture-lock",
+      "capture-island",
+      "capture-standby",
+      "capture-dimmed",
+      "session-lock",
+      "session-island",
+      "session-standby",
+      "small",
+      "film-capture",
+      "film-session",
+      "live"
+    ]
+  },
+  {
     "group": "shell",
     "id": "shell",
     "states": [
@@ -435,7 +453,9 @@
       "blendPlayer",
       "journalMini",
       "journalBriefMini",
-      "everyPlayer"
+      "everyPlayer",
+      "batchB",
+      "journalEntryMini"
     ]
   }
 ]

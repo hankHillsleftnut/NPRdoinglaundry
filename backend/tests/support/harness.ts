@@ -20,7 +20,8 @@ import jwt from 'jsonwebtoken';
 import type { AuthUser } from '../../src/types/index.js';
 import { createLog } from '../../src/utils/log.js';
 
-export type AgentReply = { status: number; body?: unknown } | 'hang';
+/** `'hang'` never answers (a timeout); `'drop'` closes the connection with no answer (a network failure). */
+export type AgentReply = { status: number; body?: unknown } | 'hang' | 'drop';
 /** Handlers keyed `METHOD /path` (path without the query). */
 export type AgentRoutes = Record<string, (body: unknown, url: URL) => AgentReply | Promise<AgentReply>>;
 
@@ -87,6 +88,8 @@ export async function startHarness(opts: {
   keepAppleToken?: AppDeps['keepAppleToken'];
   testSignIn?: AppDeps['testSignIn'];
   account?: AppDeps['account'];
+  /** Deletions on record for the refresh door's account_deleted; none by default. */
+  deletionLookup?: AppDeps['deletionLookup'];
   accountSummary?: AppDeps['accountSummary'];
   podcasts?: AppDeps['podcasts'];
   episodeFeedback?: AppDeps['episodeFeedback'];
@@ -116,6 +119,10 @@ export async function startHarness(opts: {
     const reply: AgentReply = handler ? await handler(body, url) : { status: 404, body: { error: 'not found' } };
     if (reply === 'hang') {
       hanging.add(res);
+      return;
+    }
+    if (reply === 'drop') {
+      req.socket.destroy();
       return;
     }
     res.writeHead(reply.status, { 'Content-Type': 'application/json' });
@@ -161,6 +168,7 @@ export async function startHarness(opts: {
     ...(opts.keepAppleToken ? { keepAppleToken: opts.keepAppleToken } : {}),
     ...(opts.testSignIn !== undefined ? { testSignIn: opts.testSignIn } : {}),
     account: opts.account ?? notConfigured<NonNullable<AppDeps['account']>>('account'),
+    deletionLookup: opts.deletionLookup ?? { exists: async () => false },
     accountSummary: opts.accountSummary ?? notConfigured<NonNullable<AppDeps['accountSummary']>>('accountSummary'),
     podcasts: opts.podcasts ?? notConfigured<NonNullable<AppDeps['podcasts']>>('podcasts'),
     ...(opts.episodeFeedback ? { episodeFeedback: opts.episodeFeedback } : {}),

@@ -10,7 +10,8 @@ import { routeList } from './support/route-list.js';
 // bytes add on purpose: /v2/auth (BE0.4b), the diagnostics report's own
 // 2 MB body parser ahead of the general one (DG.1), and the public invite
 // routes (/public/waitlist, /i/:code, the app-link file; BE0.12). Security sweep 15 Nov (V1): the old paid
-// routes (/pipeline, /podcasts, /claude, /speech) are retired and answer 410.
+// routes (/pipeline, /podcasts, /claude, /speech) are retired and answer 410. Absent public
+// auth doors return 404 before the signed-in middleware (M1).
 test('the route list is unchanged by the refactor', async () => {
   const { createApp } = await import('../src/app.js');
   const app = createApp({ agent: {} as never, limiter: {} as never, now: () => 0, users: async () => null, diagnostics: {} as never, access: {} as never, invites: {} as never, entries: {} as never });
@@ -42,6 +43,7 @@ test('the route list is unchanged by the refactor', async () => {
     'use /graph router',
     'use /v2/meta router',
     'use /v2/auth router',
+    'use /v2/auth authNotFound',
     'use /v2 authMiddleware',
     'use /v2 router',
     'use /v2 v2ErrorHandler',
@@ -97,8 +99,8 @@ test('a failing user lookup is a 500, not a 401', async () => {
   const express = (await import('express')).default;
   const app = express();
   const failing = async (): Promise<null> => { throw new Error('connection reset'); };
-  app.get('/old', makeAuthMiddleware(failing), (_req, res) => { res.json({ ok: true }); });
-  app.get('/v2/x', makeAuthMiddleware(failing, { envelope: true }), (_req, res) => { res.json({ ok: true }); });
+  app.get('/old', makeAuthMiddleware(failing, { oldTokens: true }), (_req, res) => { res.json({ ok: true }); });
+  app.get('/v2/x', makeAuthMiddleware(failing, { envelope: true, oldTokens: true }), (_req, res) => { res.json({ ok: true }); });
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const port = (server.address() as AddressInfo).port;

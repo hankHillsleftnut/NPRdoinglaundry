@@ -73,6 +73,7 @@ struct RTopBar: View {
     }
 
     let variant: Variant
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         content
@@ -84,12 +85,18 @@ struct RTopBar: View {
         case let .journal(title, _, openDrawer):
             HStack(spacing: RDimension.space2) {
                 drawerButton(openDrawer)
-                Text(title)
-                    .rText(.inkTitle)
-                    .foregroundStyle(RColor.textPrimary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
+                // B.drawer-b3 (F194): a new title blurs in after the old one has gone, never over it
+                ZStack(alignment: .leading) {
+                    Text(title)
+                        .rText(.inkTitle)
+                        .foregroundStyle(RColor.textPrimary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                        .id(title)
+                        .transition(.rTitleSwap(reduceMotion: reduceMotion))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, RDimension.space4)
         case let .label(title, openDrawer):

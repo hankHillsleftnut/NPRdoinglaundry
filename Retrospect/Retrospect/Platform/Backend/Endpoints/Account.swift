@@ -54,8 +54,9 @@ extension Backend.Endpoints {
 
 extension Backend {
     /// `DELETE /v2/account`'s body (contract 06 §8, fixture `account.delete.request`): the word "delete" and
-    /// Apple's one-time code. The app always sends a fresh code (scope PL3.7g.min: always ask Apple); the server
-    /// ignores it when it already holds a token, or while Apple revocation is off.
+    /// Apple's one-time code. The app sends a fresh code whenever the account has an Apple identity (scope
+    /// PL3.7g.min: always ask Apple) and none for a Google-only account; the server ignores a code when it already holds
+    /// a token, or while Apple revocation is off.
     struct AccountDeleteBody: Codable, Sendable, Equatable {
         static let confirmWord = "delete"
 

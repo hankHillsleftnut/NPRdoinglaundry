@@ -214,3 +214,15 @@ test('end to end: a console line before an error never reaches Sentry (f286)', a
     assert.equal(all.includes(logged), false, 'a console line reached Sentry');
   });
 });
+
+// Review of #402: `extra` is whatever a captureException caller passes, so it is allow-listed too, and `user` never goes.
+test('extra keeps only the named labels, numbers and booleans; user is dropped', async () => {
+  const { scrubEvent } = await import('../src/services/telemetry.js');
+  const event = scrubEvent({
+    extra: { job: 'account.delete.sweep', door: 'entries', path: '/i/abcdefgh2345', method: 'POST', count: 3, ok: false, body: { text: 'my private words' }, text: 'my private words' },
+    user: { id: 'u1', email: 'a@b.c' },
+  } as { extra?: Record<string, unknown>; user?: unknown });
+  assert.deepEqual(Object.keys(event.extra ?? {}).sort(), ['count', 'door', 'job', 'method', 'ok', 'path']);
+  assert.equal(JSON.stringify(event).includes('private words'), false);
+  assert.equal('user' in event, false);
+});
