@@ -21,7 +21,7 @@ import { doorSuite } from './support/door-suite.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { asServiceRole, freshDatabase, type PGlite } from './support/database.js';
 import { createAgentConversationTables, insertTurn, pgliteConversation } from './support/pglite-conversation.js';
-import { PENDING_GIVE_UP_SECONDS } from '../src/conversation/doors.js';
+import { LOOKUP_FAILED_LOG, PENDING_REFUSALS_MAX } from '../src/conversation/doors.js';
 import { supabaseConversationStore, type ConversationStore } from '../src/conversation/store.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '02');
@@ -306,7 +306,7 @@ test('(e) cut never leaves the backend, and the table holds no text', () => with
   assert.equal(stored.includes(request.text), false, 'the person\'s words are not stored');
   assert.equal(stored.includes(CUT), false);
   const columns = (await db.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'conversation_sends'`)).rows.map((r) => r.column_name).sort();
-  assert.deepEqual(columns, ['client_turn_id', 'finished_at', 'reply', 'started_at', 'state', 'text_hash', 'user_id']);
+  assert.deepEqual(columns, ['client_turn_id', 'finished_at', 'refusals', 'reply', 'started_at', 'state', 'text_hash', 'user_id']);
   // used: the brain's kinds renamed, the unknown one dropped, no duplicates.
   assert.deepEqual((bodies[0] as { data: { reply: { used: unknown } } }).data.reply.used, [{ kind: 'entry', id: ENTRY }, { kind: 'pattern', id: PATTERN }]);
 }));
@@ -446,7 +446,32 @@ test('brain165: a pending marker with no raw link ends as not_found: never silen
   assert.equal(brainCalls(h).length, 1);
 }));
 
-test('brain165: a pending marker the brain keeps refusing stops at the age cap: not_found, no further brain calls', () => withDoor(async (h) => {
+const HOURS = 3_600_000;
+const refusals = async () => (await db.query<{ refusals: number }>('SELECT refusals FROM conversation_sends WHERE user_id = $1 AND client_turn_id = $2', [USER, KEY])).rows[0]?.refusals;
+
+test('brain165: a live-link pending marker first retried hours later still recovers: time alone never ends a send', () => withDoor(async (h) => {
+  await putRecoveryEntry();
+  let personId = '';
+  h.setAgent({ 'POST /conversation': async () => {
+    if (brainCalls(h).length === 1) {
+      personId = await recoveryTurn({ role: 'person', at: at(h), rawContentId: ENTRY, clientTurnId: KEY, replyState: 'pending' });
+      return { status: 500, body: { error: 'model unavailable after person commit' } };
+    }
+    const replyId = await recoveryTurn({ role: 'companion', text: 'the reply after a long while offline', at: at(h), rawContentId: ENTRY });
+    await db.query(`UPDATE conversation_turns SET reply_state = 'complete', reply_turn_id = $1 WHERE id = $2`, [replyId, personId]);
+    return { status: 200, body: { intent: 'chat', reply: 'the reply after a long while offline', used: [], cut: [] } };
+  } });
+  assert.equal((await send(h, USER, { ...request, entryId: ENTRY })).status, 502);
+  // The phone was offline or suspended: the outbox's FIRST retry comes 5 hours later, with no entryId.
+  h.clock.now += 5 * HOURS;
+  const retry = await send(h);
+  assert.equal(retry.status, 200, `not ${code(retry.body)}`);
+  assert.deepEqual((retry.body as { data: unknown }).data, { reply: { text: 'the reply after a long while offline', intent: 'chat', used: [] } });
+  assert.deepEqual(brainCalls(h)[1]!.body, { userId: USER, text: request.text, rawContentId: ENTRY, clientTurnId: KEY });
+  assert.equal(await sendState(), 'done');
+}));
+
+test('brain165: a pending marker the brain keeps refusing ends at the refusal count: not_found, then no further brain calls', () => withDoor(async (h) => {
   await putRecoveryEntry();
   h.setAgent({ 'POST /conversation': async () => {
     if (brainCalls(h).length === 1) {
@@ -456,20 +481,34 @@ test('brain165: a pending marker the brain keeps refusing stops at the age cap: 
     return { status: 400, body: { error: 'not their entry' } };
   } });
   assert.equal((await send(h, USER, { ...request, entryId: ENTRY })).status, 502);
-  h.clock.now += (PENDING_GIVE_UP_SECONDS - 1) * 1000;
-  assert.equal((await send(h)).status, 400);
-  assert.equal(brainCalls(h).length, 2, 'inside the cap the stored link is still retried');
-  h.clock.now += 1000;
-  for (let i = 0; i < 2; i += 1) {
-    const capped = await send(h);
-    assert.equal(capped.status, 404);
-    assert.equal(code(capped.body), 'not_found');
+  h.clock.now += 5 * HOURS;
+  for (let n = 1; n < PENDING_REFUSALS_MAX; n += 1) {
+    assert.equal((await send(h)).status, 400, 'a refusal that may not repeat is still retried');
+    assert.equal(await refusals(), n);
   }
-  assert.equal(brainCalls(h).length, 2, 'past the cap the brain is not asked again');
-  assert.equal(await sendState(), 'pending');
+  const last = await send(h);
+  assert.equal(last.status, 404, 'the refusal that reaches the count is final');
+  assert.equal(code(last.body), 'not_found');
+  assert.equal(brainCalls(h).length, 1 + PENDING_REFUSALS_MAX);
+  for (let i = 0; i < 2; i += 1) assert.equal(code((await send(h)).body), 'not_found');
+  assert.equal(brainCalls(h).length, 1 + PENDING_REFUSALS_MAX, 'refused out: the brain is not asked again');
+  assert.equal(await sendState(), 'pending', 'kept, so a stray retry cannot ask without the link');
 }));
 
-test('brain165: past the age cap a completed marker is still answered, and an unreadable one is not_found instead of internal', () => withDoor(async (h) => {
+test('brain165: 5xx answers and timeouts are not refusals: a pending marker is retried past the count', () => withDoor(async (h) => {
+  await putRecoveryEntry();
+  h.setAgent({ 'POST /conversation': async () => {
+    if (brainCalls(h).length === 1) await recoveryTurn({ role: 'person', at: at(h), rawContentId: ENTRY, clientTurnId: KEY, replyState: 'pending' });
+    return { status: 500, body: { error: 'model unavailable' } };
+  } });
+  assert.equal((await send(h, USER, { ...request, entryId: ENTRY })).status, 502);
+  h.clock.now += 75_000;
+  for (let i = 0; i < PENDING_REFUSALS_MAX + 2; i += 1) assert.equal((await send(h)).status, 502);
+  assert.equal(await refusals(), 0);
+  assert.equal(brainCalls(h).length, PENDING_REFUSALS_MAX + 3);
+}));
+
+test('brain165: an unreadable marker is internal until the refusal count, then not_found; a completion found late is still the answer', () => withDoor(async (h) => {
   await putRecoveryEntry(SECOND_ENTRY, OTHER);
   let marker = '';
   h.setAgent({ 'POST /conversation': async () => {
@@ -477,17 +516,40 @@ test('brain165: past the age cap a completed marker is still answered, and an un
     return { status: 500, body: { error: 'after person commit' } };
   } });
   assert.equal((await send(h)).status, 502);
-  h.clock.now += 75_000;
-  assert.equal((await send(h)).status, 500, 'unreadable inside the cap: fail closed, row kept');
-  h.clock.now += PENDING_GIVE_UP_SECONDS * 1000;
-  const capped = await send(h);
-  assert.equal(capped.status, 404);
-  assert.equal(code(capped.body), 'not_found');
+  h.clock.now += 5 * HOURS;
+  for (let n = 1; n < PENDING_REFUSALS_MAX; n += 1) assert.equal((await send(h)).status, 500, 'fail closed, row kept, whatever the age');
+  for (let i = 0; i < 2; i += 1) assert.equal(code((await send(h)).body), 'not_found');
+  assert.equal(await refusals(), PENDING_REFUSALS_MAX, 'counted once per unreadable read, not after the count is reached');
   assert.equal(brainCalls(h).length, 1);
   await db.query(`UPDATE conversation_turns SET reply_state = 'complete', raw_content_id = NULL WHERE id = $1`, [marker]);
-  assert.deepEqual((await send(h)).body, fixture('conversation.response.silent.json'), 'a completion found late is still the answer');
+  assert.deepEqual((await send(h)).body, fixture('conversation.response.silent.json'));
   assert.equal(await sendState(), 'done');
 }));
+
+test('brain165: a database error in the recovery lookup is never not_found, however old the send: internal, retryable, not counted', async () => {
+  const real = store();
+  let down = true;
+  const flaky: ConversationStore = { ...real, findLanded: async (input) => { if (down) throw new Error('conversation_turns marker lookup failed (57014)'); return real.findLanded(input); } };
+  await withDoor(async (h) => {
+    await putRecoveryEntry();
+    h.setAgent({ 'POST /conversation': async () => {
+      const companion = await recoveryTurn({ role: 'companion', text: 'kept through the blip', at: at(h), rawContentId: ENTRY });
+      await recoveryTurn({ role: 'person', at: at(h), rawContentId: ENTRY, clientTurnId: KEY, replyState: 'complete', replyTurnId: companion });
+      return { status: 500, body: { error: 'response lost' } };
+    } });
+    assert.equal((await send(h, USER, { ...request, entryId: ENTRY })).status, 502);
+    h.clock.now += 30 * HOURS;
+    for (let i = 0; i < PENDING_REFUSALS_MAX + 1; i += 1) {
+      const blip = await send(h);
+      assert.equal(blip.status, 500);
+      assert.equal(code(blip.body), 'internal');
+    }
+    assert.equal(await refusals(), 0);
+    down = false;
+    const retry = await send(h);
+    assert.deepEqual((retry.body as { data: unknown }).data, { reply: { text: 'kept through the blip', intent: 'chat', used: [] } });
+  }, { conversation: flaky });
+});
 
 // ── A connection that never opened (PR #408 review) ─────────────────────────
 
@@ -504,13 +566,17 @@ test('(e) no connection and nothing landed: the attempt is forgotten and the ret
 
 test('(e) no connection and the landed lookup fails: the network error is the answer and the row stays pending', async () => {
   const real = store();
-  const failing: ConversationStore = { ...real, findLanded: async () => { throw new Error('conversation_turns marker lookup failed (unknown)'); } };
+  const failing: ConversationStore = { ...real, findLanded: async () => { throw new Error('conversation_turns marker lookup failed (57014)'); } };
   await withDoor(async (h) => {
     h.setAgent({ 'POST /conversation': () => 'drop' });
     const down = await send(h);
     assert.equal(down.status, 502);
     assert.equal(code(down.body), 'upstream_unavailable', 'not a generic internal');
     assert.equal(await sendState(), 'pending', 'a failed lookup proves nothing: not forgotten');
+    // The swallowed failure is still visible: the door, the person's id and the database code, nothing else.
+    const noted = h.logLines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.door === LOOKUP_FAILED_LOG);
+    assert.deepEqual(noted, [{ door: LOOKUP_FAILED_LOG, userId: USER, status: 500, code: 'internal', ms: 0, dbCode: '57014' }]);
+    assert.equal(h.logLines.join('').includes(request.text), false);
   }, { conversation: failing });
 });
 

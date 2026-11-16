@@ -37,7 +37,7 @@ test('031 applies: the table and the three functions exist, with RLS on', async 
   const t = await db.query<{ relrowsecurity: boolean }>(`SELECT relrowsecurity FROM pg_class WHERE relname = 'conversation_sends'`);
   assert.equal(t.rows[0]?.relrowsecurity, true);
   const f = await db.query<{ proname: string }>(`SELECT proname FROM pg_proc WHERE proname LIKE 'conversation_send_%' ORDER BY 1`);
-  assert.deepEqual(f.rows.map((r) => r.proname), ['conversation_send_begin', 'conversation_send_finish', 'conversation_send_forget_attempt']);
+  assert.deepEqual(f.rows.map((r) => r.proname), ['conversation_send_begin', 'conversation_send_finish', 'conversation_send_forget_attempt', 'conversation_send_refused'], '031\'s three, and 044\'s refusal count');
 });
 
 test('anon and authenticated can neither read the table nor run the functions', async () => {
@@ -163,4 +163,29 @@ test('044: the tombstone lookup has its own index on the lower-cased key', async
   const defs = (await db.query<{ indexdef: string }>(`SELECT indexdef FROM pg_indexes WHERE indexname = 'entry_tombstones_client_key_lower'`)).rows;
   assert.equal(defs.length, 1);
   assert.match(defs[0]!.indexdef, /user_id, lower\(client_entry_id\)/);
+});
+
+test('044: begin takes the key lock before the 48 hour prune, so the prune cannot hold a row entry_tombstone is waiting to delete', async () => {
+  const src = (await db.query<{ prosrc: string }>(`SELECT prosrc FROM pg_proc WHERE proname = 'conversation_send_begin'`)).rows[0]!.prosrc;
+  const lock = src.indexOf('PERFORM pg_advisory_xact_lock');
+  const prune = src.indexOf('DELETE FROM conversation_sends');
+  assert.ok(lock >= 0 && prune >= 0);
+  assert.ok(lock < prune, 'lock, then prune');
+});
+
+test('044: refusals are counted on the pending row only, answered by begin, and closed to anon and authenticated', async () => {
+  const key = '00000000-0000-4000-8000-000000000b0d';
+  const refused = (user: string) => asServiceRole(db, async () => (await db.query<{ n: number }>(`SELECT conversation_send_refused($1, $2) AS n`, [user, key])).rows[0]!.n);
+  assert.equal(await refused(alice), 0, 'no row: nothing to count');
+  assert.deepEqual(await begin(alice, key, 'h'), { outcome: 'new' });
+  assert.equal(await refused(alice), 1);
+  assert.equal(await refused(alice), 2);
+  const pending = await begin(alice, key, 'h', '2026-10-21T15:41:00.000Z');
+  assert.equal(pending.outcome, 'pending');
+  assert.equal(pending.refusals, 2);
+  await asServiceRole(db, () => db.query(`SELECT conversation_send_finish($1, $2, $3::jsonb, $4)`, [alice, key, JSON.stringify({ text: '', intent: 'fyi', used: [] }), NOW]));
+  assert.equal(await refused(alice), 0, 'a done row is not counted');
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(asRole(role, () => db.query(`SELECT conversation_send_refused($1, $2)`, [alice, key])), /permission denied/);
+  }
 });

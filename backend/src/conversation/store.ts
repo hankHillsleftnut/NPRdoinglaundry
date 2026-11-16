@@ -20,8 +20,8 @@ export type BeginOutcome =
   | { outcome: 'mismatch' }
   | { outcome: 'deleted' }
   | { outcome: 'done'; reply: ConversationReply }
-  /** Someone holds the key: `ageSeconds` since it started, `startedAtIso` for the recovery lookup. */
-  | { outcome: 'pending'; startedAtIso: string; ageSeconds: number }
+  /** Someone holds the key: `ageSeconds` since it started, `startedAtIso` for the recovery lookup, `refusals` so far (044). */
+  | { outcome: 'pending'; startedAtIso: string; ageSeconds: number; refusals: number }
   | { outcome: 'no_user' };
 
 /** A marked attempt still waiting, or a completed reply (including confirmed silence). */
@@ -36,6 +36,8 @@ export interface ConversationStore {
   finish(input: { userId: string; clientTurnId: string; reply: ConversationReply; nowIso: string }): Promise<boolean>;
   /** Deletes the pending attempt, so the retry calls the brain again. */
   forgetAttempt(input: { userId: string; clientTurnId: string }): Promise<void>;
+  /** One more refusal of the pending attempt that will not change by retrying; answers the count so far. */
+  refuse(input: { userId: string; clientTurnId: string }): Promise<number>;
   /** Exact owner/key completion first (the brain's marker columns); unmarked turns, and a brain without those columns, use the text/time fallback. */
   findLanded(input: { userId: string; clientTurnId: string; text: string; sinceIso: string }): Promise<Landed>;
 }
@@ -62,6 +64,18 @@ function data<T>(fn: string, r: DbResult): T {
   return r.data as T;
 }
 
+/**
+ * The brain's marker for this key is there but cannot be used: it points at an entry or a reply the
+ * person does not have, or its shape is wrong. Reading it again gives the same answer, unlike a
+ * database error (`data()` throws a plain Error for those, and they stay retryable).
+ */
+export class MarkerUnreadableError extends Error {
+  constructor(what: string) {
+    super(`conversation_turns ${what}`);
+    this.name = 'MarkerUnreadableError';
+  }
+}
+
 /** Postgres undefined_column, and PostgREST's own "column not in the schema cache". */
 const MISSING_COLUMN_CODES = new Set(['42703', 'PGRST204']);
 const missingColumn = (r: DbResult): boolean => r.error !== null && MISSING_COLUMN_CODES.has(r.error.code ?? '');
@@ -77,28 +91,28 @@ async function markedLanded(db: ConversationDbClient, userId: string, clientTurn
     .order('reply_state', { ascending: true }).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
   if (missingColumn(answer)) return NO_MARKERS;
   const rows = data<unknown>('conversation_turns marker lookup', answer);
-  if (!Array.isArray(rows)) throw new Error('conversation_turns marker lookup: malformed answer');
+  if (!Array.isArray(rows)) throw new MarkerUnreadableError('marker lookup: malformed answer');
   if (rows.length === 0) return null;
   const marker = rows[0];
-  if (!isObject(marker)) throw new Error('conversation_turns marker lookup: malformed marker');
+  if (!isObject(marker)) throw new MarkerUnreadableError('marker lookup: malformed marker');
   if (marker.reply_state === 'pending') {
     const rawContentId = marker.raw_content_id;
     if (rawContentId === null) return { landed: true, state: 'pending', rawContentId: null };
-    if (typeof rawContentId !== 'string') throw new Error('conversation_turns marker lookup: malformed raw link');
+    if (typeof rawContentId !== 'string') throw new MarkerUnreadableError('marker lookup: malformed raw link');
     const entries = data<unknown>('conversation_turns raw link lookup', await db.from('raw_content')
       .select('id').eq('user_id', userId).eq('id', rawContentId).limit(1));
-    if (!Array.isArray(entries) || entries.length !== 1) throw new Error('conversation_turns raw link lookup: entry unavailable');
+    if (!Array.isArray(entries) || entries.length !== 1) throw new MarkerUnreadableError('raw link lookup: entry unavailable');
     return { landed: true, state: 'pending', rawContentId };
   }
-  if (marker.reply_state !== 'complete') throw new Error('conversation_turns marker lookup: incomplete marker');
+  if (marker.reply_state !== 'complete') throw new MarkerUnreadableError('marker lookup: incomplete marker');
   if (marker.reply_turn_id === null) return { landed: true, state: 'complete', companion: null };
-  if (typeof marker.reply_turn_id !== 'string') throw new Error('conversation_turns marker lookup: malformed reply pointer');
+  if (typeof marker.reply_turn_id !== 'string') throw new MarkerUnreadableError('marker lookup: malformed reply pointer');
   const replies = data<unknown>('conversation_turns reply lookup', await db.from('conversation_turns')
     .select('text,used').eq('user_id', userId).eq('role', 'companion').eq('id', marker.reply_turn_id).limit(1));
   if (!Array.isArray(replies) || !isObject(replies[0]) || typeof replies[0].text !== 'string') {
     // A non-null but unavailable pointer is not proof of silence. A racing forget is safe to retry: its FK
     // sets the marker's pointer NULL, which the next lookup can confirm without another model call.
-    throw new Error('conversation_turns reply lookup: reply unavailable');
+    throw new MarkerUnreadableError('reply lookup: reply unavailable');
   }
   return { landed: true, state: 'complete', companion: { text: replies[0].text, used: replies[0].used } };
 }
@@ -123,7 +137,7 @@ export function supabaseConversationStore(db: ConversationDbClient): Conversatio
         case 'pending': {
           const at = typeof raw.started_at === 'string' ? Date.parse(raw.started_at) : NaN;
           if (!Number.isFinite(at) || typeof raw.age_seconds !== 'number') throw new Error('conversation_send_begin: malformed pending');
-          return { outcome: 'pending', startedAtIso: new Date(at).toISOString(), ageSeconds: raw.age_seconds };
+          return { outcome: 'pending', startedAtIso: new Date(at).toISOString(), ageSeconds: raw.age_seconds, refusals: typeof raw.refusals === 'number' ? raw.refusals : 0 };
         }
         default: throw new Error('conversation_send_begin: unknown outcome');
       }
@@ -135,6 +149,11 @@ export function supabaseConversationStore(db: ConversationDbClient): Conversatio
     },
     async forgetAttempt({ userId, clientTurnId }) {
       data<unknown>('conversation_send_forget_attempt', await db.rpc('conversation_send_forget_attempt', { p_user: userId, p_client_turn_id: clientTurnId }));
+    },
+    async refuse({ userId, clientTurnId }) {
+      const count = data<unknown>('conversation_send_refused', await db.rpc('conversation_send_refused', { p_user: userId, p_client_turn_id: clientTurnId }));
+      if (typeof count !== 'number') throw new Error('conversation_send_refused: malformed answer');
+      return count;
     },
     async findLanded({ userId, clientTurnId, text, sinceIso }) {
       const marked = await markedLanded(db, userId, clientTurnId);
