@@ -128,3 +128,35 @@ extension Backend.Endpoints {
         }
     }
 }
+
+extension Backend.Endpoints {
+    /// `DELETE /v2/entries/:id` (contract 02 §5, BE1.5b): forgets one entry and what the brain learned from it.
+    /// No body and no idempotency key, so the client never sends it twice on its own. A repeat is answered with the
+    /// contract's `not_found` (the repository reads that, and only that, as done). The server asks the brain first
+    /// and can take up to 30 seconds.
+    struct DeleteEntry: Backend.Endpoint {
+        struct Deleted: Decodable, Sendable {
+            let deleted: Bool
+        }
+
+        typealias Response = Deleted
+
+        let id: String
+
+        var method: Backend.Method {
+            .delete
+        }
+
+        var path: Backend.PathTemplate {
+            .entryByID
+        }
+
+        var pathParameters: [String: String] {
+            ["id": id]
+        }
+
+        var timeout: Duration {
+            .seconds(40)
+        }
+    }
+}

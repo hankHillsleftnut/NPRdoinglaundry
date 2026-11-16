@@ -298,6 +298,8 @@ private extension Backend.Failure.Kind {
             .invalidRequest, .invalidCredentials, .unauthenticated, .sessionRevoked, .inviteRequired, .suspended, .notFound,
             .idempotencyMismatch, .updateRequired, .rateLimited(retryAfter: nil), .spendLimited(retryAfter: nil), .upstreamTimeout,
             .upstreamUnavailable, .internal, .inviteInvalid, .inviteUsed, .inviteExpired,
+            // contract 00 §3 (1P review M2): read by its code, not a kind of its own
+            Session.accountDeleted,
         ]
     }
 }

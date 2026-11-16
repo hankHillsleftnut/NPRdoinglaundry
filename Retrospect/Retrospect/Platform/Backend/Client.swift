@@ -104,6 +104,14 @@ extension Backend {
             }
         }
 
+        /// Sends with a token the caller already holds (the account deletion's, got under its hold): no token is fetched
+        /// here and a 401 is not answered with a refresh, so every failure is the server's answer or the network's.
+        func send<E: Endpoint>(_ endpoint: E, token: String) async throws -> E.Response {
+            let generation = diagnostics?.generation ?? 0
+            guard await reachability.isOnline else { throw Failure(.offline) }
+            return try await perform(endpoint, token: token, generation: generation)
+        }
+
         /// One send with its retry policy, as `token` allows.
         private func perform<E: Endpoint>(_ endpoint: E, token: String?, generation: Int) async throws -> E.Response {
             let request = try request(for: endpoint, token: token)

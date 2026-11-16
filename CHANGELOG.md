@@ -25,7 +25,7 @@ What changed, in plain words, newest first. Every merged PR that changes what th
 
 **Your steps, in this order**
 1. Rotate the three keys in the public history.
-2. Brain: apply brain migration `162_trust_own_material.sql`, deploy the brain, then `npm run retag:trust` (report), then `npm run retag:trust -- --apply --confirm-host <host>`.
+2. Brain (after brain PR #170 merges): apply brain migration `162_trust_own_material.sql`; then apply `164_validate_trust_own_material.sql` as its own step; then deploy the brain; then `npm run retag:trust` (report), then `npm run retag:trust -- --apply --confirm-host <host>`.
 3. Backend: compare production's `entry_fields_json` and `entry_json` with the repo's, apply `042_entry_titles.sql`, then deploy the backend.
 4. Set `JOURNAL_TITLES_ENABLED=true` when you want titles.
 5. Every TestFlight upload: run the check in `pipeline/deploy/app-upload-checklist.md`.
