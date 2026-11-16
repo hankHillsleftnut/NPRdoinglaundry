@@ -175,4 +175,14 @@ struct ShellSwipeTapTests {
     func noShell() {
         #expect(RTap.fires(arbiter: nil))
     }
+
+    @Test("F311 VoiceOver or Switch Control running: an activation is never refused, even while a drag holds its claim")
+    func assistiveAlwaysFires() {
+        let arbiter = ShellSwipeArbiter()
+        _ = arbiter.beginTouch()
+        _ = arbiter.owner(start: tile, translation: CGSize(width: -80, height: 0))
+        #expect(!RTap.fires(arbiter: arbiter, assistive: false))
+        #expect(RTap.fires(arbiter: arbiter, assistive: true))
+        #expect(RTap.fires(arbiter: nil, assistive: true))
+    }
 }

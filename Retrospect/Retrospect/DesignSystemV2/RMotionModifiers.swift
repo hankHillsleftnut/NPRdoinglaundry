@@ -102,9 +102,15 @@ extension View {
 /// when the touch became a swipe or a scroll (the pages and the drawer follow the finger 1:1, so the finger is
 /// still on the button when it lifts and the button would otherwise fire).
 enum RTap {
+    /// VoiceOver or Switch Control is running: an activation is theirs, not a finger's lift, and is never refused.
     @MainActor
-    static func fires(arbiter: ShellSwipeArbiter?) -> Bool {
-        !(arbiter?.claimsTap() ?? false)
+    static var assistive: Bool {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+    }
+
+    @MainActor
+    static func fires(arbiter: ShellSwipeArbiter?, assistive: Bool = RTap.assistive) -> Bool {
+        assistive || !(arbiter?.claimsTap() ?? false)
     }
 }
 

@@ -73,7 +73,8 @@ struct BriefReading: View {
             .scrollBounceBehavior(.basedOnSize)
             // F244: the sheet's own soft edges, on its surface
             .rInsetEdges()
-            .onChange(of: current) { _, part in
+            // from the moment the sheet opens: a brief opened mid-way shows the part being read
+            .onChange(of: current, initial: true) { _, part in
                 guard let part else { return }
                 withAnimation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationTranscriptFollow)) {
                     proxy.scrollTo(part, anchor: Self.followAnchor)
