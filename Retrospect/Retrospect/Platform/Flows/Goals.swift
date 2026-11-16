@@ -25,6 +25,8 @@ struct GoalSummary: Identifiable, Equatable, Sendable {
     let did: GoalMeasure?
     /// Retro's one line: "you work on it most on tuesdays."
     let line: String
+    /// The next step the ring card names under the goal (board 4C, "next: …"); nil shows no line.
+    var next: String?
 }
 
 /// A guess Retro asks about: "a goal?" on GL-1, "a pattern" on GL-2.

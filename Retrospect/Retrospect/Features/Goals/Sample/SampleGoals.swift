@@ -4,6 +4,8 @@
 //  "turn off" change only what is drawn (integrator 26 Oct, GL-D3/GL-D4): a "yes" turns the guess into
 //  a too-early goal card, "not quite" takes the guess away, "turn off" takes the goal off the list and
 //  counts it in the ended row. No networking, no persistence: a new launch starts as Paper draws it.
+//  G.polish (change 13): each goal's `next` is the ring card's "next: …" line (board 4C). Those four lines are new
+//  sample words, not Paper's (copy approval pending, founder-review).
 //
 import Foundation
 
@@ -67,21 +69,24 @@ final class SampleGoals: GoalsData {
                 title: "ship the first version",
                 said: GoalMeasure(fraction: 0.8, label: "6 times"),
                 did: GoalMeasure(fraction: 0.6, label: "4 hours"),
-                line: "you work on it most on tuesdays."
+                line: "you work on it most on tuesdays.",
+                next: "the demo with priya"
             ),
             GoalSummary(
                 id: "goal.sleep",
                 title: "sleep before midnight",
                 said: GoalMeasure(fraction: 0.45, label: "3 times"),
                 did: GoalMeasure(fraction: 0.15, label: "1 night"),
-                line: "late nights cluster before demos."
+                line: "late nights cluster before demos.",
+                next: "lights out before the next demo"
             ),
             GoalSummary(
                 id: "goal.run",
                 title: "run twice a week",
                 said: GoalMeasure(fraction: 0.3, label: "2 times"),
                 did: nil,
-                line: "9 days in. i'll know more next week."
+                line: "9 days in. i'll know more next week.",
+                next: "a second run this week"
             ),
         ],
         turnedOff: 2,
@@ -94,7 +99,8 @@ final class SampleGoals: GoalsData {
         title: "see your family more",
         said: GoalMeasure(fraction: 0.3, label: "3 times"),
         did: nil,
-        line: "just started. i'll know more in two weeks."
+        line: "just started. i'll know more in two weeks.",
+        next: "a call home this sunday"
     )
 
     /// GL-2's pattern guess id → the goal it sits on.
