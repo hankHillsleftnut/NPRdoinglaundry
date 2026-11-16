@@ -223,6 +223,25 @@ enum FirstHomeScenario: String, CaseIterable {
     case firstHome = "first-home"
     /// The same frame, still, for the 1:1 comparison with Paper (no pop).
     case firstHomeStill = "first-home-still"
+    /// F345: a long welcome letter, with lines that repeat each other (the card condenses them, scrolls inside, the
+    /// arrow goes and the box types its prompts).
+    case firstHomeLong = "first-home-long"
+
+    private static let longLetter = [
+        "You're building your own product, a small studio's first app, and you're at the point of deciding when to stop "
+            + "building and start showing it to people.",
+        "You're building a product at a small studio. Right now you're deciding when to stop building and start showing it to people.",
+        "You're in london for now, but the life you picture a year out has more room in it: slower mornings, a garden, "
+            + "and friends close enough to walk to.",
+        "Sleep is the thing you keep trading away. You notice it on the days after, and you'd like evenings that end before midnight.",
+        "The people you'd protect time for are your sister and maya, and you'd like to see your brother more than you do.",
+    ]
+
+    /// The sample of what Retro learned, for the long state: four paragraphs, two of them saying the same thing.
+    var learned: FirstDayLearned {
+        guard self == .firstHomeLong else { return FirstDayLearned() }
+        return FirstDayLearned(sample: [FirstDayLearned.Area(title: "who you are", lines: Self.longLetter)])
+    }
 }
 
 /// ON-13 on the journal's day-one sample, with Paper's recap words (the flow passes the person's own).
@@ -233,8 +252,9 @@ struct FirstHomeLaunch: View {
     var body: some View {
         FirstHomePage(
             recap: .paper,
-            celebrate: scenario == .firstHome,
-            today: SampleJournalContent.today
+            celebrate: scenario != .firstHomeStill,
+            today: SampleJournalContent.today,
+            learned: scenario.learned
         ) { onCollapse in
             PlayerSheetModel(
                 playback: SamplePlayback(scenario: .tease, clock: ContinuousClock()),

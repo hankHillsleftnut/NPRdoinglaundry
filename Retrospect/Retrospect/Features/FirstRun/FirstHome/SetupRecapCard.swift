@@ -12,6 +12,8 @@
 //  little small, on the settling spring), its lines following one after another, and then the seal is stamped
 //  onto its corner with its haptic. Once: never again on a tab change or a later launch (`FirstDayEntrance`).
 //  Reduce Motion: the card fades in where it rests and the seal is just there.
+//  F345: what Retro learned is a short letter (`FirstDayLetter`): repeats are dropped, and a letter longer than the
+//  card's letter size scrolls inside it.
 //
 import SwiftUI
 
@@ -148,12 +150,35 @@ struct SetupRecapCard: View {
         .accessibilityIdentifier("firstHome.recap")
     }
 
-    /// The welcome and what Retro learned: one element, the button to You when the card opens it.
+    /// F345: the letter keeps the card letter-sized. When it fits it is laid out plainly; longer, it scrolls inside
+    /// the card, its top and foot softened where the words run under.
     private var details: some View {
+        ViewThatFits(in: .vertical) {
+            letter
+            ScrollView {
+                letter
+            }
+            .scrollIndicators(.hidden)
+            // the foot fades out, so the words run on under it and the card reads as scrollable
+            .mask {
+                VStack(spacing: RDimension.space0) {
+                    RColor.backgroundRaised
+                    LinearGradient(colors: [RColor.backgroundRaised, RColor.backgroundRaised.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: RDimension.space6)
+                }
+            }
+            .accessibilityIdentifier("firstHome.recap.scroll")
+        }
+        .frame(maxHeight: FirstDayLetter.maxHeight)
+    }
+
+    /// The welcome and what Retro learned: one element, the button to You when the card opens it.
+    private var letter: some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
             FirstDayWelcome(name: name)
                 .modifier(FirstDayEntranceLine(index: 1, waiting: waiting))
-            ForEach(learned.areas) { area in
+            // F345: a line that says an earlier one again is never shown
+            ForEach(FirstDayLetter.condensed(learned.areas)) { area in
                 VStack(alignment: .leading, spacing: RDimension.space2) {
                     Text(area.title)
                         .rText(.recapHeader)

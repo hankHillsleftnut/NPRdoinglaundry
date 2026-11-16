@@ -145,3 +145,121 @@ struct FirstDayEntranceTests {
         #expect(FirstDayEntrance.sealAtRest < FirstDayEntrance.sealAfter)
     }
 }
+
+/// F345 (founder, 16 Nov): the welcome card is a short letter with nothing said twice; when it is long the arrow
+/// goes and the box types its own prompts until it is focused.
+@MainActor
+struct FirstDayLetterTests {
+    private let building = "You're building your own product, one meant to help people learn about themselves and figure out what they want. "
+        + "You're at the point of deciding when to stop building and start getting capital."
+    private let startup = "You're building a startup: a product that helps people learn about themselves and use that to work out what they "
+        + "want in life. Right now you're deciding when to stop building and start raising capital."
+    private let place = "You're based in San Francisco right now, but the life you picture a year out is in New York, where you want to build "
+        + "a stronger community."
+
+    @Test("a paragraph that says an earlier one again is dropped; one that says something new stays")
+    func dropsNearDuplicates() {
+        let areas = [FirstDayLearned.Area(title: "who you are", lines: [building, startup, place])]
+        let letter = FirstDayLetter.condensed(areas)
+        #expect(letter.count == 1)
+        #expect(letter.first?.lines == [building, place])
+        #expect(FirstDayLetter.overlap(building, startup) >= FirstDayLetter.sameShare)
+        #expect(FirstDayLetter.overlap(building, place) < FirstDayLetter.sameShare)
+    }
+
+    @Test("an exact repeat is dropped across areas, a repeated sentence is dropped from a line that stays, and an emptied area goes")
+    func dropsRepeatsEverywhere() {
+        let areas = [
+            FirstDayLearned.Area(title: "who you are", lines: [place]),
+            FirstDayLearned.Area(title: "where you live", lines: [place]),
+            FirstDayLearned.Area(title: "work", lines: ["You run long days and rarely stop before nine."]),
+            FirstDayLearned.Area(
+                title: "rest", lines: ["You run long days and rarely stop before nine. Sleep comes late and mornings start slow for you lately."]
+            ),
+        ]
+        let letter = FirstDayLetter.condensed(areas)
+        #expect(letter.map(\.title) == ["who you are", "work", "rest"])
+        #expect(letter.last?.lines == ["Sleep comes late and mornings start slow for you lately."])
+    }
+
+    @Test("nothing to condense: the areas come through as they are")
+    func leavesDistinctLinesAlone() {
+        let areas = [FirstDayLearned.Area(title: "who you are", lines: [building]), FirstDayLearned.Area(title: "place", lines: [place])]
+        #expect(FirstDayLetter.condensed(areas) == areas)
+        #expect(FirstDayLetter.condensed([]).isEmpty)
+        #expect(FirstDayLetter.maxHeight > 0)
+    }
+
+    @Test("the card is long when the arrow would not fit under it with room to spare; then there is no arrow")
+    func longCardHidesTheArrow() {
+        #expect(!JournalPage.recapIsLong(card: 150, room: 500))
+        #expect(JournalPage.recapIsLong(card: 400, room: 500))
+        #expect(!JournalPage.recapIsLong(card: 0, room: 500), "not measured yet")
+        #expect(JournalPage.pointerAtTheBox(rows: 0, failed: false, loading: false, firstDay: true, long: false))
+        #expect(!JournalPage.pointerAtTheBox(rows: 0, failed: false, loading: false, firstDay: true, long: true))
+        #expect(!JournalPage.pointerAtTheBox(rows: 0, failed: false, loading: false, firstDay: false, long: false))
+    }
+
+    @Test("with no arrow the box types its prompts, on the first day, until something has been said")
+    func boxPrompts() {
+        #expect(JournalPage.boxPrompts(firstDay: true, long: true, rows: 0) == FirstDay.prompts)
+        #expect(JournalPage.boxPrompts(firstDay: true, long: false, rows: 0).isEmpty)
+        #expect(JournalPage.boxPrompts(firstDay: false, long: true, rows: 0).isEmpty)
+        #expect(JournalPage.boxPrompts(firstDay: true, long: true, rows: 1).isEmpty)
+        #expect(FirstDay.prompts.first == "start journaling here")
+        #expect(FirstDay.prompts.count >= 4)
+        #expect(FirstDay.prompts.allSatisfy { $0 == $0.lowercased() })
+    }
+}
+
+/// F345: the self-writing placeholder types a prompt letter by letter, holds it, deletes it and types the next.
+struct RTypingPromptTests {
+    private let prompts = ["start journaling here", "tell us what you're thinking about"]
+
+    @Test("it types letter by letter, holds the whole prompt, deletes it back, rests empty, then types the next")
+    func loop() {
+        let first = prompts[0]
+        let typed = Double(first.count) * RTypingPrompt.typeStep
+        #expect(RTypingPrompt.frame(at: 0, prompts: prompts).text == "s")
+        #expect(RTypingPrompt.frame(at: RTypingPrompt.typeStep * 4.5, prompts: prompts).text == "start")
+        #expect(RTypingPrompt.frame(at: typed + 0.01, prompts: prompts).text == first)
+        let deleting = RTypingPrompt.frame(at: typed + RTypingPrompt.hold + RTypingPrompt.deleteStep * 2.5, prompts: prompts)
+        #expect(deleting.text == String(first.dropLast(3)))
+        #expect(deleting.caret)
+        let rest = RTypingPrompt.frame(at: RTypingPrompt.turn(first) - 0.01, prompts: prompts)
+        #expect(rest.text.isEmpty && rest.index == 0)
+        let next = RTypingPrompt.frame(at: RTypingPrompt.turn(first) + RTypingPrompt.typeStep * 3.5, prompts: prompts)
+        #expect(next.text == "tell" && next.index == 1)
+        // and round again
+        let total = RTypingPrompt.turn(prompts[0]) + RTypingPrompt.turn(prompts[1])
+        #expect(RTypingPrompt.frame(at: total + 0.001, prompts: prompts).text == "s")
+    }
+
+    @Test("it only ever shows the start of one prompt, and loops slowly")
+    func alwaysAPrefix() {
+        var time = 0.0
+        while time < 30 {
+            let frame = RTypingPrompt.frame(at: time, prompts: prompts)
+            #expect(prompts[frame.index].hasPrefix(frame.text))
+            time += 0.017
+        }
+        #expect(RTypingPrompt.turn(prompts[0]) > 3)
+        #expect(RTypingPrompt.frame(at: 5, prompts: []).text.isEmpty)
+    }
+
+    @Test("Reduce Motion: whole prompts take turns, nothing is typed")
+    func still() {
+        #expect(RTypingPrompt.still(at: 0, prompts: prompts) == prompts[0])
+        #expect(RTypingPrompt.still(at: RTypingPrompt.hold * 2 + 0.1, prompts: prompts) == prompts[1])
+        #expect(RTypingPrompt.still(at: RTypingPrompt.hold * 4 + 0.1, prompts: prompts) == prompts[0])
+    }
+
+    @Test("the field stops writing the instant it is focused, and never writes over words")
+    @MainActor
+    func stopsOnFocus() {
+        #expect(RGrowingField.typesPrompts(prompts, empty: true, focused: false))
+        #expect(!RGrowingField.typesPrompts(prompts, empty: true, focused: true))
+        #expect(!RGrowingField.typesPrompts(prompts, empty: false, focused: false))
+        #expect(!RGrowingField.typesPrompts([], empty: true, focused: false))
+    }
+}
