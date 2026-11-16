@@ -45,13 +45,17 @@ extension EpisodeArt {
     }
 }
 
-/// The mesh filling whatever frame it's given.
+/// The mesh filling whatever frame it's given: a brief's own art when it has one (F104), else its kind's.
 private struct EpisodeArtwork: View {
     let art: EpisodeArt
+    var briefArt: BriefArt?
 
     var body: some View {
         GeometryReader { proxy in
-            RArtwork(recipe: art.recipe, width: proxy.size.width, height: proxy.size.height, cornerRadius: RDimension.radiusPanel)
+            RArtwork(
+                recipe: briefArt?.recipe ?? art.recipe,
+                width: proxy.size.width, height: proxy.size.height, cornerRadius: RDimension.radiusPanel
+            )
         }
         .accessibilityHidden(true)
     }
@@ -127,7 +131,7 @@ struct EpisodeHeroTile: View {
     }
 
     private var panel: some View {
-        EpisodeArtwork(art: hero.art)
+        EpisodeArtwork(art: hero.art, briefArt: hero.briefArt)
             .frame(height: panelHeight)
             .overlay(alignment: .topLeading) {
                 Text(hero.label)
@@ -205,7 +209,7 @@ struct EpisodeSquareTile: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
-            EpisodeArtwork(art: square.art)
+            EpisodeArtwork(art: square.art, briefArt: square.briefArt)
                 .aspectRatio(1, contentMode: .fit)
             VStack(alignment: .leading, spacing: RDimension.space1) {
                 Text(square.title)

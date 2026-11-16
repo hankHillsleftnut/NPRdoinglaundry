@@ -57,8 +57,10 @@ There is no large artwork. A personal episode has no cover worth the top of the 
 
 **Playing**
 - Play ↔ pause morphs (two bars ↔ triangle) in `motion.duration.playMorph`; never a swap. The icon is optically centred: the triangle sits 1.5pt right.
-- The transcript glides to keep the spoken line at the same height (`transcriptFollow` 420ms, standard curve). The colours cross-fade as a line becomes "now": no jump.
-- If you scroll the transcript yourself, following pauses. A "back to now" pill appears above the scrubber, and following resumes after `followResume` (4s) of no touching.
+- The transcript reads like lyrics (P.lyrics, changes 12 and 13, Paper board 3 option B): every line is the transcript size (`font.size.xl`); the line being read is `text.primary` and lifted a little (`motion.scale.lyricLine`, 1.06, F247: "subtle, not a big jump"); every other line, read or to come, is `text.disabled`. With no line being read (untimed words, another item playing) every line is `text.secondary`.
+- The column glides to keep the spoken line a third of the way down (`transcriptFollow` 420ms, standard curve). Size and brightness change together on one spring with no bounce, as fast as the glide (`RMotion.lyricLine`); the row grows with the lift, so the line never reaches into the next one. Lines wrap at the column's width over the lift, so a line never re-wraps as it lifts.
+- Reduce Motion: no glide and no lift; the ink cross-fades in 140ms. Accessibility text sizes: the line being read is brought to the top of the column.
+- If you scroll the transcript yourself, following pauses, and resumes after `followResume` (4s) without a touch. (The "back to now" pill is not built.)
 - Tap any line to jump there; the scrubber and times move with it.
 
 **Skipping and scrubbing**
