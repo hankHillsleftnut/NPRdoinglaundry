@@ -43,6 +43,10 @@ struct LivePodcastsTab: View {
                     guard phase == .active else { return }
                     Task { await model.retry() }
                 }
+                // midnight with the tab open: today's brief becomes yesterday's at once (F104)
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                    model.rewordForToday()
+                }
         } else {
             RColor.backgroundCanvas.ignoresSafeArea()
         }

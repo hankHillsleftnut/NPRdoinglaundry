@@ -1012,6 +1012,8 @@ public enum RNumber {
     public static let motionScalePressSmall: Double = 0.94
     /// The barely visible nudge of the lit plan when the paywall mini-player's play is tapped (1.0 → nudge → 1.0, settles on snappy). Founder 26 Oct night: "very, very subtle".
     public static let motionScaleNudge: Double = 1.02
+    /// The line being read grows to this, a subtle lift over the other lines of the read-along (founder F247, 14 Nov: "around 1.04–1.08×, not a big jump").
+    public static let motionScaleLyricLine: Double = 1.06
     /// Delay between elements arriving in sequence.
     public static let motionStagger: Double = 0.06
     /// Points per second that count as a flick down.
