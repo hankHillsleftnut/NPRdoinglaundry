@@ -459,6 +459,7 @@ struct RBlurBand: View {
     let colourOnly: Bool
     /// 0 asleep (a top edge with nothing scrolled under it) to 1 awake: the share of the band that shows.
     let wake: CGFloat
+    @Environment(\.rEdgeTuning) private var tuning
 
     var body: some View {
         // Waking, the edge grows out of the fixed thing it sits under: the colour ramp is squeezed
@@ -477,8 +478,9 @@ struct RBlurBand: View {
                 slide: band - awake
             )
             .frame(height: band)
-            // F276 Edge Lab only: the edges' presets keep colour (F241), so nothing in the app reaches this
-            .modifier(RLabSaturation(amount: style.anchorsToScreen ? style.saturation : 1))
+            // F276 Edge Lab only: gated on the lab's tuning (nil everywhere in the app), so no token or
+            // preset can put a colour filter over the app's edges (F241)
+            .modifier(RLabSaturation(amount: tuning != nil && style.anchorsToScreen ? style.saturation : 1))
             if let tint = tintForBand {
                 tintGradient(tint, in: awake)
                     .frame(height: awake)

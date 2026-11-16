@@ -154,7 +154,9 @@ struct RBriefCard: View {
         Button(action: open) {
             layout {
                 panel.briefShapePart("thumb")
-                words
+                // one slot for the words: while they swap, the leaving set lies over the arriving one
+                // instead of taking width from it, so the bar has its docked height from the first frame
+                ZStack(alignment: .topLeading) { words }
             }
             .padding(RDimension.space2)
             // room under the words for the play (accessibility sizes) or the try-again pill (error)
@@ -290,7 +292,8 @@ struct RBriefCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // one set of words per shape: the docked words never overlap the open card's while it moves
         .id(collapsed)
-        .transition(reduceMotion ? .opacity : Self.wordsSwap)
+        // Reduce Motion: a short cross-fade of its own, so the old words don't linger on the ambient spring
+        .transition(reduceMotion ? .opacity.animation(RMotion.standard(RNumber.motionDurationFast)) : Self.wordsSwap)
     }
 
     /// The words as the card docks or opens (walkthrough 16 Nov): the old words leave over `motion.duration.fast`,
