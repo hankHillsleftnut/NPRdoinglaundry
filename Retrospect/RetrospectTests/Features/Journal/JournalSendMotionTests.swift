@@ -123,4 +123,75 @@ struct JournalSendMotionTests {
         model.noteDeliveries()
         #expect(model.landed == row.id)
     }
+
+    @Test("a send after a failed load claims no sent row a later load brings back: a failed one acknowledges nothing")
+    func failedSendAfterAFailedLoad() async {
+        let older = Self.older(.sent)
+        let data = ScriptedJournalData(entries: [])
+        data.show(.failed(Flows.Failure(.unknown)))
+        data.sendOutcome = .failed(Flows.Failure(.unknown))
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        // the retried load lands while the send is out, and the page notes the change
+        data.whileSending = {
+            data.show(.loaded([older]))
+            #expect(!model.sendArriving(older), "an older sent row with the same words is not this send's")
+            model.noteDeliveries()
+            #expect(model.arrival == nil)
+        }
+        await model.send("the same words")
+        #expect(model.sendFailure != nil)
+        #expect(model.arrival == nil, "the failed send must not rest the thread on an older entry")
+        #expect(model.landed == nil, "the failed send must not acknowledge an older entry")
+        #expect(!model.sendArriving(older))
+    }
+
+    @Test("a send that saves nothing gives back a row it claimed on the way: it is not watched and never lands")
+    func failedSendGivesItsRowBack() async {
+        // an older row still on its way out is the one row a send after a failed load can mistake for its own
+        let older = Self.older(.waiting)
+        let data = ScriptedJournalData(entries: [])
+        data.show(.failed(Flows.Failure(.unknown)))
+        data.sendOutcome = .failed(Flows.Failure(.unknown))
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        data.whileSending = {
+            data.show(.loaded([older]))
+            model.noteDeliveries()
+        }
+        await model.send("the same words")
+        #expect(model.arrival == nil)
+        #expect(!model.sendArriving(older))
+        data.set(.sent, for: older.id)
+        model.noteDeliveries()
+        #expect(model.landed == nil, "the row was never this send's, so its delivery is not acknowledged")
+    }
+
+    @Test("a send after a failed load that is saved claims its own row, not an older one with the same words")
+    func savedSendAfterAFailedLoad() async throws {
+        let older = Self.older(.sent)
+        let data = ScriptedJournalData(entries: [])
+        data.show(.failed(Flows.Failure(.unknown)))
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        data.whileSending = {
+            data.show(.loaded([older]))
+            model.noteDeliveries()
+        }
+        await model.send("the same words")
+        let row = try #require(data.today.value?.last)
+        #expect(row.id != older.id)
+        #expect(model.sendFailure == nil)
+        #expect(model.sendArriving(row))
+        #expect(!model.sendArriving(older))
+        #expect(model.arrival == row.id)
+        #expect(model.landed == nil, "the row is waiting, not sent")
+        data.set(.sent, for: row.id)
+        model.noteDeliveries()
+        #expect(model.landed == row.id)
+    }
+
+    private static func older(_ delivery: Flows.Journal.Entry.Delivery) -> Flows.Journal.Entry {
+        Flows.Journal.Entry(
+            local: "older", kind: .typed, text: "the same words", createdAt: .distantPast,
+            day: SampleJournalContent.today, delivery: delivery
+        )
+    }
 }
