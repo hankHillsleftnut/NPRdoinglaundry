@@ -44,6 +44,9 @@ struct GoalsStack: View {
                 path.append(.goal(id: goal.id))
             }, canOpen: { canOpen($0.id) })
                 .rPushedPage()
+                // change 14 (F241): the column runs on behind the tab bar into the shell's tab edge, never cut at
+                // the stack's foot (UIKit clips a NavigationStack's content there, f194; the journal's fix, f281)
+                .shellStackUnclipped()
                 .shellMiniPlayerRoom()
                 .navigationDestination(for: GoalsRoute.self) { route in
                     Group {
