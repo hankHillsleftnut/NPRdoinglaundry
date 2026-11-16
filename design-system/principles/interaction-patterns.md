@@ -42,7 +42,7 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Retire:** a bare `.toolbar(.hidden, for: .navigationBar)` in a feature (lint: the list only shrinks).
 
 ### 2. Sheet Rise: FINISH
-- **For:** anything temporary over a page: player, brief, sign-out. The player and the brief arrive in place (2b); they leave as every sheet does.
+- **For:** anything temporary over a page: player, brief, sign-out. The player and the brief are the Card Page (2b).
 - **Metaphor:** a heavy card slid up from below, with the page stepping back.
 - **Tokens:** rise `sheet` 0.40/0.86; leave `sheetDismiss` 0.32/0.90; behind `motion.scale.behindSheet` 0.94 + `radius.behindSheet` + `background.scrim`, all on one progress value. Close past 140pt or 800pt/s. Haptic `sheetSnap` at rest.
 - **Gesture:** 1:1 drag; past the top it stiffens (`RGesture.rubberBand`); release carries the finger's speed into the spring; the drag defers to a scroll view unless it is at its top.
@@ -50,12 +50,13 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Applies:** `RSheetHost`, all detents. One `rMenuHost()` lives at the sheet's own level, so a menu's veil reaches the sheet's edges (W30).
 - **One-way-out:** a surface with a grabber has no collapse chevron. The `.page` detent has none, so it keeps its collapse.
 
-### 2b. Arrive In Place: NEW (F317, founder 16 Nov, from his reference recording)
-- **For:** the player and the brief only. It replaces F313 (the page behind sitting back with a custom drag), which he tested and turned down: the sheets themselves and their slide-down are exactly as Sheet Rise draws them.
-- **Open:** the sheet stands in its place from the first frame, never sliding up, with its content already laid out at `opacity.playerContentFrom` (0.2). After `motion.duration.playerOpenHold` (100) the content fades to full over `motion.duration.playerOpenFade` (300, `curve.standard`). The page behind and the scrim settle over the same 400. No blank frame: the model is made with the sheet's first frame (the episode the player holds, the brief already on the phone), never in a task after it appears.
-- **Behind (F318):** the strip above the sheet is the plain canvas (`background.canvas`), light and dark, in place of the scrim over a rounded, dimmed page; whatever shows around a page stepping back behind any sheet is the canvas too, never the window's white.
-- **Leave, gesture, Reduce Motion:** Sheet Rise's own.
-- **Applies:** `rSheet(arrival: .inPlace)`; a route group asks for it with `arrival(for:)`.
+### 2b. Card Page: NEW (F346, founder 16 Nov; it replaces F313's and F317's openings, which he tested and turned down)
+- **For:** the player and the brief. **Metaphor:** a card slid up over the page, with a tab to pull it back down.
+- **Open, leave:** Sheet Rise's own: it rises from below on `sheet` and leaves on `sheetDismiss`. Its content is on its first frame (the model is made with the sheet, never in a task after it appears: F317).
+- **The card:** `background.raised`, `radius.card` on its top corners, a card's edge (`depth.stroke.inner`, `depth.stroke.innerTop` along the top, `depth.stroke.outer` as the hairline), and the sheet's grabber (36 × 5 `border.strong`) at its top.
+- **Behind (F318):** the plain canvas (`background.canvas`), light and dark, in place of the scrim over a dimmed, rounded page; whatever shows around a page stepping back behind any sheet is the canvas too.
+- **Gesture:** a downward drag from anywhere off the scrolling words (the grabber, the header, the transport), or on the words at their top, pulls the card 1:1; release as Sheet Rise (140pt or 800pt/s). A scrub never starts it; a touch that became the pull never fires a tap (F311).
+- **Applies:** `RSheetHost`'s `.card` detent (`RSheetCard`).
 
 ### 3. Drawer Slide: FINISH
 - **For:** the journal's index.

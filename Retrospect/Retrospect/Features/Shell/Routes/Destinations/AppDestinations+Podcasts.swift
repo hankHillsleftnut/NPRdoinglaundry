@@ -26,13 +26,9 @@ extension AppDestinations {
         static let notBuilt: Set<AppRoute.Kind> = [.whyThisIsHere]
         static let sheetsNotBuilt: Set<AppSheet.Kind> = []
 
+        /// F346: the player rises as a card page (`RSheetDetent.card`): a grabber, a card's border, the canvas behind.
         static func detent(for _: AppSheet) -> RSheetDetent {
-            .page
-        }
-
-        /// F317: the player stands in place and its content fades in.
-        static func arrival(for _: AppSheet) -> RSheetArrival {
-            .inPlace
+            .card
         }
     }
 }

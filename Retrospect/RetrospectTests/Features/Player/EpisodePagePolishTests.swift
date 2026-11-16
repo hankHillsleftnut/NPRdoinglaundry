@@ -36,19 +36,12 @@ struct EpisodePagePolishTests {
         #expect(TranscriptEdges(accessibilitySize: true).stops(line: CGRect(x: 0, y: 0, width: 346, height: 87), viewport: 700).isEmpty)
     }
 
-    @Test("episodes request a page covering the shell instead of an inset sheet")
+    @Test("F346: episodes and briefs rise as the card page covering the shell; other sheets are as they were")
     func episodeDetent() {
-        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .page)
+        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .card)
+        #expect(AppRoutes.detent(for: .brief(id: nil)) == .card)
+        #expect(RSheetDetent.card.height(in: 812) == 812)
         #expect(RSheetDetent.page.height(in: 812) == 812)
-    }
-
-    @Test("F317: the player and the brief arrive in place with their content fading in; every other sheet rises")
-    func arrivals() {
-        #expect(AppRoutes.arrival(for: .episode(id: "fixture")) == .inPlace)
-        #expect(AppRoutes.arrival(for: .brief(id: nil)) == .inPlace)
-        #expect(AppRoutes.arrival(for: .signOut) == .rise)
-        // the brief is the sheet it was before F313 (a full sheet with its grabber), the episode the page
-        #expect(AppRoutes.detent(for: .brief(id: nil)) == .full)
     }
 
     @Test("F317: a brief the player holds is shown from the player's own parts, with no request")

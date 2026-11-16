@@ -115,10 +115,7 @@ struct ShellSheetRequest: View {
     var body: some View {
         let sheet = model.presented
         Color.clear
-            .rSheet(
-                isPresented: shown, detent: sheet.map { AppRoutes.detent(for: $0) } ?? .full,
-                arrival: sheet.map { AppRoutes.arrival(for: $0) } ?? .rise
-            ) {
+            .rSheet(isPresented: shown, detent: sheet.map { AppRoutes.detent(for: $0) } ?? .full) {
                 if let sheet {
                     AppRoutes.sheet(for: sheet, in: AppRouteContext(back: { model.dismissSheet(presentation) }))
                 }

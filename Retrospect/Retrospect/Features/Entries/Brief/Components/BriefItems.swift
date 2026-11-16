@@ -73,6 +73,8 @@ struct BriefReading: View {
             .scrollBounceBehavior(.basedOnSize)
             // F244: the sheet's own soft edges, on its surface
             .rInsetEdges()
+            // F346: a drag on the words scrolls them; anywhere else on the card it pulls the card down
+            .rSheetWords()
             .onChange(of: current) { _, part in
                 guard let part else { return }
                 withAnimation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationTranscriptFollow)) {

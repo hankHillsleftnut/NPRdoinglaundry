@@ -38,14 +38,6 @@ extension RMotion {
         released(response: RNumber.motionSpringSheetDismissResponse, damping: RNumber.motionSpringSheetDismissDamping, velocity: velocity)
     }
 
-    /// F317, a sheet arriving in place (the player, the brief): the page behind settles over the hold and the fade.
-    static let arriveInPlace: Animation = standard(RNumber.motionDurationPlayerOpenHold + RNumber.motionDurationPlayerOpenFade)
-
-    /// F317: the content fades in. One curve over the hold and the fade (`curve.move`): it barely stirs for the
-    /// hold, then comes up evenly, as in the founder's reference; `curve.standard` after a delay snapped to full
-    /// in about three frames (film strip, take 2).
-    static let arriveContent: Animation = move(RNumber.motionDurationPlayerOpenHold + RNumber.motionDurationPlayerOpenFade)
-
     /// The one Reduce Motion gate: a spatial motion becomes the 140ms cross-fade (principle 8).
     static func gated(_ animation: Animation, reduceMotion: Bool) -> Animation {
         reduceMotion ? standard(RNumber.motionDurationFast) : animation

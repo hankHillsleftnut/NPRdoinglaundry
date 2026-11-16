@@ -552,8 +552,6 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.duration.sourceDim` | The tapped title dims before the menu appears, so the press registers first. | 66ms |  | to set: from the title-menu recording (20 Oct) |
 | `motion.duration.skeletonDelay` | How long loading waits before a skeleton shows, so quick loads never flash one. | 400ms |  | ui/C39.md C39.1 (skeleton appears only after 400ms) |
 | `motion.duration.stillWorking` | How long a skeleton waits before "still working" appears under it. | 8000ms |  | ui/C39.md C39.1 (still working after 8s) |
-| `motion.duration.playerOpenHold` | The player's page stands in place, its content washed out, this long before the content fades in. | 100ms |  | founder F317 (16 Nov): his reference open, pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
-| `motion.duration.playerOpenFade` | The player's content fades in over this, after the hold. | 300ms |  | founder F317 (16 Nov): his reference open, pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 | `motion.curve.standard` | Things arriving. | [0.16,1,0.3,1] |  | lime |
 | `motion.curve.exit` | Things leaving. | [0.4,0,1,1] |  | lime |
 | `motion.curve.reveal` | SwiftUI .smooth with a whisper of bounce: the paywall reveal. | {"kind":"smooth","extraBounce":0.02} |  | paywall |
@@ -734,7 +732,6 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `opacity.pending` | Something of yours on its way: a message sending, a save in flight. Same value as opacity.pressed, different meaning. | 0.7 |  | message.md states (sending at 70%), M3 20 Oct |
 | `opacity.declined` | A guess you said isn't right: it stays readable but steps back from the thread. | 0.55 |  | guess-card.md states (declined dims to 55%), C28 review 22 Oct |
 | `opacity.skeletonPulseFloor` | With Reduce Motion, skeleton bars pulse 1 → this → 1 instead of the shine. | 0.6 |  | ui/C39.md C39.1 Reduce Motion (pulse 1 → 0.6 → 1) |
-| `opacity.playerContentFrom` | The player's content on its first frame, laid out and faint, before it fades in. | 0.2 |  | founder F317 (16 Nov): his reference open, pipeline/state/references/podcast-open-16nov/ANALYSIS.md |
 
 ## icon
 

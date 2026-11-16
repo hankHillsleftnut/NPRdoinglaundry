@@ -79,18 +79,11 @@ protocol AppDestinationGroup {
     static var sheetsNotBuilt: Set<AppSheet.Kind> { get }
     /// How tall one of its sheets opens (G0b). Full unless the group says otherwise (AC-2 is short).
     static func detent(for sheet: AppSheet) -> RSheetDetent
-    /// How one of its sheets arrives (F317). It rises unless the group says otherwise (the player and the brief
-    /// stand in place and fade their content in).
-    static func arrival(for sheet: AppSheet) -> RSheetArrival
 }
 
 extension AppDestinationGroup {
     static func detent(for _: AppSheet) -> RSheetDetent {
         .full
-    }
-
-    static func arrival(for _: AppSheet) -> RSheetArrival {
-        .rise
     }
 }
 
@@ -130,11 +123,6 @@ enum AppRoutes {
     /// The detent the sheet's owner asks for.
     static func detent(for sheet: AppSheet) -> RSheetDetent {
         destinations(sheet.owner)?.detent(for: sheet) ?? .full
-    }
-
-    /// How the sheet's owner has it arrive (F317).
-    static func arrival(for sheet: AppSheet) -> RSheetArrival {
-        destinations(sheet.owner)?.arrival(for: sheet) ?? .rise
     }
 
     /// Whether the owner has built the page (cheap: nothing is built to ask).

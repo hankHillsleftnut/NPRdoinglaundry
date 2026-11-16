@@ -998,10 +998,6 @@ public enum RNumber {
     public static let motionDurationSkeletonDelay: Double = 0.4
     /// How long a skeleton waits before "still working" appears under it.
     public static let motionDurationStillWorking: Double = 8
-    /// The player's page stands in place, its content washed out, this long before the content fades in.
-    public static let motionDurationPlayerOpenHold: Double = 0.1
-    /// The player's content fades in over this, after the hold.
-    public static let motionDurationPlayerOpenFade: Double = 0.3
     /// A control while pressed.
     public static let motionScalePress: Double = 0.98
     /// Where things grow from as they appear.
@@ -1148,8 +1144,6 @@ public enum RNumber {
     public static let opacityDeclined: Double = 0.55
     /// With Reduce Motion, skeleton bars pulse 1 → this → 1 instead of the shine.
     public static let opacitySkeletonPulseFloor: Double = 0.6
-    /// The player's content on its first frame, laid out and faint, before it fades in.
-    public static let opacityPlayerContentFrom: Double = 0.2
     /// map spring: response (seconds).
     public static let motionSpringMapResponse: Double = 0.45
     /// map spring: damping fraction.

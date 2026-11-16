@@ -49,9 +49,9 @@ extension AppDestinations {
             }))
         }
 
-        /// F317: the brief stands in place and its content fades in, as the player does.
-        static func arrival(for _: AppSheet) -> RSheetArrival {
-            .inPlace
+        /// F346: the brief rises as a card page, the same card as the player.
+        static func detent(for _: AppSheet) -> RSheetDetent {
+            .card
         }
     }
 }
