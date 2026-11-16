@@ -148,16 +148,27 @@ struct RoutingRouterTests {
         #expect(router.consume() == nil)
     }
 
-    @Test("the routes the old screens act on are left to them: no pending, no second action")
+    @Test("the sync return is left to the old screens: no pending, no second action")
     func oldScreensKeepTheirRoutes() throws {
         let (router, received, log) = make()
-        for text in ["retrospect://start-recording", "retrospect://stop-recording", "retrospect://integration-connected?provider=google&status=connected"] {
-            try router.open(#require(URL(string: text)))
-        }
+        try router.open(#require(URL(string: "retrospect://integration-connected?provider=google&status=connected")))
 
         #expect(router.pending == nil)
         #expect(received.all.isEmpty)
         #expect(log.events.isEmpty, "recognised routes are not unknown links")
+    }
+
+    @Test("L-live: start and stop recording, and a session's episode, wait for the new shell")
+    func captureAndSessionLinksWait() throws {
+        let (router, _, log) = make()
+        try router.open(#require(URL(string: "retrospect://start-recording")))
+        #expect(router.consume() == .startRecording)
+        try router.open(#require(URL(string: "retrospect://stop-recording")))
+        #expect(router.consume() == .stopRecording)
+        let id = "6f1c2a52-6f0e-4d8b-9a55-0c1d2e3f4a5b"
+        try router.open(#require(URL(string: "retrospect://episode/\(id)")))
+        #expect(router.consume() == .episode(id: id))
+        #expect(log.events.isEmpty)
     }
 
     @Test("the Google callback is not logged as unknown and goes nowhere")

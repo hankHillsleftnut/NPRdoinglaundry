@@ -167,6 +167,96 @@ extension LiveYouDataTests {
         _ = await first.value
         #expect(data.understandingState == .content(Flows.YouWords.understanding(empty)))
     }
+
+    /// #399: YO-5 and the map's labels read the areas at once; the read that was passed must not answer "loading".
+    @Test func overlappingReadsBothAnswerWithWhatTheNewestBrought() async throws {
+        let held = HeldYou()
+        let data = LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox())
+        let first = Task { await data.whatIKnow() }
+        try await waitForCalls(1, on: held)
+        let second = Task { await data.whatIKnow() }
+        try await waitForCalls(2, on: held)
+        let wire = try YouWordsTests.payload(Backend.Endpoints.Understanding.Found.self, "understanding").understanding
+        let empty = try YouWordsTests.payload(Backend.Endpoints.Understanding.Found.self, "understanding.dayone").understanding
+        await held.reply(0, empty)
+        await held.reply(1, wire)
+        let known = Flows.YouState.content(Flows.YouWords.understanding(wire))
+        #expect(await second.value == known)
+        #expect(await first.value == known)
+        #expect(data.understandingState == known)
+        #expect(await held.calls == 2)
+    }
+
+    /// #399: the newest read was cancelled (the tab was hidden) and brought nothing; the older one reads again.
+    @Test func aReadPassedByACancelledOneReadsAgain() async throws {
+        let held = HeldYou()
+        let data = LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox())
+        let first = Task { await data.whatIKnow() }
+        try await waitForCalls(1, on: held)
+        let second = Task { await data.whatIKnow() }
+        try await waitForCalls(2, on: held)
+        let wire = try YouWordsTests.payload(Backend.Endpoints.Understanding.Found.self, "understanding").understanding
+        second.cancel()
+        await held.reply(1, wire)
+        #expect(await second.value == .loading)
+        await held.reply(0, wire)
+        try await waitForCalls(3, on: held)
+        await held.reply(2, wire)
+        #expect(await first.value == .content(Flows.YouWords.understanding(wire)))
+    }
+
+    /// #399 (CodeRabbit): two reads are parked on a newest one that is cancelled; both wake together, one reads
+    /// again, and the other must wait for that read, not answer "loading" while it is out.
+    @Test func everyReadParkedOnACancelledOneWaitsForTheRetry() async throws {
+        let held = HeldYou()
+        let data = LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox())
+        let first = Task { await data.whatIKnow() }
+        try await waitForCalls(1, on: held)
+        let second = Task { await data.whatIKnow() }
+        try await waitForCalls(2, on: held)
+        let newest = Task { await data.whatIKnow() }
+        try await waitForCalls(3, on: held)
+        let wire = try YouWordsTests.payload(Backend.Endpoints.Understanding.Found.self, "understanding").understanding
+        await held.reply(0, wire)
+        await held.reply(1, wire)
+        try await waitForParked(2, on: data)
+        newest.cancel()
+        await held.reply(2, wire)
+        #expect(await newest.value == .loading)
+        // one of the two reads again; the other is parked on it
+        try await waitForCalls(4, on: held)
+        try await waitForParked(1, on: data)
+        #expect(data.understandingState == .loading)
+        await held.reply(3, wire)
+        let known = Flows.YouState.content(Flows.YouWords.understanding(wire))
+        #expect(await first.value == known)
+        #expect(await second.value == known)
+        #expect(await held.calls == 4)
+        #expect(data.understandingWaiting == 0)
+    }
+
+    private func waitForParked(_ count: Int, on data: LiveYouData) async throws {
+        for _ in 0 ..< 500 where data.understandingWaiting != count {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(data.understandingWaiting == count, "reads did not park")
+    }
+
+    @Test func stoppingReleasesAReadWaitingOnTheNewest() async throws {
+        let held = HeldYou()
+        let data = LiveYouData(repository: held, outbox: LiveYouDataTests.idleOutbox())
+        let first = Task { await data.whatIKnow() }
+        try await waitForCalls(1, on: held)
+        let second = Task { await data.whatIKnow() }
+        try await waitForCalls(2, on: held)
+        let wire = try YouWordsTests.payload(Backend.Endpoints.Understanding.Found.self, "understanding").understanding
+        await held.reply(0, wire)
+        await data.stop()
+        #expect(await first.value == .loading)
+        await held.reply(1, wire)
+        #expect(await second.value == .loading)
+        #expect(await held.calls == 2)
+    }
 }
 
 @MainActor

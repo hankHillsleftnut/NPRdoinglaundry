@@ -39,4 +39,11 @@ protocol SignOutFlowing: AnyObject, Observable {
     /// away by a swipe or a scrim tap, so it must be safe to call twice and must do nothing once signing out
     /// has begun (`signingOut`, `done`).
     func cancel()
+    /// The sheet is opening: read how many entries haven't sent again, so it asks with the truth. Does nothing
+    /// once the flow has left `asking`.
+    func refresh()
+}
+
+extension SignOutFlowing {
+    func refresh() {}
 }

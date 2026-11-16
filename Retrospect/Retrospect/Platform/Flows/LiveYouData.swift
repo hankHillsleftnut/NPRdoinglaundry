@@ -34,6 +34,14 @@ final class LiveYouData: YouData {
         stopped
     }
 
+    var heldAtRest: Flows.YouAtRest? {
+        stopped ? nil : restState.value
+    }
+
+    var heldWhatIKnow: Flows.WhatIKnow? {
+        stopped ? nil : understandingState.value
+    }
+
     @ObservationIgnored private var searches: [UUID: Task<Backend.You.Search, any Error>] = [:]
 
     func stop() async {
@@ -45,6 +53,8 @@ final class LiveYouData: YouData {
         generation = [:]
         restState = .loading
         understandingState = .loading
+        understandingOut = false
+        releaseUnderstandingWaiters()
         nodes = [:]
         claims = [:]
         mayPredateVerdict = []
@@ -99,13 +109,52 @@ final class LiveYouData: YouData {
         return restState
     }
 
+    /// The newest read of the areas is still out, and the older reads waiting for what it brings (#399).
+    @ObservationIgnored private var understandingOut = false
+    @ObservationIgnored private var understandingWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// YO-5 and the map's labels both read the areas. The newest read still wins; an older one that
+    /// overlaps it answers with what the newest brought, never with the `.loading` it was passed by.
     func whatIKnow() async -> Flows.YouState<Flows.WhatIKnow> {
         guard !stopped else { return .loading }
         let mine = begin("understanding")
+        understandingOut = true
+        await readUnderstanding(mine)
+        guard generation["understanding"] != mine else {
+            understandingOut = false
+            releaseUnderstandingWaiters()
+            return understandingState
+        }
+        // checked again on every wake: when the newest read was cancelled, every waiter wakes at once, the
+        // first reads again, and the rest wait for that read, never answering "loading" while it is out
+        while understandingOut, !stopped {
+            await withCheckedContinuation { understandingWaiters.append($0) }
+        }
+        // the read that passed this one was cancelled and brought nothing: read again, not "loading" for good
+        if case .loading = understandingState, !stopped, !Task.isCancelled {
+            return await whatIKnow()
+        }
+        return understandingState
+    }
+
+    /// Reads parked on the newest one (tests only).
+    var understandingWaiting: Int {
+        understandingWaiters.count
+    }
+
+    private func releaseUnderstandingWaiters() {
+        let waiters = understandingWaiters
+        understandingWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func readUnderstanding(_ mine: Int) async {
         if case .loading = understandingState, let kept = await repository.lastUnderstanding(), newest(mine, "understanding") {
             understandingState = .content(Flows.YouWords.understanding(kept))
         }
-        guard newest(mine, "understanding") else { return understandingState }
+        guard newest(mine, "understanding") else { return }
         do {
             let value = try await repository.understanding()
             if newest(mine, "understanding") {
@@ -118,7 +167,6 @@ final class LiveYouData: YouData {
                 understandingState = Self.failed(error, keeping: understandingState)
             }
         }
-        return understandingState
     }
 
     func refresh() async {
