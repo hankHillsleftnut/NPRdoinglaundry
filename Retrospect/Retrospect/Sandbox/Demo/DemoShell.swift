@@ -35,11 +35,12 @@ struct DemoShell: View {
     }
 
     var body: some View {
-        ShellPage(model: model) { tab, context in
+        ShellPage(model: model, miniPlayer: firstHome.flatMap { SampleFirstHomeTab.miniPlayer(flow: $0, shell: model) }) { tab, context in
             switch tab {
             case .journal:
                 if let flow = firstHome {
-                    AnyView(DemoFirstHome(flow: flow, isShown: context.isShown))
+                    // first home with its drawer, as the core flow and the live app mount it (item 7)
+                    AnyView(SampleFirstHomeTab(flow: flow, isShown: context.isShown))
                 } else {
                     AnyView(DemoJournalTab(samples: samples))
                 }
@@ -50,29 +51,12 @@ struct DemoShell: View {
             }
         }
         .demoSamples(samples)
+        .environment(\.playback, firstHome?.firstHomePlayback)
         // the session's sign-out, followed by the demo model (tested there end to end)
         .onAppear {
             open(opened())
             followSignOut(samples.signOut)
         }
-    }
-}
-
-/// ON-13 first home, built exactly as the core flow builds it (SampleFlowHost's `.firstHome`): the
-/// celebration, the recap of the person's own answers, the first-episode card that plays the tease.
-private struct DemoFirstHome: View {
-    let flow: SampleFlowModel
-    let isShown: Bool
-
-    var body: some View {
-        FirstHomePage(
-            recap: flow.firstHomeRecap,
-            celebrate: flow.arrivedHome,
-            today: SampleJournalContent.today,
-            makePlayer: { onCollapse in flow.makeFirstEpisodePlayer(onCollapse: onCollapse) },
-            isShown: isShown
-        )
-        .environment(\.journalData, flow.journalDay)
     }
 }
 

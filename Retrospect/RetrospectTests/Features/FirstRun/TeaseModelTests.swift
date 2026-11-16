@@ -15,8 +15,11 @@ private final class FakePlayback: Flows.Playback {
     var rate: Double = 1
     var loadOutcome: Flows.PlaybackState = .paused
     @ObservationIgnored private(set) var pauses = 0
+    @ObservationIgnored private(set) var loads = 0
 
     func load(_ item: Flows.PlaybackItem) async {
+        loads += 1
+        position = 0
         self.item = item
         state = loadOutcome
     }
@@ -189,6 +192,51 @@ struct TeaseModelTests {
         playback.state = .ended
         await settle { ends.count == 1 }
         #expect(ends.count == 1)
+    }
+
+    @Test("item 10 · F274: first home's whole episode keeps playing when its sheet goes down (it docks into the mini player)")
+    func noLimitCollapseKeepsPlaying() async throws {
+        let playback = FakePlayback()
+        let ends = Ends()
+        let tease = try make(ScriptedPodcasts(fixture: "episode.timed"), id: timedID, playback: playback, limit: nil, ends: ends)
+        await tease.load()
+        tease.sheet?.collapse()
+        await settle { ends.count == 1 }
+        #expect(ends.count == 1)
+        #expect(playback.state == .playing)
+        #expect(playback.pauses == 0)
+        #expect(TeaseModel.pausesAtEnd(limit: TeaseModel.teaseLength))
+        #expect(!TeaseModel.pausesAtEnd(limit: nil))
+    }
+
+    @Test("first home's card tapped again: the docked episode stays where it is, playing or paused; an ended one starts over")
+    func cardAgainKeepsThePlace() async throws {
+        let playback = FakePlayback()
+        let ends = Ends()
+        let first = try make(ScriptedPodcasts(fixture: "episode.timed"), id: timedID, playback: playback, limit: nil, ends: ends)
+        await first.load()
+        first.sheet?.collapse()
+        playback.position = 200
+        let again = try make(ScriptedPodcasts(fixture: "episode.timed"), id: timedID, playback: playback, limit: nil, ends: ends)
+        await again.load()
+        #expect(again.sheet != nil)
+        #expect(playback.loads == 1)
+        #expect(playback.position == 200)
+        #expect(playback.state == .playing)
+        again.sheet?.collapse()
+        playback.pause()
+        let paused = try make(ScriptedPodcasts(fixture: "episode.timed"), id: timedID, playback: playback, limit: nil, ends: ends)
+        await paused.load()
+        #expect(playback.loads == 1)
+        #expect(playback.position == 200)
+        #expect(playback.state == .paused)
+        paused.sheet?.collapse()
+        playback.state = .ended
+        let over = try make(ScriptedPodcasts(fixture: "episode.timed"), id: timedID, playback: playback, limit: nil, ends: ends)
+        await over.load()
+        #expect(playback.loads == 2)
+        #expect(playback.position == 0)
+        #expect(playback.state == .playing)
     }
 
     @Test("leaving the page pauses without reporting an end")
