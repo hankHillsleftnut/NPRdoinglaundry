@@ -42,13 +42,23 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Retire:** a bare `.toolbar(.hidden, for: .navigationBar)` in a feature (lint: the list only shrinks).
 
 ### 2. Sheet Rise: FINISH
-- **For:** anything temporary over a page: player, brief, sign-out.
+- **For:** anything temporary over a page: a node, sign-out, a long text. The full-screen player (episode and brief) is Player Open, below.
 - **Metaphor:** a heavy card slid up from below, with the page stepping back.
 - **Tokens:** rise `sheet` 0.40/0.86; leave `sheetDismiss` 0.32/0.90; behind `motion.scale.behindSheet` 0.94 + `radius.behindSheet` + `background.scrim`, all on one progress value. Close past 140pt or 800pt/s. Haptic `sheetSnap` at rest.
 - **Gesture:** 1:1 drag; past the top it stiffens (`RGesture.rubberBand`); release carries the finger's speed into the spring; the drag defers to a scroll view unless it is at its top.
 - **Reduce Motion:** 140 fade; the drag still works and fades with the finger.
 - **Applies:** `RSheetHost`, all detents. One `rMenuHost()` lives at the sheet's own level, so a menu's veil reaches the sheet's edges (W30).
 - **One-way-out:** a surface with a grabber has no collapse chevron. The `.page` detent has none, so it keeps its collapse.
+
+### 2b. Player Open: NEW (F313, founder 16 Nov: "copy the recording")
+- **For:** the full-screen player only: an episode and the brief. The one exception to "nothing moves back on the Z axis" (DESIGN-TASTE F313).
+- **Metaphor:** the player is a card that is simply there, over the page it came from; the page steps back to make room and comes forward again as the card is pulled away.
+- **Open:** the card appears in place at full size, never sliding: the display's corners, content at `opacity.playerContentFrom` (0.2). After `motion.duration.playerOpenHold` (100) the content fades in and the bottom corners settle square over `motion.duration.playerOpenFade` (300); the artwork's colours bloom behind the header (`rPlayerBloom`: `size.playerBloom`, `blur.playerBloom.max`, `opacity.playerBloom`).
+- **Behind:** the page eases to `motion.scale.behindSheet` (0.94), the display's corners (`RDisplayCorner`), its top just under the status bar, dimmed by `background.behindPlayer`, on one progress value with the card.
+- **Gesture:** a downward drag that starts off the words (or with the words at their top) moves the card 1:1 and rounds its corners at once; the page behind grows back and un-dims with the same number. Past its top the card follows `motion.gesture.playerRubberBand` (0.15) of the pull. A drag more across than down (a scrub) never starts it, and a touch that became the drag never fires a tap (F311).
+- **Release:** past `motion.gesture.playerDismissShare` (0.3 of the height) or faster than `motion.gesture.playerDismissVelocity` (900pt/s) it leaves on `playerDismiss` 0.35/0.90 and the page returns to full; otherwise it returns on `playerReturn` 0.40/0.82. Both carry the finger's speed.
+- **Reduce Motion:** a 140 cross-fade; nothing scales or slides, the page behind only dims.
+- **Applies:** `RSheetHost`'s `.player` detent; the maths is `RPlayerPresentation` (pure, tested). Used by the episode route, the brief route and the journal's brief.
 
 ### 3. Drawer Slide: FINISH
 - **For:** the journal's index.
@@ -58,9 +68,10 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 - **Reduce Motion:** fade the drawer, jump the journal.
 - **Applies:** `DrawerHost`.
 
-### 4. Place Swap: FINISH, waits on the founder (W12)
-- **For:** changing tab. **Metaphor:** the four tabs are rooms, not cards on a strip, so nothing slides. The bar and the mini player do not move.
-- **Tokens:** today a 140 `curve.standard` on the page. **Gesture:** tap only; re-tap scrolls to top on `gentle`. **Reduce Motion:** none needed.
+### 4. Place Swap: FINISH (F315, founder 16 Nov: a tap moves the pages the way a swipe would)
+- **For:** changing tab. **Metaphor:** the four pages lie side by side on one strip; a swipe or a tap turns the strip.
+- **Tokens:** the `sheet` spring, for a swipe's landing and a tap alike. A tap turns the strip in the swipe's direction, across any page between in one continuous move; the bar's highlight goes to the tapped tab at once, and the mini player goes to its rest on that page with the pages. Never a cross-fade.
+- **Gesture:** swipe (1:1, `ShellSwipeRule`) or tap; re-tap scrolls to top on `gentle`. **Reduce Motion:** the switch, nothing slides.
 
 ### 5. Soft Edge: FINISH
 - **For:** any scroll meeting something fixed. **Metaphor:** paper going out of focus as it slides under something.

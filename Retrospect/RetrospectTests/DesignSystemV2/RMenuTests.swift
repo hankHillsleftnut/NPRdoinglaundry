@@ -25,6 +25,20 @@ struct RMenuTests {
         #expect(abs(RMenuPlacement.x(source: wide, containerWidth: 390, menuWidth: 196) - (RDimension.spaceScreenMargin)) < 0.001)
     }
 
+    @Test("F316: a short bubble on your side carries its menu under itself, ending at its trailing edge, not at the column's far edge")
+    func menuHangsFromTheBubble() {
+        // 17 Pro: the column runs 24...378; a short bubble hugs its words at the trailing side
+        let bubble = CGRect(x: 258, y: 300, width: 120, height: 46)
+        let x = RMenuPlacement.x(source: bubble, containerWidth: 402, menuWidth: 196)
+        #expect(abs(x + 196 - bubble.maxX) < 0.001)
+        // the row the menu used to hang from is the whole column: the menu opened at the leading margin, far from the bubble
+        let row = CGRect(x: 24, y: 300, width: 354, height: 46)
+        #expect(abs(RMenuPlacement.x(source: row, containerWidth: 402, menuWidth: 196) - 24) < 0.001)
+        // a wide bubble: the menu starts at the bubble's own leading edge, still under it
+        let wide = CGRect(x: 98, y: 300, width: 280, height: 90)
+        #expect(abs(RMenuPlacement.x(source: wide, containerWidth: 402, menuWidth: 196) - wide.minX) < 0.001)
+    }
+
     @Test("the panel sits 4 below the source, or above it when it wouldn't fit below")
     func yBelowOrAbove() {
         let source = CGRect(x: 24, y: 100, width: 100, height: 44)

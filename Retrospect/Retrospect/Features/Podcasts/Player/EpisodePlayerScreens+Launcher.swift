@@ -183,7 +183,7 @@ struct EpisodeOpenLaunch: View {
     var body: some View {
         RSheetHost {
             PodcastsPage(model: PodcastsModel(data: podcasts, words: SamplePodcastsData.words))
-                .rSheet(isPresented: $open, detent: .page) {
+                .rSheet(isPresented: $open, detent: .player) {
                     EpisodeOpenLaunchSheet(podcasts: podcasts, playback: playback) { open = false }
                 }
         }

@@ -41,6 +41,11 @@ extension AppDestinations {
 
         static let notBuilt: Set<AppRoute.Kind> = []
         static let sheetsNotBuilt: Set<AppSheet.Kind> = []
+
+        /// F313: the brief opens as the full-screen player, the same presentation as an episode.
+        static func detent(for _: AppSheet) -> RSheetDetent {
+            .player
+        }
     }
 }
 
@@ -79,6 +84,7 @@ private struct BriefRouteSheet: View {
     var body: some View {
         if let model {
             BriefSheet(model: model)
+                .briefPlayerPage()
         } else {
             // a quick open shows nothing new (RLoading's delay); a slow one the brief's bars, never a blank sheet
             RLoading(isLoading: true) {

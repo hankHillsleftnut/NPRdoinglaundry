@@ -36,9 +36,11 @@ struct EpisodePagePolishTests {
         #expect(TranscriptEdges(accessibilitySize: true).stops(line: CGRect(x: 0, y: 0, width: 346, height: 87), viewport: 700).isEmpty)
     }
 
-    @Test("episodes request a page covering the shell instead of an inset sheet")
+    @Test("episodes and briefs open as the full-screen player covering the shell (F313), never an inset sheet")
     func episodeDetent() {
-        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .page)
+        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .player)
+        #expect(AppRoutes.detent(for: .brief(id: nil)) == .player)
+        #expect(RSheetDetent.player.height(in: 812) == 812)
         #expect(RSheetDetent.page.height(in: 812) == 812)
     }
 

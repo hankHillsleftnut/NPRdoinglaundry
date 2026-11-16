@@ -38,6 +38,22 @@ extension RMotion {
         released(response: RNumber.motionSpringSheetDismissResponse, damping: RNumber.motionSpringSheetDismissDamping, velocity: velocity)
     }
 
+    /// F313, the player opening in place: the page behind settles back over the hold and the fade together.
+    static let playerOpen: Animation = standard(RNumber.motionDurationPlayerOpenHold + RNumber.motionDurationPlayerOpenFade)
+
+    /// F313: the player's content fades in and its corners settle, after the hold.
+    static let playerReveal: Animation = standard(RNumber.motionDurationPlayerOpenFade).delay(RNumber.motionDurationPlayerOpenHold)
+
+    /// `motion.spring.playerDismiss` carrying a release (the player leaving downward).
+    static func playerDismissReleased(velocity: Double) -> Animation {
+        released(response: RNumber.motionSpringPlayerDismissResponse, damping: RNumber.motionSpringPlayerDismissDamping, velocity: velocity)
+    }
+
+    /// `motion.spring.playerReturn` carrying a release (the player springing back up).
+    static func playerReturnReleased(velocity: Double) -> Animation {
+        released(response: RNumber.motionSpringPlayerReturnResponse, damping: RNumber.motionSpringPlayerReturnDamping, velocity: velocity)
+    }
+
     /// The one Reduce Motion gate: a spatial motion becomes the 140ms cross-fade (principle 8).
     static func gated(_ animation: Animation, reduceMotion: Bool) -> Animation {
         reduceMotion ? standard(RNumber.motionDurationFast) : animation

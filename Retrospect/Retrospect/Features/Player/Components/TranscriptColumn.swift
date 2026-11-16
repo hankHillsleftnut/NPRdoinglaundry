@@ -205,6 +205,8 @@ struct TranscriptColumn: View {
         }
         .scrollIndicators(.hidden)
         .scrollPosition(id: $position, anchor: look.followAnchor)
+        // F313: a drag on the words scrolls them; anywhere else on the player it moves the player
+        .rPlayerWords()
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { columnHeight = $0 }
         // the column follows the voice (3B: "it scrolls itself as Retro talks"), unless a finger has it
         .onChange(of: current, initial: true) { _, _ in

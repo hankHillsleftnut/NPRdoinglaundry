@@ -26,6 +26,8 @@ public enum RColor {
     public static let backgroundField = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 1), UIColor(red: 0.1098, green: 0.1059, blue: 0.0941, alpha: 1))
     /// The lightest dim behind a menu: enough to separate, not enough to feel modal.
     public static let backgroundVeil = dynamic(UIColor(red: 0.0706, green: 0.0706, blue: 0.0706, alpha: 0.06), UIColor(red: 0, green: 0, blue: 0, alpha: 0.3))
+    /// Dims the page that sits back behind the full-screen player (episode and brief); lighter than the scrim, so the page still reads as the page.
+    public static let backgroundBehindPlayer = dynamic(UIColor(red: 0.0706, green: 0.0706, blue: 0.0706, alpha: 0.1), UIColor(red: 0, green: 0, blue: 0, alpha: 0.3))
     /// Quiet grouping of related content, one step off the canvas.
     public static let surfaceSubtle = dynamic(UIColor(red: 0.9373, green: 0.9255, blue: 0.9059, alpha: 1), UIColor(red: 0.1098, green: 0.1059, blue: 0.0941, alpha: 1))
     /// Ordinary buttons, pills and round controls.
@@ -712,6 +714,8 @@ public enum RDimension {
     public static let sizeWidgetSmall: CGFloat = 164
     /// A medium home-screen widget's width, for the preview (the system sets the real size).
     public static let sizeWidgetMediumWidth: CGFloat = 344
+    /// The side of the artwork's bloom behind the player's header, before its blur.
+    public static let sizePlayerBloom: CGFloat = 240
     /// Small marks and tags.
     public static let radiusSmall: CGFloat = 6
     /// Small cards and thumbnails.
@@ -806,6 +810,8 @@ public enum RDimension {
     public static let blurStepsOverscan: CGFloat = 8
     /// A top edge grows in over this much scroll travel from rest, so a page at rest is crisp.
     public static let blurStepsWake: CGFloat = 64
+    /// The blur that turns the artwork into the bloom behind the player's header.
+    public static let blurPlayerBloomMax: CGFloat = 48
     /// The widest a reading column gets (the transcript).
     public static let layoutReadingWidth: CGFloat = 326
     /// The width of grouped transport controls.
@@ -858,6 +864,10 @@ public enum RMotion {
     public static let pop: Animation = .spring(response: 0.35, dampingFraction: 0.6)
     /// Big and calm, no overshoot: large layout changes, the page behind a sheet.
     public static let gentle: Animation = .spring(response: 0.55, dampingFraction: 0.92)
+    /// The player leaving downward after a drag past the line or a flick.
+    public static let playerDismiss: Animation = .spring(response: 0.35, dampingFraction: 0.9)
+    /// The player springing back up when a drag is let go short of the line.
+    public static let playerReturn: Animation = .spring(response: 0.4, dampingFraction: 0.82)
     /// Things arriving.
     public static func standard(_ duration: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: duration) }
     /// Things leaving.
@@ -998,6 +1008,10 @@ public enum RNumber {
     public static let motionDurationSkeletonDelay: Double = 0.4
     /// How long a skeleton waits before "still working" appears under it.
     public static let motionDurationStillWorking: Double = 8
+    /// The player stands in place, washed out, this long before its content fades in.
+    public static let motionDurationPlayerOpenHold: Double = 0.1
+    /// The player's content fades in and its corners settle over this, after the hold.
+    public static let motionDurationPlayerOpenFade: Double = 0.3
     /// A control while pressed.
     public static let motionScalePress: Double = 0.98
     /// Where things grow from as they appear.
@@ -1022,6 +1036,12 @@ public enum RNumber {
     public static let motionGestureRubberBand: Double = 0.55
     /// A drawer swipe goes through when its projected end passes this share of the travel; otherwise it springs back.
     public static let motionGestureDrawerCommit: Double = 0.3333
+    /// Drag the player down past this share of its height and it leaves on release.
+    public static let motionGesturePlayerDismissShare: Double = 0.3
+    /// Points per second that count as a flick down on the player.
+    public static let motionGesturePlayerDismissVelocity: Double = 900
+    /// How much of an upward pull the player follows once it is already at its top.
+    public static let motionGesturePlayerRubberBand: Double = 0.15
     /// One full float cycle. Never under 4s.
     public static let motionLifeFloatPeriod: Double = 5
     /// Ambient motion resumes this long after the last touch.
@@ -1144,6 +1164,10 @@ public enum RNumber {
     public static let opacityDeclined: Double = 0.55
     /// With Reduce Motion, skeleton bars pulse 1 → this → 1 instead of the shine.
     public static let opacitySkeletonPulseFloor: Double = 0.6
+    /// The player's content the moment it appears in place, before it fades in.
+    public static let opacityPlayerContentFrom: Double = 0.2
+    /// The artwork's colours blooming behind the player's header.
+    public static let opacityPlayerBloom: Double = 0.35
     /// map spring: response (seconds).
     public static let motionSpringMapResponse: Double = 0.45
     /// map spring: damping fraction.
@@ -1176,6 +1200,14 @@ public enum RNumber {
     public static let motionSpringGentleResponse: Double = 0.55
     /// gentle spring: damping fraction.
     public static let motionSpringGentleDamping: Double = 0.92
+    /// playerDismiss spring: response (seconds).
+    public static let motionSpringPlayerDismissResponse: Double = 0.35
+    /// playerDismiss spring: damping fraction.
+    public static let motionSpringPlayerDismissDamping: Double = 0.9
+    /// playerReturn spring: response (seconds).
+    public static let motionSpringPlayerReturnResponse: Double = 0.4
+    /// playerReturn spring: damping fraction.
+    public static let motionSpringPlayerReturnDamping: Double = 0.82
 }
 
 /// Shadow stacks from depth.* (CSS box-shadow layers, first on top: x, y, blur, spread, inset). Draw them with

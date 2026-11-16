@@ -12,6 +12,10 @@
 //  4 below, blur-replacing in and out. Nothing on a sent message: Paper draws no receipts.
 //  The thread owns the turn spacing, the day labels and the M08 lift's namespace (passed in
 //  as `lift`); the flow owns the delivery state (the host maps the entry's outbox state).
+//  F316 (founder, 16 Nov: "fix this"): the long-press menu belongs to the bubble, not to the row it sits in.
+//  The row is as wide as the column, so a menu hung on the row lifted a column-wide card behind a short bubble
+//  and opened at the column's far edge. `menu` puts the lift and the menu's anchor on the bubble's own shape:
+//  only the bubble lifts, and the menu opens under it, on its side.
 //
 import SwiftUI
 
@@ -76,6 +80,14 @@ struct RMessageBubble: View {
     var lift: Lift?
     /// Sends it again (the host's retry for this entry); only used when it didn't send.
     var retry: () -> Void = {}
+    /// The bubble's long-press menu (F316): lifted and anchored on the bubble itself. Nil: no menu.
+    var menu: Menu?
+
+    /// A long-press menu on the bubble: whether it is open, and its rows.
+    struct Menu {
+        let isPresented: Binding<Bool>
+        let rows: [RMenuRow]
+    }
 
     /// The column the bubble sits in, measured from the row it fills.
     @State private var columnWidth: CGFloat = 0
@@ -139,6 +151,20 @@ struct RMessageBubble: View {
             .rLift(lift)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("you: \(text)")
+            .modifier(BubbleMenu(menu: menu))
+    }
+
+    /// The menu on the bubble's own frame (F316), when there is one.
+    private struct BubbleMenu: ViewModifier {
+        let menu: Menu?
+
+        func body(content: Content) -> some View {
+            if let menu {
+                content.rMessageMenu(isPresented: menu.isPresented, rows: menu.rows)
+            } else {
+                content
+            }
+        }
     }
 
     /// The bubble's corners: radius.message on three, size.border.inset on the one on your
