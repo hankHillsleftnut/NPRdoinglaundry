@@ -36,8 +36,8 @@ protocol PrivacyReadAloud: AnyObject, Sendable {
 
 @MainActor @Observable
 final class PrivacyModel {
-    /// ON-5's place in the flow: 48% in Paper (1F8F-0), arriving from the questions' 41%.
-    static let progress = FlowProgress(from: 0.41, to: 0.48)
+    /// ON-5's place in the flow (change 44: after the fourth question): 33%, arriving from the first questions' 26%.
+    static let progress = FlowProgress(from: QuestionsModel.firstProgress.upperBound, to: 0.33)
     /// The privacy policy: the one destination the paywall's "privacy" link opens (`LegalLinks`, the plist's
     /// `PrivacyPolicyURL`). nil (the plist has none) hides the link rather than send it anywhere else.
     static var policyURL: URL? {

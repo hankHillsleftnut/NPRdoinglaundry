@@ -137,10 +137,12 @@ final class SampleFlowModel {
             }
             return
         }
-        if step == .questions, event == .questionsDone {
+        // the seam's questions are finished by the rest's last answer (the first half only hands on)
+        if step == .questionsRest, event == .questionsDone {
             questionsFinished = true
         }
-        cameBack = event == .back
+        // only the first half is ever opened by a back (from privacy); back from the rest lands on connect
+        cameBack = event == .back && next == .questions
         // the card pops once, as first home arrives from the paywall (not on a relaunch there)
         arrivedHome = next == .firstHome
         step = next

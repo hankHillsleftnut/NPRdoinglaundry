@@ -147,7 +147,8 @@ struct PrivacyModelTests {
 
     @Test("the page's place in the flow is 41% → 48% (Paper), and a range is clamped to 0…1")
     func progress() {
-        #expect(PrivacyModel.progress == FlowProgress(from: 0.41, to: 0.48))
+        // change 44: privacy follows the fourth question (26%), not the last
+        #expect(PrivacyModel.progress == FlowProgress(from: 0.26, to: 0.33))
         #expect(FlowProgress(from: -1, to: 2) == FlowProgress(from: 0, to: 1))
     }
 

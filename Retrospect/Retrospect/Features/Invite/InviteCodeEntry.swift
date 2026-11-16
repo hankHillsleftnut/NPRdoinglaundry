@@ -30,6 +30,8 @@ struct InviteCodeEntry: View {
         }
         .frame(width: geometry.width, height: geometry.height, alignment: .topLeading)
         .onChange(of: voiceOver || switchControl, initial: true) { _, slow in model.slowKeys = slow }
+        // change 41 · F214: a light tick for each character that lands (not for deletes), here in the small view
+        .sensoryFeedback(RHaptic.select, trigger: model.tiles) { old, new in new.count > old.count }
     }
 
     /// The hidden field the tiles read from: any tap on the stub focuses it, never selecting text.

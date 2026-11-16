@@ -54,7 +54,50 @@ struct RTicketGift: View {
 
     let width: CGFloat
     let height: CGFloat
+    /// Proto F149: the person's own band. The same three lights as Paper's, each moved and resized a
+    /// little by a seed from the invitation, and their colours dealt in the seed's order. Empty = Paper's.
+    var seed = ""
     @Environment(\.colorScheme) private var scheme
+
+    /// Up to ±0.18 of the band per light, from the seed (FNV-1a, so one person always gets one band).
+    private func nudge(_ index: Int, _ axis: Int) -> CGFloat {
+        guard !seed.isEmpty else { return 0 }
+        var hash: UInt64 = 1_469_598_103_934_665_603
+        for byte in "\(seed)#\(index)#\(axis)".utf8 {
+            hash = (hash ^ UInt64(byte)) &* 1_099_511_628_211
+        }
+        return (CGFloat(hash % 1000) / 1000 - 0.5) * 0.36 // literal-ok: ±0.18 of the band
+    }
+
+    private var order: [Int] {
+        guard !seed.isEmpty else { return [0, 1, 2] }
+        let turn = Int(abs(nudge(9, 9)) * 100) % 3 // literal-ok: three lights
+        return [0, 1, 2].map { ($0 + turn) % 3 }
+    }
+
+    private var seededBlobs: [Blob] {
+        Self.blobs.enumerated().map { index, blob in
+            Blob(
+                strength: blob.strength,
+                radiusX: blob.radiusX * (1 + nudge(index, 2)),
+                radiusY: blob.radiusY * (1 + nudge(index, 3)),
+                at: UnitPoint(x: blob.at.x + nudge(index, 0), y: blob.at.y + nudge(index, 1)),
+                fade: blob.fade
+            )
+        }
+    }
+
+    private var seededDark: RArtworkRecipe {
+        let colors = [RTicketPalette.amber500, RTicketPalette.sky800, RTicketPalette.red700]
+        let base = Self.dark.blobs
+        return RArtworkRecipe(
+            base: Self.dark.base,
+            blobs: base.enumerated().map { index, blob in
+                .init(color: colors[order[index]], x: blob.x + nudge(index, 0), y: blob.y + nudge(index, 1), radius: blob.radius, weight: blob.weight)
+            },
+            softness: Self.dark.softness, grain: Self.dark.grain
+        )
+    }
 
     /// The dark band as it was before SI.fidelity (no Paper frame to change it to).
     static let dark = RArtworkRecipe(
@@ -73,11 +116,11 @@ struct RTicketGift: View {
     var body: some View {
         Group {
             if scheme == .dark {
-                RArtwork(recipe: Self.dark, width: width, height: height, cornerRadius: 0)
+                RArtwork(recipe: seededDark, width: width, height: height, cornerRadius: 0)
             } else {
                 ZStack(alignment: .topLeading) {
                     RTicketPalette.amber50
-                    ForEach(Array(zip(Self.blobs, Self.colors).enumerated()), id: \.offset) { _, pair in
+                    ForEach(Array(zip(seededBlobs, order.map { Self.colors[$0] }).enumerated()), id: \.offset) { _, pair in
                         blob(pair.0, color: pair.1)
                     }
                 }

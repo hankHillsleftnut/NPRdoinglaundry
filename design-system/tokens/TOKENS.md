@@ -394,6 +394,8 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `space.controlPadding` | Inside a pill, left and right. | {space.5} |  | to set |
 | `space.listInset` | Left inset of list content and dividers. | {space.4} |  | to set: Lime coverage |
 | `space.betweenEntries` | Space between journal entries. | {space.6} |  | to set: app need |
+| `space.underStub` | From the lowest point of the torn, tilted ticket stub to the words under it (you're in). | {space.8} |  | to set: founder 14 Nov (F149, change 42): the words sat too close to the stub |
+| `space.underStubCompact` | The same gap on a short screen (SE), where the page has no room for the full one. | {space.4} |  | to set: founder 14 Nov (F149, change 42) |
 
 ## size
 
@@ -585,6 +587,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.scrollLag.maxOffset` | Most a tile lags behind the scroll. | 6pt |  | founder 21 Oct: motion-system.md |
 | `motion.scrollLag.maxTilt` | Most a tile tilts, in degrees, while the list moves. | 1.5 |  | founder 21 Oct: motion-system.md |
 | `motion.staggerMax` | Stagger at most this many items; the rest arrive together. | 6 |  | founder 21 Oct: motion-system.md |
+| `motion.progress.frontLoad` | The onboarding questions fill their part of the progress bar as 1 - (1 - step/total)^n, so early answers move it a lot and later ones less. 1 would be even steps. | 1.8 |  | founder 14 Nov: changes-14nov.md 38 (F142), front-loaded onboarding progress |
 | `motion.tear.threshold` | A release past this share of the perforation commits the tear. | 0.62 |  | founder's board (docs/team/flows/first-run/views.md), already in TearMath |
 | `motion.tear.flickVelocity` | A rightward flick faster than this (points a second) commits the tear. | 800 |  | founder's board (docs/team/flows/first-run/views.md), already in TearMath |
 | `motion.tear.wander` | The finger may wander this far off the perforation before the drag ends as a release. | 44pt |  | founder's board (docs/team/flows/first-run/views.md), already in TearMath |

@@ -119,7 +119,7 @@ States use the component's own spec in `design-system/components/`.
 
 **Knows-you meter.** Fills one step on `curve.move` over 420ms. The label rolls ("a little → better → well"). At "well": the fill glows once and the label pops on `pop`, with `confirm`.
 
-**Onboarding progress hairline.** Advances on `map` per step, never by percentage.
+**Onboarding progress hairline.** Advances on `map` per step, never by percentage. The questions' steps are front-loaded: step `i` of `n` sits at `1 − (1 − i/n)^motion.progress.frontLoad` of the questions' part of the bar, so early answers move it a lot and later ones less (founder, 14 Nov). With Reduce Motion it cross-fades over `duration.fast`.
 
 **Listening field.** The glow rises from the bottom edge on `gentle`, then follows the voice level live (smoothed over 120ms, capped at 1.3×). `listenStart` and `listenStop` fire.
 

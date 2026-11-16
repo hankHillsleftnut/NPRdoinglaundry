@@ -13,6 +13,8 @@ import SwiftUI
 struct RProgressHairline: View {
     /// 0…1
     let fraction: Double
+    /// What VoiceOver says in place of "progress" and a percentage (the questions' "step 3 of 9").
+    var label: String?
     private var clamped: Double {
         fraction.clamped01
     }
@@ -28,10 +30,11 @@ struct RProgressHairline: View {
             }
         }
         .frame(height: RDimension.sizeProgress)
-        .animation(RMotion.map, value: fraction)
+        // the map spring; a short cross-fade with Reduce Motion
+        .rAnimation(RMotion.map, value: fraction)
         .accessibilityElement()
-        .accessibilityLabel("progress")
-        .accessibilityValue(Text(clamped, format: .percent.precision(.fractionLength(0))))
+        .accessibilityLabel(label ?? "progress")
+        .accessibilityValue(label == nil ? Text(clamped, format: .percent.precision(.fractionLength(0))) : Text(verbatim: ""))
     }
 }
 
@@ -102,7 +105,9 @@ struct RKnowsYouMeter: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: RDimension.space2))
             : AnyLayout(HStackLayout(spacing: RDimension.space3))
         parts {
-            RKnowsYouTrack(fraction: fraction)
+            // change 46 (F152, F221): the same checkpoint bar, bouncier
+            RCheckpointBar(fraction: fraction, bouncy: true)
+                .accessibilityHidden(true)
                 .frame(maxWidth: .infinity)
             Text(label)
                 .rText(.meterLabel)
