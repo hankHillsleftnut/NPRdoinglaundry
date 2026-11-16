@@ -27,7 +27,7 @@ struct LiveGoalsRootTests {
 
     @Test func sourceFence() throws {
         let scan = ReleaseRouteTableTests.self
-        for name in ["LiveGoalsRoot.swift", "GoalsReadPage.swift", "GoalReadCard.swift"] {
+        for name in ["LiveGoalsRoot.swift", "GoalsReadPage.swift", "GoalRingCard.swift", "GoalRing.swift"] {
             let raw = try String(contentsOf: scan.appRoot.appendingPathComponent("Features/Goals/\(name)"), encoding: .utf8)
             let code = SandboxFenceTests.releaseCode(raw)
             #expect(code.range(of: #"\bSample\w*|\b(RButton|ProgressView|Toggle|GoalBar|GoalSaidDid)\b"#, options: .regularExpression) == nil)
@@ -52,20 +52,31 @@ struct LiveGoalsRootTests {
             "case .empty:",
             "case let .offline(kept):",
             "case .failed:",
-            "REmptyLine(line: GoalReadWords.empty)",
+            "REmptyLine(line: GoalReadWords.empty,",
             "REmptyLine(line: GoalReadWords.failed)",
-            "REmptyLine(line: GoalReadWords.offline)",
+            "REmptyLine(line: GoalReadWords.offline,",
+            ".rEmptyPage(around: Self.around)",
             "RTryAgainPill {",
             "await data.refresh()",
-            "GoalReadCard(line:",
+            "GoalRingCard(ring:",
             "Text(GoalReadWords.footer)",
         ] {
             #expect(page.contains(fragment), "missing state view: \(fragment)")
         }
-        let card = try String(contentsOf: root.appendingPathComponent("GoalReadCard.swift"), encoding: .utf8)
-        #expect(card.contains("if line.isGuess {"))
-        #expect(card.contains("Text(GoalReadWords.guess)"))
-        #expect(card.contains("Text(evidence.text)"))
+        // a read with no goal line to name the card by is never a blank page: it says the empty line, centred
+        let fallback = try #require(page.range(of: "} else {\n            REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol)\n"
+                + "                .rEmptyPage(around: Self.around)"))
+        #expect(try #require(page.range(of: "if let ring = GoalRing(read) {")).upperBound < fallback.lowerBound)
+        // change 16 (board 4C): the compact ring card; a guessed line still says so when the card opens, and the raw
+        // evidence quotes (speech filler, F105) are no longer printed on the page
+        let card = try String(contentsOf: root.appendingPathComponent("GoalRingCard.swift"), encoding: .utf8)
+        #expect(card.contains("Text(line.heading)"))
+        // the card marks a guessed title and next step at rest, as its open lines do
+        #expect(card.contains("if ring.titleIsGuess {\n                        Text(GoalReadWords.guess)"))
+        #expect(card.contains("if let next = ring.nextLine {"))
+        #expect(card.contains(".accessibilityLabel(ring.spoken(open: open))"))
+        #expect(card.contains("GoalReadWords.guess"))
+        #expect(!card.contains("evidence") && !page.contains("evidence"))
     }
 
     @Test func pagesKeepTheirOwnPersonAndRejectLateReads() async throws {

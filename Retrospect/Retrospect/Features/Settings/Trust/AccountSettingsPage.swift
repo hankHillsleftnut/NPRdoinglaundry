@@ -25,11 +25,15 @@ struct AccountSettingsPage: View {
     let account: Flows.Account?
     let plan: Flows.Settings.Plan?
     let deletion: AccountDeletionModel?
-    let flow: any SignOutFlowing
+    /// Nil on the live page reached from settings, which holds the one sign out (change 25).
+    let flow: (any SignOutFlowing)?
     let provider: String?
     /// How the person signed in, as far as the page knows: the account's own word, else the session's.
     let signedInWith: Backend.Account.SignedInWith
     let back: () -> Void
+    /// G.settings-order (change 25, F92): sign out, the report rows and delete live on the settings page now, so the
+    /// account page reached from it shows the plan and how long you've been here, not a second sign out.
+    var signOutInHub = false
     @State private var signingOut = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.reportSender) private var reportSender
@@ -37,10 +41,12 @@ struct AccountSettingsPage: View {
     init(
         account: Flows.Account?,
         signedInWith: Backend.Account.SignedInWith = .unknown,
-        flow: any SignOutFlowing,
+        flow: (any SignOutFlowing)?,
         deletion: AccountDeletionModel? = nil,
+        signOutInHub: Bool = false,
         back: @escaping () -> Void
     ) {
+        self.signOutInHub = signOutInHub
         self.account = account
         plan = account?.plan
         let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
@@ -137,15 +143,24 @@ struct AccountSettingsPage: View {
                         }
                     }
                 }
-                signOutBlock
-                    // Paper 1GUH-0: 24 more above the sign-out block, inside the margin
-                    .padding(.top, RDimension.space6)
-                    .padding(.horizontal, RDimension.spaceScreenMargin)
-                if reportSender != nil {
-                    DiagnosticsSettingsGroup()
+                if signOutInHub {
+                    if let date = account?.memberSince {
+                        Text(Self.memberSince(date))
+                            .rText(.signOutCaption)
+                            .foregroundStyle(RColor.textSecondary)
+                            .padding(.horizontal, RDimension.spaceScreenMargin)
+                    }
+                } else {
+                    signOutBlock
+                        // Paper 1GUH-0: 24 more above the sign-out block, inside the margin
+                        .padding(.top, RDimension.space6)
+                        .padding(.horizontal, RDimension.spaceScreenMargin)
+                    if reportSender != nil {
+                        DiagnosticsSettingsGroup()
+                    }
                 }
             } danger: {
-                if Self.showsDelete(deletion: deletion) {
+                if !signOutInHub, Self.showsDelete(deletion: deletion) {
                     RSettingsRow(
                         title: "delete account…",
                         subline: "your entries, episodes and everything retro knows",
@@ -161,7 +176,9 @@ struct AccountSettingsPage: View {
             .sendReport(bottomInset: RDimension.spaceScreenMargin)
             .background {
                 Color.clear.rSheet(isPresented: $signingOut, detent: SignOutSheet.detent(for: typeSize)) {
-                    SignOutSheet(flow: flow, provider: provider) { signingOut = false }
+                    if let flow {
+                        SignOutSheet(flow: flow, provider: provider) { signingOut = false }
+                    }
                 }
             }
             .rDialog(isPresented: dialogShown) {

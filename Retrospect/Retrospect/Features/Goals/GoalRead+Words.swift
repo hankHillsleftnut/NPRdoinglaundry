@@ -8,6 +8,16 @@ enum GoalReadWords {
     static let offline = "you're offline"
     static let failed = "retro couldn't load this. try again."
 
+    /// The ring card's next step (change 16, board 4C): "next: <what you could achieve>", marked when it's a guess.
+    static func next(_ text: String, isGuess: Bool = false) -> String {
+        "\(marked("next", isGuess: isGuess)): \(text)"
+    }
+
+    /// A label with the guess marker after it when the line is Retro's guess: "where you are · retro thinks".
+    static func marked(_ label: String, isGuess: Bool) -> String {
+        isGuess ? "\(label) · \(guess.lowercased())" : label
+    }
+
     static func label(for key: String) -> String? {
         switch key {
         case "wants": "what you want"

@@ -133,7 +133,7 @@ struct LiveSettingsRootTests {
             $0.path == "Features/Account/LiveAccountPage.swift"
         })
         let code = ReleaseRouteTableTests.stripped(file.text)
-        let outerModifier = #/\}\s*\}\s*\.toolbar\(\.hidden, for: \.navigationBar\)/#
+        let outerModifier = #/\)\s*\.toolbar\(\.hidden, for: \.navigationBar\)/#
         #expect(code.firstMatch(of: outerModifier) != nil)
     }
 

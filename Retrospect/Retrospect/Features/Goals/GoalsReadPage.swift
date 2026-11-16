@@ -17,22 +17,26 @@ struct GoalsReadPage: View {
                     case let .content(read):
                         cards(read)
                     case .empty:
-                        REmptyLine(line: GoalReadWords.empty)
+                        REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol)
+                            .rEmptyPage(around: Self.around)
                     case let .offline(kept):
                         if let kept {
                             cards(kept)
                         } else {
-                            REmptyLine(line: GoalReadWords.offline)
+                            REmptyLine(line: GoalReadWords.offline, symbol: "wifi.slash")
+                                .rEmptyPage(around: Self.around)
                         }
                     case .failed:
-                        REmptyLine(line: GoalReadWords.failed)
-                        RTryAgainPill {
-                            Task {
-                                guard shellTab.isShown else { return }
-                                await data.refresh()
+                        VStack(spacing: RDimension.space0) {
+                            REmptyLine(line: GoalReadWords.failed)
+                            RTryAgainPill {
+                                Task {
+                                    guard shellTab.isShown else { return }
+                                    await data.refresh()
+                                }
                             }
                         }
-                        .frame(maxWidth: .infinity)
+                        .rEmptyPage(around: Self.around)
                     }
                 }
                 .padding(.horizontal, RDimension.spaceScreenMargin)
@@ -46,13 +50,20 @@ struct GoalsReadPage: View {
         .accessibilityIdentifier("goals.read")
     }
 
+    /// The padding the page puts around its column inside the scroll view (top and bottom).
+    static let around = RDimension.space3 + RDimension.space8
+
+    /// A read with no goal or want to name the card by (GoalRing is nil) is the empty page, never a blank one.
     @ViewBuilder
     private func cards(_ read: Flows.GoalsRead) -> some View {
-        ForEach(read.lines.indices, id: \.self) { index in
-            GoalReadCard(line: read.lines[index])
+        if let ring = GoalRing(read) {
+            GoalRingCard(ring: ring)
+            Text(GoalReadWords.footer)
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+        } else {
+            REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol)
+                .rEmptyPage(around: Self.around)
         }
-        Text(GoalReadWords.footer)
-            .rText(.textMd)
-            .foregroundStyle(RColor.textSecondary)
     }
 }
