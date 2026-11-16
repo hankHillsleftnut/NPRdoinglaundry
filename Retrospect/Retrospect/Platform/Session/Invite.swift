@@ -329,16 +329,19 @@ extension Session {
 
         // MARK: Inside
 
-        private func beginOperation() async -> Operation? {
-            let started = generation.advance()
+        /// `joining`: the pending check is not a new intent. It joins whichever is current once the session is read,
+        /// and never takes it from a typed code, a link or a tear in flight (their results would be dropped) nor is
+        /// lost to the sign-in it follows; a later intent or a departure still ends it.
+        private func beginOperation(joining: Bool = false) async -> Operation? {
+            let started = joining ? nil : generation.advance()
             let state = await session.state
-            guard generation.isCurrent(started), !Task.isCancelled else { return nil }
+            guard started.map(generation.isCurrent) ?? true, !Task.isCancelled else { return nil }
             apply(state)
             return Operation(generation: generation.current, session: state)
         }
 
-        private func beginSignedInOperation() async -> Operation? {
-            guard let operation = await beginOperation(), case .signedIn = operation.session else { return nil }
+        private func beginSignedInOperation(joining: Bool = false) async -> Operation? {
+            guard let operation = await beginOperation(joining: joining), case .signedIn = operation.session else { return nil }
             return operation
         }
 
@@ -381,7 +384,7 @@ extension Session {
 
         private func checkPending() async {
             while true {
-                guard let operation = await beginSignedInOperation() else { return }
+                guard let operation = await beginSignedInOperation(joining: true) else { return }
                 checkingGeneration = operation.generation
                 checkAgain = false
                 guard case let .success(pending) = await readPendingOrReport(), await isCurrent(operation) else { return }
