@@ -1,7 +1,7 @@
 //
 //  RListeningGlowEngine.swift
 //  F257: the listening glow's engine (RListeningGlow.swift has the values, the meter and the live host):
-//  the lab's target engine moved out of Proto verbatim, so Glow Lab and the app draw from one engine.
+//  the lab's target engine copied out of Proto verbatim (Glow Lab still draws from its own copy).
 //
 import SwiftUI
 import UIKit
@@ -12,20 +12,26 @@ import UIKit
 @MainActor
 enum RListeningGlowSprite {
     private static var kept: [String: UIImage] = [:]
+    /// The halo is the one sprite keyed by the bar's size, so only the latest is kept.
+    private static var lastHalo: (key: String, image: UIImage)?
 
     static func image(_ key: String, size: CGSize, tinted: Bool = true, draw: (CGContext) -> Void) -> UIImage {
         if let image = kept[key] {
             return image
         }
+        let image = render(size: size, tinted: tinted, draw: draw)
+        kept[key] = image
+        return image
+    }
+
+    private static func render(size: CGSize, tinted: Bool, draw: (CGContext) -> Void) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         // a soft light holds no detail: one pixel a point is enough
         format.scale = 1
         format.opaque = false
-        let image = UIGraphicsImageRenderer(size: size, format: format)
+        return UIGraphicsImageRenderer(size: size, format: format)
             .image { draw($0.cgContext) }
             .withRenderingMode(tinted ? .alwaysTemplate : .alwaysOriginal)
-        kept[key] = image
-        return image
     }
 
     static func smoothstep(_ from: Double, _ to: Double, _ value: Double) -> Double {
@@ -124,7 +130,11 @@ enum RListeningGlowSprite {
     static func halo(box: CGSize, sigma: CGFloat) -> UIImage {
         let pad = haloPad(sigma)
         let size = CGSize(width: box.width + pad * 2, height: box.height + pad * 2)
-        return image("halo \(Int(box.width)) \(Int(box.height)) \(sigma)", size: size) { context in
+        let key = "halo \(Int(box.width)) \(Int(box.height)) \(sigma)"
+        if let lastHalo, lastHalo.key == key {
+            return lastHalo.image
+        }
+        let image = render(size: size, tinted: true) { context in
             // the pill is drawn off the canvas; only its shadow (the blur) lands on it
             let away = size.width + 64
             context.setShadow(offset: CGSize(width: away, height: 0), blur: sigma * 2, color: UIColor.white.cgColor)
@@ -133,6 +143,8 @@ enum RListeningGlowSprite {
             context.setFillColor(UIColor.white.cgColor)
             context.fillPath()
         }
+        lastHalo = (key, image)
+        return image
     }
 
     /// Fine monochrome grain, drawn once per scale and tiled.
@@ -197,6 +209,11 @@ struct RListeningGlowLights: View {
 
     private func mix(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
         from + (to - from) * light
+    }
+
+    /// The halo's scale for a rise of `rise` points over a side; an empty first layout gives no NaN.
+    static func haloStretch(_ rise: CGFloat, over side: CGFloat) -> CGFloat {
+        1 + rise / max(side, 1)
     }
 
     private var blues: [Light] {
@@ -309,7 +326,7 @@ struct RListeningGlowLights: View {
                 .resizable()
                 .foregroundStyle(blueTint(deep: true))
                 .frame(width: box.width + pad * 2, height: box.height + pad * 2) // literal-ok: the halo's pad
-                .scaleEffect(x: 1 + mix(0, 6) / box.width, y: 1 + mix(0, 8) / box.height)
+                .scaleEffect(x: Self.haloStretch(mix(0, 6), over: box.width), y: Self.haloStretch(mix(0, 8), over: box.height))
                 .opacity(mix(0.5, 1) * CGFloat(style.tHalo))
             if !style.tWarmOnTop {
                 ForEach(warm.indices, id: \.self) { draw(warm[$0], $0 + 10) }
@@ -385,13 +402,20 @@ struct RListeningGlowGlass: View {
     let time: Double
     let still: Bool
 
+    /// Fully opaque glass lets none of the glow through, so the second field is not drawn at all.
+    static func showsField(_ style: RListeningGlowStyle) -> Bool {
+        style.glass < 1
+    }
+
     var body: some View {
         ZStack {
-            RListeningGlowField(style: style, pill: pill, light: light, time: time, still: still)
-                .frame(width: pill.width, height: pill.height)
-                .mask(RShape.pill)
-                .blendMode(.softLight)
-                .opacity(1 - style.glass)
+            if Self.showsField(style) {
+                RListeningGlowField(style: style, pill: pill, light: light, time: time, still: still)
+                    .frame(width: pill.width, height: pill.height)
+                    .mask(RShape.pill)
+                    .blendMode(.softLight)
+                    .opacity(1 - style.glass)
+            }
             if style.rim {
                 rim
             }

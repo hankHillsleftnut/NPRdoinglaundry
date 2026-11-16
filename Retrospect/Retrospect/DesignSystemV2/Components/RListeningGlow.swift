@@ -1,8 +1,8 @@
 //
 //  RListeningGlow.swift
 //  F257: the listening glow behind the voice composer, the founder's final pick from Glow Lab.
-//  The lab's "target" engine (D2 "sunset" rebuilt parametrically, F250/F253), moved here so the app
-//  and the lab draw from one engine and can't drift: five soft blue lights round the pill, a coral and
+//  The lab's "target" engine (D2 "sunset" rebuilt parametrically, F250/F253), copied here for the app
+//  (Glow Lab still draws from its own copy): five soft blue lights round the pill, a coral and
 //  an amber light above it, a blue halo hugging it, grain on top; behind it a soft shadow; over the
 //  pill a little of the glow tinted through (glass) and a rim. The glow is a sibling layer BEHIND the
 //  composer, never inside it (F186, F232); only the glass tint and the rim sit over it, as in the lab.
@@ -154,6 +154,13 @@ struct RListeningGlowStyle: Equatable {
 
 // MARK: The voice
 
+/// One frame of the meter, the same for the backdrop and the glass.
+struct RListeningGlowFrame: Equatable {
+    var light: CGFloat = 0
+    var heat = 0.0
+    var time = 0.0
+}
+
 /// Smooths the raw level (attack, release) and keeps a slowly decaying held level; its clock runs the lights.
 /// heat = held ^ heatCurve; light = min(heat × targetGain, 1).
 @MainActor
@@ -161,6 +168,7 @@ final class RListeningGlowMeter {
     private var value = 0.0
     private var held = 0.0
     private var last: Date?
+    private var wasListening = false
     private(set) var started: Date?
     private(set) var clock = 0.0
     private(set) var level = 0.0
@@ -191,7 +199,8 @@ final class RListeningGlowMeter {
         if started == nil {
             started = now
         }
-        let dt = min(now.timeIntervalSince(last ?? now), 0.1)
+        // a stale date (a paused timeline run again) is no step, never a step backwards
+        let dt = max(min(now.timeIntervalSince(last ?? now), 0.1), 0)
         last = now
         Self.follow(value: &value, held: &held, raw: min(raw, 1), dt: dt, style: style)
         clock += dt
@@ -199,17 +208,37 @@ final class RListeningGlowMeter {
         heat = Self.heat(held: held, style: style)
         light = Self.light(heat: heat, style: style)
     }
+
+    /// A new turn starts from silence. The clock runs on, so the lights don't jump back to their start.
+    func reset() {
+        value = 0
+        held = 0
+        last = nil
+        started = nil
+        level = 0
+        heat = 0
+        light = 0
+    }
+
+    /// One frame for both layers. A turn's first frame resets the meter; off, it does not follow the
+    /// level (that may be Retro's voice) and keeps its last frame for the fade out.
+    func frame(listening: Bool, raw: Double, at now: Date, style: RListeningGlowStyle) -> RListeningGlowFrame {
+        if listening, !wasListening {
+            reset()
+        }
+        wasListening = listening
+        if listening {
+            step(raw: raw, at: now, style: style)
+        }
+        return RListeningGlowFrame(light: light, heat: heat, time: clock)
+    }
 }
 
 // MARK: Live, behind the composer
 
-extension EnvironmentValues {
-    /// A host that draws the glow itself (Glow Lab, with its own values) turns the composer's own off.
-    @Entry var rListeningGlowHosted = false
-}
-
-/// The composer's listening glow, live: the backdrop behind it and the glass and rim over it, driven by
-/// the voice level (read every frame) through one meter, with the pick for the colour scheme.
+/// The composer's listening glow, live: the backdrop behind it and the glass and rim over it. One
+/// timeline steps the one meter once a frame and hands the same frame to both layers, with the pick
+/// for the colour scheme.
 struct RListeningGlowModifier: ViewModifier {
     let isOn: Bool
     let level: () -> Double?
@@ -217,7 +246,6 @@ struct RListeningGlowModifier: ViewModifier {
     @State private var meter = RListeningGlowMeter()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.rListeningGlowHosted) private var hosted
 
     #if DEBUG
     /// `-ListeningGlowLevel <0…1>`: a held, simulated level for stills and films (the lab's simulate).
@@ -225,34 +253,35 @@ struct RListeningGlowModifier: ViewModifier {
         ? nil : UserDefaults.standard.double(forKey: "ListeningGlowLevel")
     #endif
 
-    private var shows: Bool {
-        isOn && !hosted
-    }
-
     func body(content: Content) -> some View {
         let style = RListeningGlowStyle.pick(scheme)
-        content
-            .background {
-                GeometryReader { geometry in
-                    TimelineView(.animation(paused: !shows)) { context in
-                        let _ = meter.step(raw: raw(at: context.date), at: context.date, style: style) // swiftlint:disable:this redundant_discardable_let
-                        RListeningGlowBackdrop(style: style, pill: geometry.size, light: meter.light, time: meter.clock, still: reduceMotion)
+        TimelineView(.animation(paused: !isOn)) { context in
+            let frame = meter.frame(listening: isOn, raw: raw(at: context.date), at: context.date, style: style)
+            content
+                .background {
+                    layer { pill in
+                        RListeningGlowBackdrop(style: style, pill: pill, light: frame.light, time: frame.time, still: reduceMotion)
                     }
                 }
-                .opacity(shows ? 1 : 0)
-                .animation(RMotion.standard(RNumber.motionDurationSlow), value: shows)
-            }
-            .overlay {
-                GeometryReader { geometry in
-                    TimelineView(.animation(paused: !shows)) { _ in
+                .overlay {
+                    layer { pill in
                         RListeningGlowGlass(
-                            style: style, pill: geometry.size, light: meter.light, heat: meter.heat, time: meter.clock, still: reduceMotion
+                            style: style, pill: pill, light: frame.light, heat: frame.heat, time: frame.time, still: reduceMotion
                         )
                     }
                 }
-                .opacity(shows ? 1 : 0)
-                .animation(RMotion.standard(RNumber.motionDurationSlow), value: shows)
+        }
+    }
+
+    /// One of the two layers, the pill's size; nothing is drawn (or cached) for an empty first layout.
+    private func layer(@ViewBuilder _ glow: @escaping (CGSize) -> some View) -> some View {
+        GeometryReader { geometry in
+            if geometry.size.width > 0, geometry.size.height > 0 {
+                glow(geometry.size)
             }
+        }
+        .opacity(isOn ? 1 : 0)
+        .animation(RMotion.standard(RNumber.motionDurationSlow), value: isOn)
     }
 
     private func raw(at date: Date) -> Double {
