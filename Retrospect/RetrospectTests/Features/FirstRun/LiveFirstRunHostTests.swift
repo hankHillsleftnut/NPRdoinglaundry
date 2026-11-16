@@ -82,7 +82,7 @@ struct LiveFirstRunHostTests {
         #expect(await flags.teaseHeard() == true)
     }
 
-    @Test("the fourth live answer hands on to privacy with the seam still open; the last one finishes it and goes on to getting ready")
+    @Test("the second live answer hands on to privacy with the seam still open; the last one finishes it and goes on to getting ready")
     func lastAnswerHandsOnToPrivacy() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
@@ -96,7 +96,7 @@ struct LiveFirstRunHostTests {
         let model = QuestionsModel(data: seam, part: .first, kept: seam.kept)
         var step: LiveFirstRunHost.Step? = .questions
         model.onDone = { step = LiveFirstRunHost.next(after: .questions) }
-        await model.send("the fourth answer.")
+        await model.send("the second answer.")
         #expect(!seam.completeQueued, "more questions follow connect")
         #expect(step == .privacy)
 
@@ -124,7 +124,7 @@ struct LiveFirstRunHostTests {
         #expect(done == 0)
     }
 
-    @Test("every answer kept reopens on the rest's page, which hands straight on to getting ready; back from privacy opens question four without handing on")
+    @Test("every answer kept reopens on the rest's page, which hands straight on to getting ready; back from privacy opens question two without handing on")
     func keptAnswersResumeAndBack() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
@@ -191,7 +191,7 @@ struct LiveFirstRunHostTests {
         let seam = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
         await seam.open()
         #expect(await seam.answer(.namePlace, text: "sam.", given: .typed) == .saved)
-        #expect(await seam.answer(.yearFromNow, text: "the seed is raised.", given: .typed) == .saved)
+        #expect(await seam.answer(.workingOn, text: "the seed is raised.", given: .typed) == .saved)
 
         let again = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
         try await database.writer.write { try $0.execute(sql: "ALTER TABLE first_run_answers RENAME TO first_run_answers_away") }
@@ -202,8 +202,8 @@ struct LiveFirstRunHostTests {
         try await database.writer.write { try $0.execute(sql: "ALTER TABLE first_run_answers_away RENAME TO first_run_answers") }
         await again.open()
         #expect(LiveFirstRunHost.Content.choose(seam: again) == .questions)
-        #expect(again.answeredKeys == [.namePlace, .yearFromNow])
-        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .careMost)
+        #expect(again.answeredKeys == [.namePlace, .workingOn])
+        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .onYourMind)
     }
 
     @Test("the seam is opened once, by the environment with the store: the host waits on it and opens nothing, so a late second read can't land over an answer")
@@ -304,7 +304,7 @@ struct LiveFirstRunHostTests {
         let seam = try #require(first.firstRun)
         try await settle { seam.isLoaded }
         _ = await seam.answer(.namePlace, text: "sam.", given: .typed)
-        _ = await seam.answer(.yearFromNow, text: "the seed is raised.", given: .typed)
+        _ = await seam.answer(.workingOn, text: "the seed is raised.", given: .typed)
         await first.closeStore(erasing: false) // the app dies: nothing erased
 
         let relaunched = Platform.AppEnvironment.preview(openDatabase: open)
@@ -313,10 +313,10 @@ struct LiveFirstRunHostTests {
         try await settle { again.isLoaded }
 
         #expect(await relaunched.personFlags?.firstRun() == Store.PersonFlags.FirstRun(started: true, done: false))
-        #expect(again.answeredKeys == [.namePlace, .yearFromNow])
+        #expect(again.answeredKeys == [.namePlace, .workingOn])
         #expect(again.kept[.namePlace] == "sam.")
         // the page the host builds opens on the third question
-        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .careMost)
+        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .onYourMind)
         await relaunched.closeStore(erasing: false)
     }
 

@@ -10,11 +10,11 @@ import Testing
 struct QuestionsModelTests {
     typealias Key = Flows.QuestionKey
 
-    private let coreKeys: [Key] = [.namePlace, .yearFromNow, .careMost, .onYourMind, .struggle, .workingOn, .keepMeaning, .yesterday, .people]
+    private let coreKeys: [Key] = [.namePlace, .workingOn, .onYourMind, .careMost, .struggle]
 
     // MARK: Order and resume
 
-    @Test("0.1 asks the 9 core keys in order (the struggle question right after on.your.mind), each with words")
+    @Test("0.1 asks the 5 core keys in order, light to deep (F337: the struggle question last), each with words")
     func coreOrder() {
         #expect(Flows.FirstRunQuestion.core.map(\.key) == coreKeys)
         #expect(Flows.FirstRunQuestion.core.allSatisfy { !$0.text.isEmpty })
@@ -23,16 +23,20 @@ struct QuestionsModelTests {
             Flows.FirstRunQuestion.core.first { $0.key == .struggle }?.text
                 == "what's one thing you're really struggling with these days that could be really important?"
         )
+        // F337: the four that left for the journal are kept, and none of them is asked
+        #expect(Flows.FirstRunQuestion.laterInTheJournal.map(\.key) == [.yearFromNow, .keepMeaning, .yesterday, .people])
+        #expect(Flows.FirstRunQuestion.laterInTheJournal.allSatisfy { !$0.text.isEmpty })
         // the new key round-trips by its contract name (the sample flow keeps answers by key)
         #expect(Key(rawValue: "struggle") == .struggle)
         let data = try? JSONEncoder().encode([Key.struggle])
         #expect(data.flatMap { try? JSONDecoder().decode([Key].self, from: $0) } == [.struggle])
     }
 
-    @Test("every core key is one the answers door knows")
+    @Test("every core key, and each of the four kept for the journal, is one the answers door knows")
     func coreKeysAreSendable() {
         // a live seam must not ask a key the door refuses (struggle joined the door in FR.b2.struggle)
-        for question in Flows.FirstRunQuestion.core {
+        // F337: the four that left for the journal keep their door keys, so an answer kept earlier is never refused
+        for question in Flows.FirstRunQuestion.core + Flows.FirstRunQuestion.laterInTheJournal {
             #expect(
                 Backend.Endpoints.OnboardingAnswer.QuestionKey(rawValue: question.key.rawValue) != nil,
                 "\(question.key.rawValue)"
@@ -43,39 +47,39 @@ struct QuestionsModelTests {
     @Test("fresh starts at the first question; resume starts at the first key not answered")
     func resume() {
         #expect(QuestionsModel(data: ScriptedFirstRun()).question?.key == .namePlace)
-        #expect(QuestionsModel(data: SampleFirstRunData(scenario: .questionsResume)).question?.key == .onYourMind)
+        #expect(QuestionsModel(data: SampleFirstRunData(scenario: .questionsResume)).question?.key == .careMost)
         // not a count: a gap earlier in the order is asked first
-        let gap = ScriptedFirstRun(answered: [.namePlace, .careMost, .onYourMind])
-        #expect(QuestionsModel(data: gap).question?.key == .yearFromNow)
+        let gap = ScriptedFirstRun(answered: [.namePlace, .onYourMind, .careMost])
+        #expect(QuestionsModel(data: gap).question?.key == .workingOn)
     }
 
     @Test("a saved answer moves to the next unanswered question, skipping ones answered before")
     func advancesToNextUnanswered() async {
-        let data = ScriptedFirstRun(answered: [.yearFromNow])
+        let data = ScriptedFirstRun(answered: [.workingOn])
         let model = QuestionsModel(data: data)
         await model.send("sam, in london.")
-        #expect(model.question?.key == .careMost)
+        #expect(model.question?.key == .onYourMind)
         #expect(data.calls == [.namePlace])
         #expect(model.draft.isEmpty)
     }
 
-    @Test("the bar is the whole first run's: empty on the first question (F322) to 41% on the last; VoiceOver reads 'step n of 9'")
+    @Test("the bar is the whole first run's: empty on the first question (F322) to 41% on the last; VoiceOver reads 'step n of 5'")
     func progress() async {
         let model = QuestionsModel(data: ScriptedFirstRun(answered: Set(coreKeys.dropFirst().dropLast())))
-        #expect(model.stepLabel == "step 1 of 9")
+        #expect(model.stepLabel == "step 1 of 5")
         #expect(model.progress == 0)
         await model.send("sam.")
-        #expect(model.stepLabel == "step 9 of 9")
+        #expect(model.stepLabel == "step 5 of 5")
         #expect(abs(model.progress - 0.41) < 0.0001)
         // front-loaded between (`frontLoaded` below), and a host can hand the page its own part of the bar
-        #expect(QuestionsModel.progress(index: 1, count: 9) > 0.41 / 8)
+        #expect(QuestionsModel.progress(index: 1, count: 5) > 0.41 / 4)
         #expect(QuestionsModel(data: ScriptedFirstRun(), flowRange: 0.2 ... 0.6).progress == 0.2)
     }
 
     @Test("38: the bar is front-loaded: the first answer moves it most, each later one less, always forward, exactly end to end")
     func frontLoaded() {
         let range = 0.2 ... 0.6
-        for count in [2, 4, 8, 9] {
+        for count in [2, 4, 5, 8, 9] {
             let stops = (0 ..< count).map { QuestionsModel.progress(index: $0, count: count, in: range) }
             let moves = zip(stops.dropFirst(), stops).map { $0 - $1 }
             #expect(moves.allSatisfy { $0 > 0 }, "always forward (\(count))")
@@ -98,7 +102,7 @@ struct QuestionsModelTests {
 
     @Test("38: the last question lands exactly on its range's end, no page's part of the bar steps back, and the flow's bar ends exactly full")
     func wholeFlowEndsFull() {
-        #expect(QuestionsModel.progress(index: 8, count: 9) == QuestionsModel.flowProgress.upperBound)
+        #expect(QuestionsModel.progress(index: coreKeys.count - 1, count: coreKeys.count) == QuestionsModel.flowProgress.upperBound)
         // each page arrives further along than it started (which page follows which is the host's order, pinned with it)
         #expect([PrivacyModel.progress, ConnectModel.progress, GettingReadyModel.progress].allSatisfy { $0.to > $0.from })
         // the episode is made: the last page's bar is full, exactly
@@ -114,11 +118,11 @@ struct QuestionsModelTests {
         let model = QuestionsModel(data: data)
         await model.send("sam, in london.")
         await model.send("a quieter life.")
-        #expect(model.question?.key == .careMost)
+        #expect(model.question?.key == .onYourMind)
         #expect(model.answer == nil)
 
         model.back()
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
         #expect(model.answer == "a quieter life.")
         model.back()
         #expect(model.answer == "sam, in london.")
@@ -128,8 +132,8 @@ struct QuestionsModelTests {
 
         await model.send("sam, in leeds now.")
         #expect(model.answer == nil)
-        #expect(model.question?.key == .careMost)
-        #expect(data.calls == [.namePlace, .yearFromNow, .namePlace])
+        #expect(model.question?.key == .onYourMind)
+        #expect(data.calls == [.namePlace, .workingOn, .namePlace])
     }
 
     @Test("back puts the kept answer in the composer; sent unchanged, it moves on without resending")
@@ -140,27 +144,27 @@ struct QuestionsModelTests {
         await model.send("a quieter life.")
 
         model.back()
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
         #expect(model.draft == "a quieter life.")
         await model.send(model.draft)
-        #expect(model.question?.key == .careMost)
+        #expect(model.question?.key == .onYourMind)
         #expect(model.draft.isEmpty)
-        #expect(data.calls == [.namePlace, .yearFromNow])
+        #expect(data.calls == [.namePlace, .workingOn])
 
         // two back: the unchanged first answer goes straight on to the first unanswered question
         model.back()
         model.back()
         #expect(model.draft == "sam, in london.")
         await model.send(" sam, in london.\n")
-        #expect(model.question?.key == .careMost)
-        #expect(data.calls == [.namePlace, .yearFromNow])
+        #expect(model.question?.key == .onYourMind)
+        #expect(data.calls == [.namePlace, .workingOn])
     }
 
     @Test("VoiceOver hears where you are and the new question when it replaces the last")
     func announcement() async {
         let model = QuestionsModel(data: ScriptedFirstRun())
         await model.send("sam.")
-        #expect(model.announcement == "step 2 of 9. \(Flows.FirstRunQuestion.core[1].text)")
+        #expect(model.announcement == "step 2 of 5. \(Flows.FirstRunQuestion.core[1].text)")
     }
 
     @Test("words typed but not sent stay with their question when going back and forth")
@@ -172,7 +176,7 @@ struct QuestionsModelTests {
         #expect(model.draft == "sam.")
         model.draft = "sam, really"
         await model.send(model.draft)
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
         #expect(model.draft == "half a thought")
     }
 
@@ -194,14 +198,14 @@ struct QuestionsModelTests {
         data.failing = false
         await model.send(model.draft)
         #expect(!model.offline)
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
     }
 
     @Test("a refused answer opens its question with the words in the composer and the refused line; a send clears it and moves on")
     func refusedAnswerOpensOnItsQuestion() async {
         let data = ScriptedFirstRun()
-        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .yearFromNow: "a year"], refused: [.careMost: "words"])
-        #expect(model.question?.key == .careMost)
+        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .workingOn: "the app"], refused: [.onYourMind: "words"])
+        #expect(model.question?.key == .onYourMind)
         #expect(model.draft == "words")
         #expect(model.offline)
         #expect(model.failureLine == QuestionsModel.refusedLine)
@@ -210,19 +214,19 @@ struct QuestionsModelTests {
 
         #expect(!model.offline)
         #expect(model.failureLine == QuestionsModel.offlineLine)
-        #expect(model.question?.key == .onYourMind)
+        #expect(model.question?.key == .careMost)
     }
 
     @Test("two refused answers each keep their own words: the second comes up with them after the first is sent")
     func twoRefusedAnswersKeepTheirWords() async {
         let data = ScriptedFirstRun()
-        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .yearFromNow: "a year"], refused: [.careMost: "first words", .onYourMind: "second words"])
-        #expect(model.question?.key == .careMost)
+        let model = QuestionsModel(data: data, kept: [.namePlace: "sam", .workingOn: "the app"], refused: [.onYourMind: "first words", .careMost: "second words"])
+        #expect(model.question?.key == .onYourMind)
         #expect(model.draft == "first words")
 
         await model.send(model.draft)
 
-        #expect(model.question?.key == .onYourMind)
+        #expect(model.question?.key == .careMost)
         #expect(model.draft == "second words")
     }
 
@@ -250,7 +254,7 @@ struct QuestionsModelTests {
         data.release()
         await first.value
         #expect(data.calls == [.namePlace])
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
     }
 
     // MARK: Empty, unknown, finish
@@ -282,13 +286,13 @@ struct QuestionsModelTests {
         let model = QuestionsModel(data: data)
         var done = 0
         model.onDone = { done += 1 }
-        #expect(model.question?.key == .people)
+        #expect(model.question?.key == .struggle)
         await model.send("my sister.")
         await model.appear()
         await model.send("and my dad.")
         #expect(data.finishCount == 1)
         #expect(done == 1)
-        #expect(data.calls == [.people])
+        #expect(data.calls == [.struggle])
         // words sent after the end are kept, never dropped
         #expect(model.draft == "and my dad.")
     }
@@ -305,7 +309,7 @@ struct QuestionsModelTests {
             await Task.yield()
         }
         model.back()
-        #expect(model.question?.key == .yesterday)
+        #expect(model.question?.key == .careMost)
         data.release()
         await send.value
         #expect(data.finishCount == 1)
@@ -340,7 +344,7 @@ struct QuestionsModelTests {
         let sample = SampleFirstRunData(scenario: .questions, clock: ImmediateTestClock())
         let saved = await sample.answer(.namePlace, text: "sam, in london.", given: .typed)
         sample.isOffline = true
-        let failed = await sample.answer(.yearFromNow, text: "a quieter life.", given: .typed)
+        let failed = await sample.answer(.workingOn, text: "a quieter life.", given: .typed)
         #expect(saved == .saved)
         #expect(failed == .failedKept(.network))
         for outcome in [saved, failed] {

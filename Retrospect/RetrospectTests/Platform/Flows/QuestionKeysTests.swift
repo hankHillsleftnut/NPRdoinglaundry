@@ -22,13 +22,13 @@ struct QuestionKeysTests {
         }
     }
 
-    @Test("the live seam asks the 9 core questions in order; struggle is the 5th and its door key is struggle")
+    @Test("the live seam asks the 5 core questions in order; struggle is the 5th, the last, and its door key is struggle")
     @MainActor
     func struggleIsAskedFifth() {
         let core = Flows.FirstRunQuestion.core
         let asked = LiveFirstRunData.asked(core).map(\.key)
         #expect(asked == core.map(\.key))
-        #expect(asked.count == 9)
+        #expect(asked.count == 5)
         #expect(asked[4] == .struggle)
         #expect(DoorKey(flow: .struggle)?.rawValue == "struggle")
         #expect(DoorKey.notYetAccepted.isEmpty)

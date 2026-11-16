@@ -47,7 +47,7 @@ struct LiveFirstRunHost: View {
         /// questions, worked out from the answers the seam already keeps (nothing else is stored): a first-half
         /// question still open starts there; an answer to any later question means privacy and connect were
         /// passed, so the rest of the questions open (and hand straight on when all are answered); otherwise
-        /// privacy, the page after the fourth answer.
+        /// privacy, the page after the first half.
         /// F263: connecting is required, so a relaunch never lands past connect without a connected source: anywhere
         /// after connect (the rest, or the paywall) opens connect instead. `connected` nil is "couldn't tell" (offline, no
         /// person yet, a failed read): before the tease that opens connect, whose page reads the sources again; after the

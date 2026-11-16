@@ -4,7 +4,7 @@
 //  frame ON-4a; offline from 05b ON-4a "offline (answer kept)"). One top row (`RFlowTopRow`, change 37):
 //  a quiet back chevron on the left and the progress hairline filling the rest of the same line (3pt
 //  surface.track, ink fill creeping forward each question, further for the early ones, never a count;
-//  VoiceOver reads "step 3 of 9"); nothing on the right (no
+//  VoiceOver reads "step 3 of 5"); nothing on the right (no
 //  skip, founder rule; Paper still draws one); Retro's question in the inky title face; your
 //  words under it once sent, inky at 2xl in text.secondary; the offline line under them when a
 //  send wasn't kept; the voice composer pinned at the bottom with no mic (typing only; the

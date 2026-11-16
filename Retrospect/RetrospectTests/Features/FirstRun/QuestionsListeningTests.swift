@@ -64,7 +64,7 @@ struct QuestionsListeningTests {
         await until { !data.sent.isEmpty }
         #expect(data.sent.first == Sent(key: .namePlace, text: "hello", given: .voice))
         await until { model.question?.key != .namePlace }
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
     }
 
     // MARK: Listening → thinking → next
@@ -93,12 +93,12 @@ struct QuestionsListeningTests {
         #expect(model.composer == .thinking)
         #expect(model.heardText == "i'm in london.")
         data.release()
-        await until { model.question?.key == .yearFromNow }
+        await until { model.question?.key == .workingOn }
         #expect(data.sent == [Sent(key: .namePlace, text: "i'm in london.", given: .voice)])
         #expect(model.answers[.namePlace] == "i'm in london.")
         #expect(model.heard.isEmpty)
         #expect(model.composer == .listening)
-        #expect(ear.asked == [.namePlace, .yearFromNow])
+        #expect(ear.asked == [.namePlace, .workingOn])
     }
 
     @Test("a spoken answer that isn't kept waits in the field, typed, with the offline line")
@@ -156,7 +156,7 @@ struct QuestionsListeningTests {
 
         await model.send(model.draft + " london")
         #expect(data.sent == [Sent(key: .namePlace, text: "sam. i'm in london", given: .typed)])
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
         #expect(model.composer == .typing)
         #expect(ear.asked == [.namePlace])
     }
@@ -177,7 +177,7 @@ struct QuestionsListeningTests {
         #expect(model.heard.map(\.text) == ["sam."])
         ear.word("london")
         ear.say(.ended)
-        await until { model.question?.key == .yearFromNow }
+        await until { model.question?.key == .workingOn }
         // words carried in from the field were typed: the answer is labelled typed, never voice
         #expect(data.sent.first == Sent(key: .namePlace, text: "sam. london", given: .typed))
         // the person chose the mic again: the next question listens by itself
@@ -192,7 +192,7 @@ struct QuestionsListeningTests {
         await model.appear()
         ear.word("sam.")
         ear.say(.ended)
-        await until { model.question?.key == .yearFromNow }
+        await until { model.question?.key == .workingOn }
         ear.word("a")
         ear.word("quieter")
         await until { model.heard.count == 2 }
@@ -202,10 +202,10 @@ struct QuestionsListeningTests {
         #expect(model.composer == .typing)
         #expect(model.draft == "sam.")
         await model.send(model.draft)
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
         #expect(model.draft == "a quieter")
         #expect(model.composer == .typing)
-        #expect(ear.asked == [.namePlace, .yearFromNow])
+        #expect(ear.asked == [.namePlace, .workingOn])
     }
 
     @Test("back to a question answered in an earlier session (resume) never listens, so it never sends that answer again")
@@ -214,12 +214,12 @@ struct QuestionsListeningTests {
         let data = EaredFirstRun(ear: ear, answered: [.namePlace])
         let model = QuestionsModel(data: data)
         await model.appear()
-        #expect(model.question?.key == .yearFromNow)
-        #expect(ear.asked == [.yearFromNow])
+        #expect(model.question?.key == .workingOn)
+        #expect(ear.asked == [.workingOn])
         model.back()
         #expect(model.question?.key == .namePlace)
         #expect(model.composer == .typing)
-        #expect(ear.asked == [.yearFromNow])
+        #expect(ear.asked == [.workingOn])
         for _ in 0 ..< 50 {
             await Task.yield()
         }
@@ -284,7 +284,7 @@ struct QuestionsListeningTests {
         for _ in 0 ..< 5000 where model.question?.key == .namePlace {
             await Task.yield()
         }
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
         #expect(model.composer == .listening)
     }
 

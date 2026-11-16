@@ -222,7 +222,7 @@ final class QuestionsModel {
         Self.progress(index: index, count: questions.count, in: flowRange)
     }
 
-    /// "step 3 of 9", for VoiceOver: counted over the whole first run's questions, whichever part this page asks.
+    /// "step 3 of 5", for VoiceOver: counted over the whole first run's questions, whichever part this page asks.
     var stepLabel: String {
         "step \(min(offset + index + 1, total)) of \(total)"
     }
