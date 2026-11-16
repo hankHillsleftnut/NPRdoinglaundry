@@ -1,0 +1,5 @@
+// A made-up Swift constant, the way a key would sit in app code.
+enum Keys {
+    static let anthropic = "@FAKE_ANT@"
+    static let elevenLabs = "@FAKE_ELEVEN@"
+}

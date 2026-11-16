@@ -166,7 +166,7 @@ struct PlayerSheetModelTests {
 
     @Test("the launcher opens every player state")
     func launcherStates() {
-        #expect(ScreenRegistry.screen("player")?.states == ["tease", "tease-still", "tease-paused", "tease-ended"])
+        #expect(ScreenRegistry.screen("player")?.states == ["tease", "tease-still", "tease-paused", "tease-ended", "lyrics"])
         #expect(ScreenRegistry.allIDs.filter { $0 == "player" }.count == 1)
     }
 

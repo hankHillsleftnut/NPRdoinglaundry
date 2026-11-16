@@ -52,9 +52,11 @@ struct SignOutPathTests {
         #expect(Self.sites(matching: #"\bLiveAccountPage\s*[({]"#, in: two) == ["A.swift", "A.swift"])
     }
 
-    @Test("LiveSignOutFlow.make is built by LiveAccountPage only")
+    /// G.settings-order (change 25, F92): sign out moved from the account page to the settings page, so the one
+    /// live flow is built there now, and the account page builds none.
+    @Test("LiveSignOutFlow.make is built by the settings page only")
     func oneFlowBuilder() {
-        #expect(Self.sites(matching: #"LiveSignOutFlow\.make\("#, outsideSandbox: false) == ["Features/Account/LiveAccountPage.swift"])
+        #expect(Self.sites(matching: #"LiveSignOutFlow\.make\("#, outsideSandbox: false) == ["Features/Settings/Live/LiveSettingsHub.swift"])
     }
 
     @Test("logOut(confirmed:) callers are the sign-out flow and the paused page, once each")
@@ -100,7 +102,7 @@ struct SignOutPathTests {
         #expect(presenter.isShown)
     }
 
-    @Test("(v) deleteAccount(apple: is named by the live account page only; account.delete by the account page only")
+    @Test("(v) one protected deletion factory and one live mount at the settings hub")
     func oneDeletePath() {
         #expect(Self.files(naming: "deleteAccount(apple:", outsideSandbox: false) == [
             "Features/Account/LiveAccountPage.swift",
@@ -110,9 +112,28 @@ struct SignOutPathTests {
             "Features/Account/LiveAccountPage.swift",
             "Platform/Session/AccountDeletion.swift",
         ])
+        #expect(Self.sites(matching: #"AccountDeletionModel\.make\("#, outsideSandbox: false) == [
+            "Features/Settings/Live/LiveSettingsHub.swift",
+        ])
+        let hub = Self.code().first { $0.path == "Features/Settings/Live/LiveSettingsHub.swift" }?.text ?? ""
+        #expect(hub.contains("deletion: deletion"), "the live hub hands its retained model to the settings row")
+        #expect(hub.contains(".onChange(of: deletion?.state == .goodbye)"))
+        #expect(hub.contains("goodbye.wrappedValue = shown"), "the existing root covers settings until the session finishes")
         let page = Self.code().first { $0.path == "Features/Account/LiveAccountPage.swift" }?.text ?? ""
-        #expect(page.contains("deletion: deletion"), "the live page hands its model to the account page, or the row never shows")
-        let raw = Scan.swiftFiles(in: Scan.appRoot).filter { $0.text.contains("\"account.delete\"") }.map(\.path).sorted()
-        #expect(raw == ["Features/Settings/Trust/AccountSettingsPage.swift"])
+        #expect(page.contains("flow: nil, signOutInHub: true"))
+        #expect(!page.contains("@State private var deletion"))
+        let controls = Self.code().first { $0.path == "Features/Settings/Trust/AccountSettingsPage.swift" }?.text ?? ""
+        #expect(controls.contains("if !signOutInHub, Self.showsDelete(deletion: deletion)"))
+        let settings = Self.code().first { $0.path == "Features/Settings/Hub/SettingsHubV0Page.swift" }?.text ?? ""
+        #expect(settings.contains(".rDialog(isPresented: dialogShown)"))
+        #expect(settings.contains("deletion?.confirm()"))
+        #expect(settings.contains("AccountSettingsPage.deleteStatus(deletion?.state ?? .idle)"))
+        let files = Scan.swiftFiles(in: Scan.appRoot)
+        #expect(files.filter { $0.text.contains("\"account.delete\"") }.map(\.path).sorted() == [
+            "Features/Settings/Trust/AccountSettingsPage.swift",
+        ])
+        #expect(files.filter { $0.text.contains("\"settings.delete\"") }.map(\.path).sorted() == [
+            "Features/Settings/Hub/SettingsHubV0Page.swift",
+        ])
     }
 }

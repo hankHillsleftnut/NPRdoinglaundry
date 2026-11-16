@@ -2,16 +2,14 @@ import Foundation
 import UIKit
 
 // MARK: - AI Provider Selection
-// Change this to switch between Claude and OpenAI
+// Claude only: the OpenAI provider and its client were removed (security sweep 15 Nov, A1).
 
 enum AIProvider: String {
     case claude = "claude"
-    case openAI = "openai"
 
     var displayName: String {
         switch self {
         case .claude: return "Claude (Anthropic)"
-        case .openAI: return "OpenAI GPT-4"
         }
     }
 }
@@ -71,16 +69,6 @@ class AIServiceManager {
                     completion(.failure(self.convertClaudeError(error)))
                 }
             }
-
-        case .openAI:
-            OpenAIService.shared.generateTranscript(text: text, goals: goals, generationType: generationType) { result in
-                switch result {
-                case .success(let transcript):
-                    completion(.success(transcript))
-                case .failure(let error):
-                    completion(.failure(self.convertOpenAIError(error)))
-                }
-            }
         }
     }
 
@@ -95,16 +83,6 @@ class AIServiceManager {
                     completion(.success(valid))
                 case .failure(let error):
                     completion(.failure(self.convertClaudeError(error)))
-                }
-            }
-
-        case .openAI:
-            OpenAIService.shared.validateAPIKey { result in
-                switch result {
-                case .success(let valid):
-                    completion(.success(valid))
-                case .failure(let error):
-                    completion(.failure(self.convertOpenAIError(error)))
                 }
             }
         }
@@ -126,16 +104,6 @@ class AIServiceManager {
                     completion(.failure(self.convertClaudeError(error)))
                 }
             }
-
-        case .openAI:
-            OpenAIService.shared.analyzeEntryForMetadata(content: content) { result in
-                switch result {
-                case .success(let metadata):
-                    completion(.success((title: metadata.title, tags: metadata.tags)))
-                case .failure(let error):
-                    completion(.failure(self.convertOpenAIError(error)))
-                }
-            }
         }
     }
 
@@ -155,36 +123,6 @@ class AIServiceManager {
                     completion(.failure(self.convertClaudeError(error)))
                 }
             }
-
-        case .openAI:
-            OpenAIService.shared.analyzeImages(images) { result in
-                switch result {
-                case .success(let analysis):
-                    completion(.success((descriptions: analysis.descriptions, combinedContext: analysis.combinedContext)))
-                case .failure(let error):
-                    completion(.failure(self.convertOpenAIError(error)))
-                }
-            }
-        }
-    }
-
-    // MARK: - Deep Research (OpenAI only for now)
-
-    func generateDeepResearchTranscript(
-        text: String,
-        goals: [String],
-        generationType: GenerationType,
-        completion: @escaping (Result<DeepResearchResponse, AIServiceError>) -> Void
-    ) {
-        // Deep research is currently OpenAI-only (uses o3-deep-research model)
-        print("⚡ Deep Research using OpenAI (specialized model)")
-        OpenAIService.shared.generateDeepResearchTranscript(text: text, goals: goals, generationType: generationType) { result in
-            switch result {
-            case .success(let response):
-                completion(.success(response))
-            case .failure(let error):
-                completion(.failure(self.convertOpenAIError(error)))
-            }
         }
     }
 
@@ -200,23 +138,6 @@ class AIServiceManager {
             return .apiError(message)
         case .invalidKey:
             return .invalidKey
-        }
-    }
-
-    private func convertOpenAIError(_ error: OpenAIError) -> AIServiceError {
-        switch error {
-        case .networkError:
-            return .networkError
-        case .parseError:
-            return .parseError
-        case .apiError(let message):
-            return .apiError(message)
-        case .invalidKey:
-            return .invalidKey
-        case .deepResearchTimeout:
-            return .apiError("Deep research timeout")
-        case .deepResearchFailed:
-            return .apiError("Deep research failed")
         }
     }
 }

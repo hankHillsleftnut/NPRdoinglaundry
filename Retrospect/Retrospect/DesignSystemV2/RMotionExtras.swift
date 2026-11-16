@@ -12,6 +12,10 @@ extension RMotion {
     /// motion.duration.spin, repeating: continuous rotation follows real time, the one
     /// place a linear ramp is right (motion-system §1). Spinners only.
     static let spin: Animation = .linear(duration: RNumber.motionDurationSpin).repeatForever(autoreverses: false)
+
+    /// The read-along's line change (F247): a spring with no bounce, as fast as the column's glide
+    /// (motion.duration.transcriptFollow), so size and brightness ease in together with no overshoot pop.
+    static let lyricLine: Animation = .smooth(duration: RNumber.motionDurationTranscriptFollow)
 }
 
 // MARK: - Released with the finger's speed, and the one Reduce Motion gate (interaction-patterns.md)

@@ -319,6 +319,11 @@ struct RetrospectApp: App {
                 appDelegate.backgroundDrain.outbox = { await MainActor.run { platform.outbox } }
             }
             .onAppear {
+                // G.appearance (change 26): the saved light, dark or auto, before the new root's first frame. The
+                // launcher and the lab follow the simulator's own setting, so their stills stay true to it.
+                if usesNewApp, !isLauncherMode, !isDesignLabMode, !isSampleFlowMode {
+                    AppearancePreference.applySaved()
+                }
                 // If Face ID is disabled, mark as authenticated
                 if !faceIDEnabled {
                     isAuthenticated = true

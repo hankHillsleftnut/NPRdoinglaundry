@@ -152,5 +152,11 @@
     "error": "FR.b7b.shell: the shell is only the tab bar and its pages; each tab page owns this state",
     "loading": "FR.b7b.shell: the shell is only the tab bar and its pages; each tab page owns this state",
     "offline": "FR.b7b.shell: the shell is only the tab bar and its pages; each tab page owns this state"
+  },
+  "ST-0": {
+    "empty": "G.settings-order: the settings page reads nothing of its own to load; its rows open pages that have their own states",
+    "error": "G.settings-order: the settings page reads nothing of its own to load; its rows open pages that have their own states",
+    "loading": "G.settings-order: the settings page reads nothing of its own to load; its rows open pages that have their own states",
+    "offline": "G.settings-order: the settings page reads nothing of its own to load; its rows open pages that have their own states"
   }
 }

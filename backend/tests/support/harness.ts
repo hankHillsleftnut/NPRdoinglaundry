@@ -69,7 +69,9 @@ function notConfigured<T extends object>(what: string): T {
 
 export async function startHarness(opts: {
   agentRoutes?: AgentRoutes; users?: AuthUser[]; now?: number; v2Router?: AppDeps['v2Router'];
-  speechSynth?: AppDeps['speechSynth']; sessions?: AppDeps['sessions'];
+  sessions?: AppDeps['sessions'];
+  /** The old 30-day token shape; accepted by default here (asUser signs it), refused in production. */
+  oldTokens?: AppDeps['oldTokens'];
   verifyApple?: AppDeps['verifyApple']; accounts?: AppDeps['accounts'];
   verifyGoogle?: AppDeps['verifyGoogle'];
   diagnostics?: AppDeps['diagnostics'];
@@ -143,7 +145,7 @@ export async function startHarness(opts: {
     users: opts.userLookup ?? (async (id) => users.get(id) ?? null),
     log: createLog((line) => logLines.push(line)),
     ...(opts.v2Router ? { v2Router: opts.v2Router } : {}),
-    ...(opts.speechSynth ? { speechSynth: opts.speechSynth } : {}),
+    ...(opts.oldTokens !== undefined ? { oldTokens: opts.oldTokens } : {}),
     diagnostics: opts.diagnostics ?? createDiagnosticsStore(memoryDiagnostics().backend),
     ...(opts.sessions ? { sessions: opts.sessions } : {}),
     ...(opts.verifyApple ? { verifyApple: opts.verifyApple } : {}),

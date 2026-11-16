@@ -53,18 +53,23 @@ struct InviteSettingsPage: View {
         case .noneYet:
             REmptyLine(line: Self.noneYet, subline: Self.noneYetSubline, symbol: "envelope")
                 .accessibilityIdentifier("invite.noneYet")
+                .rEmptyPage(around: SettingsPageFrame<EmptyView, EmptyView>.around)
         case .noneLeft:
             REmptyLine(line: Self.noneLeft, symbol: "envelope")
                 .accessibilityIdentifier("invite.noneLeft")
+                .rEmptyPage(around: SettingsPageFrame<EmptyView, EmptyView>.around)
         case .notReady:
             REmptyLine(line: Self.notReady, subline: Self.notReadySubline, symbol: "envelope", action: retry)
                 .accessibilityIdentifier("invite.notReady")
+                .rEmptyPage(around: SettingsPageFrame<EmptyView, EmptyView>.around)
         case .offline:
             REmptyLine(line: Self.offline, symbol: "wifi.slash", action: retry)
                 .accessibilityIdentifier("invite.offline")
+                .rEmptyPage(around: SettingsPageFrame<EmptyView, EmptyView>.around)
         case let .failed(message):
             RErrorState(message: message ?? Self.failed) { Task { await model.load() } }
                 .accessibilityIdentifier("invite.failed")
+                .rEmptyPage(around: SettingsPageFrame<EmptyView, EmptyView>.around)
         }
     }
 

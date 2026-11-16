@@ -37,6 +37,16 @@ function optionalEnv(key: string, defaultValue: string): string {
   return process.env[key] ?? defaultValue;
 }
 
+/**
+ * Whether development-only doors may open: the old 30-day token shape and POST /auth/dev/test-user (security
+ * sweep 15 Nov, V1 review L4). Fails closed: only an explicit NODE_ENV of development or test opens them, and
+ * never when RETROSPECT_ENV says production. A missing or misspelt NODE_ENV counts as production here.
+ */
+export function allowsDevOnly(env: Record<string, string | undefined>): boolean {
+  const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
+  return (nodeEnv === 'development' || nodeEnv === 'test') && env.RETROSPECT_ENV?.trim().toLowerCase() !== 'production';
+}
+
 export const config = {
   // Supabase
   supabase: {
@@ -181,6 +191,8 @@ export const config = {
     port: parseInt(optionalEnv('PORT', '3000'), 10),
     nodeEnv: optionalEnv('NODE_ENV', 'development'),
     isProduction: optionalEnv('NODE_ENV', 'development') === 'production',
+    /** Development-only doors may open (fails closed; see allowsDevOnly). */
+    devOnlyAllowed: allowsDevOnly(process.env),
   },
 
   // The app's version floor and where this server runs (BE0.10, contract 00 §5).

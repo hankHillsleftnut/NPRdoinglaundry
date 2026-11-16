@@ -209,7 +209,8 @@
       "tease",
       "tease-still",
       "tease-paused",
-      "tease-ended"
+      "tease-ended",
+      "lyrics"
     ]
   },
   {
@@ -335,6 +336,24 @@
   },
   {
     "group": "settings",
+    "id": "ST-0",
+    "states": [
+      "rest"
+    ]
+  },
+  {
+    "group": "settings",
+    "id": "ST.invite",
+    "states": [
+      "loading",
+      "full",
+      "empty",
+      "offline",
+      "error"
+    ]
+  },
+  {
+    "group": "settings",
     "id": "ST-1",
     "states": [
       "rest"
@@ -398,6 +417,17 @@
     "states": [
       "rest",
       "delete"
+    ]
+  },
+  {
+    "group": "goals",
+    "id": "GL-0",
+    "states": [
+      "loading",
+      "full",
+      "empty",
+      "offline",
+      "error"
     ]
   },
   {

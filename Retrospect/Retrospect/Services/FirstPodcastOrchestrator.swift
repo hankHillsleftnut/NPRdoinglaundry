@@ -57,7 +57,7 @@ final class FirstPodcastOrchestrator: ObservableObject {
         let episode = try await firstEpisode()
 
         let transcript = episode.toTranscriptModel()
-        let persistenceViewModel = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+        let persistenceViewModel = TranscriptViewModel(textToSpeechService: .shared)
         persistenceViewModel.savePodcast(transcript)
 
         contextManager.markFirstPodcastGenerated()

@@ -1,12 +1,22 @@
 import SwiftUI
 
 /// Only settings backed by the person's live account are offered in V0.
+/// G.settings-order (changes 25 and 26, F92 F88; Paper "6 · Settings", frame 1): right under the back arrow, send a
+/// report and shake to send a report, then delete account; then Appearance (light, dark, auto); then the pages; and a
+/// big sign out at the foot of the page, with a lot of space above it and its line of reassurance over it.
 struct SettingsHubV0Page: View {
     struct Row: Equatable {
         let title: String
         let symbol: String
         let identifier: String
     }
+
+    /// The page, top to bottom (F92). Sign out is not a part: it sits at the foot, under all of them.
+    enum Part: Equatable {
+        case report, delete, appearance, pages
+    }
+
+    static let order: [Part] = [.report, .delete, .appearance, .pages]
 
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
@@ -16,25 +26,144 @@ struct SettingsHubV0Page: View {
     /// The invite row (ST.invite) opens a page of its own on the live root, not a settings route. Nil only while the
     /// person was never given codes (the server's MEMBER_INVITES_PER_PERSON at 0, referrals off): no row at all.
     var openInvite: (() -> Void)?
+    /// The sign-out sheet's flow; nil (no button yet) while it is being made.
+    var signOut: (any SignOutFlowing)?
+    /// "apple", "google": named in the line over the button and in the sheet.
+    var provider: String?
+    /// The stored sign-in provider, used only until the server's deletion metadata is loaded.
+    var signedInWith: Backend.Account.SignedInWith = .unknown
+    /// The protected deletion flow; nil leaves the row out while it is being made.
+    var deletion: AccountDeletionModel?
     let back: () -> Void
 
+    @Environment(\.reportSender) private var reportSender
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
+    @State private var signingOut = false
+
     var body: some View {
-        SettingsPageFrame(title: "settings", topPadding: RDimension.space2, back: back) {
-            SettingsLabelledGroup {
-                RSettingsGroup(inset: .afterIcon) {
-                    ForEach(Self.rows, id: \.self) { page in
-                        if let row = Self.row(for: page) {
-                            RSettingsRow(title: row.title, symbol: row.symbol, trailing: Self.trailing(for: page, account: account)) { open(page) }
-                                .accessibilityIdentifier(row.identifier)
-                        }
-                    }
-                    if let openInvite {
-                        RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
-                            .accessibilityIdentifier("settings.row.invite")
+        RSheetHost {
+            SettingsPageFrame(title: "settings", topPadding: RDimension.space2, pinsDanger: true, back: back) {
+                ForEach(Self.parts(report: reportSender != nil, delete: deletion != nil), id: \.self) { part in
+                    section(part)
+                }
+            } danger: {
+                if signOut != nil {
+                    signOutBlock
+                }
+            }
+            .sendReport(bottomInset: RDimension.spaceScreenMargin)
+            .background {
+                Color.clear.rSheet(isPresented: $signingOut, detent: SignOutSheet.detent(for: typeSize)) {
+                    if let signOut {
+                        SignOutSheet(flow: signOut, provider: provider) { signingOut = false }
                     }
                 }
             }
+            .rDialog(isPresented: dialogShown) {
+                RDialog(
+                    title: "delete your account?",
+                    line: AccountSettingsPage.deleteLine(asksApple: deleteAsksApple),
+                    confirmTitle: "delete account",
+                    status: AccountSettingsPage.deleteStatus(deletion?.state ?? .idle)
+                ) {
+                    deletion?.confirm()
+                } cancel: {
+                    deletion?.cancel()
+                }
+            }
         }
+        .onChange(of: appearance) { _, picked in
+            AppearancePreference.apply(picked)
+        }
+        .accessibilityIdentifier("screen.settings.hub")
+    }
+
+    /// The parts the page shows, in `order`, leaving out the ones with nothing behind them.
+    static func parts(report: Bool, delete: Bool) -> [Part] {
+        order.filter { part in
+            switch part {
+            case .report: report
+            case .delete: delete
+            case .appearance, .pages: true
+            }
+        }
+    }
+
+    @ViewBuilder private func section(_ part: Part) -> some View {
+        switch part {
+        case .report:
+            DiagnosticsSettingsGroup()
+        case .delete:
+            RSettingsGroup {
+                RSettingsRow(
+                    title: "delete account…",
+                    subline: "your entries, episodes and everything retro knows",
+                    symbol: "exclamationmark.circle",
+                    trailing: .none,
+                    danger: true
+                ) {
+                    deletion?.ask()
+                }
+                .accessibilityIdentifier("settings.delete")
+            }
+        case .appearance:
+            SettingsLabelledGroup(label: "appearance") {
+                RSegmented(
+                    label: "appearance",
+                    options: AppearancePreference.allCases.map { (value: $0, title: $0.rawValue) },
+                    selection: $appearance
+                )
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .padding(.top, RDimension.space1)
+                .accessibilityIdentifier("settings.appearance")
+            }
+        case .pages:
+            RSettingsGroup(inset: .afterIcon) {
+                ForEach(Self.rows, id: \.self) { page in
+                    if let row = Self.row(for: page) {
+                        RSettingsRow(title: row.title, symbol: row.symbol, trailing: Self.trailing(for: page, account: account)) { open(page) }
+                            .accessibilityIdentifier(row.identifier)
+                    }
+                }
+                if let openInvite {
+                    RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
+                        .accessibilityIdentifier("settings.row.invite")
+                }
+            }
+        }
+    }
+
+    /// Paper 6 · frame 1: the reassurance over a full-width ink pill, inside the margin, at the foot of the page.
+    private var signOutBlock: some View {
+        VStack(spacing: RDimension.space3) {
+            Text(Self.signOutLine(provider: provider))
+                .rText(.signOutCaption)
+                .foregroundStyle(RColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                signOut?.refresh()
+                signingOut = true
+            } label: {
+                Text("sign out")
+                    .rText(.buttonLabel)
+                    .foregroundStyle(RColor.textInverse)
+                    .frame(maxWidth: .infinity, minHeight: RDimension.sizeControlHero)
+                    .background(RColor.inkDefault, in: RShape.pill)
+                    .contentShape(RShape.pill)
+            }
+            .rPress()
+            .accessibilityIdentifier("settings.signout")
+        }
+        .padding(.top, RDimension.space4)
+        .padding(.horizontal, RDimension.spaceScreenMargin)
+    }
+
+    /// The line over the button: the words the account page used (founder-approved), naming the provider.
+    static func signOutLine(provider: String?) -> String {
+        let providerClause = provider.map { "signed in with \($0). " } ?? ""
+        return providerClause + "your entries stay; sign back in any time."
     }
 
     /// F262 (supersedes F254): everyone let in has their three codes, and the row stays for them, used up or not
@@ -67,5 +196,25 @@ struct SettingsHubV0Page: View {
         case false?: "off"
         case nil: ""
         }
+    }
+
+    var deleteAsksApple: Bool {
+        let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
+        return Session.AccountDeletion.asksApple(
+            needsAppleConfirmation: account?.needsAppleConfirmation, signedInWith: knownProvider ?? signedInWith
+        )
+    }
+
+    var dialogShown: Binding<Bool> {
+        Binding(
+            get: { deletion?.showsDialog ?? false },
+            set: { shown in
+                if shown {
+                    deletion?.ask()
+                } else {
+                    deletion?.cancel()
+                }
+            }
+        )
     }
 }
