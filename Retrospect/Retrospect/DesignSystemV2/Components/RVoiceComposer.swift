@@ -52,6 +52,8 @@ struct RVoiceComposer: View {
     var level: Double?
     /// The muted field's placeholder, and the name VoiceOver reads for it.
     var placeholder = "message retro…"
+    /// F345: prompts the empty, unfocused bar types to itself in place of the placeholder; none by default.
+    var prompts: [String] = []
     var fieldLabel = "message retro"
 
     var onSend: (String) -> Void = { _ in }
@@ -65,6 +67,13 @@ struct RVoiceComposer: View {
     /// A live read of the voice level, polled every frame while listening (the ear's meter). Nil rests the bars.
     /// (Declared after `onSend`, so the init's trailing closure is still the send.)
     var levelSource: (() -> Double?)?
+    /// F345: the bar writes these prompts to itself while it is empty and unfocused (the journal's first day).
+    func typingPrompts(_ prompts: [String]) -> Self {
+        var composer = self
+        composer.prompts = prompts
+        return composer
+    }
+
     /// Onboarding's spoken answers: stopping the mic keeps the heard words in the field (and says so).
     /// The answer ends by itself after a pause (F47), so there is no Done button.
     var keepsAnswer = false
@@ -284,7 +293,8 @@ struct RVoiceComposer: View {
                             text: $text,
                             style: .composerText,
                             growth: Self.growth,
-                            focused: $focused
+                            focused: $focused,
+                            prompts: prompts
                         )
                     } else {
                         RWritingField(
@@ -496,7 +506,8 @@ struct RVoiceComposer: View {
                 .rRaised(RDimension.radiusComposer)
                 .opacity(isLit ? 0 : 1)
             ZStack {
-                RListeningGlow(radius: RDimension.radiusComposer)
+                // the one listening glow is F257's, behind the bar (`rListeningGlow`); the four pale Paper glows that
+                // used to sit here drew under it and are gone (founder, 16 Nov: only his Glow Lab pick)
                 shape.fill(RColor.backgroundRaised)
                     .shadow(color: RColor.depthShadowContact, radius: 1, y: 1) // literal-ok: Paper's contact 0 1 2
                 shape.strokeBorder(RColor.depthStrokeInnerTop, lineWidth: RDimension.sizeBorderDefault)
@@ -510,42 +521,6 @@ struct RVoiceComposer: View {
             }
         }
         .animation(RMotion.standard(RNumber.motionDurationSlow), value: isLit)
-    }
-}
-
-/// The listening glow: four soft, offset glows outside the bar, so it reads as light moving
-/// rather than a ring (founder c-tmcs3y). Paper box-shadows: offset x y, blur, spread.
-private struct RListeningGlow: View {
-    let radius: CGFloat
-
-    private struct Glow {
-        let color: Color
-        let x: CGFloat
-        let y: CGFloat
-        let blur: CGFloat
-        let spread: CGFloat
-    }
-
-    /// Paper's four listening glows (x, y, blur, spread), as drawn on JR-1 and in the dark file.
-    private static let glows = [
-        Glow(color: RColor.voiceGlowPool, x: -64, y: 10, blur: 34, spread: -16), // literal-ok: Paper geometry
-        Glow(color: RColor.voiceGlowLift, x: 72, y: -6, blur: 30, spread: -14), // literal-ok: Paper geometry
-        Glow(color: RColor.voiceGlowUnder, x: 18, y: 20, blur: 36, spread: -18), // literal-ok: Paper geometry
-        Glow(color: RColor.voiceGlowTop, x: -10, y: -12, blur: 26, spread: -16), // literal-ok: Paper geometry
-    ]
-
-    var body: some View {
-        ZStack {
-            ForEach(Self.glows.indices, id: \.self) { index in
-                let glow = Self.glows[index]
-                RShape.rect(radius)
-                    .inset(by: -glow.spread)
-                    .fill(glow.color)
-                    .blur(radius: glow.blur / 2)
-                    .offset(x: glow.x, y: glow.y)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 

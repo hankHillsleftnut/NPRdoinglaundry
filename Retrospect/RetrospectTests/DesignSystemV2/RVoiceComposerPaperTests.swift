@@ -38,6 +38,15 @@ struct RVoiceComposerPaperTests {
         #expect(Array(listening.dropFirst(2)) == RElevation.glowListening)
     }
 
+    @Test("lit, the bar draws the edge only: the four pale glows are gone, the one listening glow is F257's behind the bar")
+    func litDrawsNoPaleGlow() {
+        let edge = RComposerPaperSurface.litEdge
+        #expect(edge.map(\.color) == [RColor.depthStrokeInnerTop, RColor.glowPrimaryRing, RColor.depthShadowContact])
+        for glow in [RColor.voiceGlowPool, RColor.voiceGlowLift, RColor.voiceGlowUnder, RColor.voiceGlowTop] {
+            #expect(!edge.map(\.color).contains(glow))
+        }
+    }
+
     @Test("raised pill: depth.boxShadow.pill.raised rest (D9Z-0) and pressed (DA6-0)")
     func pillStacksArePaper() {
         #expect(geometry(RElevation.boxShadowPillRaisedRest) == [[0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 0, 0.5], [0, 1, 1.5, 0], [0, 4, 6, -2]])
