@@ -100,14 +100,17 @@ struct FirstDay {
     }
 }
 
-/// F345 (founder, 16 Nov: "the welcome card should be like a little letter that we've written to the user that they
-/// can scroll ... it has duplicates ... too much text"): what the card shows of what Retro learned is a short
-/// letter. Paragraphs that say the same thing again are dropped before they are shown (the brain is being changed
-/// to write one condensed letter; this is the phone's own guard), a sentence already said is never said twice, and
-/// the card stays letter-sized: a longer letter scrolls inside it.
+/// F345 (founder, 16 Nov: "the welcome card should be like a little letter that we've written to the user ... it has
+/// duplicates ... too much text ... a little like two paragraph, like a little essay"): what the card shows of what
+/// Retro learned is a short letter. Paragraphs that say the same thing again are dropped before they are shown (the
+/// brain is being changed to write one condensed letter; this is the phone's own guard), a sentence already said is
+/// never said twice, and the letter is about two paragraphs: the first two that say something new. The rest is on
+/// the You tab, which the card opens.
+/// F348 (founder, on the phone: "you shouldn't be able to scroll inside the welcome card ... it should just extend
+/// all the way down"): the card never scrolls inside. It is as tall as its letter and the journal page scrolls.
 enum FirstDayLetter {
-    /// The most of the card's height the letter takes; longer, it scrolls inside the card.
-    static let maxHeight = RDimension.space16 * 6
+    /// About two paragraphs: the most the letter shows.
+    static let maxParagraphs = 2 // literal-ok: the founder's "two paragraph" letter
     /// This much of a paragraph's words were in an earlier one: it is the same thing again.
     static let sameShare = 0.6 // literal-ok: more than half the words in common
     /// Words shorter than this carry no meaning to compare ("the", "you", "and").
@@ -149,14 +152,15 @@ enum FirstDayLetter {
         return kept.joined(separator: " ")
     }
 
-    /// The letter: the areas in order, each line once. A line that repeats an earlier one (exactly, or mostly the same
-    /// words) is dropped, repeated sentences are dropped from the lines that stay, and an area with nothing left goes.
+    /// The letter: the areas in order, each line once, up to `maxParagraphs` of them. A line that repeats an earlier
+    /// one (exactly, or mostly the same words) is dropped, repeated sentences are dropped from the lines that stay,
+    /// and an area with nothing left goes.
     static func condensed(_ areas: [FirstDayLearned.Area]) -> [FirstDayLearned.Area] {
         var shown: [String] = []
         var said: Set<String> = []
         return areas.compactMap { area in
             let lines = area.lines.compactMap { line -> String? in
-                guard !shown.contains(where: { overlap($0, line) >= sameShare }) else { return nil }
+                guard shown.count < maxParagraphs, !shown.contains(where: { overlap($0, line) >= sameShare }) else { return nil }
                 let fresh = withoutRepeats(line, said: &said)
                 guard !fresh.isEmpty else { return nil }
                 shown.append(line)
