@@ -212,6 +212,18 @@ extension Session {
             try generation.whileCurrent(value) { try setPendingInviteCode(code) }
         }
 
+        /// The pending check's clear: under the same lock, the slot is deleted only while it still holds the code
+        /// that was checked. False: the generation moved, or another code is there now (it is left alone).
+        func clearPendingInviteCode(holding code: String, generation: InviteGeneration, matching value: Int) throws -> Bool {
+            var cleared = false
+            let current = try generation.whileCurrent(value) {
+                guard try pendingInviteCode() == code else { return }
+                try setPendingInviteCode(nil)
+                cleared = true
+            }
+            return current && cleared
+        }
+
         // MARK: The first authorization Apple sends once
 
         func kept() -> KeptFirstAuthorization? {

@@ -282,6 +282,49 @@ struct InviteOwnershipTests {
         #expect(fixture.backend.sent(Backend.Endpoints.InviteRedeem.self).compactMap { $0.body?.code } == [Self.olderCode])
     }
 
+    @Test("a pending check overlapping a signed-in typed check waits for it: it cannot clear or answer over the typed code", arguments: [true, false])
+    func pendingCheckYieldsToTypedCheck(usable: Bool) async throws {
+        let fixture = try harness()
+        try await fixture.session.manager.install(SessionHarness.signedIn)
+        await fixture.source.keepForSignIn(code: Self.olderCode)
+        let gate = Gate()
+        defer { gate.open() }
+        // The second answer is what the older code's check would get: a refusal, which clears the slot.
+        fixture.backend.script(Backend.Endpoints.InviteCheck.self, [
+            usable ? .success(.init(usable: true, reason: nil, face: Self.newerFace)) : .failure(Backend.Failure(.inviteInvalid)),
+            .failure(Backend.Failure(.inviteUsed)),
+        ])
+        fixture.backend.hold(Backend.Endpoints.InviteCheck.self, behind: gate)
+        let typed = Task { await fixture.source.type(code: Self.newerCode) }
+        try await waitForGate(gate)
+        let retry = Task { await fixture.center.afterSignIn() }
+        for _ in 0 ..< 50 {
+            await Task.yield()
+        }
+        #expect(gate.waiting == 1, "the pending check sends nothing while the typed check is in flight")
+
+        gate.open()
+        _ = await typed.value
+        await retry.value
+        #expect(try await pending(fixture.session) == (usable ? Self.newerCode : Self.olderCode))
+        #expect(fixture.center.hasPendingCode)
+        #expect(fixture.center.ticket == (usable ? .printing(Self.newerFace) : .refused(nil, .invalid)))
+        #expect(fixture.backend.sent(Backend.Endpoints.InviteCheck.self).compactMap { $0.body?.code } == [Self.newerCode])
+    }
+
+    @Test("the pending check's clear deletes only the code it checked, and only for the current generation")
+    func clearIsCompareAndDelete() async throws {
+        let store = try harness().session.store
+        let generation = Session.InviteGeneration()
+        let current = generation.current
+        try await store.setPendingInviteCode(Self.newerCode)
+        #expect(try await !store.clearPendingInviteCode(holding: Self.olderCode, generation: generation, matching: current))
+        #expect(try await !store.clearPendingInviteCode(holding: Self.newerCode, generation: generation, matching: current + 1))
+        #expect(try await store.pendingInviteCode() == Self.newerCode)
+        #expect(try await store.clearPendingInviteCode(holding: Self.newerCode, generation: generation, matching: current))
+        #expect(try await store.pendingInviteCode() == nil)
+    }
+
     @Test("queued typed B cannot start after leaving held A for member or waitlist sign-in", arguments: [false, true])
     func queuedTypingEndsAtSignInDeparture(waitlist: Bool) async throws {
         let fixture = try harness()

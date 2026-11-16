@@ -33,7 +33,7 @@ extension AccountDeletionTests {
             for: state, pendingCode: false, gateHeld: false, storeOpenFailed: false, youreInSeen: true,
             firstRun: Store.PersonFlags.FirstRun(started: true, done: true), flagsPending: false, flagsRead: false, updateRequired: false
         )
-        // Change 39 (F149): an erased phone is a new phone, and a new phone's first page is the invite gate.
+        // Change 39 (F149, F291): an erased phone is a new phone, and a new phone's first page is the invite gate.
         #expect(screen == .inviteGate)
         #expect(h.requests(to: "/v2/account").count == 1)
     }
