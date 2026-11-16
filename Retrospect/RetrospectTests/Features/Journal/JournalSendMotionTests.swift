@@ -109,4 +109,18 @@ struct JournalSendMotionTests {
         #expect(model.landed == nil, "the failed send must not acknowledge an older entry")
         #expect(!model.sendArriving(older))
     }
+
+    @Test("a send after a failed first load (offline, an empty day) still arrives, takes its motion and lands")
+    func sendAfterAFailedFirstLoad() async throws {
+        let data = ScriptedJournalData(entries: [])
+        data.show(.failed(Flows.Failure(.unknown)))
+        let model = JournalViewModel(data: data, today: SampleJournalContent.today)
+        await model.send("the first words of the day")
+        let row = try #require(data.today.value?.last)
+        #expect(model.sendArriving(row))
+        #expect(model.arrival == row.id)
+        data.set(.sent, for: row.id)
+        model.noteDeliveries()
+        #expect(model.landed == row.id)
+    }
 }

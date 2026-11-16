@@ -232,7 +232,7 @@ final class JournalViewModel {
         // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
         pageOpen = false
         writeDraft("", after: nil)
-        let pending = Awaited(words: words, before: data.today.value.map { Set($0.map(\.id)) })
+        let pending = Awaited(words: words, before: isLoading ? nil : Set((data.today.value ?? []).map(\.id)))
         awaiting.append(pending)
         if case let .failed(failure) = await data.send(text: words) {
             awaiting.removeAll { $0.id == pending.id }
@@ -592,7 +592,7 @@ extension Flows.JournalData {
     }
 }
 
-/// A send waiting for its row. `before` is nil when it began before today's first load: it then claims no row.
+/// A send waiting for its row. `before` is nil only when it began while today was still loading: it then claims no row.
 private struct Awaited {
     let id = UUID()
     let words: String
