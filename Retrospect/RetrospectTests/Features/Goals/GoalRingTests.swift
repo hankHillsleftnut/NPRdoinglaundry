@@ -152,7 +152,7 @@ struct GoalRingTests {
         #expect(GoalRing(early).spokenProgress == "too early to tell")
         #expect(GoalRing(early).spoken(open: false) == "run. too early to tell")
         #expect(!ring.isEarly)
-        #expect(ring.spokenProgress == "about halfway")
+        #expect(ring.spokenProgress == "well along")
         #expect(GoalRing(early).next == nil)
         #expect(GoalRing.rough(1) == GoalRing.highest)
         #expect(GoalRing.rough(0.16) == 0.2)
