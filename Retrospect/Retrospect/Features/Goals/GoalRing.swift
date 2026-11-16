@@ -20,12 +20,21 @@ struct GoalRing: Equatable {
         let label: String
         let text: String
         let isGuess: Bool
+
+        /// The label over the line, marked when the line is Retro's guess.
+        var heading: String {
+            GoalReadWords.marked(label, isGuess: isGuess)
+        }
     }
 
     /// The goal, in the read's words: what you're shooting towards, else what you want.
     let title: String
-    /// The next step: what you could achieve (always Retro's guess), when the read has one.
+    /// The title is Retro's guess, not your words: the card says so wherever it shows the title.
+    let titleIsGuess: Bool
+    /// The next step: what you could achieve (nearly always Retro's guess), when the read has one.
     let next: String?
+    /// The next step is Retro's guess: the card says so wherever it shows it.
+    let nextIsGuess: Bool
     /// 0.1...0.9, in tenths: the rough guess the ring draws.
     let progress: Double
     /// The lines the card doesn't show at rest, in the read's order.
@@ -41,8 +50,10 @@ struct GoalRing: Equatable {
         let byKey = Dictionary(read.lines.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         guard let titleLine = byKey["shootingToward"] ?? byKey["wants"] else { return nil }
         title = titleLine.text
+        titleIsGuess = titleLine.isGuess
         let nextLine = byKey["couldAchieve"]
         next = nextLine?.text
+        nextIsGuess = nextLine?.isGuess ?? false
         progress = Self.guess(read)
         details = read.lines
             .filter { $0.key != titleLine.key && $0.key != nextLine?.key }
@@ -57,6 +68,24 @@ struct GoalRing: Equatable {
         let share = Double(Set(backed).count) / Double(pathKeys.count)
         let tenths = (share * 10).rounded() / 10
         return min(max(tenths, lowest), highest)
+    }
+
+    /// The next step as the card prints it: "next: …", marked when it's Retro's guess.
+    var nextLine: String? {
+        next.map { GoalReadWords.next($0, isGuess: nextIsGuess) }
+    }
+
+    /// What VoiceOver says for the card: every guess is said as one, as the card shows it.
+    func spoken(open: Bool) -> String {
+        var parts = titleIsGuess ? [GoalReadWords.guess] : []
+        parts += [title, spokenProgress]
+        if let nextLine {
+            parts.append(nextLine)
+        }
+        if open {
+            parts += details.map { "\($0.heading): \($0.text)" }
+        }
+        return parts.joined(separator: ". ")
     }
 
     /// What VoiceOver says for the ring: words, not a number (the ring is a guess).
