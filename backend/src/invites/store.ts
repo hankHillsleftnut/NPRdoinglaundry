@@ -63,8 +63,9 @@ export interface InviteStore {
   setAccess(userId: string, access: AccessState): Promise<boolean>;
 }
 
+/** The error also carries the database's code, so a clash of new codes (23505, UNIQUE code_hash) can be told apart and retried. */
 function data<T>(fn: string, r: { data: unknown; error: { code?: string } | null }): T {
-  if (r.error) throw new Error(`${fn} failed (${r.error.code ?? 'unknown'})`);
+  if (r.error) throw Object.assign(new Error(`${fn} failed (${r.error.code ?? 'unknown'})`), { code: r.error.code ?? 'unknown' });
   return r.data as T;
 }
 

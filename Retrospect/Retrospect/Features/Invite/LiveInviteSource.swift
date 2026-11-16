@@ -32,6 +32,10 @@ final class LiveInviteSource: InviteSource {
         return center.ticket
     }
 
+    func invalidateTypedCheck() {
+        center.invalidateTypedCheck()
+    }
+
     func beginTear() {
         center.beginTear()
     }
@@ -46,6 +50,10 @@ final class LiveInviteSource: InviteSource {
 
     func pendingCode() async -> String? {
         await readPendingCode()
+    }
+
+    func keepForSignIn(code: String) async {
+        await center.keepPending(code: code)
     }
 
     func begin() {

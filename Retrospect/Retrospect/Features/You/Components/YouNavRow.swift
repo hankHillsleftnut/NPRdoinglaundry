@@ -16,6 +16,13 @@ struct YouNavRow: View {
     var action: (() -> Void)?
     /// Information has neither a chevron nor button semantics.
     var information = false
+    /// F256 (YO-1's rows): read at the page's size, as a settings row (SF 17 over SF 14, 16 in), not
+    /// the panel's small type. YO-3 keeps Paper's small rows.
+    var prominent = false
+    /// F256: the subline isn't known yet: the row keeps its place and height, the subline a quiet bar.
+    var pending = false
+    /// Lines whose intrinsic height this subline keeps while its data arrives. Hidden and never read.
+    var reservedSublines: [String] = []
 
     var body: some View {
         if information {
@@ -32,11 +39,19 @@ struct YouNavRow: View {
         HStack(spacing: RDimension.space3) {
             VStack(alignment: .leading, spacing: RDimension.sizeBorderRing) {
                 Text(title)
-                    .rText(.textMdMedium)
+                    .rText(prominent ? .bodyMedium : .textMdMedium)
                     .foregroundStyle(RColor.textPrimary)
-                Text(subline)
-                    .rText(.metaLine)
-                    .foregroundStyle(RColor.textLabel)
+                ZStack(alignment: .topLeading) {
+                    ForEach(reservedSublines, id: \.self) { line in
+                        sublineText(line)
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                    sublineText(subline)
+                        .redacted(reason: pending ? .placeholder : [])
+                        .accessibilityHidden(pending)
+                }
+                .foregroundStyle(prominent ? RColor.textSecondary : RColor.textLabel)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .multilineTextAlignment(.leading)
@@ -50,9 +65,15 @@ struct YouNavRow: View {
                 )
             }
         }
-        .padding(.vertical, RDimension.space3)
+        .padding(.vertical, prominent ? RDimension.space4 : RDimension.space3)
         .padding(.horizontal, RDimension.space4)
         .frame(maxWidth: .infinity, minHeight: RDimension.sizeRowDefault)
         .contentShape(Rectangle())
+    }
+
+    private func sublineText(_ line: String) -> some View {
+        Text(line)
+            .rText(prominent ? .textMd : .metaLine)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

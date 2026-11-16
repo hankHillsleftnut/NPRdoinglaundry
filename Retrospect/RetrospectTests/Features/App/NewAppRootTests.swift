@@ -36,12 +36,49 @@ struct NewAppRootTests {
         #expect(screen(.locked) == .locked)
     }
 
-    @Test("signed out lands on sign-in; a waiting code lands on the gate; an unread Keychain waits on a blank page")
+    @Test("signed out (change 39): a new phone lands on the gate, one that signed in before on welcome back; an unread Keychain waits on a blank page")
     func signedOut() {
-        #expect(screen(.signedOut(hasSignedInBefore: false, reason: .none)) == .signIn(returning: false, endedByServer: false))
+        let new = Session.State.signedOut(hasSignedInBefore: false, reason: .none)
+        #expect(screen(new) == .inviteGate)
         #expect(screen(.signedOut(hasSignedInBefore: true, reason: .revoked)) == .signIn(returning: true, endedByServer: true))
-        #expect(screen(.signedOut(hasSignedInBefore: false, reason: .none), code: true) == .inviteGate)
-        #expect(screen(.signedOut(hasSignedInBefore: false, reason: .none), code: nil) == .blank)
+        #expect(screen(new, code: true) == .inviteGate)
+        #expect(screen(new, code: nil) == .blank)
+    }
+
+    @Test("the gate's doors: 'already a member' shows welcome back, the waitlist the first-time sign-in; a code that arrives is the gate again")
+    func signedOutDoors() {
+        let new = Session.State.signedOut(hasSignedInBefore: false, reason: .none)
+        func door(_ door: FirstRunRoute.Door?, code: Bool? = false) -> NewAppRoot.Screen {
+            NewAppRoot.screen(for: new, pendingCode: code, gateHeld: false, storeOpenFailed: false, door: door)
+        }
+        #expect(door(.member) == .signIn(returning: true, endedByServer: false))
+        #expect(door(.waitlist) == .signIn(returning: false, endedByServer: false))
+        #expect(door(.member, code: true) == .inviteGate)
+        #expect(door(.member, code: nil) == .blank)
+    }
+
+    @Test("signed out, the root never mounts the journal, the first run, or a signed-in page: whatever the flags, the hold or the door say")
+    func signedOutNeverInside() {
+        let flags: [Flags?] = [nil, Flags(started: true, done: false), Flags(started: true, done: true)]
+        for before in [false, true] {
+            for code in [Bool?.none, false, true] {
+                for held in [false, true] {
+                    for seen in [Bool?.none, false, true] {
+                        for flag in flags {
+                            for read in [false, true] {
+                                for door in [FirstRunRoute.Door?.none, .member, .waitlist] {
+                                    let landed = NewAppRoot.screen(
+                                        for: .signedOut(hasSignedInBefore: before, reason: .none), pendingCode: code, gateHeld: held,
+                                        storeOpenFailed: false, youreInSeen: seen, firstRun: flag, flagsPending: !read, flagsRead: read, door: door
+                                    )
+                                    #expect(["blank", "signIn", "inviteGate"].contains(NewAppRoot.mounts(landed)), "\(landed)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Test("a person who is not let in never sees the journal: waitlisted and unknown land on the gate")

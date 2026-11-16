@@ -20,6 +20,7 @@ import { hashCode, newCode, normaliseCode, openCode, sealCode, displayCode } fro
 import { createPublicInviteRouter, linkPage } from '../src/invites/public.js';
 import { linkFor } from '../src/invites/doors.js';
 import { DOOR_LIMITS, MemoryLimiter } from '../src/doors/limits.js';
+import { MemoryInviteAttempts } from '../src/invites/attempts.js';
 
 const KEY = process.env.INVITE_CODE_KEY ?? '';
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '00');
@@ -324,7 +325,7 @@ test('the link page never reveals whether a code is valid', async () => {
       assert.equal(res.headers.get('set-cookie'), null, 'no cookies');
       assert.equal(res.headers.get('cache-control'), 'no-store');
       assert.equal(res.status, 200);
-      return (await res.text()).replace(displayCode(c), 'CODE');
+      return (await res.text()).replaceAll(displayCode(c), 'CODE').replaceAll(c, 'CODE');
     };
     assert.ok((await page(live)).includes('priya saved you a place'), 'a live code shows who sent it');
     const neutral = await page(unknown);
@@ -452,7 +453,7 @@ test('the app-link file declares /i/* for the app, and is absent without a team 
   const serve = async (teamId: string) => {
     const app = express();
     app.use(createPublicInviteRouter({
-      invites, limiter: new MemoryLimiter(), now: () => T0, log: { door: () => undefined }, reportBug: () => undefined,
+      invites, limiter: new MemoryLimiter(), attempts: new MemoryInviteAttempts(), now: () => T0, log: { door: () => undefined }, reportBug: () => undefined,
       appUrl: null, teamId, bundleId: 'com.shauryanarang.Retrospect',
     }));
     const server = createServer(app);
@@ -467,7 +468,7 @@ test('the app-link file declares /i/* for the app, and is absent without a team 
   const on = await serve('ABCDE12345');
   assert.equal(on.status, 200);
   assert.match(on.type ?? '', /^application\/json/);
-  assert.deepEqual(on.body, { applinks: { details: [{ appIDs: ['ABCDE12345.com.shauryanarang.Retrospect'], components: [{ '/': '/i/*', comment: 'invite links' }] }] } });
+  assert.deepEqual(on.body, { applinks: { details: [{ appIDs: ['ABCDE12345.com.shauryanarang.Retrospect'], components: [{ '/': '/i/*', caseSensitive: false, comment: 'invite links' }] }] } });
   assert.equal((await serve('')).status, 404);
 });
 
