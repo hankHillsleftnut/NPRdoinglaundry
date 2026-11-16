@@ -34,10 +34,7 @@ struct ROfflineLine: View {
         // The glyph takes the label's font, so it sits on the label's baseline and grows with
         // Dynamic Type; first-baseline keeps it beside the first line when the words wrap.
         HStack(alignment: .firstTextBaseline, spacing: RDimension.space1) {
-            Image(systemName: "wifi.slash")
-                .imageScale(.small)
-                .foregroundStyle(RColor.iconMuted)
-                .accessibilityHidden(true)
+            RInlineGlyph(symbol: "wifi.slash", tint: RColor.iconMuted)
             Text(copy.text)
                 .foregroundStyle(RColor.textLabel)
                 .fixedSize(horizontal: false, vertical: true)

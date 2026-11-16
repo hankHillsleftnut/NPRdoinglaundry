@@ -137,6 +137,9 @@ struct RTransport: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var spin = false
+    /// Taps on each skip: the ink ring turns once per tap (PLAN.md §2.3).
+    @State private var backTaps = 0
+    @State private var forwardTaps = 0
 
     private var look: Look {
         Self.look(for: playback.state, kind: playback.item?.kind ?? .brief)
@@ -210,23 +213,46 @@ struct RTransport: View {
 
     private func skip(_ action: Action, enabled: Bool) -> some View {
         let back = action == .back
+        let tint = contrast == .increased ? RColor.textPrimary : RColor.textSecondary
         return Button {
+            if back {
+                backTaps += 1
+            } else {
+                forwardTaps += 1
+            }
             Self.perform(action, on: playback)
         } label: {
-            Image(back ? "skip-back-15" : "skip-forward-30")
-                .renderingMode(.template)
-                .resizable()
-                .foregroundStyle(contrast == .increased ? RColor.textPrimary : RColor.textSecondary)
-                .frame(width: RDimension.sizePlayerSkipIcon, height: RDimension.sizePlayerSkipIcon)
-                .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
-                .contentShape(Rectangle())
+            Group {
+                if DesignV2.inkIcons {
+                    // the ink ring turns 28 degrees the way time jumps and springs home, once per tap; the
+                    // number says the real step (D9: 15 on short audio)
+                    RIcon(skipGlyph(back: back), size: RDimension.sizePlayerSkipIcon, tint: tint, act: back ? backTaps : forwardTaps)
+                } else {
+                    Image(back ? "skip-back-15" : "skip-forward-30")
+                        .renderingMode(.template)
+                        .resizable()
+                        .foregroundStyle(tint)
+                        .frame(width: RDimension.sizePlayerSkipIcon, height: RDimension.sizePlayerSkipIcon)
+                }
+            }
+            .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
+            .contentShape(Rectangle())
         }
-        .rButtonStyle(SkipPressStyle(turn: back ? -Self.skipTurn : Self.skipTurn))
+        // the ink skip turns on the tap itself, so the press no longer turns it
+        .rButtonStyle(SkipPressStyle(turn: DesignV2.inkIcons ? 0 : (back ? -Self.skipTurn : Self.skipTurn)))
         .disabled(!enabled)
         .compositingGroup()
         .opacity(enabled ? 1 : RNumber.opacityDisabled)
         .accessibilityLabel(back ? "skip back 15 seconds" : forwardLabel)
         .accessibilityIdentifier(back ? "transport.back" : "transport.forward")
+    }
+
+    private func skipGlyph(back: Bool) -> RGlyph {
+        if back {
+            return .skipBack15
+        }
+        let step = Self.forwardStep(duration: playback.duration ?? playback.item?.durationSeconds)
+        return step < Self.forwardSeconds ? .skipForward15 : .skipForward30
     }
 
     private var forwardLabel: String {
@@ -239,9 +265,15 @@ struct RTransport: View {
             Self.perform(.well, on: playback)
         } label: {
             ZStack {
-                glyph(look.well)
-                    .id(look.well)
-                    .transition(glyphTransition)
+                if DesignV2.inkIcons {
+                    // one ink icon whose glyph changes: play melts into pause, play or pause gathers into retry
+                    // (PLAN.md §2.3), replacing the scale-and-fade morph
+                    RIcon(inkGlyph(look.well), size: RDimension.sizePlayerPlayIcon, tint: RColor.iconDefault)
+                } else {
+                    glyph(look.well)
+                        .id(look.well)
+                        .transition(glyphTransition)
+                }
                 if look.buffering {
                     ring
                 }
@@ -256,6 +288,14 @@ struct RTransport: View {
         #if DEBUG
         .accessibilityValue(playback.state == .playing ? "playing" : "not playing")
         #endif
+    }
+
+    private func inkGlyph(_ well: Well) -> RGlyph {
+        switch well {
+        case .play: .play
+        case .pause: .pause
+        case .retry: .retry
+        }
     }
 
     private func glyph(_ well: Well) -> some View {
@@ -334,16 +374,25 @@ extension RTextStyle {
 private struct MoreButton: View {
     let rows: [RMenuRow]
     @State private var open = false
+    @State private var taps = 0
 
     var body: some View {
         Button {
+            taps += 1
             open = true
         } label: {
-            HStack(spacing: RDimension.space1) {
-                ForEach(0 ..< 3, id: \.self) { _ in
-                    Circle()
-                        .fill(RColor.iconMuted)
-                        .frame(width: RDimension.sizePlayerMoreDot, height: RDimension.sizePlayerMoreDot)
+            Group {
+                if DesignV2.inkIcons {
+                    // the dots lean in, necks reach between them and let go as the menu pops (PLAN.md §2.3)
+                    RIcon(.more, size: RDimension.sizePlayerMoreDot * RInkMetrics.grid / RInkMetrics.moreDot, tint: RColor.iconMuted, act: taps)
+                } else {
+                    HStack(spacing: RDimension.space1) {
+                        ForEach(0 ..< 3, id: \.self) { _ in
+                            Circle()
+                                .fill(RColor.iconMuted)
+                                .frame(width: RDimension.sizePlayerMoreDot, height: RDimension.sizePlayerMoreDot)
+                        }
+                    }
                 }
             }
             .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)

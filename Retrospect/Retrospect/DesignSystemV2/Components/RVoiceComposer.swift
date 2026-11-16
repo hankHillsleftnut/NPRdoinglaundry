@@ -398,14 +398,24 @@ struct RVoiceComposer: View {
                     .opacity(isSend ? 1 : 0)
                     .scaleEffect(isSend || reduceMotion ? 1 : RNumber.motionScalePopoverFrom)
                     .blur(radius: isSend || reduceMotion ? 0 : RDimension.motionAppearBlurFrom / 2) // literal-ok: half the appear blur (4)
-                // Paper's 18 marks, as the composer's mic (C12, C13)
-                RSymbol(
-                    name: cornerSymbol,
-                    tint: isSend ? RColor.glowPrimaryForeground : RColor.iconDefault,
-                    weight: .medium,
-                    glyphScale: 0.74 // literal-ok: 18 × 0.82 in the 20 frame
-                )
-                .contentTransition(.symbolEffect(.replace))
+                if DesignV2.inkIcons, let glyph = RGlyph(symbol: cornerSymbol) {
+                    // one ink icon whose glyph changes (PLAN.md §2.5); while it listens the mic breathes (D7)
+                    RIcon(
+                        glyph,
+                        tint: isSend ? RColor.glowPrimaryForeground : RColor.iconDefault,
+                        weight: .medium,
+                        ambient: mode == .listening && !isSend
+                    )
+                } else {
+                    // Paper's 18 marks, as the composer's mic (C12, C13)
+                    RSymbol(
+                        name: cornerSymbol,
+                        tint: isSend ? RColor.glowPrimaryForeground : RColor.iconDefault,
+                        weight: .medium,
+                        glyphScale: 0.74 // literal-ok: 18 × 0.82 in the 20 frame
+                    )
+                    .contentTransition(.symbolEffect(.replace))
+                }
             }
             .frame(width: RDimension.sizeControlSmall, height: RDimension.sizeControlSmall)
             .contentShape(Circle().inset(by: (RDimension.sizeControlSmall - RDimension.sizeTouchTarget) / 2))
@@ -428,7 +438,12 @@ struct RVoiceComposer: View {
         if isSend {
             return page == nil ? "arrow.up" : "checkmark"
         }
-        return mode == .muted ? "mic" : "mic.slash"
+        return Self.micSymbol(mode: mode, ink: DesignV2.inkIcons)
+    }
+
+    /// Ink shows the mic's state (D3: slashed when muted); the SF corner showed what a tap would do.
+    static func micSymbol(mode: Mode, ink: Bool) -> String {
+        (mode == .muted) == ink ? "mic.slash" : "mic"
     }
 
     private var cornerLabel: String {

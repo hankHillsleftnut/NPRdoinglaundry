@@ -60,16 +60,25 @@ struct RTabBar: View {
     /// Counts taps that changed the tab, so haptic.tab answers a tap and never a programmatic change
     /// (a deep link, sign-out, state restoration).
     @State private var tapChanges = 0
+    /// The tab under a finger, from the touch-down frame (F166: a tab's icon comes alive on touch-down, not
+    /// on release). Only the icon reads it; the switch itself still happens on the tap, never waits for it.
+    @GestureState private var touched: RTabTouch?
+    @State private var press = RTabPress()
 
     var body: some View {
+        let contact = touched ?? press.held
         HStack(spacing: RDimension.space3) {
             ForEach(RTab.allCases) { tab in
                 Button {
                     choose(tab)
                 } label: {
-                    RTabBarItem(tab: tab, selected: tab == selection, showsLabel: !typeSize.isAccessibilitySize)
+                    RTabBarItem(
+                        tab: tab, selected: tab == selection, touched: contact?.tab == tab,
+                        selectionAct: contact.flatMap { $0.tab == tab ? AnyHashable($0.id) : nil }, showsLabel: !typeSize.isAccessibilitySize
+                    )
                 }
                 .rPress(kind: .dim)
+                .simultaneousGesture(touchDown(tab))
                 .disabled(!available.contains(tab))
                 .accessibilityLabel(tab.title)
                 .accessibilityHint(available.contains(tab) ? Text(verbatim: "") : Text("not built yet"))
@@ -85,6 +94,25 @@ struct RTabBar: View {
         .sensoryFeedback(RHaptic.tab, trigger: tapChanges)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
+        .onChange(of: touched) { ended, current in
+            if let current {
+                press.began(current)
+            } else if let ended {
+                // Keep the touch-down picture through the button's action, as before. A cancelled touch
+                // clears here too, and its deferred cleanup cannot clear a newer contact.
+                Task { @MainActor in press.ended(ended.id, current: touched) }
+            }
+        }
+    }
+
+    /// GestureState clears on cancellation as well as lift. The contact identity survives movement,
+    /// so each new touch triggers once even when this is already the selected tab.
+    private func touchDown(_ tab: RTab) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($touched) { _, state, _ in
+                guard available.contains(tab) else { return }
+                state = RTabTouch.contact(tab, current: state)
+            }
     }
 
     private func choose(_ tab: RTab) {
@@ -104,19 +132,36 @@ struct RTabBar: View {
 private struct RTabBarItem: View {
     let tab: RTab
     let selected: Bool
+    /// A finger is on this tab: its icon comes alive now, before the tap lands (F166).
+    var touched = false
+    var selectionAct: AnyHashable?
     let showsLabel: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: RDimension.sizeBorderRing) {
-            RSymbol(
-                name: tab.symbol,
-                size: .tab,
-                tint: selected ? RColor.textPrimary : RColor.iconMuted,
-                // the emphasis outline (2.2 against 1.75) as the symbol's next weight up
-                weight: selected ? .semibold : .regular
-            )
+            if DesignV2.inkIcons, let glyph = RGlyph(symbol: tab.symbol) {
+                // F166: the icon plays its select motion from the touch-down frame (journal's lines are written,
+                // podcasts' arcs swell, goals' rings pull in, you's nodes reach out) and settles at the selected
+                // stroke, 2.0; the tab it leaves only eases its stroke back. Under 450 ms, and it never holds
+                // up the switch: it is a picture of the icon, played beside it.
+                RIcon(
+                    glyph,
+                    size: RDimension.sizeTabIcon,
+                    tint: selected ? RColor.textPrimary : RColor.iconMuted,
+                    weight: selected || touched ? .selected : .regular,
+                    selectionAct: selectionAct
+                )
+            } else {
+                RSymbol(
+                    name: tab.symbol,
+                    size: .tab,
+                    tint: selected ? RColor.textPrimary : RColor.iconMuted,
+                    // the emphasis outline (2.2 against 1.75) as the symbol's next weight up
+                    weight: selected ? .semibold : .regular
+                )
+            }
             if showsLabel {
                 Text(tab.title)
                     .rText(selected ? .tabSelected : .tab)
@@ -163,3 +208,30 @@ struct RTabBarGallery: View {
 
 #Preview("tab bar") { RTabBarGallery() }
 #endif
+
+/// One physical contact: movement keeps its identity; GestureState end/cancel drops it.
+struct RTabTouch: Equatable {
+    let tab: RTab
+    let id = UUID()
+
+    static func contact(_ tab: RTab, current: Self?) -> Self {
+        if let current, current.tab == tab {
+            return current
+        }
+        return Self(tab: tab)
+    }
+}
+
+/// Holds the touch-down picture through the button's release transaction, never through another contact.
+struct RTabPress {
+    private(set) var held: RTabTouch?
+
+    mutating func began(_ contact: RTabTouch) {
+        held = contact
+    }
+
+    mutating func ended(_ id: UUID, current: RTabTouch?) {
+        guard current == nil, held?.id == id else { return }
+        held = nil
+    }
+}
