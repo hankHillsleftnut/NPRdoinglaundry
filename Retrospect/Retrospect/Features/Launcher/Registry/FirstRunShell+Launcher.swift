@@ -113,11 +113,11 @@ struct SampleFirstHomeTab: View {
     }
 
     /// The shell's one mini player for first home's episode, once its sheet has gone down (F274); its body raises
-    /// first home's sheet again. Nil before then, so the shell keeps no room for it.
+    /// first home's sheet again (from any tab: it goes to the journal first). Nil before then, so the shell keeps no room for it.
     static func miniPlayer(flow: SampleFlowModel, shell: ShellModel) -> AnyView? {
         guard flow.firstHomeDocked, let playback = flow.firstHomePlayback,
               MiniPlayerContent.shows(item: playback.item, state: playback.state) else { return nil }
-        return AnyView(LiveMiniPlayer(shell: shell, reopen: { flow.reopenFirstHomeSheet() }))
+        return AnyView(LiveMiniPlayer(shell: shell, reopen: { shell.select(.journal); flow.reopenFirstHomeSheet() }))
     }
 }
 #endif

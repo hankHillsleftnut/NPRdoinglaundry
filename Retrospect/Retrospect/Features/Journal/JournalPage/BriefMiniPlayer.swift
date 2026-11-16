@@ -115,7 +115,7 @@ extension JournalViewModel {
     var briefSlot: NowPlayingSurface.BriefSlot {
         NowPlayingSurface.briefSlot(
             shape: shape, docked: briefCollapsed,
-            briefHeld: player.map { $0.state != .idle } ?? false, nowPlaying: nowPlaying
+            briefHeld: player != nil && nowPlaying, nowPlaying: nowPlaying
         )
     }
 

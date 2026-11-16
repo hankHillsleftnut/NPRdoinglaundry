@@ -63,9 +63,13 @@ final class TeaseModel {
         guard !hasEnded else { return }
         sheet = PlayerSheetModel(playback: playback, transcript: transcript) { [weak self] in self?.end() }
         watch()
-        await playback.load(item)
-        guard !hasEnded else { return }
-        playback.play()
+        // first home's card tapped again while its episode sits in the mini player: the sheet rises on it where it
+        // is (a load would send it back to 0:00); anything else, or an episode that ended or failed, loads and plays
+        if !Self.alreadyOn(item: playback.item, state: playback.state, episodeID: item.id) {
+            await playback.load(item)
+            guard !hasEnded else { return }
+            playback.play()
+        }
         check()
     }
 
@@ -92,6 +96,15 @@ final class TeaseModel {
     /// The first-run tease stops at its end; first home's whole episode keeps playing past its sheet.
     static func pausesAtEnd(limit: Double?) -> Bool {
         limit != nil
+    }
+
+    /// The one player already holds this episode with sound to go on with (playing, loading or paused).
+    static func alreadyOn(item: Flows.PlaybackItem?, state: Flows.PlaybackState, episodeID: String) -> Bool {
+        guard item?.id == episodeID else { return false }
+        switch state {
+        case .buffering, .playing, .paused: return true
+        case .idle, .ended, .failed, .offline: return false
+        }
     }
 
     private func check() {

@@ -72,9 +72,13 @@ struct NowPlayingSurfaceTests {
             }
         }
         let brief = Flows.PlaybackItem(id: "b", kind: .brief, title: "today's brief", parts: [], durationSeconds: 130)
-        for state in [Flows.PlaybackState.buffering, .playing, .paused, .ended, .failed(Flows.Failure(.network)), .offline] {
+        for state in [Flows.PlaybackState.buffering, .playing, .paused, .failed(Flows.Failure(.network)), .offline] {
             #expect(LiveShellRoot.showsMiniPlayer(item: brief, state: state))
         }
+        // a brief that played to its end leaves the bottom; an ended episode stays
+        #expect(!LiveShellRoot.showsMiniPlayer(item: brief, state: .ended))
+        let episode = Flows.PlaybackItem(id: "e", kind: .episode, title: "the week", parts: [], durationSeconds: 690)
+        #expect(LiveShellRoot.showsMiniPlayer(item: episode, state: .ended))
         #expect(!LiveShellRoot.showsMiniPlayer(item: brief, state: .idle))
         #expect(!LiveShellRoot.showsMiniPlayer(item: nil, state: .playing))
     }
@@ -120,6 +124,13 @@ struct NowPlayingSurfaceTests {
         model.draft = ""
         model.collapsed = false
         #expect(model.briefSlot == .none)
+        // played to the end: the bottom mini player steps aside and the card is back in its slot
+        model.collapsed = true
+        player.state = .ended
+        model.notePlayback()
+        #expect(!model.nowPlaying)
+        #expect(!LiveShellRoot.showsMiniPlayer(item: player.item, state: player.state))
+        #expect(model.briefSlot == .card(docked: true))
     }
 
     @Test("an episode at the bottom: the brief never docks into a second bar")

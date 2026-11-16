@@ -10,9 +10,11 @@ import Foundation
 
 @MainActor
 enum NowPlayingSurface {
-    /// Something is now playing: the one player holds a brief or an episode, and isn't idle.
+    /// Something is now playing: the one player holds a brief or an episode, and isn't idle. A brief that played to
+    /// its end is over: the journal's done card (the "heard it" reminder with replay, change 55) takes it back.
     nonisolated static func isNowPlaying(item: Flows.PlaybackItem?, state: Flows.PlaybackState) -> Bool {
-        item != nil && state != .idle
+        guard let item, state != .idle else { return false }
+        return !(item.kind == .brief && state == .ended)
     }
 
     /// What the journal's brief slot draws.
@@ -35,7 +37,7 @@ enum NowPlayingSurface {
     }
 
     /// The brief slot, from the brief's own shape and dock, and what the one player holds.
-    /// - briefHeld: the player holds today's brief (any state but idle): it is the bottom mini player now.
+    /// - briefHeld: the player holds today's brief (any state but idle or ended): it is the bottom mini player now.
     static func briefSlot(shape: Flows.BriefShape, docked: Bool, briefHeld: Bool, nowPlaying: Bool) -> BriefSlot {
         if briefHeld {
             return .none
