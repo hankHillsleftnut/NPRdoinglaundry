@@ -117,6 +117,7 @@ final class ShellSwipeArbiter {
             }
         }
     }
+
     /// F311: observed by a pressed button only, so its pressed look relaxes the moment a drag takes the touch.
     let claim = ShellTapClaim()
     /// When the last contact lifted (system uptime); a claim outlives its lift by `claimHold` and no longer.
