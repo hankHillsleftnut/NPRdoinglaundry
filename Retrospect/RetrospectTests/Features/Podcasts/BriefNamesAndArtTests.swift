@@ -51,6 +51,37 @@ struct BriefNamesAndArtTests {
         #expect(after.earlier.first?.title == "tuesday's brief")
     }
 
+    @Test("F104: the time zone changes with the app open (a flight); the same instant is worded in the new zone")
+    func namesFollowTheZoneYouAreIn() async throws {
+        let now = SamplePodcastsData.now // tue 21 oct, 9:41 UTC: still mon 20 oct, 23:41 in Honolulu
+        var zone = Self.utc.timeZone
+        let data = FixedLibrary(Self.library(lead: Self.brief("2025-10-20"), items: [Self.brief("2025-10-19")]))
+        let model = PodcastsModel(data: data, calendar: Self.utc, clock: { now }, zone: { zone })
+        await model.load()
+        guard case let .content(before) = model.viewState else { Issue.record("expected content"); return }
+        #expect(before.hero?.title == "monday's brief")
+        #expect(before.hero?.label == "mon 20 oct · 4 min")
+
+        zone = try #require(TimeZone(identifier: "Pacific/Honolulu")) // the instant has not moved
+        model.rewordForToday() // what the tab does on a significant time change
+        guard case let .content(after) = model.viewState else { Issue.record("expected content"); return }
+        #expect(after.hero?.title == "today's brief")
+        #expect(after.hero?.label == "today · 4 min")
+        // parsed and printed in the same (new) zone: the day before is not one off
+        #expect(after.earlier.first?.title == "sunday's brief")
+        #expect(after.earlier.first?.meta == "sun 19 oct · 4 min")
+    }
+
+    @Test("a calendar given without a zone source keeps its zone (the tests' fixed UTC)")
+    func aGivenCalendarKeepsItsZone() async {
+        let now = SamplePodcastsData.now
+        let data = FixedLibrary(Self.library(lead: Self.brief("2025-10-21")))
+        let model = PodcastsModel(data: data, calendar: Self.utc) { now }
+        await model.retry()
+        guard case let .content(content) = model.viewState else { Issue.record("expected content"); return }
+        #expect(content.hero?.title == "today's brief")
+    }
+
     @Test("a brief older than a week is named by its date, never a weekday that means two days")
     func oldBriefsByDate() throws {
         let words = SamplePodcastsData.words // tue 21 oct

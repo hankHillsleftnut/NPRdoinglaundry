@@ -68,19 +68,35 @@ final class PodcastsModel {
     private var words: EpisodeWords
     /// "Now", read again whenever the page loads or comes back; nil keeps the given words' day (the sample).
     @ObservationIgnored private let clock: (() -> Date)?
+    /// The zone the days are worded in, read again with the clock; nil keeps the calendar's own zone.
+    @ObservationIgnored private let zone: (() -> TimeZone)?
 
     /// Words fixed to one day (the sample, the launcher and the tests).
     init(data: any Flows.PodcastsData, words: EpisodeWords) {
         self.data = data
         self.words = words
         clock = nil
+        zone = nil
     }
 
-    /// Words that follow the clock: the live tab, which stays alive across midnight (F104).
-    init(data: any Flows.PodcastsData, calendar: Calendar = .current, clock: @escaping () -> Date = { .now }) {
+    /// Words that follow the clock: the live tab, which stays alive across midnight (F104). With no
+    /// calendar given they follow the device's zone too (`Calendar.current` alone is a snapshot); a
+    /// given calendar keeps its zone unless a zone source is given.
+    init(
+        data: any Flows.PodcastsData,
+        calendar: Calendar? = nil,
+        clock: @escaping () -> Date = { .now },
+        zone: (() -> TimeZone)? = nil
+    ) {
         self.data = data
+        let zone = zone ?? (calendar == nil ? { .current } : nil)
+        var calendar = calendar ?? .current
+        if let zone {
+            calendar.timeZone = zone()
+        }
         words = EpisodeWords(now: clock(), calendar: calendar)
         self.clock = clock
+        self.zone = zone
     }
 
     var viewState: ViewState {
@@ -98,12 +114,17 @@ final class PodcastsModel {
     }
 
     /// The day turned since the words were made (the app stayed open overnight, or came back the next
-    /// morning): word the library against today, so yesterday's brief stops saying "today's".
+    /// morning), or the zone changed (a flight): word the library against today here, so yesterday's
+    /// brief stops saying "today's". The words are rebuilt whole, so days parse and print in one zone.
     func rewordForToday() {
         guard let clock else { return }
         let now = clock()
-        guard !words.calendar.isDate(now, inSameDayAs: words.now) else { return }
-        words = EpisodeWords(now: now, calendar: words.calendar)
+        var calendar = words.calendar
+        if let zone {
+            calendar.timeZone = zone()
+        }
+        guard calendar.timeZone != words.calendar.timeZone || !calendar.isDate(now, inSameDayAs: words.now) else { return }
+        words = EpisodeWords(now: now, calendar: calendar)
     }
 
     #if DEBUG
