@@ -53,7 +53,8 @@ Limit: SwiftUI does not expose an in-flight animated value, so a touch that land
 ### 2b. Card Page: NEW (F346, founder 16 Nov; it replaces F313's and F317's openings, which he tested and turned down)
 - **For:** the player and the brief. **Metaphor:** a card slid up over the page, with a tab to pull it back down.
 - **Open, leave:** Sheet Rise's own: it rises from below on `sheet` and leaves on `sheetDismiss`. Its content is on its first frame (the model is made with the sheet, never in a task after it appears: F317).
-- **The card:** `background.raised`, `radius.card` on its top corners, a card's edge (`depth.stroke.inner`, `depth.stroke.innerTop` along the top, `depth.stroke.outer` as the hairline), and the sheet's grabber (36 × 5 `border.strong`) at its top.
+- **The card:** `background.raised`, `radius.sheet` on its top corners (F351), one continuous `depth.stroke.rim` edge along the top and round both corners, fading out down the sides, nothing along the foot (F352), and the sheet's grabber (36 × 5 `border.strong`) at its top.
+- **Smoothness (F353):** no shadow or blur on the card; the page behind holds still under the canvas fade; the card is laid out below the screen first and rises once that is drawn. The rise is the signpost interval "card rise".
 - **Behind (F318):** the plain canvas (`background.canvas`), light and dark, in place of the scrim over a dimmed, rounded page; whatever shows around a page stepping back behind any sheet is the canvas too.
 - **Gesture:** a downward drag from anywhere off the scrolling words (the grabber, the header, the transport), or on the words at their top, pulls the card 1:1; release as Sheet Rise (140pt or 800pt/s). A scrub never starts it; a touch that became the pull never fires a tap (F311).
 - **Applies:** `RSheetHost`'s `.card` detent (`RSheetCard`).
