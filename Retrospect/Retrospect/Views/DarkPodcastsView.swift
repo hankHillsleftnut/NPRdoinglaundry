@@ -537,7 +537,7 @@ struct DarkPodcastCard: View {
             .ignoresSafeArea()
         
         DarkPodcastsView(
-            viewModel: TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared),
+            viewModel: TranscriptViewModel(textToSpeechService: .shared),
             audioManager: DarkAudioManager.shared
         )
     }

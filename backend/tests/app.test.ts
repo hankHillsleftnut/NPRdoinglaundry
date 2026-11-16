@@ -9,7 +9,8 @@ import { routeList } from './support/route-list.js';
 // the refactor (no ADMIN_SECRET), read from the built server, plus what later
 // bytes add on purpose: /v2/auth (BE0.4b), the diagnostics report's own
 // 2 MB body parser ahead of the general one (DG.1), and the public invite
-// routes (/public/waitlist, /i/:code, the app-link file; BE0.12). Absent public
+// routes (/public/waitlist, /i/:code, the app-link file; BE0.12). Security sweep 15 Nov (V1): the old paid
+// routes (/pipeline, /podcasts, /claude, /speech) are retired and answer 410. Absent public
 // auth doors return 404 before the signed-in middleware (M1).
 test('the route list is unchanged by the refactor', async () => {
   const { createApp } = await import('../src/app.js');
@@ -30,16 +31,12 @@ test('the route list is unchanged by the refactor', async () => {
     'use /content router',
     'use /goals authMiddleware',
     'use /goals router',
-    'use /pipeline authMiddleware',
-    'use /pipeline router',
-    'use /podcasts authMiddleware',
-    'use /podcasts router',
+    'use /pipeline retiredRoute',
+    'use /podcasts retiredRoute',
     'use /profile authMiddleware',
     'use /profile router',
-    'use /claude authMiddleware',
-    'use /claude router',
-    'use /speech authMiddleware',
-    'use /speech router',
+    'use /claude retiredRoute',
+    'use /speech retiredRoute',
     'use /integrations authMiddleware',
     'use /integrations router',
     'use /graph authMiddleware',
@@ -102,8 +99,8 @@ test('a failing user lookup is a 500, not a 401', async () => {
   const express = (await import('express')).default;
   const app = express();
   const failing = async (): Promise<null> => { throw new Error('connection reset'); };
-  app.get('/old', makeAuthMiddleware(failing), (_req, res) => { res.json({ ok: true }); });
-  app.get('/v2/x', makeAuthMiddleware(failing, { envelope: true }), (_req, res) => { res.json({ ok: true }); });
+  app.get('/old', makeAuthMiddleware(failing, { oldTokens: true }), (_req, res) => { res.json({ ok: true }); });
+  app.get('/v2/x', makeAuthMiddleware(failing, { envelope: true, oldTokens: true }), (_req, res) => { res.json({ ok: true }); });
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   const port = (server.address() as AddressInfo).port;

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { INTEGRATION_CATALOG } from '../services/integration-catalog.js';
 import { supabaseAdmin, Tables } from '../utils/supabase.js';
@@ -18,6 +18,7 @@ import {
   listOAuthProviderReadiness,
 } from '../services/oauth-providers.js';
 import { config } from '../utils/config.js';
+import { disconnectSource, supabaseDisconnectDeps } from '../sources/disconnect.js';
 
 export const integrationsRouter = Router();
 export const integrationOauthCallbackRouter = Router();
@@ -148,39 +149,25 @@ integrationsRouter.post('/:providerId/native-connected', async (req, res) => {
   }
 });
 
-integrationsRouter.delete('/:providerId', async (req, res) => {
+// Disconnect (P4, F266): the brain stops it (queued syncs cancelled, grant revoked, stored token deleted), then
+// it is marked disconnected; a failed stop leaves it connected, so it can be tried again. No data is deleted; that is DELETE /connections/:id/data.
+async function disconnect(req: Request, res: Response, match: { connectionId: string } | { providerId: string }): Promise<void> {
   try {
-    const { error } = await supabaseAdmin
-      .from(Tables.INTEGRATION_CONNECTIONS)
-      .update({
-        status: 'disconnected',
-        disconnected_at: new Date().toISOString(),
-      })
-      .eq('user_id', req.user!.id)
-      .eq('provider_id', req.params.providerId);
-
-    if (error) throw error;
+    const result = await disconnectSource(supabaseDisconnectDeps, req.user!.id, match);
+    if (result.outcome === 'not_found') {
+      res.status(404).json({ success: false, error: 'Connection not found' });
+      return;
+    }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({
-      success: false,
-      error: err instanceof Error ? err.message : 'Failed to disconnect integration',
-    });
+    console.error('[integrations] disconnect failed:', err instanceof Error ? err.message : 'unknown');
+    res.status(500).json({ success: false, error: 'Failed to disconnect integration' });
   }
-});
+}
 
-integrationsRouter.delete('/connections/:connectionId', async (req, res) => {
-  try {
-    const { error } = await supabaseAdmin.from(Tables.INTEGRATION_CONNECTIONS).update({
-      status: 'disconnected',
-      disconnected_at: new Date().toISOString(),
-    }).eq('id', req.params.connectionId).eq('user_id', req.user!.id);
-    if (error) throw error;
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to disconnect integration' });
-  }
-});
+integrationsRouter.delete('/:providerId', (req, res) => disconnect(req, res, { providerId: req.params.providerId }));
+
+integrationsRouter.delete('/connections/:connectionId', (req, res) => disconnect(req, res, { connectionId: req.params.connectionId }));
 
 integrationsRouter.post('/:providerId/items', async (req, res) => {
   const provider = INTEGRATION_CATALOG.find((entry) => entry.id === req.params.providerId);

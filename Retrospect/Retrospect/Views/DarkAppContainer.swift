@@ -139,7 +139,7 @@ class DarkAudioManager: ObservableObject {
 
 struct DarkAppContainer: View {
     @StateObject private var audioManager = DarkAudioManager.shared
-    @StateObject private var viewModel = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+    @StateObject private var viewModel = TranscriptViewModel(textToSpeechService: .shared)
     @StateObject private var goalsManager = GoalsManager.shared
 
     @State private var selectedTab: MinimalTab = .journal

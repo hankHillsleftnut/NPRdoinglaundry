@@ -4,18 +4,20 @@ import test from 'node:test';
 import express from 'express';
 import type { AuthUser } from '../src/types/index.js';
 
-/** What jose throws for an expired token (its code is what the route reads). */
-const jwtExpired = () => Object.assign(new Error('"exp" claim timestamp check failed'), { code: 'ERR_JWT_EXPIRED' });
-
-async function startAuth(verify: (token: string) => Promise<{ appleUserId: string; email?: string }>) {
+/**
+ * Security sweep 15 Nov, V1: the old /auth/signin and /auth/refresh are retired. They issued the old 30-day
+ * token, which skipped the invite gate and outlived sign-out. They now answer 410 and issue nothing, and
+ * never reach Apple or the user table.
+ */
+async function startAuth() {
   const { createAuthRouter } = await import('../src/routes/auth.js');
   const created: string[] = [];
+  const issued: string[] = [];
   const app = express();
   app.use(express.json());
   app.use('/auth', createAuthRouter({
-    verifyAppleIdentityToken: verify,
     getOrCreateUser: async (appleUserId: string): Promise<AuthUser> => { created.push(appleUserId); return { id: 'user-1', appleUserId }; },
-    generateToken: () => 'test-token',
+    generateToken: (user) => { issued.push(user.id); return 'test-token'; },
     isProduction: true,
   }));
   const server = app.listen(0, '127.0.0.1');
@@ -27,48 +29,33 @@ async function startAuth(verify: (token: string) => Promise<{ appleUserId: strin
     });
     return { status: res.status, body: await res.json() };
   };
-  return { post, created, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  return { post, created, issued, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
 const SIGN_IN = { appleUserId: 'apple-1', identityToken: 'test-identity-token' };
-const quietErrors = async <T>(fn: () => Promise<T>): Promise<T> => {
-  const error = console.error;
-  console.error = () => undefined;
-  try { return await fn(); } finally { console.error = error; }
-};
 
-// BE0.0 (backend-reference §0 finding 6), the card's test: inject a verifier that throws JWTExpired.
-test('an expired Apple identity token is a 401 on /auth/signin and /auth/refresh, not a 500', async () => {
-  const auth = await startAuth(async () => { throw jwtExpired(); });
+test('the old sign-in and refresh are retired: 410, no account made, no token issued', async () => {
+  const { RETIRED_BODY } = await import('../src/routes/auth.js');
+  const auth = await startAuth();
   try {
     for (const path of ['/auth/signin', '/auth/refresh']) {
       const res = await auth.post(path, SIGN_IN);
-      assert.equal(res.status, 401, path);
-      assert.deepEqual(res.body, { success: false, error: 'Invalid Apple identity token' }, path);
+      assert.equal(res.status, 410, path);
+      assert.deepEqual(res.body, RETIRED_BODY, path);
     }
-    assert.equal(auth.created.length, 0, 'no user is looked up or made');
+    assert.deepEqual(auth.created, [], 'no user is looked up or made');
+    assert.deepEqual(auth.issued, [], 'no old-shape token is issued');
   } finally {
     await auth.close();
   }
 });
 
-test('failing to reach Apple is still a 500 with the generic message', async () => {
-  const auth = await startAuth(async () => { throw new Error('fetch failed'); });
+test('the development-only test user is still 404 in production', async () => {
+  const auth = await startAuth();
   try {
-    const res = await quietErrors(() => auth.post('/auth/signin', SIGN_IN));
-    assert.equal(res.status, 500);
-    assert.deepEqual(res.body, { success: false, error: 'Failed to sign in' });
-  } finally {
-    await auth.close();
-  }
-});
-
-test('a valid token still signs in, and the response shape is unchanged', async () => {
-  const auth = await startAuth(async () => ({ appleUserId: 'apple-1' }));
-  try {
-    const res = await auth.post('/auth/signin', SIGN_IN);
-    assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { success: true, data: { token: 'test-token', user: { id: 'user-1' } } });
+    const res = await auth.post('/auth/dev/test-user', { key: 'month' });
+    assert.equal(res.status, 404);
+    assert.deepEqual(auth.issued, []);
   } finally {
     await auth.close();
   }

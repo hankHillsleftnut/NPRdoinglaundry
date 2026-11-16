@@ -17,7 +17,7 @@ enum InputField {
 struct HomeScreen: View {
     @Binding var shouldStartVoiceRecording: Bool
     
-    @StateObject private var viewModel = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+    @StateObject private var viewModel = TranscriptViewModel(textToSpeechService: .shared)
     @StateObject private var goalsManager = GoalsManager.shared
     @State private var inputText = ""
     @State private var audioPlayer: AVAudioPlayer?
@@ -1050,12 +1050,9 @@ struct HomeScreen: View {
         
                     let goalsList = goalsManager.goalContextForGeneration
 
-        // Choose generation method based on Deep Research mode
-        if viewModel.deepResearchMode {
-            viewModel.generateDeepResearchTranscript(text: combinedInput, goals: goalsList)
-        } else {
-            viewModel.generateTranscript(text: combinedInput, goals: goalsList)
-        }
+        // Deep Research ran on OpenAI and went with OpenAIService (security sweep 15 Nov, A1).
+        viewModel.deepResearchMode = false
+        viewModel.generateTranscript(text: combinedInput, goals: goalsList)
     }
     
     // Restore missing views
@@ -1409,7 +1406,7 @@ struct HomeScreen: View {
 
 // MARK: - Experimental View
 struct ExperimentalView: View {
-    @StateObject private var viewModel = TranscriptViewModel(openAIService: .shared, textToSpeechService: .shared)
+    @StateObject private var viewModel = TranscriptViewModel(textToSpeechService: .shared)
     @StateObject private var videoViewModel = VideoJournalViewModel()
     @StateObject private var speechRecognizer = SpeechRecognizerManager()
     @AppStorage("userName") private var storedUserName: String = ""
