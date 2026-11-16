@@ -86,6 +86,16 @@ struct QuestionsFirstListenTests {
         ear.stop()
     }
 
+    @Test("F321: the sample ear has a voice level for the glow, a peak on each word that falls quiet")
+    func sampleLevel() {
+        #expect(SampleListening.level(sinceWord: 0) == SampleListening.wordLevel)
+        #expect(SampleListening.level(sinceWord: 0.2) < SampleListening.level(sinceWord: 0.1))
+        #expect(SampleListening.level(sinceWord: 2) < 0.01)
+        #expect(SampleListening.level(sinceWord: -1) == SampleListening.wordLevel)
+        // closed, there is no level: the bars rest
+        #expect(SampleListening(clock: TestClock()).level == nil)
+    }
+
     @Test("the scene only covered by iOS's own permission prompt is not the person leaving; the background always is")
     func leaves() {
         #expect(!QuestionsModel.leaves(inactive: true, asking: true))

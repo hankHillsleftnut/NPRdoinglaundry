@@ -51,6 +51,24 @@ final class SampleListening: Flows.Listening {
     private let quietEnds: Bool
     private let waits: Bool
     private var hasSpoken = false
+    /// F321: when the last word landed, so the sample has a voice level for the listening glow and the bars.
+    private var lastWord: Date?
+
+    /// How loud a just-landed word reads, and how fast it falls quiet again (per second).
+    static let wordLevel = 0.85 // literal-ok: a clear speaking voice on the 0...1 meter
+    static let levelFall = 3.0 // literal-ok: quiet again in about a third of a second
+
+    /// A simulated voice level, 0...1: each word is a soft peak that falls away, so the demo's glow warms as
+    /// "sam" talks and cools in the pauses, as it does with a real voice.
+    static func level(sinceWord elapsed: TimeInterval) -> Double {
+        wordLevel * exp(-levelFall * max(elapsed, 0))
+    }
+
+    var level: Double? {
+        guard continuation != nil, let lastWord else { return nil }
+        return Self.level(sinceWord: Date().timeIntervalSince(lastWord))
+    }
+
     private var continuation: AsyncStream<Flows.Heard>.Continuation?
 
     /// `ends`: the utterance ends and goes in (live); false holds it on the last, pending word.
@@ -89,6 +107,7 @@ final class SampleListening: Flows.Listening {
                 guard !Task.isCancelled else { return }
                 // said from the first word on (F320): a listen cut before it leaves the whole answer to say
                 self?.hasSpoken = true
+                self?.lastWord = Date()
                 if waits || count == words.count {
                     continuation.yield(.partial(Array(words.prefix(count))))
                 }
