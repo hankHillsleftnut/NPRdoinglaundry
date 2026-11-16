@@ -15,11 +15,13 @@ struct ScreenRegistryTests {
         "AC-1": signIn,
         "PI1": [
             "promise", "promiseNeutral", "signingIn", "signInFailed", "typed", "typedWrong", "typedFilled",
+            "typedLong",
             "used", "expired", "offline", "rateLimited", "waitlistSheet", "waitlisted", "suspended",
+            "typedSignedOut", "typedSignedOutUnconfirmed", "typedSignedOutOffline", "typedSignedOutPlay",
         ],
         "PI2": [
             "printing", "ready", "tearing", "sealing", "tearOffline", "tearRefused", "torn", "youreIn",
-            "youreInStatic", "noName", "reduceMotion.ready",
+            "youreInStatic", "noName", "readyShort", "reduceMotion.ready",
         ],
         "first-run": ["questions", "questions-resume", "questions-offline", "privacy"],
         "journal": journal,

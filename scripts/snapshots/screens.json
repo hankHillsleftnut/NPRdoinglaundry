@@ -36,13 +36,18 @@
       "typed",
       "typedWrong",
       "typedFilled",
+      "typedLong",
       "used",
       "expired",
       "offline",
       "rateLimited",
       "waitlistSheet",
       "waitlisted",
-      "suspended"
+      "suspended",
+      "typedSignedOut",
+      "typedSignedOutUnconfirmed",
+      "typedSignedOutOffline",
+      "typedSignedOutPlay"
     ]
   },
   {
@@ -59,6 +64,7 @@
       "youreIn",
       "youreInStatic",
       "noName",
+      "readyShort",
       "reduceMotion.ready"
     ]
   },
@@ -277,7 +283,8 @@
     "group": "you",
     "id": "YO-1",
     "states": [
-      "rest"
+      "rest",
+      "live"
     ]
   },
   {
@@ -445,6 +452,23 @@
     "id": "EX-4",
     "states": [
       "rest"
+    ]
+  },
+  {
+    "group": "outside the app",
+    "id": "liveActivities",
+    "states": [
+      "capture-lock",
+      "capture-island",
+      "capture-standby",
+      "capture-dimmed",
+      "session-lock",
+      "session-island",
+      "session-standby",
+      "small",
+      "film-capture",
+      "film-session",
+      "live"
     ]
   },
   {

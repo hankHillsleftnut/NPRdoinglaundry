@@ -44,6 +44,12 @@ struct GoalRingTests {
         #expect(GoalRing(read([("couldAchieve", "You could run 10k.", true)])) == nil)
     }
 
+    @Test func aBlankGoalLineDoesNotHideAUsableWant() throws {
+        let ring = try #require(GoalRing(read([("shootingToward", "  \n", false), ("wants", "You want to run a race.", false)])))
+        #expect(ring.title == "You want to run a race.")
+        #expect(GoalRing(read([("shootingToward", " ", false), ("wants", "", false)])) == nil)
+    }
+
     @Test func aGuessedTitleAndNextStepAreFlaggedOnTheCardAndInSpeech() throws {
         let guessed = try #require(GoalRing(read([
             ("wants", "You want to help people grow.", false),

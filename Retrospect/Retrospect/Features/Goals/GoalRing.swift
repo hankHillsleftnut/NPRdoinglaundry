@@ -48,7 +48,9 @@ struct GoalRing: Equatable {
     /// Nil when the read has neither a goal line nor a want to name the card by.
     init?(_ read: Flows.GoalsRead) {
         let byKey = Dictionary(read.lines.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-        guard let titleLine = byKey["shootingToward"] ?? byKey["wants"] else { return nil }
+        // the first line with words in it: a blank goal line doesn't hide a usable want
+        let named = ["shootingToward", "wants"].compactMap { byKey[$0] }.first { $0.text.contains { !$0.isWhitespace } }
+        guard let titleLine = named else { return nil }
         title = titleLine.text
         titleIsGuess = titleLine.isGuess
         let nextLine = byKey["couldAchieve"]

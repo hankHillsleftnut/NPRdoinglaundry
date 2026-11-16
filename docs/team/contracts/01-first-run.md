@@ -99,7 +99,7 @@ type Entitlement = {
 
 ## 2. The invite ticket (Beta 1: PI1, PI2/M14)
 
-The founder's board ("tear it. it's yours.", round 2, 21 Oct) sets the order: **sign in first, then the ticket prints, then you tear it; the tear is the moment it becomes yours, and nothing is spent until the stub separates.** So the app needs to know what to print before anything is spent, and the redeem happens on the tear.
+The founder's board ("tear it. it's yours.", round 2, 21 Oct) sets the order: **sign in first, then the ticket prints, then you tear it; the tear is the moment it becomes yours, and nothing is spent until the stub separates.** Since change 39 (14 Nov, F149) the code comes before sign-in: a new signed-out person sees the ticket's empty tiles first, and Sign in with Apple only after a live code (typed, or a link's); the order from sign-in on is unchanged. So the app needs to know what to print before anything is spent, and the redeem happens on the tear.
 
 ```
 link opened ──▶ GET /public/invites/:code   (signed out: "priya kept a place for you.")
@@ -121,8 +121,10 @@ or, for a code that is unknown, used, revoked or expired, **the same 200 with no
 ```json
 { "success": true, "data": { "live": false, "face": null } }
 ```
-- The code is normalised as the redeem door does (case-insensitive, dashes and spaces ignored, Crockford `O→0`, `I/L→1`); a string that can't be 13 Crockford characters is `{ live: false }`, not `invalid_request`.
+- The code is normalised as the redeem door does (case-insensitive, dashes and spaces ignored, Crockford `O→0`, `I/L→1`); a string that can't be 8 or 13 Crockford characters (change 51: new codes are 8, shown `7KQ2-M9XD`; every 13-character code keeps working) is `{ live: false }`, not `invalid_request`.
+- **Wrong codes are counted over a rolling day** (change 51, `DOOR_LIMITS.inviteWrongCodes`): 5,000 in total across every invite door and caller, and 300 per address on the two public doors. Past either, the preview and the link page answer this same `{ live: false }` (the neutral page) **without looking the code up**, for a live code too, never an error. So `live: false` never means "used": the app shows the neutral line and applies the code after sign-in as always.
 - The app shows the name only when `live` is true ("priya kept a place for you."); otherwise the neutral line ("a place, kept for you."). It never tells a signed-out person that a code is used.
+- **A code typed signed out (change 39, F149):** the invite code is the first screen, so the app also asks this door about a code typed before sign-in. `live: true` → the code is kept as the pending code and the page becomes T1 (the promise, with sign-in), exactly as for a link; `live: false` → **unconfirmed, never "wrong"** (the same rule as above: past the day's cap this door answers `live: false` even for a live code). The app keeps the tiles (no shake, no clear), says "we couldn't check that code yet. sign in to check it.", and offers "sign in to check it", which keeps the typed code as the pending code and goes to sign-in, where §2.2's check gives the real answer (review f190); it never says which of unknown, used, revoked or expired; `rate_limited` → "too many tries. try again in {time}." with the real remaining wait (F240). This answer lets nobody in and spends nothing: §2.2's check after sign-in and §2.3's redeem at the tear still decide. Typed guesses made signed out are limited by this door's bucket (per address), not by §2.2's per-user bucket.
 - Same rule as the link page (`GET /i/:code`, BE0.12): the inviter's first name appears only for a live code. Errors: `rate_limited` only (bucket `invitePreview`, 30 a minute per address). `face.issuedOn` is the UTC date the invite was made until `users.time_zone` is written; `from` is null on founder and review invites until the founder's display name is configured (BE2.0a).
 
 ### 2.2 Check (signed in, before spending)
@@ -170,9 +172,10 @@ The app decides the first screen from what it already has (PL1.9); one door help
 
 | Session | `hasSignedInBefore` (Keychain) | Pending invite code | access.state | Screen |
 |---|---|---|---|---|
-| none | no | no | — | ON-1/2 splash (phase 2; Beta 1: the current onboarding) |
+| none | no | no | — | PI1 · T-alt, signed out (change 39, F149: the code first. Type a code; "already a member? sign in" opens AC-1, F178; "join the waitlist" opens the ON-1/2 sign-in, since the list is per account) |
 | none | no | yes | — | PI1 · T1 (the ticket's promise, with sign-in) |
-| none | yes | any | — | AC-1 welcome back |
+| none | yes | no | — | AC-1 welcome back |
+| none | yes | yes | — | PI1 · T1 (as the app has always done: a waiting code is the gate) |
 | signed in | — | yes | waitlisted | PI2 · the print |
 | signed in | — | no | waitlisted | PI1 · T-alt (type a code, or join the waitlist) |
 | signed in | — | — | approved, "you're in" not yet seen on this phone | PI2 · "you're in" (static, no print) |

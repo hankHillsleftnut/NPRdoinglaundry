@@ -86,7 +86,7 @@ struct SettingsHubLaunch: View {
     var body: some View {
         NavigationStack {
             SettingsHubV0Page(
-                open: { _ in }, signOut: flow, provider: "apple",
+                open: { _ in }, openInvite: {}, signOut: flow, provider: "apple",
                 signedInWith: .apple, deletion: deletion, back: {}
             )
             .environment(\.reportSender, sender)
