@@ -146,8 +146,8 @@ struct PodcastsPage: View {
                 overflows = now
             }
             // the cards soften as they pass under the title, strongest at the status bar
-            .rProgressiveBlur(.pageTop(), active: overflows)
-            .rProgressiveBlur(.tabEdge, active: overflows)
+            // F241 page edges, the bottom anchored to the screen's foot behind the tabs, in or out of the shell
+            .rPageEdges(active: overflows)
             .ignoresSafeArea(.container, edges: inShell ? [] : .bottom)
         }
     }
