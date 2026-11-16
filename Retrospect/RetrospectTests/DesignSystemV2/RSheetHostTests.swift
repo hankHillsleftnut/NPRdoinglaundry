@@ -14,6 +14,14 @@ struct RSheetHostTests {
         #expect(RSheetProgress.scrimOpacity(0.5) == 0.5)
     }
 
+    @Test("F351, F352: the card's top corners take the sheet's radius, and its edge has faded out a step below them")
+    @MainActor
+    func cardEdge() {
+        #expect(RSheetCard<EmptyView>.radius == RDimension.radiusSheet)
+        #expect(RSheetCard<EmptyView>.radius > RDimension.radiusCard)
+        #expect(RSheetCard<EmptyView>.edgeFade == RDimension.radiusSheet + RDimension.space16)
+    }
+
     @Test("F346: the card page is as tall as a page, and its pull starts anywhere off the scrolling words, heading down")
     func cardPull() {
         #expect(RSheetDetent.card.height(in: 812) == 812)

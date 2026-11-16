@@ -218,10 +218,12 @@ private struct RSheetHostBody<Content: View>: View {
                         take(requests.first)
                     }
             }
-            .scaleEffect(reduceMotion ? 1 : RSheetProgress.behindScale(progress))
+            // F353: behind the card page the page holds still (the canvas fades over it), so nothing behind the
+            // card is scaled or re-clipped on every frame of its rise
+            .scaleEffect(reduceMotion || shown?.detent == .card ? 1 : RSheetProgress.behindScale(progress))
             // the clip runs to the screen edges: no bare band under the status bar
             .mask {
-                RShape.rect(RSheetProgress.behindRadius(progress)).ignoresSafeArea()
+                RShape.rect(shown?.detent == .card ? RDimension.space0 : RSheetProgress.behindRadius(progress)).ignoresSafeArea()
             }
             // F318: whatever shows around the page as it steps back is the canvas, never the window's white
             .background {
@@ -274,10 +276,33 @@ private struct RSheetHostBody<Content: View>: View {
     }
 
     private func show(_ request: RSheetRequest) {
-        shown = request
-        cardWords = nil
-        progress = 0
-        open()
+        guard request.detent == .card, !reduceMotion else {
+            shown = request
+            cardWords = nil
+            progress = 0
+            open()
+            return
+        }
+        // F353: the card is put in place below the screen first, in a transaction of its own, and rises once
+        // that has been drawn: its content is laid out before the move starts, so the first frames of the rise
+        // never wait on layout
+        var place = Transaction()
+        place.disablesAnimations = true
+        place.addAnimationCompletion {
+            guard shown?.id == request.id, progress == 0 else { return }
+            let rise = RSheetCardDrag.signposter.beginInterval("card rise")
+            withAnimation(RMotion.sheet) {
+                progress = 1
+            } completion: {
+                RSheetCardDrag.signposter.endInterval("card rise", rise)
+                settled += 1
+            }
+        }
+        withTransaction(place) {
+            shown = request
+            cardWords = nil
+            progress = 0
+        }
     }
 
     private func open() {
