@@ -276,7 +276,8 @@
     "group": "you",
     "id": "YO-1",
     "states": [
-      "rest"
+      "rest",
+      "live"
     ]
   },
   {
