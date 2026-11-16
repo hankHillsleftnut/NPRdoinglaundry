@@ -60,6 +60,76 @@ struct LiveShellRoot: View {
         // the person's library and the one player, for the episode sheet and the mini-player (PC.live.tab, PC.live.mini)
         .environment(\.podcastsData, platform.person?.podcastsData)
         .environment(\.playback, platform.playback)
+        // L-live: the capture slip while a thought is taken down (the system hides our Live Activity in the app)
+        .overlay(alignment: .top) { CaptureStrip() }
+        // L-live: links from the Live Activities, the Control and the shortcuts wait in the router until the shell is up
+        .onChange(of: platform.router.pending, initial: true) { _, pending in
+            guard let pending, Self.acts(on: pending) else { return }
+            _ = platform.router.consume()
+            act(on: pending)
+        }
+        .task {
+            connectCapture()
+            await Platform.Capture.Controller.shared.flushPending()
+            // F272: the Action button and the Control record in the background, where iOS can't ask for the
+            // mic, so the first home (straight after onboarding) asks once if nothing was asked yet
+            await Platform.Capture.Controller.shared.askForMicOnce()
+            // a session ticket whose window is over ends now (F280 row 12)
+            await Platform.Capture.SessionTickets.endExpired()
+        }
+    }
+
+    /// The destinations the shell acts on itself (L-live); the rest stay pending for their owners.
+    static func acts(on destination: Routing.Destination) -> Bool {
+        switch destination {
+        case .startRecording, .stopRecording, .episode, .entry: true
+        default: false
+        }
+    }
+
+    private func act(on destination: Routing.Destination) {
+        switch destination {
+        case .startRecording:
+            Task { try? await Platform.Capture.Controller.shared.begin(.inApp) }
+        case .stopRecording:
+            Task { await Platform.Capture.Controller.shared.finish() }
+        case let .episode(id):
+            // a session ticket's tap: the episode, over the shell (change 55's dock is batch B's)
+            model.present(.episode(id: id))
+        case .entry:
+            // a filed thought's tap: the journal, where the entry now is
+            model.select(.journal)
+        default:
+            break
+        }
+    }
+
+    /// The journal takes finished recordings; the session ticket's play and pause reach the one player.
+    private func connectCapture() {
+        Platform.Capture.Controller.shared.deliver = { [platform] note in
+            guard let journal = platform.journalData else { return false }
+            await journal.sendVoice(note)
+            return true
+        }
+        SessionBridge.toggle = { [platform] episodeID in
+            guard let playback = platform.playback else { return }
+            if playback.item?.id == episodeID {
+                if playback.state == .playing {
+                    playback.pause()
+                } else {
+                    playback.play()
+                }
+            } else if let podcasts = platform.person?.podcastsData, case let .success(episode) = await podcasts.episode(id: episodeID) {
+                // play from the ticket: the episode starts in place, the app stays where it is (F280 row 15)
+                await playback.load(Flows.PlaybackItem(
+                    id: episode.id, kind: .episode, title: episode.title,
+                    parts: episode.chapters.map { Flows.PlaybackItem.Part(id: $0.index, title: $0.title, text: "", startSeconds: $0.startSeconds) },
+                    durationSeconds: episode.durationSeconds
+                ))
+                playback.play()
+            }
+            await Platform.Capture.SessionTickets.follow(playback: playback, episodeID: episodeID)
+        }
     }
 
     /// Nil when there is nothing to show: the shell's own transition and padding rules then apply.

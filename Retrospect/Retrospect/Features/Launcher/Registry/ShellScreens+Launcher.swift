@@ -44,12 +44,16 @@ enum ShellScenario: String, CaseIterable {
     /// E.blur-steps (F144, test state, not shipped): all four tabs on their samples with the
     /// mini-player up, opened on podcasts, to film the bottom edge and the mini-player on every page.
     case everyPlayer
+    /// Batch B (test state, not shipped): all four tabs on their samples, opened on the journal, which is
+    /// mounted as the app mounts it with the real drawer (JR-3) on its sample: the B3-L1 turn, the swipe
+    /// between pages, the topic break, the send motion and the brief's dock can all be filmed here.
+    case batchB
 
     case journalEntryMini
 
     var tab: RTab {
         switch self {
-        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .journalEntryMini: .journal
+        case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .batchB, .journalEntryMini: .journal
         case .blend, .blendPlayer, .everyPlayer: .podcasts
         }
     }
@@ -59,7 +63,7 @@ enum ShellScenario: String, CaseIterable {
         switch self {
         case .tabs, .miniPlayer, .sheet, .page, .journalMini, .journalBriefMini, .journalEntryMini: [.journal]
         case .blend, .blendPlayer: [.journal, .podcasts]
-        case .everyPlayer: Set(RTab.allCases)
+        case .everyPlayer, .batchB: Set(RTab.allCases)
         }
     }
 }
@@ -82,12 +86,13 @@ struct ShellLaunch: View {
             switch tab {
             case .journal where scenario == .journalMini || scenario == .everyPlayer: AnyView(ShellMountedJournalLaunch(briefMini: false))
             case .journal where scenario == .journalBriefMini: AnyView(ShellMountedJournalLaunch(briefMini: true))
+            case .journal where scenario == .batchB: AnyView(ShellDrawerJournalLaunch())
             case .journal where scenario == .journalEntryMini: AnyView(ShellMountedJournalLaunch(briefMini: false, opensEntry: true))
             case .journal: AnyView(ShellJournalLaunch())
             // the blend test state only; otherwise not built yet (inert in the bar): the podcasts lane adds PC-1
             case .podcasts where scenario.pages.contains(.podcasts): AnyView(PodcastsLaunch(scenario: .rest))
-            case .goals where scenario == .everyPlayer: AnyView(ShellGoalsLaunch())
-            case .you where scenario == .everyPlayer: AnyView(ShellYouLaunch())
+            case .goals where scenario == .everyPlayer || scenario == .batchB: AnyView(ShellGoalsLaunch())
+            case .you where scenario == .everyPlayer || scenario == .batchB: AnyView(ShellYouLaunch())
             // not built yet (inert in the bar): their lanes add PC-1, GL-1 and YO-1 here
             case .podcasts, .goals, .you: nil
             }
@@ -96,7 +101,7 @@ struct ShellLaunch: View {
 
     private var miniPlayer: AnyView? {
         switch scenario {
-        case .tabs, .blend: nil
+        case .tabs, .blend, .batchB: nil
         case .miniPlayer, .blendPlayer, .journalMini, .journalBriefMini, .everyPlayer: AnyView(ShellMiniPlayerLaunch(playerShown: false))
         case .journalEntryMini: AnyView(
                 ShellMiniPlayerLaunch(playerShown: false)
@@ -175,6 +180,26 @@ private struct ShellMountedJournalLaunch: View {
             if opensEntry {
                 EntryScreen(id: id, data: entries, capabilities: EntryCapabilities(delete: true), back: { path.removeLast() })
             }
+        }
+    }
+}
+
+/// Batch B: JR-1 on its full sample with the real drawer (JR-3) on its own sample, in the stack
+/// `LiveJournalRoot` mounts it in. `-DrawerOpen 1` opens it at launch (stills of the open drawer).
+private struct ShellDrawerJournalLaunch: View {
+    @State private var data = SampleJournalData(scenario: .full)
+    @State private var drawer = DrawerModel(data: SampleEntriesData(scenario: .rest), hereID: SampleEntriesData.hereID)
+    @State private var path: [String] = []
+    @State private var isOpen = UserDefaults.standard.bool(forKey: "DrawerOpen")
+
+    var body: some View {
+        JournalDrawerStack(path: $path, isOpen: $isOpen) { onHomeIndicator in
+            DrawerPage(model: drawer, onHomeIndicator: onHomeIndicator) {}
+        } journal: {
+            JournalPageContainer(today: SampleJournalContent.today, openDrawer: { isOpen = true })
+                .environment(\.journalData, data)
+        } entry: { _ in
+            EmptyView()
         }
     }
 }

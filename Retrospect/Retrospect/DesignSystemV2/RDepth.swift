@@ -23,6 +23,11 @@ enum RShape {
     static func top(_ radius: CGFloat) -> UnevenRoundedRectangle {
         UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: RCorner.style)
     }
+
+    /// Rounded at the bottom corners only (a page's foot under the tab bar, F259).
+    static func bottom(_ radius: CGFloat) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: RCorner.style)
+    }
 }
 
 extension View {

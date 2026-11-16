@@ -107,7 +107,15 @@
 		75A7FF502EDE83DC00F3F4C2 /* Exceptions for "Retrospect" folder in "RetrospectWidgetsExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Models/VoiceRecordingActivity.swift,
+				Fonts/ExposureTrial-Minus10.otf,
+				Fonts/GeistSans-Medium.otf,
+				Fonts/GeistSans-Regular.otf,
+				Fonts/GeistSans-SemiBold.otf,
+				LiveActivities/CaptureActivity.swift,
+				LiveActivities/CaptureIntents.swift,
+				LiveActivities/SessionActivity.swift,
+				LiveActivities/SlipPalette.swift,
+				LiveActivities/SlipViews.swift,
 			);
 			target = 75A7FF352EDE834000F3F4C2 /* RetrospectWidgetsExtension */;
 		};

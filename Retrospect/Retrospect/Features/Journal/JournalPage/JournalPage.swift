@@ -19,6 +19,7 @@
 //  through `Flows.JournalData` (`\.journalData`), sample or live.
 //
 import SwiftUI
+import UIKit
 
 /// Reads the flow from the environment and builds the page on it.
 struct JournalPageContainer: View {
@@ -111,12 +112,15 @@ struct JournalPage: View {
         RSheetHost {
             VStack(spacing: RDimension.space0) {
                 RTopBar(variant: .journal(title: "journal", collapsed: model.titleCollapsed, openDrawer: model.openDrawer))
+                    // F258: the thread passes under the title, never over it
+                    .zIndex(1)
                 if !model.isOnline {
                     ROfflineLine(copy: .page)
                         .padding(.horizontal, margin - RDimension.space3)
                 }
                 VStack(spacing: RDimension.space0) {
                     briefCard
+                        // F258: the thread passes under the brief, never over it
                         .zIndex(Self.briefLayer)
                     thread
                 }
@@ -210,6 +214,9 @@ struct JournalPage: View {
             }
         }
         .onChange(of: model.playback?.position) { model.notePosition() }
+        // change 55: the brief stays docked while the keyboard is up for the box
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
         .accessibilityIdentifier("screen.JR-1")
     }
 
@@ -286,17 +293,17 @@ struct JournalPage: View {
 
     // MARK: - The thread
 
-    /// Clip at the header and tabs, keeping the whole composer inset inside the viewport.
+    /// F258: the thread is never cut. Rows run on under the title and the brief above it, and under the box
+    /// and the tabs below it, where the app's page edges (F241) soften them; the box and the brief float over.
     static func threadViewport(@ViewBuilder content: () -> some View) -> some View {
-        content().clipped()
+        content()
     }
 
     private var thread: some View {
         Self.threadViewport {
-            VStack(spacing: RDimension.space0) {
-                threadScroll
-                Color.clear.frame(height: composerHeight)
-            }
+            threadScroll
+                // the last row rests above the box; the thread itself runs on behind it
+                .safeAreaPadding(.bottom, composerHeight)
         }
     }
 
@@ -338,6 +345,12 @@ struct JournalPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        // the brief docking or rising changes the thread's own height, which the anchor above doesn't
+        // follow: a thread resting at its end stays at its end (f193)
+        .onChange(of: model.briefCollapsed) {
+            guard model.scrollSteps <= 1 else { return }
+            threadPosition.scrollTo(edge: .bottom)
+        }
         // the distance to the bottom anchor, in 8pt steps, so scrolling never re-renders per frame
         .onScrollGeometryChange(for: Int.self) { geometry in
             // at rest the thread sits on its bottom anchor; the measured viewport
@@ -350,17 +363,13 @@ struct JournalPage: View {
                 model.collapsed = JournalViewModel.collapsed(distanceToBottom: CGFloat(steps) * RDimension.space2)
             }
         }
-        .rProgressiveBlur(topEdge, active: model.collapsed)
+        // F258: the same page edges as every other page (F241): the top always on, strongest at the
+        // status bar and clear under the title; the bottom the shell's tab edge, running behind the
+        // box and the tabs (the box floats over it with its whole shadow, change 7)
+        .rProgressiveBlur(.pageTop())
         .scrollClipDisabled()
-        .rProgressiveBlur(.tabEdge, bottomInset: composerHeight)
+        .rProgressiveBlur(.tabEdge)
         .accessibilityIdentifier("journal.thread")
-    }
-
-    /// The journal's top edge: its band grows with the scroll, up to the preset's.
-    private var topEdge: RProgressiveBlurStyle {
-        var style = RProgressiveBlurStyle.journalTop
-        style.band = JournalViewModel.topBand(steps: model.scrollSteps)
-        return style
     }
 
     @ViewBuilder
@@ -387,24 +396,67 @@ struct JournalPage: View {
     }
 
     /// Lazy: a long day's entries (each measuring itself to fold) lay out only as they scroll in.
+    /// A day this long lays its rows out lazily (each measuring itself to fold); a usual day lays them all out
+    /// at once, so the thread's first height is exact and it opens at its end (f193: a lazy first estimate
+    /// with a topic line in it opened the thread scrolled past its end).
+    static let lazyThreadFrom = 60 // literal-ok: rows, far past a usual day
+
+    @ViewBuilder
     private var threadItems: some View {
-        LazyVStack(spacing: RDimension.space8) {
-            ForEach(model.thread) { item in
-                switch item {
-                case let .mine(entry):
-                    JournalEntryRow(entry: entry, model: model)
-                        .transition(.rSetDown(reduceMotion: reduceMotion))
-                case let .guess(guess):
-                    RGuessCard(
-                        question: guess.question,
-                        from: JournalViewModel.sourceLine(count: guess.restsOn.count),
-                        sureness: guess.framework.name,
-                        phase: JournalViewModel.phase(guess),
-                        answer: { verdict in await model.answer(guess, verdict) }
-                    )
-                    .accessibilityIdentifier("journal.guess")
-                }
+        let items = model.thread
+        // F159 pick 5: the earlier topic steps back behind the thread's last "new topic" line
+        let earlier = JournalViewModel.earlierTopic(items)
+        // the line rides on the entry it opens, in one row with it
+        let opens = JournalViewModel.opensTopic(items)
+        let rows = items.filter { !$0.isTopicBreak }
+        if rows.count >= Self.lazyThreadFrom {
+            LazyVStack(spacing: RDimension.space8) {
+                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
             }
+        } else {
+            VStack(spacing: RDimension.space8) {
+                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
+            }
+        }
+    }
+
+    private func threadRow(_ item: JournalViewModel.Item, opens: Set<String>, earlier: Set<String>) -> some View {
+        VStack(spacing: RDimension.space8) {
+            if opens.contains(item.id) {
+                JournalTopicBreak()
+                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
+            }
+            threadItem(item)
+                .opacity(earlier.contains(item.id) ? RNumber.opacityPending : 1)
+        }
+    }
+
+    @ViewBuilder
+    private func threadItem(_ item: JournalViewModel.Item) -> some View {
+        switch item {
+        case .topicBreak:
+            EmptyView()
+        case let .retro(_, text):
+            // change 5 (F85): Retro's words plain on the page, no bubble
+            RRetroLine(lines: [.init(id: item.id, text: text)])
+                .accessibilityIdentifier("journal.retro")
+        case let .mine(entry):
+            JournalEntryRow(entry: entry, model: model)
+                // 5b: what you just sent arrives with the send motion; anything else comes to rest as before (Set Down)
+                .transition(
+                    model.sendArriving(entry)
+                        ? JournalSendMotion.current.transition(rise: composerHeight + Self.composerBottomPadding, reduceMotion: reduceMotion)
+                        : .rSetDown(reduceMotion: reduceMotion)
+                )
+        case let .guess(guess):
+            RGuessCard(
+                question: guess.question,
+                from: JournalViewModel.sourceLine(count: guess.restsOn.count),
+                sureness: guess.framework.name,
+                phase: JournalViewModel.phase(guess),
+                answer: { verdict in await model.answer(guess, verdict) }
+            )
+            .accessibilityIdentifier("journal.guess")
         }
     }
 
@@ -437,9 +489,7 @@ struct JournalPage: View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
-        .journalPage(margin: margin, heading: model.writingHeading, open: $model.pageOpen) {
-            model.askDiscard()
-        }
+        // change 5 (F85): a message box, not a writing page: what you type is sent into the thread
         // the overlay proposes the page height; the bar keeps its own until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)
         .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)
@@ -449,25 +499,19 @@ struct JournalPage: View {
     }
 }
 
-/// One of your journals in the thread: the page text with its stamp, its saving state, its retry,
-/// and its long-press menu (copy, and "open this entry ›" once the entry page is wired).
+/// One of your messages in the thread (change 5 · F82 F85): your words in a bubble on the trailing side, its
+/// saving state under it when there is something to say, its retry, and its long-press menu (copy, and
+/// "open this entry ›" once the entry page is wired).
 private struct JournalEntryRow: View {
     let entry: Flows.Journal.Entry
     let model: JournalViewModel
     @State private var menuOpen = false
 
     var body: some View {
-        RJournalEntry(
-            text: entry.text,
-            stamp: JournalViewModel.stamp(entry, today: model.today),
-            delivery: JournalViewModel.delivery(entry)
-        ) {
+        RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
             Task { await model.retry(entry) }
         }
-        // the lifted card needs room around the words; the page text keeps its margin
-        .padding(RDimension.space3)
         .rMessageMenu(isPresented: $menuOpen, rows: model.menu(for: entry))
-        .padding(-RDimension.space3)
         .accessibilityIdentifier("journal.entry.\(entry.id)")
     }
 }

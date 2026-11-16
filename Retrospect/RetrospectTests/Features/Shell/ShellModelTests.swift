@@ -20,6 +20,7 @@ struct ShellModelTests {
             "journalMini",
             "journalBriefMini",
             "everyPlayer",
+            "batchB",
             "journalEntryMini",
         ])
         // no launch state opens on a tab with nothing built (no blank pages)
@@ -117,6 +118,23 @@ struct ShellModelTests {
         #expect(model.sheet == .node(id: "b"))
         model.dismissSheet(2)
         #expect(model.sheet == nil)
+    }
+
+    @Test("change 3: a second tap while a tab fade runs decides where it lands, back on the fading page included")
+    func tabFadeTaps() {
+        let all = Set(RTab.allCases)
+        func tap(_ tab: RTab, fading: Bool, available: Set<RTab> = all, reduceMotion: Bool = false) -> ShellTabFade {
+            ShellTabFade.tap(tab, selection: .journal, fading: fading, available: available, reduceMotion: reduceMotion)
+        }
+        // nothing fading: another tab starts the fade, the tab up only switches (a no-op)
+        #expect(tap(.podcasts, fading: false) == .start)
+        #expect(tap(.journal, fading: false) == .select)
+        #expect(tap(.podcasts, fading: false, reduceMotion: true) == .select)
+        // journal is fading out to podcasts: a tap back on journal lands there, not on podcasts
+        #expect(tap(.journal, fading: true) == .retarget)
+        #expect(tap(.goals, fading: true) == .retarget)
+        // a tab with no page never becomes where a fade lands
+        #expect(tap(.goals, fading: true, available: [.journal, .podcasts]) == .select)
     }
 
     @Test("G0b: a passed-through sheet host clears the mark for what it holds (covers inside keep their sheets)")

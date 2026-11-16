@@ -42,6 +42,7 @@ final class ShellMiniPlayerLayoutUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.frame.contains(row.frame), "the whole row must be on screen")
         XCTAssertLessThanOrEqual(row.frame.maxY, mini.frame.minY, "the mini-player must clear the whole row")
         XCTAssertFalse(row.frame.intersects(mini.frame))
+        let originalRowFrame = row.frame
         XCTAssertTrue(row.isHittable, "the production SwiftUI button must take the tap")
         XCTAssertFalse(app.buttons["dialog.confirm"].exists)
         // Tap the lower edge as well as the centre: visible words alone do not prove the full row works.
@@ -57,6 +58,12 @@ final class ShellMiniPlayerLayoutUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed, "cancel must dismiss the confirmation")
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: row)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "the row must receive touches again after cancel")
+        // Hittable alone can succeed with corrupt AX geometry: after modal dismissal the button
+        // once inherited the full screen's frame, so its reported centre missed the visible row.
+        XCTAssertEqual(row.frame, originalRowFrame, "cancel must restore the original full button frame\n\(app.debugDescription)")
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(row.frame), "the reopened row stays on screen")
+        XCTAssertLessThanOrEqual(row.frame.maxY, mini.frame.minY, "the reopened row must still clear the full mini-player")
+        XCTAssertFalse(row.frame.intersects(mini.frame))
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["dialog.confirm"].waitForExistence(timeout: 5), "the row's centre must also activate the original button")
     }
