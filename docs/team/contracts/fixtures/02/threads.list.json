@@ -1,0 +1,27 @@
+{
+  "success": true,
+  "data": {
+    "threads": [
+      {
+        "id": "00000000-0000-4000-8000-000000000911",
+        "title": "dentist nerves",
+        "preview": "back from the dentist, it went fine",
+        "lastActivityAt": "2026-11-14T15:20:02.000Z",
+        "messageCount": 6,
+        "origin": "journal",
+        "legacy": false,
+        "break": { "reason": "topic", "at": "2026-11-14T15:02:11.410Z" }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000101",
+        "preview": "dentist at 3 today, dreading it",
+        "lastActivityAt": "2026-10-21T13:02:11.410Z",
+        "messageCount": 1,
+        "origin": "legacy",
+        "legacy": true,
+        "break": { "reason": "legacy", "at": null }
+      }
+    ],
+    "nextCursor": null
+  }
+}

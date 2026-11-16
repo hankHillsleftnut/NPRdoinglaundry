@@ -42,19 +42,23 @@ extension Backend {
         /// The server's plain-words message (contract 00 §2), safe to show as is;
         /// nil when the failure didn't come from the server.
         let message: String?
+        /// The failure came in the contract's own error body (our server said it), not a bare status from a gateway
+        /// in front of it. 24b review M1: only the threads door's own `upstream_unavailable` means "no threads yet".
+        let fromServer: Bool
         /// The error code of the contract body this failure was built from; nil when the failure did not come from
         /// one (a bare HTTP status from a wrong host, a transport error). A caller that must tell the contract's
         /// `not_found` from any other 404 reads this.
         private(set) var contractCode: String?
 
-        init(_ kind: Kind, message: String? = nil) {
+        init(_ kind: Kind, message: String? = nil, fromServer: Bool = false) {
             self.kind = kind
             self.message = message
+            self.fromServer = fromServer
         }
 
         /// The failure a server error body describes.
         init(_ body: ErrorBody) {
-            self.init(Self.kind(code: body.code, retryAfterSeconds: body.retryAfterSeconds), message: body.message)
+            self.init(Self.kind(code: body.code, retryAfterSeconds: body.retryAfterSeconds), message: body.message, fromServer: true)
             contractCode = body.code
         }
 

@@ -1,0 +1,577 @@
+{
+  "ranAt": "2026-11-15T05:37:30.466Z",
+  "embeddingModel": "local-bge",
+  "judgeModel": "none",
+  "cases": 50,
+  "rules": {
+    "gapSeconds": 21600,
+    "minWords": 4,
+    "contextMessages": 3,
+    "gate": 0.45,
+    "fallback": 0.75,
+    "embedTimeoutMs": 1500,
+    "judgeTimeoutMs": 2500
+  },
+  "distances": {
+    "same": [
+      [
+        "s01",
+        0.341
+      ],
+      [
+        "s02",
+        0.324
+      ],
+      [
+        "s03",
+        0.59
+      ],
+      [
+        "s04",
+        0.473
+      ],
+      [
+        "s05",
+        0.513
+      ],
+      [
+        "s06",
+        0.451
+      ],
+      [
+        "s07",
+        0.691
+      ],
+      [
+        "s08",
+        0.392
+      ],
+      [
+        "s09",
+        0.465
+      ],
+      [
+        "s10",
+        0.58
+      ],
+      [
+        "s11",
+        0.493
+      ],
+      [
+        "s12",
+        0.494
+      ],
+      [
+        "s13",
+        0.475
+      ],
+      [
+        "s14",
+        0.502
+      ],
+      [
+        "s15",
+        0.542
+      ],
+      [
+        "s16",
+        0.438
+      ],
+      [
+        "s17",
+        0.456
+      ],
+      [
+        "s18",
+        0.372
+      ],
+      [
+        "s19",
+        0.359
+      ],
+      [
+        "s20",
+        0.441
+      ],
+      [
+        "s21",
+        0.51
+      ],
+      [
+        "s22",
+        0.54
+      ],
+      [
+        "s23",
+        0.469
+      ],
+      [
+        "s24",
+        0.411
+      ],
+      [
+        "s25",
+        0.338
+      ],
+      [
+        "s26",
+        0.467
+      ]
+    ],
+    "new": [
+      [
+        "n01",
+        0.49
+      ],
+      [
+        "n02",
+        0.564
+      ],
+      [
+        "n03",
+        0.536
+      ],
+      [
+        "n04",
+        0.438
+      ],
+      [
+        "n05",
+        0.711
+      ],
+      [
+        "n06",
+        0.523
+      ],
+      [
+        "n07",
+        0.506
+      ],
+      [
+        "n08",
+        0.531
+      ],
+      [
+        "n09",
+        0.523
+      ],
+      [
+        "n10",
+        0.527
+      ],
+      [
+        "n11",
+        0.496
+      ],
+      [
+        "n12",
+        0.473
+      ],
+      [
+        "n13",
+        0.557
+      ],
+      [
+        "n14",
+        0.559
+      ],
+      [
+        "n15",
+        0.543
+      ],
+      [
+        "n16",
+        0.521
+      ],
+      [
+        "n17",
+        0.536
+      ],
+      [
+        "n18",
+        0.547
+      ],
+      [
+        "n19",
+        0.659
+      ],
+      [
+        "n20",
+        0.682
+      ],
+      [
+        "n21",
+        0.539
+      ],
+      [
+        "n22",
+        0.563
+      ],
+      [
+        "n23",
+        0.579
+      ],
+      [
+        "n24",
+        0.597
+      ]
+    ]
+  },
+  "judgeSaidNew": [],
+  "latencyMs": {
+    "embedP95": 2104,
+    "judgeP95": 0,
+    "shippedAddedP95": 2104,
+    "bar": 1500
+  },
+  "judgeCallsShare": 0.7,
+  "results": [
+    {
+      "name": "baseline: gap rule only",
+      "falseBreaks": 0,
+      "caught": 0,
+      "accuracy": 0.52,
+      "pass": false,
+      "falseBreakIds": [],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n05",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    },
+    {
+      "name": "embedding only, distance >= 0.45",
+      "falseBreaks": 13,
+      "caught": 0.917,
+      "accuracy": 0.7,
+      "pass": false,
+      "falseBreakIds": [
+        "s03",
+        "s04",
+        "s05",
+        "s06",
+        "s07",
+        "s13",
+        "s14",
+        "s15",
+        "s17",
+        "s21",
+        "s22",
+        "s23",
+        "s26"
+      ],
+      "missedIds": [
+        "n04",
+        "n12"
+      ]
+    },
+    {
+      "name": "embedding only, distance >= 0.5",
+      "falseBreaks": 7,
+      "caught": 0.833,
+      "accuracy": 0.78,
+      "pass": false,
+      "falseBreakIds": [
+        "s03",
+        "s05",
+        "s07",
+        "s14",
+        "s15",
+        "s21",
+        "s22"
+      ],
+      "missedIds": [
+        "n01",
+        "n04",
+        "n11",
+        "n12"
+      ]
+    },
+    {
+      "name": "embedding only, distance >= 0.55",
+      "falseBreaks": 2,
+      "caught": 0.375,
+      "accuracy": 0.66,
+      "pass": false,
+      "falseBreakIds": [
+        "s03",
+        "s07"
+      ],
+      "missedIds": [
+        "n01",
+        "n03",
+        "n04",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n21"
+      ]
+    },
+    {
+      "name": "embedding only, distance >= 0.6",
+      "falseBreaks": 1,
+      "caught": 0.125,
+      "accuracy": 0.56,
+      "pass": false,
+      "falseBreakIds": [
+        "s07"
+      ],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    },
+    {
+      "name": "embedding only, distance >= 0.65",
+      "falseBreaks": 1,
+      "caught": 0.125,
+      "accuracy": 0.56,
+      "pass": false,
+      "falseBreakIds": [
+        "s07"
+      ],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    },
+    {
+      "name": "judge only (every message)",
+      "falseBreaks": 0,
+      "caught": 0,
+      "accuracy": 0.52,
+      "pass": false,
+      "falseBreakIds": [],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n05",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    },
+    {
+      "name": "gate 0.35 then judge",
+      "falseBreaks": 0,
+      "caught": 0,
+      "accuracy": 0.52,
+      "pass": false,
+      "falseBreakIds": [],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n05",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    },
+    {
+      "name": "gate 0.4 then judge",
+      "falseBreaks": 0,
+      "caught": 0,
+      "accuracy": 0.52,
+      "pass": false,
+      "falseBreakIds": [],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n05",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    },
+    {
+      "name": "gate 0.45 then judge",
+      "falseBreaks": 0,
+      "caught": 0,
+      "accuracy": 0.52,
+      "pass": false,
+      "falseBreakIds": [],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n05",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    },
+    {
+      "name": "gate 0.5 then judge",
+      "falseBreaks": 0,
+      "caught": 0,
+      "accuracy": 0.52,
+      "pass": false,
+      "falseBreakIds": [],
+      "missedIds": [
+        "n01",
+        "n02",
+        "n03",
+        "n04",
+        "n05",
+        "n06",
+        "n07",
+        "n08",
+        "n09",
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16",
+        "n17",
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22",
+        "n23",
+        "n24"
+      ]
+    }
+  ]
+}

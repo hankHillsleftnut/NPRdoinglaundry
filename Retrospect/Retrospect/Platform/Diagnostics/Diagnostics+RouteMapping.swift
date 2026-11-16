@@ -10,7 +10,8 @@ extension Platform.Diagnostics.Route {
         case .meta: .meta
         case .diagnostics: .diagnostics
         case .entries: .entries
-        case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID: Self.journal(path)
+        case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
+             .journalMessages, .threads, .threadByID, .threadReply: Self.journal(path)
         case .authApple, .authGoogle: path == .authApple ? .authApple : .authGoogle
         case .authRefresh: .authRefresh
         case .authSignout: .authSignout
@@ -46,7 +47,19 @@ extension Platform.Diagnostics.Route {
         case .conversation: .conversation
         case .guesses: .guesses
         case .entryByID: .entriesById
+        case .journalMessages, .threads, .threadByID, .threadReply: threads(path)
         default: preconditionFailure("not a journal door: \(path.rawValue)")
+        }
+    }
+
+    /// The threads doors (24b), kept apart so each switch stays small.
+    private static func threads(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .journalMessages: .journalMessages
+        case .threads: .threads
+        case .threadByID: .threadsById
+        case .threadReply: .threadsByIdMessagesByMidReply
+        default: preconditionFailure("not a threads door: \(path.rawValue)")
         }
     }
 
@@ -92,6 +105,7 @@ extension Platform.Diagnostics.Route {
         case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .goalsRead: firstRun(path)
         case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
+             .journalMessages, .threads, .threadByID, .threadReply,
              .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
              .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
             preconditionFailure("not a gate door: \(path.rawValue)")

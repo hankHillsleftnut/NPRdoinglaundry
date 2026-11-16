@@ -30,6 +30,9 @@ final class SampleJournalData: Flows.JournalData {
     /// Picks acknowledgements in turn, so the sample never depends on randomness.
     @ObservationIgnored private var acknowledgementTurn = 0
     @ObservationIgnored private var sentFromHere = 0
+    /// `threadReply`: Retro's replies to sends from here, and the sends it is still writing about (24b).
+    private var replies: [String: String] = [:]
+    private var thinking: Set<String> = []
     /// The scenario's content is laid down once; after that, edits, deletes, sends and answers
     /// survive a screen reappearing and calling `load()` again.
     @ObservationIgnored private var seeded = false
@@ -178,6 +181,29 @@ final class SampleJournalData: Flows.JournalData {
         }
         setDelivery(.sent, for: clientEntryId)
         acknowledge(clientEntryId)
+        if scenario == .threadReply {
+            await writeReply(to: clientEntryId)
+        }
+    }
+
+    /// How long Retro takes to write a sample reply (the thinking dots show meanwhile).
+    static let replyDelay: Duration = .milliseconds(2200)
+    static let sampleReply = "glad it went better than you feared. you had been dreading it since the morning."
+
+    /// `threadReply`: the dots while Retro writes, then its words land under your message.
+    private func writeReply(to clientEntryId: String) async {
+        thinking.insert(clientEntryId)
+        defer { thinking.remove(clientEntryId) }
+        guard await (try? clock.sleep(for: Self.replyDelay)) != nil else { return }
+        replies[clientEntryId] = Self.sampleReply
+    }
+
+    func reply(for clientEntryId: String) -> String? {
+        replies[clientEntryId]
+    }
+
+    func retroThinking(for clientEntryId: String) -> Bool {
+        thinking.contains(clientEntryId) && replies[clientEntryId] == nil
     }
 
     private func delivery(of clientEntryId: String) -> Journal.Entry.Delivery? {
