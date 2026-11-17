@@ -138,8 +138,9 @@ struct PodcastsPage: View {
             .modifier(OwnBottomInset(length: inShell ? nil : proxy.safeAreaInsets.bottom))
             // the cards' shadows may spill sideways past the margins, and the cards run on under the
             // title and the tabs, where the page's edges soften them
+            // (A5: no mask over the scroll view. It only kept a shadow from spilling more than a margin past the
+            // page's sides, and cost a full-screen offscreen pass on every scroll frame.)
             .scrollClipDisabled()
-            .mask { Rectangle().padding(.horizontal, -RDimension.spaceScreenMargin).padding(.vertical, -proxy.size.height) }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height > geometry.containerSize.height
             } action: { _, now in
