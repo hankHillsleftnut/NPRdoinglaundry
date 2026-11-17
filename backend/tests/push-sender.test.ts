@@ -370,6 +370,8 @@ test('L5: a wrong key is reported once an hour, not once a minute', async () => 
 
 /** How many pushes one person's phones got (the database is shared by the tests, so a later tick can also send another test's rows). */
 const sentTo = (w: World, p: { tokens: string[] }) => w.sent.filter((s) => p.tokens.includes(s.device.token)).length;
+/** Rows compared without their order: two rows written in the same millisecond have no order of their own. */
+const anyOrder = <T>(rows: T[]): string[] => rows.map((r) => JSON.stringify(r)).sort();
 
 // ---- F361 (founder, 16 Nov): "As soon as it's ready, it should be pushed. Don't overcomplicate it." ----
 
@@ -405,7 +407,7 @@ test('F361: the first episode ignores the daily cap both ways: it goes after tod
   w.clock.now = DAY + 31 * 60_000;
   await w.tick();
   assert.equal(w.sent.length, 2, 'the day was taken and it went anyway');
-  assert.deepEqual((await logRows(after.id)).map((r) => [r.status, r.local_day]), [['sent', '2026-11-14'], ['sent', null]]);
+  assert.deepEqual(anyOrder((await logRows(after.id)).map((r) => [r.status, r.local_day])), anyOrder([['sent', '2026-11-14'], ['sent', null]]));
 
   // The first episode went first: the day's one push is still there for the brief.
   const before = await person();
@@ -417,7 +419,7 @@ test('F361: the first episode ignores the daily cap both ways: it goes after tod
   w2.clock.now = DAY + 31 * 60_000;
   await w2.tick();
   assert.equal(w2.sent.length, 2, 'the brief still has today');
-  assert.deepEqual((await logRows(before.id)).map((r) => [r.kind, r.status, r.local_day]), [['episodeReady', 'sent', null], ['briefReady', 'sent', '2026-11-14']]);
+  assert.deepEqual(anyOrder((await logRows(before.id)).map((r) => [r.kind, r.status, r.local_day])), anyOrder([['episodeReady', 'sent', null], ['briefReady', 'sent', '2026-11-14']]));
 });
 
 test('F361: every other push keeps its rules in the same tick: a weekly episode at night still waits for 08:00', async () => {
@@ -432,11 +434,11 @@ test('F361: every other push keeps its rules in the same tick: a weekly episode 
   await w.tick();
   assert.deepEqual(w.sent.map((s) => s.device.token).sort(), [first.tokens[0], both.tokens[0]].sort(), 'only the two first episodes');
   assert.deepEqual((await logRows(weekly.id)).map((r) => r.status), ['queued']);
-  assert.deepEqual((await logRows(both.id)).map((r) => r.status), ['sent', 'queued']);
+  assert.deepEqual(anyOrder((await logRows(both.id)).map((r) => [r.status, r.local_day])), anyOrder([['sent', null], ['queued', null]]), 'the first one went, the weekly one waits');
   w.clock.now = MORNING;
   await w.tick();
   assert.deepEqual([sentTo(w, first), sentTo(w, weekly), sentTo(w, both)], [1, 1, 2], 'the weekly ones go at 08:00, the first ones are not repeated');
-  assert.deepEqual((await logRows(both.id)).map((r) => [r.status, r.local_day]), [['sent', null], ['sent', '2026-11-15']]);
+  assert.deepEqual(anyOrder((await logRows(both.id)).map((r) => [r.status, r.local_day])), anyOrder([['sent', null], ['sent', '2026-11-15']]));
 });
 
 test('F361: the first episode needs no zone, but off is still off, no phone is no row, and a stale one is never sent', async () => {
