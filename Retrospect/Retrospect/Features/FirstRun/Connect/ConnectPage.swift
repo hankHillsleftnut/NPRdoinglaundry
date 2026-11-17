@@ -172,7 +172,7 @@ struct ConnectPage: View {
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
+                    .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationBase)))
                     .accessibilityIdentifier("connect.failureLine")
             }
             continueButton
