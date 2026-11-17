@@ -248,6 +248,28 @@ test('the time zone header is used only when it names a real zone', async () => 
   }
 });
 
+// B01/B05 (16 Nov): production was missing migrations and every door said a bare 500. A store failure now
+// leaves the database's code (and only the code) on the door's log line; the app's answer is unchanged.
+test('an internal error from the database logs the database code, and nothing else of the error', async () => {
+  const h = await harness((door, router) => {
+    router.get('/missing-fn', door({ name: 'missing.fn', bucket: 'read', request: z.object({}).strict(), call: async () => { throw new Error('conversation_send_begin failed (PGRST202)'); }, map: () => ({}) }));
+    router.get('/missing-col', door({ name: 'missing.col', bucket: 'read', request: z.object({}).strict(), call: async () => { throw new Error('user lookup failed (42703)'); }, map: () => ({}) }));
+    router.get('/other', door({ name: 'other', bucket: 'read', request: z.object({}).strict(), call: async () => { throw new Error(`${ENTRY_TEXT} failed (not a code)`); }, map: () => ({}) }));
+  });
+  try {
+    for (const path of ['/missing-fn', '/missing-col', '/other']) {
+      const res = await h.request('GET', path, { user: ALICE });
+      assert.equal(res.status, 500);
+      assert.deepEqual(res.body.error, { code: 'internal', message: (res.body.error as { message: string }).message }, 'the answer carries no database detail');
+    }
+    const logged = h.lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    assert.deepEqual(logged.map((l) => [l.door, l.code, l.dbCode]), [['missing.fn', 'internal', 'PGRST202'], ['missing.col', 'internal', '42703'], ['other', 'internal', undefined]]);
+    assert.equal(h.lines.join('').includes(ENTRY_TEXT), false);
+  } finally {
+    await h.close();
+  }
+});
+
 // Integrator review of #79: a failing bug report must not break the answer.
 test('a door still answers its envelope when reporting the bug fails', async () => {
   const h = await harness((door, router) => router.get('/boom', door({
