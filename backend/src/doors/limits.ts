@@ -27,7 +27,7 @@
  * These are about speed. How many WRONG codes a day anyone may try is counted
  * separately (DOOR_LIMITS.inviteWrongCodes, src/invites/attempts.ts).
  */
-export type LimitBucket = 'read' | 'write' | 'expensive' | 'redeem' | 'redeemAddress' | 'publicWaitlist' | 'invitePage' | 'inviteCheck' | 'inviteCheckAddress' | 'invitePreview';
+export type LimitBucket = 'read' | 'write' | 'expensive' | 'voice' | 'redeem' | 'redeemAddress' | 'publicWaitlist' | 'invitePage' | 'inviteCheck' | 'inviteCheckAddress' | 'invitePreview';
 
 export type TakeResult = { ok: true } | { ok: false; retryAfterSeconds: number };
 
@@ -58,6 +58,10 @@ export const DOOR_LIMITS = {
     read: [{ windowMs: MINUTE, max: 120 }],
     write: [{ windowMs: MINUTE, max: 30 }],
     expensive: [{ windowMs: MINUTE, max: 10 }, { windowMs: HOUR, max: 60 }],
+    // Retro's spoken lines (POST /v2/voice/speak; review PR #414 M3). One onboarding is about 2 prefetches and
+    // one line per reflection, repeat, skip and nudge: its own bucket, so talking fast never uses up the
+    // expensive doors' ten a minute (or the other way round). The daily spend cap still applies (SPEND_CAPPED).
+    voice: [{ windowMs: MINUTE, max: 30 }, { windowMs: HOUR, max: 200 }],
     redeem: [{ windowMs: 10 * MINUTE, max: 5 }],
     redeemAddress: [{ windowMs: 10 * MINUTE, max: 20 }],
     publicWaitlist: [{ windowMs: HOUR, max: 5 }],
@@ -172,6 +176,9 @@ export class MemoryLimiter implements Limiter {
     }
   }
 }
+
+/** The buckets whose doors spend on a provider: each checks the rolling daily spend cap before it runs. */
+export const SPEND_CAPPED: ReadonlySet<LimitBucket> = new Set(['expensive', 'voice']);
 
 /**
  * Whether the user's rolling 24-hour spend has reached the cap (expensive doors

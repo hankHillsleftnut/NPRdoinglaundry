@@ -388,7 +388,7 @@ export function createApp(deps: AppDeps): express.Express {
       }),
       // F340: the reflection is one small Claude call (the journal topic check's model). Tests pass their own or none.
       reflectModel: deps.reflectModel !== undefined ? deps.reflectModel
-        : process.env.NODE_ENV === 'test' ? null : providerReflectModel(new Anthropic({ apiKey: config.anthropic.apiKey })),
+        : process.env.NODE_ENV === 'test' ? null : providerReflectModel(new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 0 })),
     },
     // F338: Retro's real voice. No key or no voice id in the environment: no voice, and the door says so.
     voice: {

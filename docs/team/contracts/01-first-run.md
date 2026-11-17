@@ -189,17 +189,17 @@ The app decides the first screen from what it already has (PL1.9); one door help
 { "lines": [{ "id": "a1b2c3d4e5f60718", "text": "reading tuesday's calendar… a lot of one-on-ones." }], "sources": ["calendar"], "reading": true }
 ```
 
-`POST /v2/onboarding/reflect` — bucket `expensive` (spend cap, cost on the log line), stores nothing, logs no words (WK.onboarding-voice, F340). The line Retro says back after a spoken answer, before the next question. One small Claude call (`claude-haiku-5-5`, 4 s) writes it; plain rules check it.
+`POST /v2/onboarding/reflect` — bucket `expensive` (spend cap, cost on the log line), stores nothing, logs no words (WK.onboarding-voice, F340). The line Retro says back after a spoken answer, before the next question. One small Claude call (`claude-haiku-5-5`, 3 s, no retries) writes it; plain rules check it.
 ```json
 { "question": "first, where are you based?", "answer": "um, i'm in london" }
 ```
-→ 200 `{ "reflection": "london. a good place to start from.", "placeholder": false }`. `question` 1–500 units, `answer` 1–8,000 after trimming. The reflection is one lowercase sentence under 20 words that ends with a full stop, is never a question, never says "thank you for sharing", and repeats at most 4 of the answer's words in a row. When there is no model, the call is slow or fails, or the rules refuse its line, the answer is one of the fixed neutral lines (`placeholder: true`): "got it. thank you.", "okay. i'll keep that in mind.", "noted. that helps me know you.", "thank you. i'll remember that."; "i don't know" and fillers alone get "that's okay. not knowing is an answer too." without a model call. No line is ever built from pieces of the transcript (F340: "so, you're struggling with is it could be. thank you for sharing that."). The app waits 6 s and says its own "got it. thank you." on any failure.
+→ 200 `{ "reflection": "london. a good place to start from.", "placeholder": false }`. `question` 1–500 units, `answer` 1–8,000 after trimming. The reflection is one lowercase sentence under 20 words that ends with a full stop, is never a question, never says "thank you for sharing", and repeats at most 4 of the answer's words in a row. When there is no model, the call is slow or fails, or the rules refuse its line, the answer is one of the fixed neutral lines (`placeholder: true`): "got it. thank you.", "okay. i'll keep that in mind.", "noted. that helps me know you.", "thank you. i'll remember that."; "i don't know" and fillers alone get "that's okay. not knowing is an answer too." without a model call. No line is ever built from pieces of the transcript (F340: "so, you're struggling with is it could be. thank you for sharing that."). The app waits 4 s and says its own "got it. thank you." on any failure.
 
-`POST /v2/voice/speak` — bucket `expensive` (spend cap; estimated cost on the log line), stores nothing, logs no words (F338). Retro's real voice for short lines: ElevenLabs, key and voice from the server's environment only. The app never uses the phone's own voice; a line with no audio is shown silently.
+`POST /v2/voice/speak` — bucket `voice` (its own: 30 a minute, 200 an hour; spend cap; estimated cost on the log line), stores nothing, logs no words (F338). Retro's real voice for short lines: ElevenLabs, key and voice from the server's environment only. The app never uses the phone's own voice; a line with no audio is shown silently.
 ```json
 { "lines": ["first, where are you based?", "take your time."], "fixed": true }
 ```
-→ 200 `{ "format": "mp3", "clips": [{ "audio": "<base64 mp3>" }, { "audio": null }] }`, one clip per line in order; `null` where that line could not be voiced. `lines` 1–16, each 1–300 units after trimming, no control characters. `fixed: true` marks lines that are the same for everyone (the questions, Retro's stock lines): the server may keep their audio in memory; a reflection is sent without it and is never kept. No voice configured, or every line failing: `upstream_unavailable`.
+→ 200 `{ "format": "mp3", "clips": [{ "audio": "<base64 mp3>" }, { "audio": null }] }`, one clip per line in order; `null` where that line could not be voiced. `lines` 1–16, each 1–300 units after trimming, no control characters. `fixed: true` marks lines that are the same for everyone (the questions, Retro's stock lines): the server may keep their audio in memory; a reflection is sent without it and is never kept, except the reflect door's own neutral lines, which the server keeps whatever the flag says. The provider gets 3.5 s per line; the app shows the words after 2.5 s. No voice configured, or every line failing: `upstream_unavailable`.
 
 `POST /v2/onboarding/complete` — idempotent, bucket `write`, no model call (BE2.2b)
 ```json
@@ -356,7 +356,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | onboarding/complete | write | by state | no | no |
 | answers (POST) | write | `clientEntryId` | no | no (ingest handed off) |
 | onboarding/reflect | expensive | yes (stores nothing) | yes | yes (one small model call; a neutral line without it) |
-| voice/speak | expensive | yes (stores nothing; fixed lines kept in memory) | yes (estimated per character) | no (ElevenLabs text to speech) |
+| voice/speak | voice (own bucket) | yes (stores nothing; fixed lines kept in memory) | yes (estimated per character) | no (ElevenLabs text to speech) |
 | answers (GET), knows-you, sources (GET), podcasts (GET, `upcoming`), episode (GET), entitlement (GET) | read | read | no | readiness / summary only |
 | goals | expensive | no (saves nothing) | yes | yes (one model call) |
 | sources connect | write | key | no | no |

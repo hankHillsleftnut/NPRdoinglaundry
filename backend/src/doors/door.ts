@@ -4,7 +4,7 @@ import { APP_VERSION_PATTERN, databaseCodeOf, type DoorLogCounts, type DoorLogLi
 import type { AccessState } from '../access/store.js';
 import type { AgentCallOptions, AgentDoorClient } from './agent.js';
 import { DoorError, fromAgentError, sendError, type DoorErrorCode } from './errors.js';
-import { checkSpendCap, type LimitBucket, type Limiter } from './limits.js';
+import { checkSpendCap, SPEND_CAPPED, type LimitBucket, type Limiter } from './limits.js';
 import { checkAppVersion, minBuildOf, type AppVersions } from './versions.js';
 
 /**
@@ -186,7 +186,7 @@ export function createDoorKit(deps: DoorKitDeps) {
 
         const taken = deps.limiter.take(userId, spec.bucket, started);
         if (!taken.ok) throw new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds });
-        if (spec.bucket === 'expensive') {
+        if (SPEND_CAPPED.has(spec.bucket)) {
           const spend = checkSpendCap(deps.limiter, userId, started);
           if (spend.over) throw new DoorError('spend_limited', { retryAfterSeconds: spend.retryAfterSeconds });
         }
