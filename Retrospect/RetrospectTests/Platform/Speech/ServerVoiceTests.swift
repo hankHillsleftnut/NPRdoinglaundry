@@ -152,30 +152,32 @@ struct ServerVoiceTests {
         await door.release()
     }
 
-    @Test("fixed lines are kept on disk: a later launch says them with no request, and an old clip is fetched again")
+    @Test("fixed lines are kept on disk: a later launch says them with no request; a week on they are fetched again and the old ones go")
     func keptOnDisk() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let disk = Platform.Speech.DiskClips(folder: folder)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("voice-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let today = Date(timeIntervalSince1970: 1_800_000_000)
+        let disk = Platform.Speech.DiskClips(root: root, now: today)
         let door = Door()
         let first = Voice(fetch: door.fetch, player: SpyPlayer(), keeper: disk)
         first.prepare([question])
         await until { await door.answered == 1 }
         await settle()
         #expect(disk.read(question) == clip(question))
-        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        let names = try FileManager.default.contentsOfDirectory(atPath: disk.folder.path)
         #expect(names.count == 1 && names.allSatisfy { !$0.contains("where") && $0.hasSuffix(".mp3") }, "no words in a file name")
 
         let player = SpyPlayer()
-        let later = Voice(fetch: door.fetch, player: player, keeper: disk)
+        let later = Voice(fetch: door.fetch, player: player, keeper: Platform.Speech.DiskClips(root: root, now: today))
         later.prepare([question])
         #expect(await later.speak(question) == .heard)
         #expect(await door.calls.count == 1, "the second launch asks the door for nothing")
         #expect(player.played == [clip(question)])
 
-        let file = folder.appendingPathComponent(names[0])
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -Platform.Speech.DiskClips.maxAge - 60)], ofItemAtPath: file.path)
-        #expect(disk.read(question) == nil, "the server's voice may have changed since")
+        let nextWeek = Platform.Speech.DiskClips(root: root, now: today.addingTimeInterval(Platform.Speech.DiskClips.keptFor))
+        #expect(nextWeek.read(question) == nil, "the server's voice may have changed since")
+        nextWeek.write(clip(nudge), for: nudge)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == [nextWeek.folder.lastPathComponent], "last week's clips are gone")
     }
 
     @Test("the live fetch: 16 lines a request, a line over the door's limit is never sent, a failed request is no answer")

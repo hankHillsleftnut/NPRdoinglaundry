@@ -212,15 +212,19 @@ extension Platform.Speech {
     }
 
     /// The fixed lines' audio in the caches folder (the system may clear it; then it is fetched again). Files are
-    /// named by a hash of the line, so no words are in a file name, and a clip older than `maxAge` is fetched
-    /// again (the voice on the server may have changed).
+    /// named by a hash of the line, so no words are in a file name. Clips live in a folder named for the week they
+    /// were fetched in, and older weeks' folders are removed: the voice on the server may have changed since. (A
+    /// folder per week, not file dates: file timestamps are a declared-reason API the app does not use.)
     struct DiskClips: ClipKeeping {
-        static let maxAge: TimeInterval = 7 * 24 * 3600
+        static let keptFor: TimeInterval = 7 * 24 * 3600
+        let root: URL
         let folder: URL
 
-        init(folder: URL? = nil) {
-            self.folder = folder ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        init(root: URL? = nil, now: Date = Date()) {
+            let base = root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("retro-voice-v1", isDirectory: true)
+            self.root = base
+            folder = base.appendingPathComponent(String(Int(now.timeIntervalSince1970 / Self.keptFor)), isDirectory: true)
         }
 
         private func file(for line: String) -> URL {
@@ -229,15 +233,20 @@ extension Platform.Speech {
         }
 
         func read(_ line: String) -> Data? {
-            let url = file(for: line)
-            guard let made = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
-                  Date().timeIntervalSince(made) < Self.maxAge, let clip = try? Data(contentsOf: url), !clip.isEmpty
-            else { return nil }
+            guard let clip = try? Data(contentsOf: file(for: line)), !clip.isEmpty else { return nil }
             return clip
         }
 
         func write(_ clip: Data, for line: String) {
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let files = FileManager.default
+            if !files.fileExists(atPath: folder.path) {
+                // a new week: the weeks before go
+                let weeks = (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+                for old in weeks where old.lastPathComponent != folder.lastPathComponent {
+                    try? files.removeItem(at: old)
+                }
+                try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
             try? clip.write(to: file(for: line), options: .atomic)
         }
     }
