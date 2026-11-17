@@ -106,7 +106,7 @@ extension Platform {
             )
             let ear = LiveListening(recognizer: Platform.Speech.Recognizer(conversation: true))
             let firstRun = LiveFirstRunData(
-                outbox: outbox, session: session, userID: userID, listening: ear, voice: Platform.Speech.SystemVoice(),
+                outbox: outbox, session: session, userID: userID, listening: ear, voice: Platform.Speech.ServerVoice.live(client: client),
                 reflect: { question, answer in
                     try? await client.send(Backend.Endpoints.OnboardingReflect(question: question, answer: answer)).reflection
                 }

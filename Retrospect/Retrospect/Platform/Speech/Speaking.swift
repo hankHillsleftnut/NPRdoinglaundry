@@ -2,18 +2,35 @@ import AVFoundation
 import Foundation
 
 extension Platform.Speech {
-    /// Retro's voice (WK.onboarding-voice). v0 is the phone's own synthesizer (`SystemVoice`); a server voice
-    /// replaces it behind this protocol later. Nothing said is logged.
-    @MainActor
-    protocol Speaking: AnyObject {
-        /// Says `text` and returns when it has been said, or was stopped.
-        func speak(_ text: String) async
-        /// Stops at once (barge-in, typing, the page leaving).
-        func stop()
+    /// How a line of Retro's ended.
+    enum Spoken: Equatable, Sendable {
+        /// Said out loud, to its end.
+        case heard
+        /// There was no audio for it (the voice door failed or is off): the page shows the words silently.
+        case silent
+        /// Stopped part-way (a tap cut in, typing, the page leaving).
+        case stopped
     }
 
-    /// The audio session a spoken conversation needs: play and record at once, so the person can talk over Retro.
-    /// Retro's own voice heard back is dropped by `VoiceRules.withoutEcho`. One place, shared by the ear and the voice.
+    /// Retro's voice (WK.onboarding-voice). F338 (founder, 16 Nov): "We should never use iPhone TTS for this. It
+    /// should be like a real voice." The one voice is `ServerVoice` (the server's voice door); there is no
+    /// on-device synthesizer behind this protocol, and a line with no audio is `.silent`, never spoken by the phone.
+    /// Nothing said is logged.
+    @MainActor
+    protocol Speaking: AnyObject {
+        /// Says `text` and returns when it has been said, could not be, or was stopped.
+        @discardableResult
+        func speak(_ text: String) async -> Spoken
+        /// Stops at once (a tap cutting in, typing, the page leaving).
+        func stop()
+        /// Lines that will be said soon and are the same for everyone (the questions, Retro's stock lines): get
+        /// their audio ready now, so each starts the moment it is asked for.
+        func prepare(_ lines: [String])
+    }
+
+    /// The audio session a spoken conversation needs: play and record, so the voice and the ear share one session
+    /// and handing the floor over never changes the route. F339: the two are never on at once (the questions model
+    /// closes the ear before Retro speaks and opens it after); `VoiceRules.withoutEcho` stays as a second guard.
     enum ConversationAudio {
         static func activate() throws {
             let session = AVAudioSession.sharedInstance()
@@ -23,53 +40,8 @@ extension Platform.Speech {
             try session.setActive(true)
         }
     }
+}
 
-    /// The on-device synthesizer, in the phone's voice for the person's language.
-    @MainActor
-    final class SystemVoice: NSObject, Speaking, AVSpeechSynthesizerDelegate {
-        private let synthesizer = AVSpeechSynthesizer()
-        private var waiting: [ObjectIdentifier: CheckedContinuation<Void, Never>] = [:]
-
-        override init() {
-            super.init()
-            synthesizer.delegate = self
-        }
-
-        func speak(_ text: String) async {
-            guard !text.isEmpty else { return }
-            try? ConversationAudio.activate()
-            let utterance = AVSpeechUtterance(string: text)
-            utterance.voice = AVSpeechSynthesisVoice(language: Locale.preferredLanguages.first)
-            let key = ObjectIdentifier(utterance)
-            await withCheckedContinuation { continuation in
-                waiting[key] = continuation
-                synthesizer.speak(utterance)
-            }
-        }
-
-        func stop() {
-            synthesizer.stopSpeaking(at: .immediate)
-            resumeAll()
-        }
-
-        private func resumeAll() {
-            let all = waiting.values
-            waiting = [:]
-            all.forEach { $0.resume() }
-        }
-
-        nonisolated func speechSynthesizer(_: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-            let key = ObjectIdentifier(utterance)
-            Task { @MainActor in self.finish(key) }
-        }
-
-        nonisolated func speechSynthesizer(_: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-            let key = ObjectIdentifier(utterance)
-            Task { @MainActor in self.finish(key) }
-        }
-
-        private func finish(_ key: ObjectIdentifier) {
-            waiting.removeValue(forKey: key)?.resume()
-        }
-    }
+extension Platform.Speech.Speaking {
+    func prepare(_: [String]) {}
 }
