@@ -5,7 +5,7 @@ import type { AppDeps } from '../src/app.js';
 import type { JWTVerifyGetKey, JWTPayload } from 'jose';
 import { readFileSync } from 'node:fs';
 import { createSessionRouter, AuthResponse, type SessionRouteDeps } from '../src/sessions/routes.js';
-import { freshDatabase, type PGlite } from './support/database.js';
+import { applyMigration, freshDatabase, type PGlite } from './support/database.js';
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { supabaseSessionStore } from '../src/sessions/store.js';
 import { hashNonce } from '../src/sessions/tokens.js';
@@ -34,9 +34,8 @@ before(async () => {
   otherKey = (await jose.generateKeyPair('RS256')).privateKey;
   originalIds = [...config.google.signInClientIds];
   config.google.signInClientIds.splice(0, Infinity, 'google-ios-test', 'google-web-test');
+  // Migration 045 (Google identity) is part of the numbered sequence now (B05).
   db = await freshDatabase();
-  // Prepared SQL only: migrations are a hard-limit directory for this bite.
-  await db.exec(readFileSync('../docs/team/contracts/google-identity-migration.sql', 'utf8'));
 });
 after(async () => {
   config.google.signInClientIds.splice(0, Infinity, ...originalIds);
@@ -410,10 +409,41 @@ test('Google body is strict, nonce is bounded, and rate limits match Apple', asy
   assert.equal((await post(router, '/google', {})).status, 429);
 });
 
-test('prepared schema is idempotent and enforces at least one unique provider identity', async () => {
-  await db.exec(readFileSync('../docs/team/contracts/google-identity-migration.sql', 'utf8'));
+test('migration 045 is idempotent (production already has it) and enforces at least one unique provider identity', async () => {
+  await applyMigration(db, '045_google_identity.sql');
+  await applyMigration(db, '045_google_identity.sql');
+  // The numbered migration is the hand-applied contract SQL, then 028's privileges for the two functions restated.
+  const statements = (file: string) => readFileSync(file, 'utf8').split('\n').filter((l) => !l.startsWith('--')).join('\n').trim();
+  const migration = statements('../supabase/migrations/045_google_identity.sql');
+  const contract = statements('../docs/team/contracts/google-identity-migration.sql');
+  assert.ok(migration.startsWith(contract));
+  assert.deepEqual(migration.slice(contract.length).trim().split('\n'), [
+    'REVOKE ALL ON FUNCTION account_deletion_prepare(UUID) FROM PUBLIC, anon, authenticated;',
+    'REVOKE ALL ON FUNCTION lock_account_for_deletion(UUID, TIMESTAMPTZ, BOOLEAN, TEXT) FROM PUBLIC, anon, authenticated;',
+    'GRANT EXECUTE ON FUNCTION account_deletion_prepare(UUID) TO service_role;',
+    'GRANT EXECUTE ON FUNCTION lock_account_for_deletion(UUID, TIMESTAMPTZ, BOOLEAN, TEXT) TO service_role;',
+  ]);
   await assert.rejects(db.query('INSERT INTO users (email) VALUES ($1)', [email]), (err: unknown) => (err as { code: string }).code === '23514');
   await assert.rejects(db.query("INSERT INTO users (google_user_id) VALUES ('google-subject')"), (err: unknown) => (err as { code: string }).code === '23505');
+});
+
+// Review of #410: 045 redefines two SECURITY DEFINER functions; only service_role may call them, even on a
+// database where they were dropped first (a fresh CREATE gives EXECUTE to PUBLIC until it is revoked).
+test('migration 045 leaves the two deletion functions callable by service_role only', async () => {
+  const signatures = ['account_deletion_prepare(uuid)', 'lock_account_for_deletion(uuid, timestamptz, boolean, text)'];
+  const privileges = async (target: PGlite) => (await target.query<{ fn: string; role: string; can: boolean }>(
+    `SELECT f AS fn, r AS role, has_function_privilege(r, f, 'EXECUTE') AS can
+       FROM unnest($1::text[]) AS f, unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY 1, 2`, [signatures])).rows;
+  const expected = signatures.flatMap((fn) => [{ fn, role: 'anon', can: false }, { fn, role: 'authenticated', can: false }, { fn, role: 'service_role', can: true }]);
+  assert.deepEqual(await privileges(db), expected);
+  const dropped = await freshDatabase({ before: '045_google_identity.sql' });
+  try {
+    await dropped.exec('DROP FUNCTION account_deletion_prepare(UUID); DROP FUNCTION lock_account_for_deletion(UUID, TIMESTAMPTZ, BOOLEAN, TEXT);');
+    await applyMigration(dropped, '045_google_identity.sql');
+    assert.deepEqual(await privileges(dropped), expected);
+  } finally {
+    await dropped.close();
+  }
 });
 
 test('over HTTP Google uses the existing invite gate, access tokens and refresh flow', async () => {

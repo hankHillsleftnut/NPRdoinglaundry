@@ -10,7 +10,8 @@ export interface SourceConnection {
   status: string;
   disconnected_at: string | null;
   integration_sync_states: SourceSync | null;
-  integration_jobs: { status: string }[];
+  /** The reads waiting or running. The times are what a fresh grant is bounded by (map.ts freshGrant). */
+  integration_jobs: { status: string; created_at?: string | null; updated_at?: string | null }[];
   hasData: boolean;
 }
 export interface SourceStore {
@@ -43,7 +44,7 @@ export function supabaseSourceStore(db: SourceDbClient): SourceStore {
   return {
     async connections(userId) {
       const connections = rows(await db.from('integration_connections')
-        .select('id,provider_id,status,disconnected_at,integration_sync_states(last_attempt_at,last_success_at,last_error,consecutive_failures),integration_jobs(status)')
+        .select('id,provider_id,status,disconnected_at,integration_sync_states(last_attempt_at,last_success_at,last_error,consecutive_failures),integration_jobs(status,created_at,updated_at)')
         .eq('user_id', userId).in('integration_jobs.status', ['queued', 'leased', 'running']));
       if (!connections.length) return [];
       // One plain existence probe per connection (at most 19): no aggregate, which PostgREST

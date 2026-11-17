@@ -42,7 +42,7 @@ function sourceDb(db: PGlite): SourceDbClient {
           const statuses = bind(active);
           sql = `SELECT t.id,t.provider_id,t.status,t.disconnected_at,
             (SELECT json_build_object('last_attempt_at',s.last_attempt_at,'last_success_at',s.last_success_at,'last_error',s.last_error,'consecutive_failures',s.consecutive_failures) FROM integration_sync_states s WHERE s.connection_id=t.id) AS integration_sync_states,
-            COALESCE((SELECT json_agg(json_build_object('status',j.status)) FROM integration_jobs j WHERE j.connection_id=t.id AND j.status=ANY(${statuses}::text[])), '[]') AS integration_jobs FROM integration_connections t`;
+            COALESCE((SELECT json_agg(json_build_object('status',j.status,'created_at',j.created_at,'updated_at',j.updated_at)) FROM integration_jobs j WHERE j.connection_id=t.id AND j.status=ANY(${statuses}::text[])), '[]') AS integration_jobs FROM integration_connections t`;
         } else if (table === 'source_items') sql = 'SELECT t.id FROM source_items t';
         else if (table === 'integration_jobs') sql = 'SELECT t.id FROM integration_jobs t';
         else throw new Error(`unexpected table ${table}`);

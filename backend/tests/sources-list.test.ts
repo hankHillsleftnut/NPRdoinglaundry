@@ -25,11 +25,11 @@ function sourceDb(db: PGlite): SourceDbClient {
       assert.ok(['integration_connections', 'source_items'].includes(table));
       let sql: string;
       if (table === 'integration_connections') {
-        assert.equal(columns, 'id,provider_id,status,disconnected_at,integration_sync_states(last_attempt_at,last_success_at,last_error,consecutive_failures),integration_jobs(status)');
+        assert.equal(columns, 'id,provider_id,status,disconnected_at,integration_sync_states(last_attempt_at,last_success_at,last_error,consecutive_failures),integration_jobs(status,created_at,updated_at)');
         const statuses = bind(active);
         sql = `SELECT t.id,t.provider_id,t.status,t.disconnected_at,
           (SELECT json_build_object('last_attempt_at',s.last_attempt_at,'last_success_at',s.last_success_at,'last_error',s.last_error,'consecutive_failures',s.consecutive_failures) FROM integration_sync_states s WHERE s.connection_id=t.id) AS integration_sync_states,
-          COALESCE((SELECT json_agg(json_build_object('status',j.status)) FROM integration_jobs j WHERE j.connection_id=t.id AND j.status=ANY(${statuses}::text[])), '[]') AS integration_jobs FROM integration_connections t`;
+          COALESCE((SELECT json_agg(json_build_object('status',j.status,'created_at',j.created_at,'updated_at',j.updated_at)) FROM integration_jobs j WHERE j.connection_id=t.id AND j.status=ANY(${statuses}::text[])), '[]') AS integration_jobs FROM integration_connections t`;
       } else {
         // Production refuses aggregates (PGRST123 unless db-aggregates-enabled); so does this harness.
         assert.doesNotMatch(columns, /\(/, 'PostgREST aggregates are off in production');

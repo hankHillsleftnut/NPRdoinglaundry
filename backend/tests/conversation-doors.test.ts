@@ -127,6 +127,28 @@ test('(a) a silent reply is a reply: empty text, stored, replayed', () => withDo
   assert.equal(brainCalls(h).length, 1);
 }));
 
+// F358: the brain acknowledges a journal entry in its own words (intent fyi, text not empty) and answers a
+// question; this door adds nothing and removes nothing. No fixed "got it." / "kept." line exists on the server:
+// whatever the brain says for each intent is what the app receives, and what a retry replays.
+test('(a) F358: an acknowledgement, an answer and a correction each reach the app word for word, under their intent', () => withDoor(async (h) => {
+  const said = {
+    fyi: 'that walk with your dad sounds like it mattered. it is in today.',
+    question: 'you mentioned the lease twice this week: it ends on the 30th.',
+    correction: 'fixed: your sister is maya, not mia.',
+    chat: 'morning. i am here.',
+  } as const;
+  let n = 0;
+  for (const intent of ['fyi', 'question', 'correction', 'chat'] as const) {
+    const key = `00000000-0000-4000-8000-0000000f358${n++}`;
+    h.setAgent({ 'POST /conversation': () => ({ status: 200, body: { intent, reply: said[intent], cut: [], used: [] } }) });
+    const first = await send(h, USER, { ...request, clientTurnId: key }, key);
+    assert.equal(first.status, 200);
+    assert.deepEqual((first.body as { data: unknown }).data, { reply: { text: said[intent], intent, used: [] } });
+    assert.deepEqual((await send(h, USER, { ...request, clientTurnId: key }, key)).body, first.body, 'a retry replays the same words');
+  }
+  assert.equal(brainCalls(h).length, 4);
+}));
+
 // ── (b) No lost words ────────────────────────────────────────────────────────
 
 const at = (h: Harness, plusMs = 0) => new Date(h.clock.now + plusMs).toISOString();

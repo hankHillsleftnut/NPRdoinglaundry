@@ -38,6 +38,13 @@ test('meta is public and equals the contract fixture, whatever version asks', as
     assert.equal(old.status, 200, 'an old build must be able to ask how old it is');
     assert.equal(h.agentCalls.length, 1, 'the brain was asked once and the answer cached');
     assert.ok(h.logLines.some((l) => l.includes('"door":"meta"')), 'logged as a door, with no user');
+    // B07: the line says who asked, so a poller can be named from the log.
+    await h.request('GET', '/v2/meta', undefined, { 'X-App-Version': '1.0 (42)', 'User-Agent': 'Retrospect/42 CFNetwork/3826.500.131 Darwin/25.0.0' });
+    await h.request('GET', '/v2/meta', undefined, { 'User-Agent': 'curl/8.7.1' });
+    await h.request('GET', '/v2/meta', undefined, { 'X-App-Version': 'not a version', 'User-Agent': 'Python-urllib/3.12' });
+    const metaLines = h.logLines.filter((l) => l.includes('"door":"meta"')).map((l) => JSON.parse(l) as Record<string, unknown>);
+    assert.deepEqual(metaLines.slice(-3).map((l) => [l.appVersion, l.client]), [['1.0 (42)', 'app'], [undefined, 'curl'], [undefined, 'python']]);
+    assert.ok(metaLines.every((l) => !JSON.stringify(l).includes('CFNetwork')), 'the header itself is never logged');
   } finally {
     await h.close();
   }

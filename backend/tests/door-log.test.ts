@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createLog, DOOR_ERROR_CODES, DOOR_LOG_FIELDS, doorLogLine, type DoorErrorCode, type DoorLogLine } from '../src/utils/log.js';
+import { callerKind, createLog, DOOR_ERROR_CODES, DOOR_LOG_FIELDS, doorLogLine, type DoorErrorCode, type DoorLogLine } from '../src/utils/log.js';
 
 const USER = '9c1d6c0e-3f7a-4b8e-9d2a-1b2c3d4e5f60';
 const ENTRY_TEXT = 'went for a long walk and thought about the move';
@@ -15,13 +15,24 @@ function capture() {
 test('the door log type has no field that can carry text', () => {
   assert.deepEqual([...DOOR_LOG_FIELDS], [
     'door', 'userId', 'status', 'code', 'ms', 'agentMs', 'costUsd', 'appVersion', 'sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields', 'dropped',
-    'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse', 'dbCode',
+    'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse', 'client', 'dbCode',
   ]);
   const full: Required<DoorLogLine> = {
     door: 'entries.create', userId: USER, status: 200, code: 'rate_limited', ms: 12, agentMs: 8, costUsd: 0.0123, appVersion: '1.0 (42)',
-    sizeBytes: 2048, events: 5, requests: 2, failures: 1, crashes: 0, nulledFields: 1, dropped: 2, clockSkew: 1, sources: 19, connected: 1, needsYou: 1, syncing: 1, unknownStatus: 0, reuse: true, dbCode: '42883',
+    sizeBytes: 2048, events: 5, requests: 2, failures: 1, crashes: 0, nulledFields: 1, dropped: 2, clockSkew: 1, sources: 19, connected: 1, needsYou: 1, syncing: 1, unknownStatus: 0, reuse: true, client: 'app', dbCode: '42883',
   };
   assert.deepEqual(Object.keys(doorLogLine(full)), [...DOOR_LOG_FIELDS]);
+});
+
+// B07: who called is one of a fixed set of words, never the User-Agent itself.
+test('the caller kind is a fixed word; anything else, even through a cast, is "invalid"', () => {
+  for (const [agent, kind] of [
+    ['Retrospect/42 CFNetwork/3826.500.131 Darwin/25.0.0', 'app'], ['curl/8.7.1', 'curl'], ['Python-urllib/3.12', 'python'], ['python-requests/2.32', 'python'],
+    ['Mozilla/5.0 (Macintosh)', 'browser'], ['', 'none'], [undefined, 'none'], [ENTRY_TEXT, 'other'], ['Render/1.0', 'other'],
+  ] as const) assert.equal(callerKind(agent), kind);
+  const line = doorLogLine({ door: 'meta', userId: null, status: 200, ms: 1, client: ENTRY_TEXT } as unknown as DoorLogLine);
+  assert.equal(line.client, 'invalid');
+  assert.equal(JSON.stringify(line).includes(ENTRY_TEXT), false);
 });
 
 test('one JSON line per request, with the values given', () => {
