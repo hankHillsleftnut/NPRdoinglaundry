@@ -17,16 +17,35 @@ export function sourceStatus(entry: IntegrationCatalogEntry, connection: SourceC
     return !offered && ['in_development', 'approval_required', 'verification_required', 'access_review'].includes(entry.availability) ? 'comingSoon' : 'notConnected';
   }
   if (!['connected', 'action_required', 'expired', 'error'].includes(connection.status)) return 'unknown';
-  return problemLine(entry, connection, sync ?? null, 'UTC') !== undefined ? 'needsYou'
+  // The caller's sync and jobs decide, as they always have; problemLine reads the same ones.
+  const seen = { ...connection, integration_sync_states: sync ?? null, integration_jobs: jobs };
+  return problemLine(entry, seen, sync ?? null, 'UTC') !== undefined ? 'needsYou'
+    : freshGrant(entry, seen, sync ?? null) ? 'syncing'
     : connection.status === 'action_required' ? 'unknown'
-    : jobs.some((j) => ['queued', 'leased', 'running'].includes(j.status)) ? 'syncing' : 'connected';
+    : reading(jobs) ? 'syncing' : 'connected';
+}
+
+const reading = (jobs: { status: string }[]) => jobs.some((j) => ['queued', 'leased', 'running'].includes(j.status));
+
+/**
+ * A grant that was just given (B70, 16 Nov): the OAuth return writes the row as `action_required` and
+ * queues the first read, and the brain turns it `connected` (or `error`) when that read ends. The brain
+ * never writes `action_required` for a lost sign-in (that is `expired` / `error`), so on an account
+ * source `action_required` with a read waiting or running, and no failed read, is "reading for the first
+ * time", not "sign in again". Without a read in the queue it stays needs-you: consent was started and
+ * never finished, or the first read could not be queued.
+ */
+export function freshGrant(entry: IntegrationCatalogEntry, connection: SourceConnection, sync: SourceSync | null): boolean {
+  return entry.collectionMode === 'oauth_api' && connection.status === 'action_required'
+    && reading(connection.integration_jobs ?? []) && (sync?.consecutive_failures ?? 0) === 0;
 }
 
 /**
  * What the stored state can honestly say. `action_required` is also written when an on-phone or file
  * source is merely waiting for its first permission or upload (routes/integrations.ts native-connected,
  * import start) and on reconnect, and the row carries no kind column. So:
- *  - `expired`, and `action_required` on an account source: the person must sign in again;
+ *  - `expired`, and `action_required` on an account source: the person must sign in again, unless the
+ *    grant is fresh and its first read is waiting or running (freshGrant, B70): that is `syncing`;
  *  - `error`, or 3+ failures: it stopped reading (weekday from the last attempt);
  *  - `action_required` on an on-phone or file source with no failures: pending, which the stored state
  *    cannot tell from needs-you, so it is `unknown` with no problem line.
@@ -40,7 +59,7 @@ export function problemLine(entry: IntegrationCatalogEntry, connection: SourceCo
   };
   const account = entry.collectionMode === 'oauth_api';
   if (connection.status === 'expired') return account ? 'needs you to sign in again' : stopped();
-  if (connection.status === 'action_required' && account) return 'needs you to sign in again';
+  if (connection.status === 'action_required' && account) return freshGrant(entry, connection, sync) ? undefined : 'needs you to sign in again';
   if (connection.status === 'error' || (sync?.consecutive_failures ?? 0) >= 3) return stopped();
   return undefined;
 }

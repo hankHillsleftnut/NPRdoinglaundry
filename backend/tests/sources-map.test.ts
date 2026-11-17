@@ -79,3 +79,27 @@ test('offered flips an unavailable source from comingSoon to notConnected, never
   assert.equal(sourceStatus(spotify, connected, undefined, undefined, true), 'connected');
   assert.equal(sourceStatus(spotify, connected, undefined, undefined, false), 'connected');
 });
+
+// B70 (16 Nov, rec-1420): right after Google consent every Google row read "needs you", so the app offered
+// "connect" again and the founder connected three times. A fresh grant with its first read queued is syncing.
+test('B70: a fresh account grant with its first read waiting or running is syncing, not needs-you', () => {
+  const account = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'oauth_api')!;
+  const phone = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'native_ios')!;
+  const fresh = { id: 'c1', provider_id: account.id, status: 'action_required', disconnected_at: null, integration_sync_states: null, hasData: false };
+  for (const job of ['queued', 'leased', 'running']) {
+    const row = { ...fresh, integration_jobs: [{ status: job }] };
+    assert.equal(sourceStatus(account, row), 'syncing');
+    assert.equal(problemLine(account, row, null), undefined);
+    assert.deepEqual([toSource(account, row).status, toSource(account, row).problem], ['syncing', null]);
+  }
+  // no read in the queue: consent was never finished (or the read could not be queued), so it still needs the person
+  assert.equal(sourceStatus(account, { ...fresh, integration_jobs: [] }), 'needsYou');
+  assert.equal(sourceStatus(account, { ...fresh, integration_jobs: [{ status: 'failed' }] }), 'needsYou');
+  // a read that already failed is not fresh
+  const failed = { last_attempt_at: '2026-11-16T22:00:00.000Z', last_success_at: null, last_error: 'x', consecutive_failures: 1 };
+  assert.equal(sourceStatus(account, { ...fresh, integration_sync_states: failed, integration_jobs: [{ status: 'queued' }] }), 'needsYou');
+  // expired and error are never softened by a queued read
+  for (const status of ['expired', 'error']) assert.equal(sourceStatus(account, { ...fresh, status, integration_jobs: [{ status: 'queued' }] }), 'needsYou');
+  // on-phone sources are unchanged: pending stays unknown
+  assert.equal(sourceStatus(phone, { ...fresh, provider_id: phone.id, integration_jobs: [{ status: 'queued' }] }), 'unknown');
+});

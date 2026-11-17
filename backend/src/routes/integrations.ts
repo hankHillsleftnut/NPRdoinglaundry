@@ -15,6 +15,7 @@ import {
   buildOAuthTokenRequest,
   getOAuthProvider,
   getOAuthProviderReadiness,
+  grantedMemberIds,
   listOAuthProviderReadiness,
 } from '../services/oauth-providers.js';
 import { config } from '../utils/config.js';
@@ -504,8 +505,12 @@ integrationOauthCallbackRouter.get('/:providerId/connect/callback', async (req, 
     // A bundled provider (one consent screen, one token) fans out into a
     // connection per member; other providers just cover themselves. Members
     // are independent rows with no shared state, so they run concurrently.
-    const memberProviderIds = provider.memberProviderIds ?? [provider.id];
-    await Promise.all(memberProviderIds.map(async (memberId) => {
+    //
+    // B70 (16 Nov): only the members the person granted get a connection (Google lets each permission be
+    // unticked), and one member failing no longer fails the whole return: the others are connected and
+    // the app's list shows each row as it is. The return is an error only when no member connected.
+    const memberProviderIds = grantedMemberIds(provider, tokens.scope);
+    const settled = await Promise.allSettled(memberProviderIds.map(async (memberId) => {
       const connection = await ensureConnection(oauthState.user_id, memberId, 'oauth_api');
       await storeAgentIntegrationCredentials(connection.id, {
         userId: oauthState.user_id,
@@ -515,6 +520,12 @@ integrationOauthCallbackRouter.get('/:providerId/connect/callback', async (req, 
       });
       await requestAgentIntegrationSync(connection.id, oauthState.user_id);
     }));
+    const failed = settled.flatMap((result, i) => (result.status === 'rejected' ? [memberProviderIds[i]!] : []));
+    const skipped = (provider.memberProviderIds ?? []).filter((memberId) => !memberProviderIds.includes(memberId));
+    // Provider ids only: never the token, the scope list or an error's text.
+    if (failed.length > 0) console.error(`[integrations] OAuth callback: ${failed.length} of ${memberProviderIds.length} members failed: ${failed.join(',')}`);
+    if (skipped.length > 0) console.warn(`[integrations] OAuth callback: not granted, left unconnected: ${skipped.join(',')}`);
+    if (failed.length === memberProviderIds.length) throw new Error(memberProviderIds.length === 0 ? 'No requested permission was granted' : 'Every member failed to connect');
 
     const redirect = new URL(config.integrations.appRedirectUrl);
     redirect.searchParams.set('provider', provider.id);

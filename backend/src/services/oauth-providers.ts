@@ -180,6 +180,26 @@ function resolveProviderKey(providerId: string): string {
   return MEMBER_ALIAS[providerId] ?? providerId;
 }
 
+/** Sign-in scopes every Google grant carries; Google answers them under other names, and no member is read with them. */
+const IDENTITY_SCOPES = new Set(['openid', 'email', 'profile']);
+
+/**
+ * The members of a grant the person actually granted (B70, 16 Nov: Gmail never turned connected).
+ * Google's consent screen lets each permission be unticked, and the token answer's `scope` lists what
+ * was given. A member whose own data scopes are not all in that list gets no connection: storing the
+ * token for it would queue a read that can only fail. When the provider sends no scope list (or the
+ * grant is not bundled) every member counts, as before.
+ */
+export function grantedMemberIds(provider: Pick<OAuthProvider, 'id' | 'memberProviderIds'>, grantedScope: unknown): string[] {
+  const members = [...(provider.memberProviderIds ?? [provider.id])];
+  if (!provider.memberProviderIds || typeof grantedScope !== 'string' || grantedScope.trim() === '') return members;
+  const granted = new Set(grantedScope.split(/[\s,]+/).filter(Boolean));
+  return members.filter((memberId) => {
+    const needed = (providers[memberId]?.scopes ?? []).filter((scope) => !IDENTITY_SCOPES.has(scope));
+    return needed.every((scope) => granted.has(scope));
+  });
+}
+
 export function getOAuthProviderReadiness(providerId: string) {
   const provider = providers[resolveProviderKey(providerId)];
   if (!provider) return null;
