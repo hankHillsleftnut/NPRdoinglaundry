@@ -38,12 +38,13 @@ const SUPABASE_ENVIRONMENT = `
  * A database built the way staging is. `before` stops short of one migration
  * (e.g. to put rows in place and then apply it with applyMigration).
  */
-export async function freshDatabase(opts: { before?: string } = {}): Promise<PGlite> {
+export async function freshDatabase(opts: { before?: string; /** Make btree_gin installable (047's per-person keyword index); off by default, as on a database without it. */ btreeGin?: boolean } = {}): Promise<PGlite> {
   // Dynamic imports: PGlite and its extensions are ESM-only; this repo is CommonJS.
   const { PGlite } = await import('@electric-sql/pglite');
   const { uuid_ossp } = await import('@electric-sql/pglite/contrib/uuid_ossp');
   const { vector } = await import('@electric-sql/pglite-pgvector');
-  const db = new PGlite({ extensions: { uuid_ossp, vector } });
+  const { btree_gin } = opts.btreeGin ? await import('@electric-sql/pglite/contrib/btree_gin') : { btree_gin: undefined };
+  const db = new PGlite({ extensions: { uuid_ossp, vector, ...(btree_gin ? { btree_gin } : {}) } });
   await db.exec(SUPABASE_ENVIRONMENT);
   await db.exec(readFileSync(join(SUPABASE_DIR, BASE_FILE), 'utf8'));
   for (const file of numberedFiles(readdirSync(join(SUPABASE_DIR, 'migrations')))) {
