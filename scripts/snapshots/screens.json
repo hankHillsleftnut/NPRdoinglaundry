@@ -261,7 +261,8 @@
       "playing-still",
       "opening",
       "opening-fast",
-      "loading"
+      "loading",
+      "attached"
     ]
   },
   {

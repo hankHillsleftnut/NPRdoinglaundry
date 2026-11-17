@@ -1,5 +1,6 @@
 import CoreGraphics
 @testable import Retrospect
+import SwiftUI
 import Testing
 
 /// C19.1: one progress value drives the page behind, the scrim and the sheet; a release
