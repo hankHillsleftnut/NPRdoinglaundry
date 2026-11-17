@@ -89,58 +89,6 @@ struct GettingReadyPage: View {
     }
 
     var body: some View {
-        if let model {
-            GettingReadyPage(model: model)
-                .onChange(of: listeningPaused) { _, paused in model.setListeningPaused(paused) }
-        } else {
-            // the model is made once, with the page (SwiftUI may build this view more than once)
-            RColor.backgroundCanvas
-                .ignoresSafeArea()
-                .onAppear { model = makeModel() }
-        }
-    }
-
-    private func makeModel() -> GettingReadyModel {
-        let model = GettingReadyModel(firstRun: firstRun, episode: episode, dreaming: dreaming, listening: listening, kept: kept)
-        model.onAnswered = onAnswered
-        model.onReady = onReady
-        model.onLeave = onLeave
-        return model
-    }
-}
-
-struct GettingReadyPage: View {
-    @Bindable var model: GettingReadyModel
-    var progress: FlowProgress = GettingReadyModel.progress
-
-    @Environment(\.rCompactHeight) private var compactHeight
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Where the progress line is drawn: `from` on the first frame, `to` once the page is up.
-    @State private var shownProgress: Double?
-    @FocusState private var typing: Bool
-
-    /// 20 on the smallest phones (craft 8.4), 24 elsewhere.
-    private var margin: CGFloat {
-        compactHeight ? RDimension.space5 : RDimension.spaceScreenMargin
-    }
-
-    /// Things arriving and leaving on the page: the standard curve, a short fade with Reduce Motion.
-    private var motion: Animation {
-        reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationSlow)
-    }
-
-    /// F236: the old line leaves first, then the new one arrives; they never overlap (the prototype's hand-over).
-    private var handOver: AnyTransition {
-        if reduceMotion {
-            return .rBlurReplace(reduceMotion: true)
-        }
-        return .asymmetric(
-            insertion: AnyTransition(.blurReplace).animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationBase)),
-            removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationFast))
-        )
-    }
-
-    var body: some View {
         VStack(spacing: RDimension.space0) {
             // the flow's one top row. No back chevron (founder decision 10: no back while the episode is made);
             // its space is kept, so the bar and the question sit where every onboarding page puts them
