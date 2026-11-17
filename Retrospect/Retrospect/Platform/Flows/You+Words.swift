@@ -157,7 +157,12 @@ extension Flows {
                     )
                 }, quietLine: area.silent || area.answers.isEmpty ? quiet(area.id) : nil)
             }
-            return WhatIKnow(changedThisWeek: understanding.moved.since == nil ? nil : understanding.moved.answersChanged, areas: areas)
+            let letter = (understanding.letter?.paragraphs ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return WhatIKnow(
+                changedThisWeek: understanding.moved.since == nil ? nil : understanding.moved.answersChanged, areas: areas, letter: letter
+            )
         }
 
         static func title(_ area: Backend.You.AreaID) -> String {

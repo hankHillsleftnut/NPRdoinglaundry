@@ -54,9 +54,17 @@ final class FirstDayLearned {
         areas = Self.areas(from: known)
     }
 
+    /// The letter's one heading on the card.
+    static let letterTitle = "who you are"
+
     /// The areas that hold answers, each answer as one line; quiet areas are left out.
+    /// F345 (B54): when the brain sent its welcome letter, the card shows that and nothing else (one short letter,
+    /// written once from everything); a server that sends none keeps the areas, condensed on the phone as before.
     static func areas(from known: Flows.WhatIKnow?) -> [Area] {
-        (known?.areas ?? []).compactMap { area in
+        if let letter = known?.letter, !letter.isEmpty {
+            return [Area(title: letterTitle, lines: letter)]
+        }
+        return (known?.areas ?? []).compactMap { area in
             let lines = area.answers.map(\.answer)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }

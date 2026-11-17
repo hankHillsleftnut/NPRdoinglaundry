@@ -87,6 +87,8 @@ extension Flows {
         /// "2 answers changed"; nil or 0 hides the row.
         let changedThisWeek: Int?
         let areas: [KnownArea]
+        /// F345 (B54): the brain's welcome letter, its paragraphs in order; empty when the server sent none.
+        var letter: [String] = []
     }
 }
 
@@ -307,9 +309,17 @@ extension Backend {
                 let answers: [Answer]
             }
 
+            /// F345 (B54): the welcome letter the brain writes from the whole portrait: at most two paragraphs, nothing
+            /// said twice. Absent from a server that doesn't write it yet.
+            struct Letter: Decodable, Sendable, Equatable {
+                let paragraphs: [String]
+                var answerIds: [String]?
+            }
+
             let asOf: String
             let moved: Moved
             let areas: [Area]
+            var letter: Letter?
         }
 
         struct SearchMatch: Decodable, Sendable, Equatable {
