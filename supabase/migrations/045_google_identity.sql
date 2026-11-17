@@ -10,6 +10,11 @@
 -- GOOGLE_SIGNIN_CLIENT_IDS was set. This file places the same SQL in the
 -- numbered sequence so fresh databases (staging, tests) get it. Every statement
 -- is safe to run again: running it on production changes nothing.
+--
+-- The two functions are redefined with CREATE OR REPLACE, which keeps the grants 028 gave them. The
+-- REVOKE / GRANT at the end restates 028's anyway, so this file says who may call them on its own
+-- (service_role only; nothing for PUBLIC, anon or authenticated) and a database where they were ever
+-- dropped and recreated ends up locked down too.
 ALTER TABLE users ALTER COLUMN apple_user_id DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_user_id TEXT UNIQUE;
 DO $$ BEGIN
@@ -86,3 +91,8 @@ BEGIN
 END;
 $$;
 
+-- 028's privileges for the two functions redefined above, restated (service_role only).
+REVOKE ALL ON FUNCTION account_deletion_prepare(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION lock_account_for_deletion(UUID, TIMESTAMPTZ, BOOLEAN, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION account_deletion_prepare(UUID) TO service_role;
+GRANT EXECUTE ON FUNCTION lock_account_for_deletion(UUID, TIMESTAMPTZ, BOOLEAN, TEXT) TO service_role;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { INTEGRATION_CATALOG } from '../src/services/integration-catalog.js';
-import { problemLine, sourceStatus, toSource, order } from '../src/sources/map.js';
+import { FRESH_GRANT_MAX_MS, problemLine, sourceStatus, toSource, order } from '../src/sources/map.js';
 import type { SourceConnection } from '../src/sources/store.js';
 
 const entry = INTEGRATION_CATALOG.find((e) => e.id === 'google_calendar')!;
@@ -83,23 +83,54 @@ test('offered flips an unavailable source from comingSoon to notConnected, never
 // B70 (16 Nov, rec-1420): right after Google consent every Google row read "needs you", so the app offered
 // "connect" again and the founder connected three times. A fresh grant with its first read queued is syncing.
 test('B70: a fresh account grant with its first read waiting or running is syncing, not needs-you', () => {
+  const NOW = Date.parse('2026-11-16T22:30:00.000Z');
+  const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
   const account = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'oauth_api')!;
   const phone = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'native_ios')!;
   const fresh = { id: 'c1', provider_id: account.id, status: 'action_required', disconnected_at: null, integration_sync_states: null, hasData: false };
+  const status = (row: SourceConnection, entry = account) => sourceStatus(entry, row, undefined, undefined, false, NOW);
   for (const job of ['queued', 'leased', 'running']) {
-    const row = { ...fresh, integration_jobs: [{ status: job }] };
-    assert.equal(sourceStatus(account, row), 'syncing');
-    assert.equal(problemLine(account, row, null), undefined);
-    assert.deepEqual([toSource(account, row).status, toSource(account, row).problem], ['syncing', null]);
+    const row = { ...fresh, integration_jobs: [{ status: job, created_at: ago(2), updated_at: ago(1) }] };
+    assert.equal(status(row), 'syncing');
+    assert.equal(problemLine(account, row, null, 'UTC', NOW), undefined);
+    const shown = toSource(account, row, 'UTC', false, NOW);
+    assert.deepEqual([shown.status, shown.problem], ['syncing', null]);
   }
   // no read in the queue: consent was never finished (or the read could not be queued), so it still needs the person
-  assert.equal(sourceStatus(account, { ...fresh, integration_jobs: [] }), 'needsYou');
-  assert.equal(sourceStatus(account, { ...fresh, integration_jobs: [{ status: 'failed' }] }), 'needsYou');
+  assert.equal(status({ ...fresh, integration_jobs: [] }), 'needsYou');
+  assert.equal(status({ ...fresh, integration_jobs: [{ status: 'failed', created_at: ago(2) }] }), 'needsYou');
   // a read that already failed is not fresh
-  const failed = { last_attempt_at: '2026-11-16T22:00:00.000Z', last_success_at: null, last_error: 'x', consecutive_failures: 1 };
-  assert.equal(sourceStatus(account, { ...fresh, integration_sync_states: failed, integration_jobs: [{ status: 'queued' }] }), 'needsYou');
+  const failed = { last_attempt_at: ago(3), last_success_at: null, last_error: 'x', consecutive_failures: 1 };
+  assert.equal(status({ ...fresh, integration_sync_states: failed, integration_jobs: [{ status: 'queued', created_at: ago(2) }] }), 'needsYou');
   // expired and error are never softened by a queued read
-  for (const status of ['expired', 'error']) assert.equal(sourceStatus(account, { ...fresh, status, integration_jobs: [{ status: 'queued' }] }), 'needsYou');
+  for (const stored of ['expired', 'error']) assert.equal(status({ ...fresh, status: stored, integration_jobs: [{ status: 'queued', created_at: ago(2) }] }), 'needsYou');
   // on-phone sources are unchanged: pending stays unknown
-  assert.equal(sourceStatus(phone, { ...fresh, provider_id: phone.id, integration_jobs: [{ status: 'queued' }] }), 'unknown');
+  assert.equal(status({ ...fresh, provider_id: phone.id, integration_jobs: [{ status: 'queued', created_at: ago(2) }] }, phone), 'unknown');
+});
+
+// Review of #410: "syncing" must not last for ever. The first read has 30 minutes from when it was queued.
+test('B70: a fresh grant stops reading as syncing once its first read is 30 minutes old', () => {
+  const NOW = Date.parse('2026-11-16T22:30:00.000Z');
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+  const account = INTEGRATION_CATALOG.find((e) => e.collectionMode === 'oauth_api')!;
+  const fresh = { id: 'c1', provider_id: account.id, status: 'action_required', disconnected_at: null, integration_sync_states: null, hasData: false };
+  const status = (jobs: SourceConnection['integration_jobs']) => sourceStatus(account, { ...fresh, integration_jobs: jobs }, undefined, undefined, false, NOW);
+  assert.equal(FRESH_GRANT_MAX_MS, 30 * 60_000);
+  for (const job of ['queued', 'leased', 'running']) {
+    assert.equal(status([{ status: job, created_at: ago(FRESH_GRANT_MAX_MS - 1000) }]), 'syncing', 'just inside the bound');
+    assert.equal(status([{ status: job, created_at: ago(FRESH_GRANT_MAX_MS) }]), 'needsYou', 'at the bound');
+    // a re-lease moves updated_at, never created_at: a stuck read cannot renew itself
+    assert.equal(status([{ status: job, created_at: ago(2 * FRESH_GRANT_MAX_MS), updated_at: ago(1000) }]), 'needsYou');
+  }
+  // only updated_at to go on: it is the bound
+  assert.equal(status([{ status: 'queued', updated_at: ago(60_000) }]), 'syncing');
+  assert.equal(status([{ status: 'queued', created_at: null, updated_at: ago(FRESH_GRANT_MAX_MS + 1) }]), 'needsYou');
+  // no readable time is never "syncing"
+  for (const job of [{ status: 'queued' }, { status: 'queued', created_at: null, updated_at: null }, { status: 'queued', created_at: 'not a time' }]) assert.equal(status([job]), 'needsYou');
+  // one old stuck read and one new one: the new one counts
+  assert.equal(status([{ status: 'leased', created_at: ago(3 * FRESH_GRANT_MAX_MS) }, { status: 'queued', created_at: ago(5000) }]), 'syncing');
+  const stale = { ...fresh, integration_jobs: [{ status: 'queued', created_at: ago(FRESH_GRANT_MAX_MS) }] };
+  assert.equal(toSource(account, stale, 'UTC', false, NOW).problem, 'needs you to sign in again');
+  // a connected source's ordinary reads are untouched by the bound
+  assert.equal(sourceStatus(account, { ...fresh, status: 'connected', integration_jobs: [{ status: 'running' }] }, undefined, undefined, false, NOW), 'syncing');
 });

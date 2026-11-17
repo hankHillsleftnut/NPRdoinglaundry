@@ -31,7 +31,7 @@ export function mountKnowsYouDoor(router: Router, door: DoorFactory, deps: {
     call: async (ctx) => {
       const connections = await deps.sources.connections(ctx.userId);
       const connectedSources = INTEGRATION_CATALOG.filter((entry) => {
-        const status = sourceStatus(entry, connections.find((c) => c.provider_id === entry.id) ?? null);
+        const status = sourceStatus(entry, connections.find((c) => c.provider_id === entry.id) ?? null, undefined, undefined, false, ctx.now);
         return status === 'connected' || status === 'syncing';
       }).length;
       const answers = (await deps.onboarding.latestAnswers(ctx.userId))

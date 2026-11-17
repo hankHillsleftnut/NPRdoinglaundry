@@ -22,7 +22,6 @@ import { config } from '../utils/config.js';
 import { disconnectSource, supabaseDisconnectDeps } from '../sources/disconnect.js';
 
 export const integrationsRouter = Router();
-export const integrationOauthCallbackRouter = Router();
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -32,25 +31,31 @@ function base64url(bytes: Buffer): string {
   return bytes.toString('base64url');
 }
 
-async function ensureConnection(userId: string, providerId: string, collectionMode: string, status = 'action_required') {
+/** The database calls the connection bookkeeping makes (the service-role client; a test passes its own). */
+type ConnectionsDb = Pick<typeof supabaseAdmin, 'from'>;
+
+/** The connection row, whether this call created it, and the status it had before (null when created). */
+interface EnsuredConnection { id: string; created: boolean; previousStatus: string | null }
+
+async function ensureConnection(userId: string, providerId: string, collectionMode: string, status = 'action_required', db: ConnectionsDb = supabaseAdmin): Promise<EnsuredConnection> {
   const now = new Date().toISOString();
-  const { data: existing, error: existingError } = await supabaseAdmin
+  const { data: existing, error: existingError } = await db
     .from(Tables.INTEGRATION_CONNECTIONS)
-    .select('id')
+    .select('id,status')
     .eq('user_id', userId)
     .eq('provider_id', providerId)
     .maybeSingle();
   if (existingError) throw new Error(`Failed to load integration connection: ${existingError.message}`);
   if (existing) {
-    const { data, error } = await supabaseAdmin.from(Tables.INTEGRATION_CONNECTIONS)
+    const { data, error } = await db.from(Tables.INTEGRATION_CONNECTIONS)
       .update({ collection_mode: collectionMode, disconnected_at: null })
       .eq('id', existing.id)
       .select('id')
       .single();
     if (error || !data) throw new Error(`Failed to update integration connection: ${error?.message ?? 'no row'}`);
-    return data;
+    return { id: String(data.id), created: false, previousStatus: typeof existing.status === 'string' ? existing.status : null };
   }
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await db
     .from(Tables.INTEGRATION_CONNECTIONS)
     .insert({
       user_id: userId,
@@ -64,7 +69,34 @@ async function ensureConnection(userId: string, providerId: string, collectionMo
     .select('id')
     .single();
   if (error || !data) throw new Error(`Failed to create integration connection: ${error?.message ?? 'no row'}`);
-  return data;
+  return { id: String(data.id), created: true, previousStatus: null };
+}
+
+/**
+ * A member whose connection row exists but whose credentials or first read did not go through
+ * (review of #410). Left alone the row would sit at `action_required` with nothing queued, which
+ * reads "sign in again" while the return told the app "syncing". So the row is made to say what
+ * happened:
+ *  - a row this return created is removed (the source reads not connected; connect again starts clean,
+ *    and anything the brain stored for it goes with the row);
+ *  - a row that was already there and never got past `action_required` becomes `error`;
+ *  - any other row (connected, expired, error, disconnected) keeps the status it had: this return
+ *    changed nothing that status describes.
+ * Never throws: the member's own failure is what gets reported.
+ */
+async function undoFailedMember(db: ConnectionsDb, connection: EnsuredConnection, memberId: string): Promise<void> {
+  try {
+    if (connection.created) {
+      const { error } = await db.from(Tables.INTEGRATION_CONNECTIONS).delete().eq('id', connection.id);
+      if (error) throw new Error('delete refused');
+    } else if (connection.previousStatus === 'action_required') {
+      const { error } = await db.from(Tables.INTEGRATION_CONNECTIONS).update({ status: 'error' }).eq('id', connection.id).eq('status', 'action_required');
+      if (error) throw new Error('update refused');
+    }
+  } catch {
+    // The provider id only: never an error's text.
+    console.error(`[integrations] OAuth callback: could not tidy the failed member ${memberId}`);
+  }
 }
 
 integrationsRouter.get('/catalog', (_req, res) => {
@@ -455,87 +487,118 @@ integrationsRouter.delete('/connections/:connectionId/data', async (req, res) =>
   }
 });
 
-integrationOauthCallbackRouter.get('/:providerId/connect/callback', async (req, res) => {
-  const state = typeof req.query.state === 'string' ? req.query.state : '';
-  const code = typeof req.query.code === 'string' ? req.query.code : '';
-  if (!state || !code) {
-    res.status(400).send('Missing OAuth state or code');
-    return;
-  }
-  try {
-    const provider = getOAuthProvider(req.params.providerId);
-    const { data: oauthState, error } = await supabaseAdmin
-      .from(Tables.INTEGRATION_OAUTH_STATES)
-      .select('*')
-      .eq('state_hash', sha256(state))
-      .eq('provider_id', provider.id)
-      .is('consumed_at', null)
-      .gt('expires_at', new Date().toISOString())
-      .single();
-    if (error || !oauthState) {
-      res.status(400).send('OAuth state is invalid or expired');
+/** What the OAuth return reaches outside itself; the live router passes the real ones, a test its own. */
+export interface OauthCallbackDeps {
+  db: ConnectionsDb;
+  fetch: typeof fetch;
+  storeCredentials: typeof storeAgentIntegrationCredentials;
+  requestSync: typeof requestAgentIntegrationSync;
+}
+
+/**
+ * `GET /integrations/:providerId/connect/callback`: the provider sends the person back here with a
+ * code. The code is exchanged, every member the person granted gets its connection, its credentials
+ * and its first read, and the app is opened with `status=syncing` (at least one member connected) or
+ * `status=error` (none did).
+ */
+export function createOauthCallbackRouter(deps: OauthCallbackDeps): Router {
+  const router = Router();
+  router.get('/:providerId/connect/callback', async (req, res) => {
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    if (!state || !code) {
+      res.status(400).send('Missing OAuth state or code');
       return;
     }
+    try {
+      const provider = getOAuthProvider(req.params.providerId);
+      const { data: oauthState, error } = await deps.db
+        .from(Tables.INTEGRATION_OAUTH_STATES)
+        .select('*')
+        .eq('state_hash', sha256(state))
+        .eq('provider_id', provider.id)
+        .is('consumed_at', null)
+        .gt('expires_at', new Date().toISOString())
+        .single();
+      if (error || !oauthState) {
+        res.status(400).send('OAuth state is invalid or expired');
+        return;
+      }
 
-    const { headers: tokenHeaders, body } = buildOAuthTokenRequest(provider, {
-      code,
-      redirectUri: oauthState.redirect_uri,
-      codeVerifier: oauthState.code_verifier,
-    });
-    const tokenResponse = await fetch(provider.tokenUrl, {
-      method: 'POST',
-      headers: tokenHeaders,
-      body,
-    });
-    const tokens = await tokenResponse.json() as Record<string, unknown>;
-    if (!tokenResponse.ok) throw new Error(`Provider token exchange failed (${tokenResponse.status})`);
-
-    // The code is spent the moment Google accepts it, regardless of what we do
-    // next — mark the state consumed now so a downstream failure below can't
-    // strand it un-consumed with an authorization code that's already dead.
-    // Note this trades away automatic recovery: POST /connections/:id/reconnect
-    // only re-triggers a sync, it does not re-store credentials, so a member
-    // whose storeAgentIntegrationCredentials call fails below stays without
-    // credentials until the user runs the connect flow again from the start.
-    await supabaseAdmin.from(Tables.INTEGRATION_OAUTH_STATES).update({ consumed_at: new Date().toISOString() }).eq('id', oauthState.id);
-
-    const expiresIn = typeof tokens.expires_in === 'number' ? tokens.expires_in : null;
-    const expiresAt = expiresIn !== null ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined;
-
-    // A bundled provider (one consent screen, one token) fans out into a
-    // connection per member; other providers just cover themselves. Members
-    // are independent rows with no shared state, so they run concurrently.
-    //
-    // B70 (16 Nov): only the members the person granted get a connection (Google lets each permission be
-    // unticked), and one member failing no longer fails the whole return: the others are connected and
-    // the app's list shows each row as it is. The return is an error only when no member connected.
-    const memberProviderIds = grantedMemberIds(provider, tokens.scope);
-    const settled = await Promise.allSettled(memberProviderIds.map(async (memberId) => {
-      const connection = await ensureConnection(oauthState.user_id, memberId, 'oauth_api');
-      await storeAgentIntegrationCredentials(connection.id, {
-        userId: oauthState.user_id,
-        credentials: tokens,
-        expiresAt,
-        metadata: { scopes: provider.scopes },
+      const { headers: tokenHeaders, body } = buildOAuthTokenRequest(provider, {
+        code,
+        redirectUri: oauthState.redirect_uri,
+        codeVerifier: oauthState.code_verifier,
       });
-      await requestAgentIntegrationSync(connection.id, oauthState.user_id);
-    }));
-    const failed = settled.flatMap((result, i) => (result.status === 'rejected' ? [memberProviderIds[i]!] : []));
-    const skipped = (provider.memberProviderIds ?? []).filter((memberId) => !memberProviderIds.includes(memberId));
-    // Provider ids only: never the token, the scope list or an error's text.
-    if (failed.length > 0) console.error(`[integrations] OAuth callback: ${failed.length} of ${memberProviderIds.length} members failed: ${failed.join(',')}`);
-    if (skipped.length > 0) console.warn(`[integrations] OAuth callback: not granted, left unconnected: ${skipped.join(',')}`);
-    if (failed.length === memberProviderIds.length) throw new Error(memberProviderIds.length === 0 ? 'No requested permission was granted' : 'Every member failed to connect');
+      const tokenResponse = await deps.fetch(provider.tokenUrl, {
+        method: 'POST',
+        headers: tokenHeaders,
+        body,
+      });
+      const tokens = await tokenResponse.json() as Record<string, unknown>;
+      if (!tokenResponse.ok) throw new Error(`Provider token exchange failed (${tokenResponse.status})`);
 
-    const redirect = new URL(config.integrations.appRedirectUrl);
-    redirect.searchParams.set('provider', provider.id);
-    redirect.searchParams.set('status', 'syncing');
-    res.redirect(redirect.toString());
-  } catch (err) {
-    console.error('[integrations] OAuth callback failed:', err instanceof Error ? err.message : err);
-    const redirect = new URL(config.integrations.appRedirectUrl);
-    redirect.searchParams.set('provider', req.params.providerId);
-    redirect.searchParams.set('status', 'error');
-    res.redirect(redirect.toString());
-  }
+      // The code is spent the moment Google accepts it, regardless of what we do
+      // next — mark the state consumed now so a downstream failure below can't
+      // strand it un-consumed with an authorization code that's already dead.
+      // Note this trades away automatic recovery: POST /connections/:id/reconnect
+      // only re-triggers a sync, it does not re-store credentials, so a member
+      // whose storeAgentIntegrationCredentials call fails below stays without
+      // credentials until the user runs the connect flow again from the start.
+      await deps.db.from(Tables.INTEGRATION_OAUTH_STATES).update({ consumed_at: new Date().toISOString() }).eq('id', oauthState.id);
+
+      const expiresIn = typeof tokens.expires_in === 'number' ? tokens.expires_in : null;
+      const expiresAt = expiresIn !== null ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined;
+
+      // A bundled provider (one consent screen, one token) fans out into a
+      // connection per member; other providers just cover themselves. Members
+      // are independent rows with no shared state, so they run concurrently.
+      //
+      // B70 (16 Nov): only the members the person granted get a connection (Google lets each permission be
+      // unticked), and one member failing no longer fails the whole return: the others are connected and
+      // the app's list shows each row as it is. The return is an error only when no member connected.
+      const memberProviderIds = grantedMemberIds(provider, tokens.scope);
+      const settled = await Promise.allSettled(memberProviderIds.map(async (memberId) => {
+        const connection = await ensureConnection(oauthState.user_id, memberId, 'oauth_api', 'action_required', deps.db);
+        try {
+          await deps.storeCredentials(connection.id, {
+            userId: oauthState.user_id,
+            credentials: tokens,
+            expiresAt,
+            metadata: { scopes: provider.scopes },
+          });
+          await deps.requestSync(connection.id, oauthState.user_id);
+        } catch (err) {
+          // No row is left saying "action_required" with nothing queued (see undoFailedMember).
+          await undoFailedMember(deps.db, connection, memberId);
+          throw err;
+        }
+      }));
+      const failed = settled.flatMap((result, i) => (result.status === 'rejected' ? [memberProviderIds[i]!] : []));
+      const skipped = (provider.memberProviderIds ?? []).filter((memberId) => !memberProviderIds.includes(memberId));
+      // Provider ids only: never the token, the scope list or an error's text.
+      if (failed.length > 0) console.error(`[integrations] OAuth callback: ${failed.length} of ${memberProviderIds.length} members failed: ${failed.join(',')}`);
+      if (skipped.length > 0) console.warn(`[integrations] OAuth callback: not granted, left unconnected: ${skipped.join(',')}`);
+      if (failed.length === memberProviderIds.length) throw new Error(memberProviderIds.length === 0 ? 'No requested permission was granted' : 'Every member failed to connect');
+
+      const redirect = new URL(config.integrations.appRedirectUrl);
+      redirect.searchParams.set('provider', provider.id);
+      redirect.searchParams.set('status', 'syncing');
+      res.redirect(redirect.toString());
+    } catch (err) {
+      console.error('[integrations] OAuth callback failed:', err instanceof Error ? err.message : err);
+      const redirect = new URL(config.integrations.appRedirectUrl);
+      redirect.searchParams.set('provider', req.params.providerId);
+      redirect.searchParams.set('status', 'error');
+      res.redirect(redirect.toString());
+    }
+  });
+  return router;
+}
+
+export const integrationOauthCallbackRouter = createOauthCallbackRouter({
+  db: supabaseAdmin,
+  fetch: (input, init) => fetch(input, init),
+  storeCredentials: storeAgentIntegrationCredentials,
+  requestSync: requestAgentIntegrationSync,
 });

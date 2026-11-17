@@ -32,3 +32,18 @@ test('B70: only the members the person granted are connected; no scope list mean
   // a provider that is not a bundle is itself, whatever the scope answer says
   assert.deepEqual(grantedMemberIds({ id: 'spotify' }, 'user-library-read'), ['spotify']);
 });
+
+// Review of #410: a member this server has no provider entry for must never count as granted.
+test('B70: an unknown bundle member is never granted, with or without a scope list', async () => {
+  const { grantedMemberIds } = await import('../src/services/oauth-providers.js');
+  const G = 'https://www.googleapis.com/auth/';
+  const everything = `openid ${G}userinfo.email ${G}drive.readonly ${G}documents.readonly ${G}gmail.readonly ${G}youtube.readonly ${G}calendar.readonly`;
+  const bundle = { id: 'google', memberProviderIds: ['gmail', 'google_photos', 'constructor', '__proto__', 'google_calendar'] };
+  for (const scope of [everything, `${everything} ${G}photoslibrary.readonly`, undefined, '', null]) {
+    assert.deepEqual(grantedMemberIds(bundle, scope), ['gmail', 'google_calendar']);
+  }
+  assert.deepEqual(grantedMemberIds({ id: 'google', memberProviderIds: ['google_photos'] }, everything), []);
+  assert.deepEqual(grantedMemberIds({ id: 'google', memberProviderIds: [] }, everything), []);
+  // a member is checked against its own scopes, not the bundle's: Gmail alone is granted by Gmail's scope alone
+  assert.deepEqual(grantedMemberIds({ id: 'google', memberProviderIds: ['gmail', 'youtube'] }, `openid ${G}gmail.readonly`), ['gmail']);
+});
