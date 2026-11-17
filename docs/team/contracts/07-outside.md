@@ -166,6 +166,23 @@ type InboxItem = {
 - **Writing costs money**, counted against the person's daily spend cap (BEA.4). If the cap is reached, the writer isn't called. The push is still sent, with a fallback built without a model from the day's own facts (§5.5 "no-model fallback"). A notification is never dropped because of spend.
 - Taps go through the router: the payload's `link` is parsed by `Routing.Parser` (PL5.2), never trusted as a string.
 
+### 5.1b What is built (change 52, 14 Nov) and what is not
+
+Built: the sender for `episodeReady` and `briefReady` (backend `src/push/`, migration 043), the preferences door (§5.4), and the brain's writer as `POST /notifications/teaser` (brain `src/notifications/teaser.ts`). Differences from the rules above, on purpose:
+
+- **One text, not two.** The writer makes one teaser and it is held to the *fallback's* standard for subjects: no health, distress, family or love life, money, work trouble, law, faith or loss, checked by a word list and then by a model that must clearly say "not private"; nothing invented, checked word by word and then by the claim guard. So the text is safe to ride in the payload, and it does.
+- **A person may be named** when the script names them (founder, F171, 14 Nov): this changes the deny list above, which had "named people" in it. A name the script never says is refused as invented. The Notification Service Extension, the notify token and `GET /v2/notifications/:id/content` (§5.6, §5.7) are **not built**; the payload already carries `mutable-content: 1` and `r.id`, so they can be added without changing what is sent.
+- **The plain line exists.** When the writer or its check does not answer, or the spend cap is reached, the push says "your episode is ready" / "it's about your week. about 12 minutes, whenever you want it." (founder, 14 Nov). It names nothing.
+- **An episode is held, not dropped.** If today's one push has already gone, an episode waits for the next 08:00 (inside its 48 hours); a brief is dropped, as above.
+- **A held push is not rewritten** when it is sent in the morning.
+- **No silent refresh** (§5.3), no `question`, `checkIn` or `exportReady` kinds yet.
+- **A send with no answer is never repeated.** If the request left and Apple did not answer, or the server died mid-send, the row ends `failed: interrupted` and keeps its day: it may have arrived.
+- **The brief's push needs `daily_brief_enabled`**, as §5.1 says; the sender checks it when it looks for ready briefs.
+- **The words are blanked** in `notification_log` once a row is sent, failed or dropped; the row goes after 30 days.
+- **Switching on:** the teaser's real-model run (brain `npm run eval:teaser`, result in the brain's `tests/fixtures/gates/README.md`) is a condition, not a nicety.
+- **The zone** is `users.time_zone`, refreshed from `X-Time-Zone` when the phone registers. Without a zone nothing is sent.
+- **Live Activities (F164):** the APNs client can also send `liveactivity` pushes (start, update, end) to `<bundle id>.push-type.liveactivity`; what they show and when is its own plan.
+
 ### 5.2 The payload (APNs, `apns-push-type: alert`)
 
 ```json

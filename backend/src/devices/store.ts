@@ -9,6 +9,11 @@ import type { AccessRpcClient } from '../access/store.js';
 export interface DeviceStore {
   register(userId: string, input: { token: string; environment: 'sandbox' | 'production'; appVersion: string | null }): Promise<void>;
   unregister(userId: string, token: string): Promise<void>;
+  /**
+   * The phone's zone, kept so quiet hours are the person's own (migration 043). Best effort:
+   * registering never fails over it, and before 043 is applied it does nothing.
+   */
+  rememberZone?(userId: string, timeZone: string): Promise<void>;
 }
 
 function check(fn: string, r: { error: { code?: string } | null }): void {
@@ -22,6 +27,11 @@ export function supabaseDeviceStore(db: AccessRpcClient): DeviceStore {
     },
     async unregister(userId, token) {
       check('device_unregister', await db.rpc('device_unregister', { p_user: userId, p_token: token }));
+    },
+    async rememberZone(userId, timeZone) {
+      try {
+        await db.rpc('user_remember_zone', { p_user: userId, p_zone: timeZone });
+      } catch { /* best effort */ }
     },
   };
 }

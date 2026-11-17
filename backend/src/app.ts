@@ -56,6 +56,7 @@ import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './so
 import { supabaseOAuthStateStore, type OAuthStateDbClient, type OAuthStateStore } from './sources/oauth-state-store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
+import { supabaseNotificationPreferenceStore, type NotificationPreferenceStore } from './notifications/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
 import { supabaseConversationStore, type ConversationDbClient, type ConversationStore } from './conversation/store.js';
 import { supabaseThreadStore, type ThreadDbClient, type ThreadStore } from './threads/store.js';
@@ -154,6 +155,8 @@ export interface AppDeps {
   corrections?: CorrectionStore;
   /** Push tokens (BE.devices): migration 030's functions; tests pass PGlite. */
   devices?: DeviceStore;
+  /** Notification switches (change 52): migration 043's functions; tests pass PGlite. */
+  notificationPreferences?: NotificationPreferenceStore;
   /** The You tab's reads from the shared database (BE5.source owners, BE5.ask content types); tests pass a fake. */
   you?: YouStore;
   /** Writing to Retro, once per clientTurnId (BE.conversation; migration 031): the shared database by default; tests pass PGlite. */
@@ -382,6 +385,7 @@ export function createApp(deps: AppDeps): express.Express {
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },
+    notifications: { preferences: deps.notificationPreferences ?? supabaseNotificationPreferenceStore(supabaseAdmin as unknown as AccessRpcClient) },
     you: { store: deps.you ?? supabaseYouStore(supabaseAdmin as unknown as BriefDbClient) },
     conversation: { store: deps.conversation ?? supabaseConversationStore(supabaseAdmin as unknown as ConversationDbClient), log: deps.log ?? log },
     threads: {

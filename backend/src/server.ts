@@ -8,6 +8,10 @@ import { createDiagnosticsStore } from './diagnostics/store.js';
 import { supabaseDiagnosticsBackend } from './diagnostics/supabase-backend.js';
 import { startDiagnosticsPurge } from './diagnostics/purge.js';
 import { captureException } from './services/telemetry.js';
+import { apnsSettingsFrom, createApnsClient, pushSendEnabled } from './push/apns.js';
+import { supabasePushStore } from './push/store.js';
+import { createPushSender, startPushSender, type Teaser } from './push/sender.js';
+import { createAgentCaller } from './services/agent-client.js';
 import { supabaseAccessStore, type AccessRpcClient } from './access/store.js';
 import { supabaseInviteStore } from './invites/store.js';
 import { supabaseEntryStore } from './entries/store.js';
@@ -60,5 +64,23 @@ startDiagnosticsPurge(diagnostics, { now: Date.now, report: (err) => captureExce
 
 // Unfinished deletions (a crash or a redeploy after the lock) are finished: at start, then every five minutes.
 startDeletionSweeper(account, { report: (err) => captureException(err, { job: 'account.delete.sweep' }) });
+
+// The "it's ready" push (change 52): off unless APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID and APNS_TOPIC are all set
+// (and PUSH_SEND_ENABLED is not "false"). Off, nothing is built, nothing connects and the brain is never asked.
+const apns = apnsSettingsFrom(process.env);
+if (apns) {
+  const callAgent = createAgentCaller();
+  startPushSender(createPushSender({
+    store: supabasePushStore(rpc),
+    apns: createApnsClient(apns),
+    teaser: (userId, kind, id) => callAgent<Teaser>('/notifications/teaser', { userId, kind, id }, 45_000),
+    now: Date.now,
+    log: (line) => console.log(line),
+    report: (err) => captureException(err, { job: 'push.send' }),
+  }));
+  console.log('[push] sender on');
+} else {
+  console.log(pushSendEnabled(process.env.PUSH_SEND_ENABLED) ? '[push] sender off (APNs is not configured)' : '[push] sender off (PUSH_SEND_ENABLED is set to something other than true, 1, on or yes)');
+}
 
 export default app;
