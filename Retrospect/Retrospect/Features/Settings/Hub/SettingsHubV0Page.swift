@@ -15,11 +15,12 @@ struct SettingsHubV0Page: View {
 
     /// The page's parts. Sign out is not a part: it sits at the foot, under all of them.
     enum Part: Equatable {
-        case report, delete, appearance, pages
+        case report, delete, appearance, pages, sounds
     }
 
     /// The page, top to bottom (F354).
-    static let order: [Part] = [.appearance, .pages, .report, .delete]
+    /// F382: "interface sounds" (the session cues) sits under the pages, over the report rows.
+    static let order: [Part] = [.appearance, .pages, .sounds, .report, .delete]
 
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
@@ -42,6 +43,7 @@ struct SettingsHubV0Page: View {
     @Environment(\.reportSender) private var reportSender
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
+    @AppStorage(RSessionSound.settingKey) private var interfaceSounds = true
     @State private var signingOut = false
 
     var body: some View {
@@ -88,7 +90,7 @@ struct SettingsHubV0Page: View {
             switch part {
             case .report: report
             case .delete: delete
-            case .appearance, .pages: true
+            case .appearance, .pages, .sounds: true
             }
         }
     }
@@ -120,6 +122,11 @@ struct SettingsHubV0Page: View {
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.top, RDimension.space1)
                 .accessibilityIdentifier("settings.appearance")
+            }
+        case .sounds:
+            RSettingsGroup {
+                SettingsSwitchRow(title: "interface sounds", subline: "a soft cue when an episode opens and closes", isOn: $interfaceSounds)
+                    .accessibilityIdentifier("settings.interfaceSounds")
             }
         case .pages:
             RSettingsGroup(inset: .afterIcon) {

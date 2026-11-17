@@ -10,12 +10,12 @@ import Testing
 struct SettingsOrderTests {
     @Test("appearance at the top, then the pages, then the report rows, and delete account the last row (F354)")
     func order() {
-        #expect(SettingsHubV0Page.order == [.appearance, .pages, .report, .delete])
-        #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.appearance, .pages, .report, .delete])
+        #expect(SettingsHubV0Page.order == [.appearance, .pages, .sounds, .report, .delete])
+        #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.appearance, .pages, .sounds, .report, .delete])
         #expect(SettingsHubV0Page.rows == [.dailyBrief, .sources, .account])
         // a part with nothing behind it is left out; the rest keep their order
-        #expect(SettingsHubV0Page.parts(report: true, delete: false) == [.appearance, .pages, .report])
-        #expect(SettingsHubV0Page.parts(report: false, delete: false) == [.appearance, .pages])
+        #expect(SettingsHubV0Page.parts(report: true, delete: false) == [.appearance, .pages, .sounds, .report])
+        #expect(SettingsHubV0Page.parts(report: false, delete: false) == [.appearance, .pages, .sounds])
     }
 
     @Test("the line over the big sign out names the provider, in the words the account page used")
