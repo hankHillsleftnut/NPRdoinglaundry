@@ -160,20 +160,17 @@ struct ShellPage: View {
     @State private var miniPlayerHeight: CGFloat = 0
     /// The bar's height with its padding, so a page can draw on to the screen's foot under it.
     @State private var barHeight: CGFloat = 0
-    /// B.tab-swipe (change 2): the finger's pull on the strip of pages (0 at rest), the pages' width, the
+    /// B.tab-swipe (change 2): the finger's pull on the strip of pages (0 at rest), the drawer's turn and the journal's
+    /// lift, held apart from this view (A1, A2: a frame of a swipe never runs this body); then the pages' width, the
     /// landing tick, and the one owner per touch shared with the drawer.
-    @State private var pagerDrag = ShellPagerDrag()
+    @State private var motion = ShellMotion()
     @GestureState private var touchID: Int?
     @State private var pageWidth: CGFloat = 0
     /// F315: the tab a tap is turning the strip to (the bar's highlight from the tap on), and the turn asked for:
     /// its pages are built first, then the strip slides (`slide`).
     @State private var tappedTab: RTab?
     @State private var tapTurn: TapAsk?
-    /// F259: where the journal's pages are during the drawer's turn (nil flat and closed).
-    @State private var drawerFoot: ShellDrawerFoot?
     @State private var landings = 0
-    /// F308: the room the journal's box takes above the bar (the mini-player rests above it on the journal).
-    @State private var journalLift: CGFloat = 0
     /// The tab whose rest the mini-player is at; it follows the selection on the tab change's own motion.
     @State private var playerTab: RTab?
     /// F300, F306: a swipe between pages is under way, until the pages have landed.
@@ -209,19 +206,19 @@ struct ShellPage: View {
         // `tabBarBlend` (TABBAR.blend): blur and canvas rising over blur.tabBlend.rise to opaque
         // exactly at the bar's top, so content dissolves into the bar's canvas instead of being cut
         // by it. Nothing is drawn under the bar: what the band hides is gone.
-        VStack(spacing: RDimension.space0) {
+        bind()
+        return VStack(spacing: RDimension.space0) {
             pages
                 .environment(\.rShellTabEdge, .tabBarBlend)
                 .environment(\.shellSwipe, arbiter)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 .simultaneousGesture(pager)
-                .scrollDisabled(pagerDrag.paging)
+                .scrollDisabled(motion.paging)
                 .sensoryFeedback(RHaptic.tab, trigger: landings)
                 // F315: the pages a tap turns through are built by now; the strip slides to the tapped tab
                 .onChange(of: tapTurn) { _, ask in slide(ask) }
                 .onChange(of: model.selection, initial: true) { _, tab in arbiter.tab = tab }
                 .onChange(of: keyboardUp, initial: true) { _, up in arbiter.keyboardUp = up }
-                .environment(\.shellSelectTab) { go(to: $0) }
                 .modifier(pageWords(bottomInset: bottomInset))
                 .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
@@ -241,6 +238,8 @@ struct ShellPage: View {
         }
         .overlay(alignment: .bottom) { drawerFootRowLayer }
         .onAppear {
+            // A13: the artwork's shader is compiled before the first tile is drawn, not on it
+            RArtwork.prewarm()
             // a still held mid-swipe shows the pages beside the one up, as a finger's swipe builds them
             if heldPull != 0 {
                 model.strip.forEach(model.prepare)
@@ -261,7 +260,7 @@ struct ShellPage: View {
         .accessibilityIdentifier("shell")
     }
 
-    /// The shell's words to its pages, and theirs back.
+    /// The shell's words to its pages, and theirs back (the same closures always: `ShellMotion`).
     private func pageWords(bottomInset: CGFloat) -> ShellPageWords {
         ShellPageWords(
             // the pages end above the mini-player: it never covers their content (mini-player.md rule)
@@ -269,19 +268,14 @@ struct ShellPage: View {
             barRoom: keyboardUp ? RDimension.space0 : barHeight + bottomInset,
             journalMiniPlayer: NowPlayingSurface.journalShows(nowPlaying: miniPlayer != nil, firstHomeShowing: model.firstHomeShowing),
             paging: turning || heldPull != 0,
-            // kept whatever tab is up, so the journal comes back to its latest; only the journal shows it
-            drawerFoot: { foot in
-                if foot != drawerFoot {
-                    drawerFoot = foot
-                }
-            },
-            firstHome: { model.setFirstHome($0) },
-            journalLift: { lift in
-                if lift != journalLift {
-                    journalLift = lift
-                }
-            }
+            motion: motion
         )
+    }
+
+    /// Gives the motion this shell and its turn of the strip; the closures the pages hold call through to them.
+    private func bind() {
+        motion.model = model
+        motion.turnTo = { go(to: $0) }
     }
 
     /// The mini-player over the pages' end: 12 above the bar, as the system's floats; on the journal, 12 above the
@@ -289,16 +283,18 @@ struct ShellPage: View {
     @ViewBuilder
     private func ridingMiniPlayer(bottomInset: CGFloat, screenHeight: CGFloat) -> some View {
         if let floatingMiniPlayer {
-            floatingMiniPlayer
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { miniPlayerHeight = $0 }
-                .padding(.horizontal, RDimension.spaceScreenMargin)
-                // the page's edge runs under the player's room: it floats over the dissolving content
-                .padding(.bottom, RDimension.space3 + miniPlayerLift)
-                .modifier(ShellDrawerRide(
-                    foot: ridingFoot,
-                    centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)
-                ))
-                .transition(miniPlayerArrives)
+            ShellPlayerSlot(
+                motion: motion,
+                player: floatingMiniPlayer
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { miniPlayerHeight = $0 }
+                    .padding(.horizontal, RDimension.spaceScreenMargin),
+                turn: restTurn,
+                rest: playerTab ?? model.selection,
+                journalLifts: !keyboardUp,
+                rides: rides,
+                centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)
+            )
+            .transition(miniPlayerArrives)
         }
     }
 
@@ -308,22 +304,27 @@ struct ShellPage: View {
             ForEach(RTab.allCases) { tab in
                 if model.visited.contains(tab) {
                     let context = model.context(for: tab)
-                    Group {
-                        if let view = page(tab, context) {
-                            view
-                        } else {
-                            RColor.backgroundCanvas
+                    // change 2: the pages lie side by side and follow the finger; only what is on screen draws. The
+                    // slot reads the pull, so a frame of a swipe moves the page and never builds it again (A1)
+                    ShellPageSlot(
+                        motion: motion, place: place(of: tab), held: heldPull * pageWidth, width: pageWidth,
+                        page: Group {
+                            if let view = page(tab, context) {
+                                view
+                            } else {
+                                RColor.backgroundCanvas
+                            }
                         }
-                    }
-                    .environment(\.shellTab, context)
-                    // the shell's host draws the page's sheets (over the bar); pages present AppSheets here
-                    .environment(\.rSheetHostAbove, true)
-                    .appSheetPresent { model.present($0) }
-                    // the pages end above the mini-player; the journal keeps its box at the bar and gives the
-                    // player the room above the box itself (F308)
-                    .safeAreaPadding(.bottom, tab == .journal ? RDimension.space0 : miniPlayerRoom)
-                    // change 2: the pages lie side by side and follow the finger; only what is on screen draws
-                    .modifier(ShellPagePlace(offset: offset(of: tab), width: pageWidth))
+                        .environment(\.shellTab, context)
+                        // A18: a page out of sight stops its self-writing placeholder's clock; both run through a swipe
+                        .environment(\.rTypingPromptsRun, context.isShown || turning || heldPull != 0)
+                        // the shell's host draws the page's sheets (over the bar); pages present AppSheets here
+                        .environment(\.rSheetHostAbove, true)
+                        .appSheetPresent(motion.present)
+                        // the pages end above the mini-player; the journal keeps its box at the bar and gives the
+                        // player the room above the box itself (F308)
+                        .safeAreaPadding(.bottom, tab == .journal ? RDimension.space0 : miniPlayerRoom)
+                    )
                     .allowsHitTesting(context.isShown)
                     .accessibilityHidden(!context.isShown)
                 }
@@ -334,28 +335,16 @@ struct ShellPage: View {
     /// The bar, riding the conversation page aside while the drawer turns (F259), on the pages' feet.
     private func ridingBar(bottomInset: CGFloat) -> some View {
         // only the journal's drawer moves the bar, and only while the journal is up
-        let drawerFoot = ridingFoot
-        return bar(bottomInset: bottomInset)
+        ShellBarSlot(motion: motion, model: model, turn: restTurn, tapped: tappedTab, rides: rides, bottomInset: bottomInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-            // F259: the bar rides the conversation page aside as the drawer opens, never over the drawer
-            .scaleEffect(drawerFoot?.depth ?? 1)
-            .offset(x: (drawerFoot?.offset ?? 0) * (drawerFoot?.depth ?? 1))
     }
 
     /// The pages' feet in the bar's room (F259), beneath the pages and the bar: from the bar's top to the
     /// screen's foot, so whatever a page lets fall past its end (the box's shadow) lies over them.
     @ViewBuilder
     private func pageFeet(bottomInset: CGFloat) -> some View {
-        if !keyboardUp, let drawerFoot = ridingFoot {
-            Color.clear
-                .frame(height: barHeight)
-                .background(alignment: .top) {
-                    GeometryReader { proxy in
-                        ShellDrawerFootLayer(foot: drawerFoot, screenWidth: proxy.size.width)
-                    }
-                    .padding(.bottom, -bottomInset)
-                }
-                .allowsHitTesting(false)
+        if !keyboardUp, rides {
+            ShellFeetSlot(motion: motion, barHeight: barHeight, bottomInset: bottomInset)
         }
     }
 
@@ -363,61 +352,29 @@ struct ShellPage: View {
     /// the drawer page's own surface runs on down there, and the bar has ridden aside with the conversation page.
     @ViewBuilder
     private var drawerFootRowLayer: some View {
-        if !keyboardUp, let drawerFoot = ridingFoot, let drawerFootRow {
-            GeometryReader { proxy in
-                ShellDrawerFootRowLayer(row: drawerFootRow, foot: drawerFoot, screenWidth: proxy.size.width)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            .frame(height: barHeight)
+        if !keyboardUp, rides, let drawerFootRow {
+            ShellFootRowSlot(motion: motion, row: drawerFootRow, barHeight: barHeight)
         }
-    }
-
-    /// The bar on the bottom safe area (Paper: the dock 32 above the screen edge), on the shell's
-    /// canvas: the page's edge reaches full canvas at the bar's top, so the two meet with no line.
-    private func bar(bottomInset: CGFloat) -> some View {
-        RTabBar(
-            // F300: the highlight is the page mostly on screen, through a swipe and its landing; F315: a tapped
-            // tab lights at once, while its page slides in
-            selection: Binding(get: { tappedTab ?? shownTab }, set: { go(to: $0) }),
-            available: model.available
-        ) { tab in
-            model.reselect(tab)
-        }
-        .padding(.bottom, max(RDimension.space0, RDimension.space3 - bottomInset))
     }
 
     // MARK: - Swipe between pages (B.tab-swipe, change 2)
 
-    /// Where a tab's page sits: its place in the strip from the one up, plus the finger's pull.
-    private func offset(of tab: RTab) -> CGFloat {
+    /// Where a tab's page sits in the strip from the one up; its slot adds the finger's pull.
+    private func place(of tab: RTab) -> CGFloat {
         let strip = model.strip
         guard let index = strip.firstIndex(of: tab), let here = strip.firstIndex(of: model.selection) else { return 0 }
-        return CGFloat(index - here) * pageWidth + pull
+        return CGFloat(index - here) * pageWidth
     }
 
-    /// The finger's pull on the strip (or the still's held one).
-    private var pull: CGFloat {
-        pagerDrag.pull + heldPull * pageWidth
+    /// The strip at rest, with the still's held pull; the slots that follow the finger add its pull to this.
+    private var restTurn: ShellSwipeRule.Turn {
+        ShellSwipeRule.Turn(selection: model.selection, strip: model.strip, pull: heldPull * pageWidth, width: pageWidth)
     }
 
-    /// F300: the tab whose page is mostly on screen.
-    private var shownTab: RTab {
-        turn.shown
-    }
-
-    private var turn: ShellSwipeRule.Turn {
-        ShellSwipeRule.Turn(selection: model.selection, strip: model.strip, pull: pull, width: pageWidth)
-    }
-
-    /// The drawer's turn, while the journal is the page up and no swipe between pages has it (F259, F305).
-    private var ridingFoot: ShellDrawerFoot? {
-        model.selection == .journal && !turning && heldPull == 0 ? drawerFoot : nil
-    }
-
-    /// F308: how far above the bar's own gap the mini-player rests: the journal's box on the journal, nothing on the
-    /// other tabs, and in between while a swipe carries one page to the next.
-    private var miniPlayerLift: CGFloat {
-        turn.lift(rest: playerTab ?? model.selection) { $0 == .journal && !keyboardUp ? journalLift : RDimension.space0 }
+    /// The drawer's turn moves the bar, the feet and the mini-player: while the journal is the page up and no swipe
+    /// between pages has it (F259, F305).
+    private var rides: Bool {
+        model.selection == .journal && !turning && heldPull == 0
     }
 
     /// One tap's ask to turn the strip; its own value each time, so the same tab tapped again mid-turn asks again.
@@ -472,9 +429,9 @@ struct ShellPage: View {
         Task { @MainActor in
             guard touchID == nil, arbiter.touchID == ended else { return }
             arbiter.endTouch(ended)
-            guard pagerDrag.paging else { return }
+            guard motion.paging else { return }
             withAnimation(RMotion.gated(RMotion.sheet, reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
-                pagerDrag.cancel()
+                motion.cancel()
             } completion: {
                 landed()
             }
@@ -502,8 +459,8 @@ struct ShellPage: View {
                 guard arbiter.owner(of: value) == .pages, !reduceMotion else { return }
                 let strip = model.strip
                 let index = strip.firstIndex(of: model.selection) ?? 0
-                if !pagerDrag.paging {
-                    pagerDrag.paging = true
+                if !motion.paging {
+                    motion.paging = true
                     turning = true
                     playerTab = model.selection
                     // the finger has the strip now: the highlight is the page mostly on screen again
@@ -516,11 +473,11 @@ struct ShellPage: View {
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) {
-                    pagerDrag.pull = ShellSwipeRule.pull(value.translation.width, index: index, count: strip.count, width: pageWidth)
+                    motion.pull = ShellSwipeRule.pull(value.translation.width, index: index, count: strip.count, width: pageWidth)
                 }
             }
             .onEnded { value in
-                defer { pagerDrag.paging = false }
+                defer { motion.paging = false }
                 guard arbiter.owner(of: value) == .pages else { return }
                 let strip = model.strip
                 guard let index = strip.firstIndex(of: model.selection) else { return }
@@ -538,13 +495,13 @@ struct ShellPage: View {
                     withTransaction(still) {
                         model.select(strip[target])
                         playerTab = strip[target]
-                        pagerDrag.pull += CGFloat(target - index) * pageWidth
+                        motion.pull += CGFloat(target - index) * pageWidth
                     }
                 }
-                let toward = (pagerDrag.pull > 0 ? -1 : 1) * value.velocity.width
-                let speed = DrawerTurn.releaseSpeed(velocity: toward, distance: -pagerDrag.pull)
+                let toward = (motion.pull > 0 ? -1 : 1) * value.velocity.width
+                let speed = DrawerTurn.releaseSpeed(velocity: toward, distance: -motion.pull)
                 withAnimation(RMotion.sheetReleased(velocity: speed), completionCriteria: .logicallyComplete) {
-                    pagerDrag.pull = 0
+                    motion.pull = 0
                 } completion: {
                     if target != index {
                         landings += 1
@@ -556,7 +513,7 @@ struct ShellPage: View {
 
     /// The pages have come to rest: the journal takes its desk and corners back, unless a new swipe already has them.
     private func landed() {
-        if !pagerDrag.paging, pagerDrag.pull == 0, tapTurn == nil {
+        if !motion.paging, motion.pull == 0, tapTurn == nil {
             turning = false
         }
     }

@@ -21,8 +21,12 @@ import { mapWithConcurrency, SpeechProviderError, synthesizeSpeech, type SynthOp
 export const MAX_LINE_UNITS = 300;
 /** One request: every fixed line of the first run at once (5 questions + Retro's stock lines), with room. */
 export const MAX_LINES = 16;
-/** A short line on the fast model answers in well under a second; past this the line is shown silently. */
-export const LINE_TIMEOUT_MS = 6_000;
+/**
+ * A short line on the fast model answers in well under a second. The app gives one line 4 s on the wire
+ * (`VoiceTiming.voiceFetchTimeout`) and shows the words after 2.5 s; the server gives up first, so nothing is
+ * synthesized, and paid for, that the app has already stopped waiting for (review PR #414 L3).
+ */
+export const LINE_TIMEOUT_MS = 3_500;
 export const LINE_CONCURRENCY = 4;
 /** The fast model (ElevenLabs Flash v2.5); RETRO_VOICE_MODEL overrides it. */
 export const DEFAULT_LINE_MODEL = 'eleven_flash_v2_5';
@@ -36,7 +40,8 @@ export const VOICE_USD_PER_1K_CHARS = 0.15;
 export interface LineVoice {
   /** Names the voice and model without revealing them: part of the cache key. */
   readonly tag: string;
-  say(text: string): Promise<Buffer>;
+  /** `timeoutMs`: give up (and abort the provider call) sooner than the usual line timeout. */
+  say(text: string, timeoutMs?: number): Promise<Buffer>;
 }
 
 export interface LineVoiceConfig {
@@ -58,7 +63,7 @@ export function elevenLabsLineVoice(cfg: LineVoiceConfig): LineVoice | null {
   };
   return {
     tag: createHash('sha256').update(`${opts.voiceId}\0${opts.model}`).digest('hex').slice(0, 16),
-    say: (text) => synthesizeSpeech(text, opts),
+    say: (text, timeoutMs) => synthesizeSpeech(text, timeoutMs === undefined ? opts : { ...opts, timeoutMs: Math.min(opts.timeoutMs, timeoutMs) }),
   };
 }
 
@@ -116,7 +121,7 @@ export interface SpokenLines {
   firstFailure: string | null;
 }
 
-export async function speakLines(lines: string[], fixed: boolean, deps: { voice: LineVoice; cache: LineCache; concurrency?: number }): Promise<SpokenLines> {
+export async function speakLines(lines: string[], fixed: boolean | ((text: string) => boolean), deps: { voice: LineVoice; cache: LineCache; concurrency?: number; timeoutMs?: number }): Promise<SpokenLines> {
   let synthChars = 0;
   let failures = 0;
   let firstFailure: string | null = null;
@@ -129,9 +134,9 @@ export async function speakLines(lines: string[], fixed: boolean, deps: { voice:
     let pending = made.get(key);
     if (!pending) {
       synthChars += text.length;
-      pending = deps.voice.say(text).then((audio) => {
+      pending = deps.voice.say(text, deps.timeoutMs).then((audio) => {
         if (audio.length === 0) throw new SpeechProviderError('http', 200, 'empty audio');
-        if (fixed) deps.cache.set(key, audio);
+        if (typeof fixed === 'function' ? fixed(text) : fixed) deps.cache.set(key, audio);
         return audio;
       }).catch((err: unknown) => {
         failures++;

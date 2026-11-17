@@ -35,8 +35,14 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         _isOpen = isOpen
         self.drawer = drawer
         self.journal = journal
-        _shownOpen = State(initialValue: isOpen.wrappedValue)
-        _restsOpen = State(initialValue: isOpen.wrappedValue)
+    }
+
+    /// PERF-AUDIT-1 A2: the two pages are built here, once for each pass of this body, and handed on as they are.
+    /// The turn (`DrawerTurnHost`) runs its own body on every frame of a drag; when it also built the pages there,
+    /// each frame made a new journal page with new closures, and the whole journal was laid out again 120 times a
+    /// second. Both drawers are plain values until one is drawn, so building the pair costs nothing.
+    var body: some View {
+        DrawerTurnHost(isOpen: $isOpen, drawerOnIndicator: drawer(true), drawerOffIndicator: drawer(false), journal: journal())
     }
 
     /// How much of the journal stays in view when the drawer is open (build notes: screen − 74).
@@ -47,6 +53,58 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     /// Where a swipe can start to open the drawer: the screen's leading edge.
     static var edgeSwipeWidth: CGFloat {
         RDimension.space5
+    }
+
+    /// What the shell needs to draw the pages' feet under the bar (F259), flat and closed included, so the
+    /// feet settle with the pages instead of vanishing as they come to rest.
+    static func foot(offset: CGFloat, travel: CGFloat, depth: CGFloat, screen: CGSize) -> ShellDrawerFoot {
+        ShellDrawerFoot(offset: offset, travel: travel, depth: depth, corner: RDisplayCorner.radius(forScreenSize: screen))
+    }
+
+    /// The screen's centre as a point of this view, for the depth's anchor.
+    static func centre(height: CGFloat, top: CGFloat, below: CGFloat) -> UnitPoint {
+        guard height > 0 else { return .center }
+        return UnitPoint(x: 0.5, y: (height + below - top) / (2 * height))
+    }
+
+    /// The animation for a change of `isOpen`: the release's own spring while one is settling, else the
+    /// sheet spring (Reduce Motion: the fade).
+    static func motion(releasing: Animation?, reduceMotion: Bool) -> Animation {
+        RMotion.gated(releasing ?? RMotion.sheet, reduceMotion: reduceMotion)
+    }
+
+    /// Where the journal's leading edge is: the resting place plus the finger, stiffening past either
+    /// end toward the 28 pt stop (`DrawerTurn.position`).
+    static func position(isOpen: Bool, drag: CGFloat, travel: CGFloat) -> CGFloat {
+        DrawerTurn.position(isOpen: isOpen, drag: drag, travel: travel)
+    }
+
+    /// Whether a release changes the drawer: the projected end (where the finger was heading) has
+    /// passed `motion.gesture.drawerCommit` of the travel, in the direction that opens or closes it.
+    static func opensAfterRelease(isOpen: Bool, projected: CGFloat, travel: CGFloat) -> Bool {
+        if isOpen {
+            return !RGesture.commits(projected: -projected, travel: travel, share: RNumber.motionGestureDrawerCommit)
+        }
+        return RGesture.commits(projected: projected, travel: travel, share: RNumber.motionGestureDrawerCommit)
+    }
+}
+
+/// The turn itself: the two pages as built, following the finger.
+private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
+    private typealias Host = DrawerHost<Drawer, Journal>
+
+    @Binding var isOpen: Bool
+    let drawerOnIndicator: Drawer
+    let drawerOffIndicator: Drawer
+    let journal: Journal
+
+    init(isOpen: Binding<Bool>, drawerOnIndicator: Drawer, drawerOffIndicator: Drawer, journal: Journal) {
+        _isOpen = isOpen
+        self.drawerOnIndicator = drawerOnIndicator
+        self.drawerOffIndicator = drawerOffIndicator
+        self.journal = journal
+        _shownOpen = State(initialValue: isOpen.wrappedValue)
+        _restsOpen = State(initialValue: isOpen.wrappedValue)
     }
 
     /// The finger's travel while it is down (leading is positive); back to zero on release.
@@ -82,8 +140,8 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
             let width = proxy.size.width + insets.leading + insets.trailing
-            let travel = max(width - Self.journalEdge, RDimension.space0)
-            let offset = Self.position(isOpen: shownOpen, drag: drag, travel: travel)
+            let travel = max(width - Host.journalEdge, RDimension.space0)
+            let offset = Host.position(isOpen: shownOpen, drag: drag, travel: travel)
             let progress = travel > 0 ? offset / travel : 0
             // in the shell, measured against the screen (safe area added by stacks and pads doesn't add up there)
             let frame = proxy.frame(in: .global)
@@ -118,10 +176,10 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
                 // in the shell: a swipe anywhere on either page, when the shell's rule gives it to the drawer
                 .simultaneousGesture(swipe(travel: travel, fromEdgeOnly: false), including: arbiter == nil ? .subviews : .all)
                 // about the screen's centre, which sits below this view's own when the tab bar's room is under it
-                .scaleEffect(depth, anchor: Self.centre(height: proxy.size.height, top: above, below: below))
+                .scaleEffect(depth, anchor: Host.centre(height: proxy.size.height, top: above, below: below))
             }
             .onChange(
-                of: Self.foot(offset: reduceMotion ? (isOpen ? travel : 0) : offset, travel: travel, depth: depth, screen: screen),
+                of: Host.foot(offset: reduceMotion ? (isOpen ? travel : 0) : offset, travel: travel, depth: depth, screen: screen),
                 initial: true
             ) { _, foot in
                 reportFoot(foot)
@@ -157,21 +215,9 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         let corner: CGFloat
     }
 
-    /// What the shell needs to draw the pages' feet under the bar (F259), flat and closed included, so the
-    /// feet settle with the pages instead of vanishing as they come to rest.
-    static func foot(offset: CGFloat, travel: CGFloat, depth: CGFloat, screen: CGSize) -> ShellDrawerFoot {
-        ShellDrawerFoot(offset: offset, travel: travel, depth: depth, corner: RDisplayCorner.radius(forScreenSize: screen))
-    }
-
-    /// The screen's centre as a point of this view, for the depth's anchor.
-    static func centre(height: CGFloat, top: CGFloat, below: CGFloat) -> UnitPoint {
-        guard height > 0 else { return .center }
-        return UnitPoint(x: 0.5, y: (height + below - top) / (2 * height))
-    }
-
     /// The journals page: the drawer on background.underlay, its corners the display's, the hairline outside it.
     private func drawerLayer(insets: EdgeInsets, reach: PageReach, travel: CGFloat, progress: CGFloat) -> some View {
-        drawer(insets.bottom + barRoom > 0)
+        (insets.bottom + barRoom > 0 ? drawerOnIndicator : drawerOffIndicator)
             .frame(width: max(travel - DrawerTurn.gap, RDimension.space0))
             .frame(maxHeight: .infinity)
             .ignoresSafeArea(.keyboard)
@@ -193,7 +239,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     /// The conversation page: the journal on the canvas, its corners the display's, the hairline
     /// outside it fading in over the first sixth of the turn.
     private func journalLayer(reach: PageReach, progress: CGFloat) -> some View {
-        journal()
+        journal
             .allowsHitTesting(!isOpen)
             .accessibilityHidden(isOpen)
             .background {
@@ -228,7 +274,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
     private func closeStrip(offset: CGFloat, travel: CGFloat) -> some View {
         if isOpen {
             Color.clear
-                .frame(width: Self.journalEdge)
+                .frame(width: Host.journalEdge)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .offset(x: offset)
@@ -244,34 +290,13 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         }
     }
 
-    /// The animation for a change of `isOpen`: the release's own spring while one is settling, else the
-    /// sheet spring (Reduce Motion: the fade).
-    static func motion(releasing: Animation?, reduceMotion: Bool) -> Animation {
-        RMotion.gated(releasing ?? RMotion.sheet, reduceMotion: reduceMotion)
-    }
-
-    /// Where the journal's leading edge is: the resting place plus the finger, stiffening past either
-    /// end toward the 28 pt stop (`DrawerTurn.position`).
-    static func position(isOpen: Bool, drag: CGFloat, travel: CGFloat) -> CGFloat {
-        DrawerTurn.position(isOpen: isOpen, drag: drag, travel: travel)
-    }
-
-    /// Whether a release changes the drawer: the projected end (where the finger was heading) has
-    /// passed `motion.gesture.drawerCommit` of the travel, in the direction that opens or closes it.
-    static func opensAfterRelease(isOpen: Bool, projected: CGFloat, travel: CGFloat) -> Bool {
-        if isOpen {
-            return !RGesture.commits(projected: -projected, travel: travel, share: RNumber.motionGestureDrawerCommit)
-        }
-        return RGesture.commits(projected: projected, travel: travel, share: RNumber.motionGestureDrawerCommit)
-    }
-
     /// Lays the pages out at `open` on `animation`; when they come to rest somewhere new, the tick.
     private func settle(open: Bool, animation: Animation) {
-        withAnimation(Self.motion(releasing: animation, reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
+        withAnimation(Host.motion(releasing: animation, reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
             drag = 0
             shownOpen = open
             // the shell's feet and bar move on this same spring (F259)
-            reportFoot(Self.foot(offset: open ? turnTravel : 0, travel: turnTravel, depth: 1, screen: turnScreen))
+            reportFoot(Host.foot(offset: open ? turnTravel : 0, travel: turnTravel, depth: 1, screen: turnScreen))
         } completion: {
             guard shownOpen == open, drag == 0, DrawerTurn.ticks(landedOpen: open, restedOpen: restsOpen) else { return }
             restsOpen = open
@@ -286,7 +311,7 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         if let arbiter {
             return !fromEdgeOnly && arbiter.owner(of: value) == .drawer
         }
-        return !fromEdgeOnly || value.startLocation.x <= Self.edgeSwipeWidth
+        return !fromEdgeOnly || value.startLocation.x <= Host.edgeSwipeWidth
     }
 
     /// `fromEdgeOnly`: only a drag that starts within the leading edge counts (the open swipe).
@@ -301,8 +326,8 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
             }
             .onEnded { value in
                 guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
-                let from = Self.position(isOpen: shownOpen, drag: drag, travel: travel)
-                let opens = Self.opensAfterRelease(isOpen: shownOpen, projected: value.predictedEndTranslation.width, travel: travel)
+                let from = Host.position(isOpen: shownOpen, drag: drag, travel: travel)
+                let opens = Host.opensAfterRelease(isOpen: shownOpen, projected: value.predictedEndTranslation.width, travel: travel)
                 // the finger's speed toward where the drawer will rest, capped so it settles inside the stop (F204)
                 let target = opens ? travel : 0
                 let toGo = DrawerTurn.releaseSpeed(velocity: (target >= from ? 1 : -1) * value.velocity.width, distance: target - from)

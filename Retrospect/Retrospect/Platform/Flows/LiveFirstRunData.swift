@@ -11,6 +11,7 @@
 //
 import Foundation
 import Observation
+import UIKit
 
 @MainActor
 @Observable
@@ -126,7 +127,8 @@ final class LiveFirstRunData: Flows.FirstRun {
             isComplete = true
         }
         isLoaded = true
-        if !sent {
+        // not under VoiceOver: Retro's lines are announcements there, so nobody would hear the audio (review L5)
+        if !sent, !UIAccessibility.isVoiceOverRunning {
             // F338: questions are ahead, so their audio is fetched now (the next one first), before the page opens
             let ahead = questions.filter { rows[$0.key] == nil }.map(\.text)
             voice?.prepare(Array(ahead.prefix(1)))

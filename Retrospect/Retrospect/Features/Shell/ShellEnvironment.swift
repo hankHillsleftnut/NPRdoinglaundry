@@ -83,15 +83,81 @@ struct ShellPagePlace: ViewModifier, Animatable {
     }
 }
 
+/// What moves in the shell on every frame of a gesture, and the pages' words back to the shell (PERF-AUDIT-1 A1, A2).
+/// The finger's pull on the strip of pages and the drawer's turn used to be the shell's own state, so every frame of a
+/// swipe ran the whole shell's body again, which built every page again and handed each a fresh set of closures: the
+/// journal was rebuilt 120 times a second. Now they live here, and only the few small views that draw them (a page's
+/// place in the strip, the bar, the mini-player, the pages' feet) read them. The closures a page calls are made once
+/// and never change, so reading one never reruns a page.
+@Observable
+@MainActor
+final class ShellMotion {
+    /// B.tab-swipe (change 2): the finger's pull on the strip of pages (0 at rest).
+    var pull: CGFloat = 0
+    /// A finger has the strip.
+    var paging = false
+    /// F259: where the journal's pages are during the drawer's turn (nil flat and closed).
+    private(set) var drawerFoot: ShellDrawerFoot?
+    /// F308: the room the journal's box takes above the bar (the mini-player rests above it on the journal).
+    private(set) var journalLift: CGFloat = 0
+
+    /// The shell this belongs to, and its own turn of the strip to a tab (F315): set by the shell as it draws.
+    @ObservationIgnored weak var model: ShellModel?
+    @ObservationIgnored var turnTo: (RTab) -> Void = { _ in }
+
+    /// The pages' words to the shell, the same closures for the shell's whole life.
+    @ObservationIgnored private(set) lazy var reportDrawerFoot: (ShellDrawerFoot?) -> Void = { [weak self] foot in
+        guard let self, foot != drawerFoot else { return }
+        drawerFoot = foot
+    }
+
+    @ObservationIgnored private(set) lazy var reportJournalLift: (CGFloat) -> Void = { [weak self] lift in
+        guard let self, lift != journalLift else { return }
+        journalLift = lift
+    }
+
+    @ObservationIgnored private(set) lazy var reportFirstHome: (Bool) -> Void = { [weak self] showing in
+        self?.model?.setFirstHome(showing)
+    }
+
+    @ObservationIgnored private(set) lazy var selectTab: (RTab) -> Void = { [weak self] tab in
+        self?.turnTo(tab)
+    }
+
+    @ObservationIgnored private(set) lazy var present: (AppSheet) -> Void = { [weak self] sheet in
+        self?.model?.present(sheet)
+    }
+
+    /// A drag the system took away: the strip is let go where it is.
+    func cancel() {
+        pull = 0
+        paging = false
+    }
+}
+
+/// One page in the strip (F315, A1). It alone reads the finger's pull, so a swipe moves the pages without building
+/// them again: the page it holds is the same value on every frame.
+struct ShellPageSlot<Page: View>: View {
+    let motion: ShellMotion
+    /// The page's place in the strip from the one up, before the pull.
+    let place: CGFloat
+    /// The still's held pull, in points.
+    let held: CGFloat
+    let width: CGFloat
+    let page: Page
+
+    var body: some View {
+        page.modifier(ShellPagePlace(offset: place + motion.pull + held, width: width))
+    }
+}
+
 /// The shell's words to its pages and theirs back, set in one place.
 struct ShellPageWords: ViewModifier {
     let miniPlayerRoom: CGFloat
     let barRoom: CGFloat
     let journalMiniPlayer: Bool
     let paging: Bool
-    let drawerFoot: (ShellDrawerFoot?) -> Void
-    let firstHome: (Bool) -> Void
-    let journalLift: (CGFloat) -> Void
+    let motion: ShellMotion
 
     func body(content: Content) -> some View {
         content
@@ -99,9 +165,10 @@ struct ShellPageWords: ViewModifier {
             .environment(\.shellBarRoom, barRoom)
             .environment(\.shellJournalMiniPlayer, journalMiniPlayer)
             .environment(\.shellPaging, paging)
-            .environment(\.shellDrawerFoot, drawerFoot)
-            .environment(\.shellFirstHome, firstHome)
-            .environment(\.shellJournalLift, journalLift)
+            .environment(\.shellDrawerFoot, motion.reportDrawerFoot)
+            .environment(\.shellFirstHome, motion.reportFirstHome)
+            .environment(\.shellJournalLift, motion.reportJournalLift)
+            .environment(\.shellSelectTab, motion.selectTab)
     }
 }
 

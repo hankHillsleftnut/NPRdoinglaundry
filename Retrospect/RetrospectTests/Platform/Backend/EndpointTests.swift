@@ -301,5 +301,15 @@ struct EndpointTests {
             Backend.Endpoints.OnboardingReflect.Reflected.self, from: Data(#"{"reflection":"london. got it.","placeholder":true}"#.utf8)
         )
         #expect(reply == .init(reflection: "london. got it.", placeholder: true))
+        // F371: with the voice asked for, the line's audio comes back in the same answer
+        let voiced = Backend.Endpoints.OnboardingReflect(question: "q?", answer: "a", voice: true)
+        let voicedBody = try #require(voiced.body)
+        #expect(try #require(String(data: Backend.Coding.encoder.encode(voicedBody), encoding: .utf8))
+            == #"{"answer":"a","question":"q?","voice":true}"#)
+        let both = try Backend.Coding.decoder.decode(
+            Backend.Endpoints.OnboardingReflect.Reflected.self, from: Data(#"{"reflection":"noted.","placeholder":false,"audio":"bXAz"}"#.utf8)
+        )
+        #expect(both.clip == Data("mp3".utf8))
+        #expect(reply.clip == nil)
     }
 }

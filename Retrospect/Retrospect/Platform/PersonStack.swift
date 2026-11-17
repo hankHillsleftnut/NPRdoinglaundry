@@ -1,4 +1,6 @@
 import Foundation
+import os
+import UIKit
 
 extension Platform {
     /// Everything built for one signed-in person on their store (ATT.3): the outbox, their flags, the journal's
@@ -80,6 +82,46 @@ extension Platform {
             let log: any Platform.LogSink
         }
 
+        /// Whether the reflect door takes the `voice` field. A server from before F371 refuses it; that is remembered
+        /// for the session, so each reflection is asked (and counted against the limit) once, not twice.
+        final class ReflectVoiceField: Sendable {
+            private let refused = OSAllocatedUnfairLock(initialState: false)
+
+            var isRefused: Bool {
+                refused.withLock { $0 }
+            }
+
+            func refuse() {
+                refused.withLock { $0 = true }
+            }
+        }
+
+        /// F371: the reflection and its audio in one round trip; the audio is handed to the voice so the line starts
+        /// the moment it is said. Not under VoiceOver (nobody would hear it), and not once the server has refused
+        /// the field: then the words alone are asked for, and the voice fetches its own audio.
+        static func reflection(
+            _ question: String, _ answer: String, client: any Backend.Sending, voice: Platform.Speech.ServerVoice, field: ReflectVoiceField
+        ) async -> String? {
+            typealias Door = Backend.Endpoints.OnboardingReflect
+            let wantsVoice = await MainActor.run { !UIAccessibility.isVoiceOverRunning } && !field.isRefused
+            guard wantsVoice else {
+                return try? await client.send(Door(question: question, answer: answer)).reflection
+            }
+            do {
+                let both = try await client.send(Door(question: question, answer: answer, voice: true))
+                if let clip = both.clip {
+                    await voice.hold(clip, for: both.reflection)
+                }
+                return both.reflection
+            } catch let failure as Backend.Failure where failure.kind == .invalidRequest {
+                // only the older server's refusal of the field is worth a second ask; a slow or failed one is not
+                field.refuse()
+                return try? await client.send(Door(question: question, answer: answer)).reflection
+            } catch {
+                return nil
+            }
+        }
+
         /// The per-person stack on their store: the outbox (started, so what was left unsent goes out), the
         /// journal's live data on it, the first run (opened), the media source and the player.
         /// `sender` is the tests' seam for the outbox; the app sends through the client. `nowPlaying` is the tests' seam for
@@ -105,11 +147,11 @@ extension Platform {
                 threads: LiveThreads(client: client, ledger: ledger)
             )
             let ear = LiveListening(recognizer: Platform.Speech.Recognizer(conversation: true))
+            let voice = Platform.Speech.ServerVoice.live(client: client)
+            let voiceField = ReflectVoiceField()
             let firstRun = LiveFirstRunData(
-                outbox: outbox, session: session, userID: userID, listening: ear, voice: Platform.Speech.ServerVoice.live(client: client),
-                reflect: { question, answer in
-                    try? await client.send(Backend.Endpoints.OnboardingReflect(question: question, answer: answer)).reflection
-                }
+                outbox: outbox, session: session, userID: userID, listening: ear, voice: voice,
+                reflect: { question, answer in await Self.reflection(question, answer, client: client, voice: voice, field: voiceField) }
             )
             Task { await firstRun.open() }
             let source = Platform.Media.Source(

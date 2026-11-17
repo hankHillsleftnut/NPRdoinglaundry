@@ -127,6 +127,11 @@ enum RTypingPrompt {
         return Frame(text: "", last: 1, caret: pulse(time - typed - hold - deleted), index: index)
     }
 
+    /// A18: the line's clock runs only while its page is on screen and the app is in front.
+    static func runs(onScreen: Bool, active: Bool) -> Bool {
+        onScreen && active
+    }
+
     /// Reduce Motion: which whole prompt shows `elapsed` seconds in (each rests for a while, then the next).
     static func still(at elapsed: Double, prompts: [String]) -> String {
         let prompts = prompts.filter { !$0.isEmpty }
@@ -142,6 +147,9 @@ struct RTypingPromptText: View {
     let color: Color
     @State private var started = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// A18: the line is drawn only while someone can see it.
+    @Environment(\.rTypingPromptsRun) private var onScreen
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         if reduceMotion {
@@ -155,8 +163,11 @@ struct RTypingPromptText: View {
                     .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationSlow)))
             }
         } else {
-            // the display's own clock: 120 Hz on ProMotion. Only this one line is redrawn.
-            TimelineView(.animation) { context in
+            // the display's own clock: 120 Hz on ProMotion. Only this one line is redrawn. A18: the clock stops while
+            // the line is out of sight (another tab is up, or the app is not in front): left running, it kept the
+            // display at 120 Hz and redrew a line nobody could see, for as long as the app was open. Where it is in
+            // the loop is a function of the time, so it comes back in step.
+            TimelineView(.animation(paused: !RTypingPrompt.runs(onScreen: onScreen, active: scenePhase == .active))) { context in
                 line(RTypingPrompt.frame(at: context.date.timeIntervalSince(started), prompts: prompts))
             }
         }
@@ -195,4 +206,10 @@ struct RTypingPromptText: View {
         return Text(verbatim: String(frame.text.dropLast())).foregroundStyle(color)
             + Text(verbatim: String(last)).foregroundStyle(color.opacity(frame.last))
     }
+}
+
+extension EnvironmentValues {
+    /// A18: false while the page a self-writing placeholder is on is out of sight (the shell says so for a tab that
+    /// isn't up), so its clock stops. True anywhere else.
+    @Entry var rTypingPromptsRun = true
 }

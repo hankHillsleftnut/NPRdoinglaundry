@@ -329,7 +329,12 @@ final class RPlainBlurView: UIVisualEffectView {
         neutralise()
     }
 
-    /// F286: clear plates only after an exception-safe, verified saturation change.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        neutralise()
+    }
+
+    /// F286: clear plates only after an exception-safe, verified saturation change, or once only the blur is left.
     func neutralise() {
         guard let backdrop = subviews.first?.layer else { return }
         Self.neutralise(self, backdrop: backdrop)
@@ -339,7 +344,23 @@ final class RPlainBlurView: UIVisualEffectView {
         // stripe (24, 24, 22) where it fades in, ending in a hard step above the box and under the brief. Dark now
         // keeps only the blur too, as light does: the edge softens what passes under it and changes no colour (F241),
         // and the fade is the canvas ramp drawn over it. The dark canvas itself is untouched (F172).
-        Self.keepOnlyBlur(backdrop)
+        //
+        // F381 (founder, 16 Nov: "it whites out the gray in whatever area ... and it gets clipped when you slide on
+        // pages"): keeping only the blur took the saturation filter away, and the plates were cleared only while that
+        // filter could be verified. UIKit adds the backdrop first and the plate after it, so the dark plate (grey
+        // 0.11 at 0.73) arrived after the filter was gone and was never cleared: a lighter neutral wash over the
+        // canvas (21 became 26) wherever the canvas ramp over it is thin, cut square at a page's seam. A backdrop
+        // that only blurs has no boost left, so its plates are cleared on that ground too.
+        if Self.keepOnlyBlur(backdrop) {
+            Self.clear(Array(subviews.dropFirst()))
+        }
+    }
+
+    /// Takes the colour out of a material's plates.
+    static func clear(_ plates: [UIView]) {
+        for subview in plates where subview.backgroundColor != .clear {
+            subview.backgroundColor = .clear
+        }
     }
 
     /// The backdrop filter that blurs.
@@ -378,9 +399,7 @@ final class RPlainBlurView: UIVisualEffectView {
     /// The production guard and clear loop, also checked with detached plates outside UIKit's compositor.
     static func neutralise(plates: () -> [UIView], backdrop: CALayer) {
         guard neutraliseSaturation(backdrop) else { return }
-        for subview in plates() where subview.backgroundColor != .clear {
-            subview.backgroundColor = .clear
-        }
+        clear(plates())
     }
 
     /// Whether the backdrop supports neutral saturation, so its material's plates can be cleared.

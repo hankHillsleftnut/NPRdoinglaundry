@@ -10,6 +10,8 @@ final class LiveListening: Flows.Listening {
     static let finalResultWait: Duration = VoiceTiming.finalResultWait
 
     private let recognizer: any Platform.Speech.Recognizing
+    /// F371: decides how long a quiet ends the turn, from the words (and later a model).
+    private let turnEnding: any Platform.Speech.TurnEnding
     private let clock: any Clock<Duration>
     private let log: any Platform.LogSink
     private var access: Task<Platform.Speech.Access, Never>?
@@ -42,8 +44,10 @@ final class LiveListening: Flows.Listening {
     init(
         recognizer: any Platform.Speech.Recognizing,
         clock: any Clock<Duration> = ContinuousClock(),
-        log: any Platform.LogSink = Platform.Log.SystemSink()
+        log: any Platform.LogSink = Platform.Log.SystemSink(),
+        turnEnding: any Platform.Speech.TurnEnding = Platform.Speech.RuleTurnEnding()
     ) {
+        self.turnEnding = turnEnding
         self.recognizer = recognizer
         self.clock = clock
         self.log = log
@@ -100,6 +104,8 @@ final class LiveListening: Flows.Listening {
         switch transcript {
         case let .partial(words, final):
             let changed = words != self.words
+            // stable: the recogniser only added words; unstable: it went back and changed earlier ones
+            let stable = words.count >= self.words.count && Array(words.prefix(max(self.words.count - 1, 0))) == Array(self.words.dropLast())
             self.words = words
             if changed {
                 continuation?.yield(.partial(words))
@@ -115,7 +121,7 @@ final class LiveListening: Flows.Listening {
             quiet?.cancel()
             quiet = nil
             if !words.isEmpty {
-                waitForQuiet(current, for: VoiceRules.quiet(after: words))
+                waitForQuiet(current, for: turnEnding.quiet(after: words, stable: stable))
             }
             return false
         case .ended:
@@ -140,6 +146,16 @@ final class LiveListening: Flows.Listening {
                 try await Self.sleepQuiet(on: clock, for: grace)
             } catch { return }
             guard let self, generation == current, !Task.isCancelled else { return }
+            // F365: still a voice at the mic (a word not yet recognised)? Then they are not done: wait in short
+            // slices until it is quiet, never past the cap. New words restart the quiet anyway.
+            var held: Duration = .zero
+            while recognizer.level > VoiceTiming.stillTalkingLevel, held < VoiceTiming.stillTalkingLongest {
+                do {
+                    try await Self.sleepQuiet(on: clock, for: VoiceTiming.stillTalkingSlice)
+                } catch { return }
+                guard generation == current, !Task.isCancelled else { return }
+                held += VoiceTiming.stillTalkingSlice
+            }
             quiet = nil
             finish()
         }

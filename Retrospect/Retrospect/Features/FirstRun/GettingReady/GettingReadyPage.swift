@@ -6,7 +6,8 @@
 //  thinking aloud as the hero, one line at a time, the old line out and then the new one in (F236); and at
 //  the foot the question as the field's own two-line prompt in a tall soft field, with the mic. The lines
 //  are live from the first read of the person's calendar and mail (F260, `Flows.Dreaming`); the page never
-//  makes one up, so before the first line (a slow read: founder's pick A) there is only the dot and the field.
+//  makes one up, so before the first line (a slow read: founder's pick A) there is the dot, the page's own calm
+//  line under it (F370: "feel free to close the app, we'll ping you", always there), and the field.
 //  There is no "nothing connected" branch: connecting is required before this page (F263). The flow's progress row stays
 //  at the top (the bar is the flow's, not this page's). Answers still go in by voice or typing, the episode
 //  watch still hands off once, and "go to my journal" still shows after 15 minutes or a quiet week. Data and
@@ -132,13 +133,25 @@ struct GettingReadyPage: View {
 
     // MARK: - E1
 
-    /// The prototype's column: room above, the dot, the line under it in a fixed box (so a new line never moves
-    /// the dot), room, then the field.
+    /// The prototype's column: room above, the dot, the page's own calm line under it (F370: always there, its room
+    /// kept even when a quiet week hides it), the read's line in a fixed box (so a new line never moves the dot or
+    /// the calm line), room, then the field.
     private var dreamingColumn: some View {
         VStack(spacing: RDimension.space0) {
             Spacer(minLength: RDimension.space16)
             DreamingDot()
                 .accessibilityIdentifier("gettingReady.dot")
+            Text(model.waitLine ?? GettingReadyModel.waitLine)
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, RDimension.space6)
+                .padding(.horizontal, RDimension.space8)
+                .opacity(model.waitLine == nil ? 0 : 1)
+                .animation(motion, value: model.waitLine)
+                .accessibilityHidden(model.waitLine == nil)
+                .accessibilityIdentifier("gettingReady.waitLine")
             ZStack {
                 if let thought = model.thought {
                     // a hyphenated word never breaks at its hyphen ("one-on-ones"): non-breaking hyphens
@@ -153,7 +166,7 @@ struct GettingReadyPage: View {
                 }
             }
             .frame(height: RDimension.space16 * 2, alignment: .top) // literal-ok: the prototype's line box, two dot-heights
-            .padding(.top, RDimension.space8)
+            .padding(.top, RDimension.space6)
             .padding(.horizontal, RDimension.space4)
             .accessibilityElement(children: .combine)
             Spacer(minLength: RDimension.space8)

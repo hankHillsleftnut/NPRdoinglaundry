@@ -1,6 +1,6 @@
 //
 //  RGlyph.swift
-//  The ink icon set (51 drawings, PLAN.md §2), and the one table that maps the SF Symbol names the app
+//  The ink icon set (52 drawings, PLAN.md §2; the 52nd is the dreaming feather, F374), and the one table that maps the SF Symbol names the app
 //  passes to RSymbol onto them (PLAN.md §3, "the swap"). An SF name with no ink drawing stays an SF Symbol;
 //  RGlyphTableTests holds every name a live or staged screen uses to the table, so none is missed silently.
 //
@@ -24,6 +24,8 @@ enum RGlyph: String, CaseIterable {
     case journal, podcasts, goals, you
     // labels, sources and marks
     case lock, brief, calendar, heart, document, envelope, copy, sources, music, video, link, report, shake
+    // dreaming (F374): the feather that writes while the first episode is made; it has no SF name, the dot asks for it
+    case feather
 
     /// The ink drawing for an SF Symbol name the app uses, or nil to keep the SF Symbol.
     init?(symbol: String) {

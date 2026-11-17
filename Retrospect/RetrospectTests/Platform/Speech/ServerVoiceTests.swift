@@ -135,21 +135,91 @@ struct ServerVoiceTests {
         #expect(await door.calls.count == 1, "not fetched a second time")
     }
 
-    @Test("a batch slower than a fetch may take: the line is silent at the timeout, never later")
+    @Test("M2: a cold server: the first line shows its words after 2.5 s, later lines at once, and the voice is back when the audio lands")
     func slowBatchIsSilent() async {
         let door = Door()
         await door.hold(true)
         let player = SpyPlayer()
         let clock = TestClock()
         let voice = Voice(fetch: door.fetch, player: player, clock: clock)
-        voice.prepare([question])
+        voice.prepare([question, nudge])
         await until { await door.calls.count == 1 }
         let saying = Task { await voice.speak(question) }
         await until { clock.pendingSleeps == 1 }
-        clock.advance(by: VoiceTiming.voiceFetchTimeout)
+        clock.advance(by: VoiceTiming.voiceWait - .milliseconds(1))
+        await settle()
+        #expect(clock.pendingSleeps == 1, "still waiting just before 2.5 s")
+        clock.advance(by: .milliseconds(1))
         #expect(await saying.value == .silent)
+        // the server is still cold: nothing else waits on it, neither a prepared line nor a reflection
+        #expect(await voice.speak(nudge) == .silent)
+        #expect(await voice.speak("the bay area. noted.") == .silent)
+        #expect(clock.pendingSleeps == 0, "no second wait")
+        #expect(await door.calls.count == 1, "and no new request")
         #expect(player.played.isEmpty)
+        // the audio lands late: it was kept loading, so the next lines are said
         await door.release()
+        await until { await door.answered == 1 }
+        await settle()
+        #expect(await voice.speak(question) == .heard)
+        #expect(await voice.speak(nudge) == .heard)
+        #expect(player.played == [clip(question), clip(nudge)])
+    }
+
+    @Test("M2: a reflection slower than 2.5 s is shown, not waited for; when it lands late it is not played")
+    func slowReflectionIsSilent() async {
+        let door = Door()
+        await door.hold(true)
+        let player = SpyPlayer()
+        let clock = TestClock()
+        let voice = Voice(fetch: door.fetch, player: player, clock: clock)
+        let saying = Task { await voice.speak("the bay area. noted.") }
+        await until { clock.pendingSleeps == 1 }
+        clock.advance(by: VoiceTiming.voiceWait)
+        #expect(await saying.value == .silent)
+        await door.release()
+        await until { await door.answered == 1 }
+        await settle()
+        #expect(player.played.isEmpty, "a late reflection is never said over the next question")
+        // the door answered, so the next line waits for its audio again
+        #expect(await voice.speak("london. noted.") == .heard)
+    }
+
+    @Test("F371: audio that came with the reflection's text is said with no request, once, and is never kept")
+    func heldAudioNeedsNoRequest() async {
+        let door = Door()
+        let player = SpyPlayer()
+        let keeper = MemoryKeeper()
+        let voice = Voice(fetch: door.fetch, player: player, keeper: keeper)
+        voice.hold(Data("mp3:held".utf8), for: "the bay area. noted.")
+        voice.warm("the bay area. noted.")
+        #expect(await voice.speak("the bay area. noted.") == .heard)
+        #expect(player.played == [Data("mp3:held".utf8)])
+        #expect(await door.calls.isEmpty, "one round trip gave the words and the voice")
+        #expect(keeper.written.isEmpty)
+        // said once: a second time it is fetched like any other line
+        #expect(await voice.speak("the bay area. noted.") == .heard)
+        #expect(await door.calls.count == 1)
+    }
+
+    @Test("F365: a warmed reflection is fetched as soon as its text exists, and said from that fetch")
+    func warmedLine() async {
+        let door = Door()
+        let player = SpyPlayer()
+        let voice = Voice(fetch: door.fetch, player: player)
+        voice.warm("london. noted.")
+        await until { await door.answered == 1 }
+        await settle()
+        #expect(await door.calls == [.init(lines: ["london. noted."], fixed: false)])
+        #expect(await voice.speak("london. noted.") == .heard)
+        #expect(await door.calls.count == 1, "not fetched twice")
+    }
+
+    @Test("the wait for audio sits under every other timeout, so the words always come first")
+    func timingsAreOrdered() {
+        #expect(VoiceTiming.voiceWait < VoiceTiming.voiceFetchTimeout)
+        #expect(VoiceTiming.voiceFetchTimeout < VoiceTiming.voicePrepareTimeout)
+        #expect(VoiceTiming.reflectTimeout + VoiceTiming.voiceWait < .seconds(7), "a reflection never holds the turn 7 s")
     }
 
     @Test("fixed lines are kept on disk: a later launch says them with no request; a week on they are fetched again and the old ones go")
@@ -162,7 +232,7 @@ struct ServerVoiceTests {
         let first = Voice(fetch: door.fetch, player: SpyPlayer(), keeper: disk)
         first.prepare([question])
         await until { await door.answered == 1 }
-        await settle()
+        await until { disk.read(question) != nil }
         #expect(disk.read(question) == clip(question))
         let names = try FileManager.default.contentsOfDirectory(atPath: disk.folder.path)
         #expect(names.count == 1 && names.allSatisfy { !$0.contains("where") && $0.hasSuffix(".mp3") }, "no words in a file name")
