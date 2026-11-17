@@ -30,7 +30,10 @@ enum RIconSize {
     }
 }
 
-/// An SF Symbol at a token size and tint (founder, 21 Oct: Apple's SF Symbols for every icon).
+/// An icon at a token size and tint. Callers name an SF Symbol; with the ink icons on (F133, F148 D1:
+/// every live icon is ink), the name maps through `RGlyph.bySymbol` to the ink drawing and RIcon draws it,
+/// filling its frame as drawn on the 24 grid (D10: the SF scale literals no longer apply). A name with no
+/// drawing, or the switch off, draws the SF Symbol as before.
 struct RSymbol: View {
     let name: String
     var size: RIconSize = .regular
@@ -44,6 +47,14 @@ struct RSymbol: View {
     static let defaultGlyphScale: CGFloat = 0.82 // literal-ok: SF Symbol point size maps to its frame
 
     var body: some View {
+        if DesignV2.inkIcons, let glyph = RGlyph(symbol: name) {
+            RIcon(glyph, size: size.points, tint: tint, weight: RIconWeight(weight))
+        } else {
+            symbol
+        }
+    }
+
+    private var symbol: some View {
         Image(systemName: name)
             .font(.system(size: size.points * glyphScale, weight: weight)) // literal-ok: an SF Symbol sized to its frame, not text
             .foregroundStyle(tint)

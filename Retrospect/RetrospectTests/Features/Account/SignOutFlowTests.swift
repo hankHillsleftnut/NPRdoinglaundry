@@ -24,20 +24,32 @@ struct SignOutFlowTests {
         #expect(!flow.forced)
     }
 
+    /// Notes the flow's state each time the flow stops to wait, so no state can slip between two polls.
+    @MainActor
+    private final class Steps {
+        weak var flow: SampleSignOutFlow?
+        private(set) var seen: [SignOutState] = []
+
+        func note() {
+            if let flow { seen.append(flow.state) }
+        }
+    }
+
     @Test("unsent entries go first: the count rolls down, then signingOut, then done")
     func sendsThenSignsOut() async {
-        let flow = SampleSignOutFlow(unsent: 2, sleep: Self.ticking)
+        // The flow waits once in every state it publishes before `.done`. Reading the state inside that wait
+        // (not from a polling loop racing a 5 ms clock, which missed `.signingOut` on a slow CI runner)
+        // sees every published state, in order, however the runner schedules the two tasks.
+        let steps = Steps()
+        let flow = SampleSignOutFlow(unsent: 2, sleep: { duration in
+            await steps.note()
+            await Self.ticking(duration)
+        })
+        steps.flow = flow
         flow.begin()
-        var seen: [SignOutState] = []
-        for _ in 0 ..< 400 where flow.state != .done {
-            if seen.last != flow.state {
-                seen.append(flow.state)
-            }
-            try? await Task.sleep(for: .milliseconds(1))
-        }
-        #expect(seen.contains(.sending(remaining: 2)))
-        #expect(seen.contains(.sending(remaining: 1)))
-        #expect(seen.contains(.signingOut))
+        #expect(flow.state == .sending(remaining: 2))
+        await finish(flow) { $0 == .done }
+        #expect(steps.seen == [.sending(remaining: 2), .sending(remaining: 1), .signingOut])
         #expect(flow.state == .done)
         #expect(!flow.forced)
     }
