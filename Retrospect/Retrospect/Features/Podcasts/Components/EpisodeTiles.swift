@@ -3,12 +3,17 @@
 //  V2.podcasts.a · PC-1's two tiles (Paper 02 · components part 40 FWU-0: c:episode-tile/hero/rest
 //  FXR-0, c:episode-tile/square/rest FYG-0; in use on 1FSA-0 as 1FUK-0 and 1FUE-0 …). Used by PC-1
 //  only, so they live in the podcasts folder (components-gap §3).
-//  Hero: one raised card (radius.card, padding 8, 12 between its parts, the full depth stack with the
-//  ambient shadow), the episode's mesh panel (radius.panel, 180; 132 on a short phone) with its
+//  Hero: one raised card (radius.card, 12 between its parts, the full depth stack with the
+//  ambient shadow), the episode's mesh panel (180; 132 on a short phone) with its
 //  corner line in white, the 44 lit play on the panel's seam 16 from the trailing edge, then the
 //  inky title (2xl, 48 kept clear for the play) and one plain line.
-//  Square: the same card without the ambient shadow, padding 8, 8 between the square mesh and the
-//  words, 4 between the inky title (base, two lines at most) and the date line.
+//  F343 (founder, 16 Nov: "the card that's up top has like a weird gray thing on it on the sides, like its
+//  border on the sides for some reason is a little weird"): Paper's 8 of card showed round the panel as a thin
+//  frame, grey in dark. The hero's panel now runs to the card's own edge at the top and both sides, wearing the
+//  card's top corners, with nothing between the picture and the edge; its foot is a straight seam the play sits
+//  on. The label, the title and the play are where they were.
+//  Square: the same card without the ambient shadow, its square mesh edge to edge as the hero's (F343), 8 between
+//  it and the words, 4 between the inky title (base, two lines at most) and the date line.
 //
 import SwiftUI
 
@@ -49,12 +54,14 @@ extension EpisodeArt {
 private struct EpisodeArtwork: View {
     let art: EpisodeArt
     var briefArt: BriefArt?
+    /// The panel's own corners; 0 where the card clips it (the hero, F343).
+    var cornerRadius: CGFloat = RDimension.radiusPanel
 
     var body: some View {
         GeometryReader { proxy in
             RArtwork(
                 recipe: briefArt?.recipe ?? art.recipe,
-                width: proxy.size.width, height: proxy.size.height, cornerRadius: RDimension.radiusPanel
+                width: proxy.size.width, height: proxy.size.height, cornerRadius: cornerRadius
             )
         }
         .accessibilityHidden(true)
@@ -93,13 +100,17 @@ struct EpisodeHeroTile: View {
         }
     }
 
+    /// F343: the room the card keeps round its words (Paper's card padding); the panel has none.
+    static let inset = RDimension.space2
+
     private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space0) {
             // the card's words are one element; the play stays its own, so VoiceOver reaches it
             // and hears that it isn't available yet
             VStack(alignment: .leading, spacing: RDimension.space3) {
-                panel
-                words
+                // the panel's room; the picture itself is drawn over the card's edge below (F343)
+                Color.clear.frame(height: panelHeight)
+                words.padding(.horizontal, Self.inset)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(spoken)
@@ -107,19 +118,21 @@ struct EpisodeHeroTile: View {
             if accessibilitySize {
                 // at accessibility sizes the play moves under the words, as the brief card's does
                 EpisodePlayPlaceholder(available: open != nil)
-                    .padding(.leading, RDimension.space2)
+                    .padding(.leading, RDimension.space2 + Self.inset)
                     .padding(.vertical, RDimension.space2)
             }
         }
-        .padding(RDimension.space2)
+        .padding(.bottom, Self.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .rRaised(RDimension.radiusCard)
+        // F343: over the card's inner strokes, so no line or band of card shows between the picture and the edge
+        .overlay(alignment: .top) { panel }
         .overlay(alignment: .topTrailing) {
             // on the seam: half of it hangs below the panel (Paper 1FUQ-0: bottom −22, right 16)
             if !accessibilitySize {
                 EpisodePlayPlaceholder(available: open != nil)
                     .padding(.trailing, RDimension.space2 + RDimension.space4)
-                    .offset(y: RDimension.space2 + panelHeight - RDimension.sizeControlDefault / 2)
+                    .offset(y: panelHeight - RDimension.sizeControlDefault / 2)
             }
         }
     }
@@ -130,16 +143,20 @@ struct EpisodeHeroTile: View {
             .joined(separator: ", ")
     }
 
+    /// The picture, edge to edge under the card's top corners, its label where Paper draws it.
     private var panel: some View {
-        EpisodeArtwork(art: hero.art, briefArt: hero.briefArt)
+        EpisodeArtwork(art: hero.art, briefArt: hero.briefArt, cornerRadius: RDimension.space0)
             .frame(height: panelHeight)
             .overlay(alignment: .topLeading) {
                 Text(hero.label)
                     .rText(.briefLabel)
                     .foregroundStyle(RColor.glowPrimaryForeground)
-                    .padding(.leading, RDimension.space4)
-                    .padding(.top, RDimension.space3)
+                    .padding(.leading, RDimension.space4 + Self.inset)
+                    .padding(.top, RDimension.space3 + Self.inset)
             }
+            .clipShape(RShape.top(RDimension.radiusCard))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var words: some View {
@@ -209,8 +226,8 @@ struct EpisodeSquareTile: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
-            EpisodeArtwork(art: square.art, briefArt: square.briefArt)
-                .aspectRatio(1, contentMode: .fit)
+            // F343: the picture's room; the picture itself is drawn over the card's edge below, as the hero's is
+            Color.clear.aspectRatio(1, contentMode: .fit)
             VStack(alignment: .leading, spacing: RDimension.space1) {
                 Text(square.title)
                     .rText(.episodeTileTitle)
@@ -221,12 +238,19 @@ struct EpisodeSquareTile: View {
                     .rText(.metaLine)
                     .foregroundStyle(RColor.textLabel)
             }
-            .padding(.horizontal, RDimension.space1)
+            .padding(.horizontal, RDimension.space1 + RDimension.space2)
             .padding(.top, RDimension.space1)
             .padding(.bottom, RDimension.space2)
         }
-        .padding(RDimension.space2)
+        .padding(.bottom, RDimension.space2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .rRaised(RDimension.radiusCard)
+        // F343: edge to edge at the top and sides, under the card's top corners, over its inner strokes
+        .overlay(alignment: .top) {
+            EpisodeArtwork(art: square.art, briefArt: square.briefArt, cornerRadius: RDimension.space0)
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(RShape.top(RDimension.radiusCard))
+                .allowsHitTesting(false)
+        }
     }
 }
