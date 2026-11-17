@@ -53,11 +53,13 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var replyCites: [String: Set<String>] = [:]
     /// Retro's reply asks under way, by entry: a deleted entry's ask is cancelled, so its words are never sent again.
     @ObservationIgnored private var replyTasks: [String: Task<Void, Never>] = [:]
-    /// 24b: the looks at the threads under way (cancelled on stop).
-    @ObservationIgnored private var threadLooks: [Task<Void, Never>] = []
-    /// How many times a reply that timed out is asked for again, and the wait between.
+    /// 24b: the look at the threads under way (A21: one at a time; a new look ends the one before; cancelled on stop).
+    @ObservationIgnored private var threadLook: Task<Void, Never>?
+    /// How many times a reply that timed out is asked for again, and the wait between when the door gave none (A19).
     static let replyRetries = 15 // B113: 15 waits of 20 s cover a reply that takes up to 300 s
     static let replyRetryWait: Duration = .seconds(20)
+    /// All the waiting one reply gets in one run: 300 s. The door's `retryAfterSeconds` paces the asks inside it.
+    static let replyBudget: Duration = replyRetryWait * replyRetries
     @ObservationIgnored private var observing: Task<Void, Never>?
     @ObservationIgnored private var watchingReachability: Task<Void, Never>?
     @ObservationIgnored private var day: String?
@@ -111,8 +113,8 @@ final class LiveJournalData: Flows.JournalData {
         watchingReachability?.cancel()
         replyTasks.values.forEach { $0.cancel() }
         replyTasks = [:]
-        threadLooks.forEach { $0.cancel() }
-        threadLooks = []
+        threadLook?.cancel()
+        threadLook = nil
         threads?.stop()
         briefPoll?.cancel()
         briefPoll = nil
@@ -131,16 +133,23 @@ final class LiveJournalData: Flows.JournalData {
         let loadDay = await repository.localDay()
         guard !stopped else { return }
         await startObserving(day: loadDay)
-        guard await loadToday(day: loadDay) else { return }
-        lookAtThreads()
-        await loadBrief(day: loadDay)
-        guard isCurrent(loadDay) else { return }
-        await loadGuesses(day: loadDay)
+        // A6: today, the brief and the guesses are asked for side by side; each used to wait for the one before
+        // (the guesses are a slow agent call), which put every round trip end to end before the brief card showed.
+        // Each still writes only what is current for `loadDay`.
+        async let todayLoaded = loadToday(day: loadDay)
+        async let briefLoaded: Void = loadBrief(day: loadDay)
+        async let guessesLoaded: Void = loadGuesses(day: loadDay)
+        if await todayLoaded {
+            lookAtThreads()
+        }
+        _ = await (briefLoaded, guessesLoaded)
     }
 
     /// Today from the cache, then the server. False when the load should go no further (cancelled, stopped,
     /// or the day moved on while it waited).
     private func loadToday(day loadDay: String) async -> Bool {
+        // PR #420 L4: the three loads start side by side a moment after `load()` checked; a stop in between asks nothing
+        guard isCurrent(loadDay) else { return false }
         if server == nil, let cached = await repository.cachedToday(day: loadDay), isCurrent(loadDay) {
             server = cached
             publish()
@@ -189,6 +198,8 @@ final class LiveJournalData: Flows.JournalData {
     // MARK: Guesses (PL3.1c)
 
     private func loadGuesses(day loadDay: String) async {
+        // PR #420 L4: beside today's load (A6) this no longer waits for it, so it asks nothing once stopped or the day moved on
+        guard isCurrent(loadDay), !Task.isCancelled else { return }
         if offered == nil, let cached = await repository.cachedGuesses(), isCurrent(loadDay) {
             offered = cached
             await publishGuesses(day: loadDay)
@@ -258,6 +269,8 @@ final class LiveJournalData: Flows.JournalData {
     static let pollOffsets: [Duration] = [.zero, .seconds(120), .seconds(300), .seconds(600), .seconds(900)]
 
     private func loadBrief(day: String) async {
+        // PR #420 L4: as the guesses: nothing is asked once stopped or the day moved on
+        guard isCurrent(day), !Task.isCancelled else { return }
         if latest == nil, let cached = await repository.cachedBrief(), isCurrent(day) {
             latest = cached
             publishBrief(day: day)
@@ -480,8 +493,10 @@ final class LiveJournalData: Flows.JournalData {
 
     private func fetchReply(_ request: Backend.Endpoints.Conversation, entry: String) async {
         guard let conversation else { return }
-        var retries = 0
+        var asked = 0
+        var waited: Duration = .zero
         while !Task.isCancelled, !stopped {
+            asked += 1
             do {
                 let answer = try await conversation.send(request)
                 guard !stopped else { return }
@@ -493,9 +508,11 @@ final class LiveJournalData: Flows.JournalData {
                 // (the spend limit, a refusal, no table yet) leaves the fixed line
                 guard Self.retriesReply(failure) else { return }
                 // F358: the fixed line is never the final answer: a reply that couldn't be fetched is asked again at the next look
-                guard retries < Self.replyRetries else { return awaitingReply.formUnion([entry]) }
-                retries += 1
-                guard (try? await clock.sleep(for: Self.replyRetryWait)) != nil else { return }
+                // A19: the door's own `retryAfterSeconds` paces the asking, inside the budget
+                guard let wait = Flows.ReplyPacing.wait(after: failure, asked: asked, waited: waited, budget: Self.replyBudget)
+                else { return awaitingReply.formUnion([entry]) }
+                waited += wait
+                guard await (try? clock.sleep(for: wait)) != nil else { return }
             } catch {
                 return
             }
@@ -522,7 +539,8 @@ extension LiveJournalData {
     private func lookAtThreads() {
         guard let threads, !stopped else { return }
         let entries = today.value ?? []
-        threadLooks.append(Task { await threads.refresh(covering: entries) })
+        threadLook?.cancel()
+        threadLook = Task { await threads.refresh(covering: entries) }
     }
 
     // MARK: Not yet (PL3.1e); `delete` is in LiveJournalData+Delete.
@@ -544,51 +562,6 @@ extension LiveJournalData {
 
     func confirm(_: Journal.ClaimRef, mode _: Journal.CorrectionMode, note _: String?) async -> Journal.CorrectionOutcome {
         .failed(Flows.Failure(.unknown))
-    }
-}
-
-extension LiveJournalData {
-    /// The server's list and the rows written here, oldest first, one entry each. A row that is sent
-    /// and also in the list takes the server's copy (its reading, its createdAt); a row still on
-    /// the phone keeps its own state. The identity of a row never changes from waiting to sent.
-    static func merged(server: [Journal.Entry], rows: [Store.EntryRow]) -> [Journal.Entry] {
-        let rowByID = Dictionary(rows.map { ($0.localID, $0) }) { first, _ in first }
-        var entries: [Journal.Entry] = []
-        var placed: Set<String> = []
-        for entry in server {
-            if let key = entry.clientEntryId, let row = rowByID[key], row.syncState != .sent {
-                continue
-            }
-            entries.append(entry)
-            if let key = entry.clientEntryId {
-                placed.insert(key)
-            }
-        }
-        for row in rows where !placed.contains(row.localID) {
-            entries.append(entry(from: row))
-        }
-        return entries.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
-    }
-
-    static func entry(from row: Store.EntryRow, matches: [Journal.Entry.Match]? = nil) -> Journal.Entry {
-        Journal.Entry(
-            local: row.localID, kind: Journal.Entry.Kind(rawValue: row.kind.rawValue) ?? .typed, text: row.text,
-            createdAt: row.createdAt, day: row.day, delivery: delivery(of: row), matches: matches
-        )
-    }
-
-    private static func delivery(of row: Store.EntryRow) -> Journal.Entry.Delivery {
-        switch row.syncState {
-        case .local: .waiting
-        case .sending: .sending
-        case .sent, .legacy, .unknown: .sent
-        case .failed: .failed(failure(code: row.failureCode))
-        }
-    }
-
-    /// The failure a stored code stands for; a code this build doesn't know is `.unknown`, which can be retried.
-    static func failure(code: String?) -> Flows.Failure {
-        code.flatMap(Backend.Failure.Kind.init(code:)).map { Backend.Failure($0).flowFailure } ?? Flows.Failure(.unknown)
     }
 }
 

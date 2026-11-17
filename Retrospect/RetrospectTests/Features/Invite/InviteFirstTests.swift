@@ -144,10 +144,24 @@ struct InviteFirstTests {
     func waits(_ wait: Session.Wait, _ words: String) async {
         let source = ScriptedInviteSource()
         source.typed = .waiting(wait)
-        let model = gate(source)
+        // "Too many tries" locks the field for the server's wait, and its words go when the lock lifts. That wait runs
+        // on a clock only the test moves: with an instant wait the lock's task could lift it (and clear the words)
+        // before the checks below, which is how the caption once read nil on a busy GitHub runner (16 Nov).
+        let clock = TestClock()
+        let model = InviteModel(phase: .typed, source: source, signIn: source, signedOut: true, sleep: InviteModelTests.on(clock))
         await typeWholeCode(model)
         #expect(model.phase == .typed)
         #expect(model.caption == words)
+        #expect(model.tiles == SampleInvite.code)
+        guard case let .rateLimited(seconds) = wait else {
+            #expect(!model.codeLocked)
+            return
+        }
+        // the lock holds for exactly the server's wait, then the field opens and the words go
+        #expect(model.codeLocked)
+        clock.advance(by: .seconds(seconds ?? 60))
+        await observedUntil { !model.codeLocked }
+        #expect(model.notice == nil)
         #expect(model.tiles == SampleInvite.code)
     }
 

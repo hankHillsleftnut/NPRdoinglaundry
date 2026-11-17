@@ -27,37 +27,6 @@ extension Session {
         case hasUnsent(count: Int)
     }
 
-    /// Why a refresh failed while the credentials were kept. Logged.
-    enum RefreshFailure: Sendable, Equatable {
-        case offline, timedOut, transport, decoding, rateLimited, server, other
-
-        init(_ kind: Backend.Failure.Kind) {
-            switch kind {
-            case .offline: self = .offline
-            case .timedOut: self = .timedOut
-            case .transport: self = .transport
-            case .decoding: self = .decoding
-            case .rateLimited: self = .rateLimited
-            case .internal, .upstreamTimeout, .upstreamUnavailable: self = .server
-            default: self = .other
-            }
-        }
-    }
-
-    /// The session's Keychain writes that can fail without ending the session.
-    enum KeychainItem: Sendable, Equatable {
-        case session, signedInBefore, mirror, sessionClear, pendingInvite
-    }
-
-    /// Apple's answer about the person's credential for this app.
-    enum AppleCredentialState: Sendable, Equatable {
-        case authorized
-        /// Revoked or not found: the person removed the app from their Apple ID.
-        case revoked
-        /// Couldn't be checked now (an error, a timeout): ignored.
-        case unknown
-    }
-
     /// The one session, held by AppEnvironment: reads at start, supplies/renews tokens (single flight,
     /// once per 401, before expiry and on active scenes), signs out and publishes State.
     /// Clock skew comes from each sign-in/refresh answer (accessTokenExpiresAt − 15 min = server now).
@@ -105,6 +74,8 @@ extension Session {
         private var signingOut = false
         /// False after a mirror write failed: the old client's token is stale.
         private var mirrorInSync = true
+        /// A23: when Apple last said this person's credential is good. It is asked once an hour, not on every active scene.
+        private var appleConfirmed: (userID: String, at: Date)?
         /// How the tokens are treated while the account is being deleted (PL3.7g.min; set in AccountDeletion.swift).
         var deletionHold: DeletionHold = .none
 
@@ -183,8 +154,7 @@ extension Session {
                 }
             }
             guard let credentials else { return }
-            if credentials.provider == .apple, let appleUserID = credentials.appleUserID,
-               await appleCredentialState(appleUserID) == .revoked {
+            if await appleRevoked(credentials) {
                 log.record(.appleCredentialRevoked)
                 _ = await signOut(force: true)
                 return
@@ -557,6 +527,33 @@ extension Session {
 
         private func remove(_ id: UUID) {
             continuations[id] = nil
+        }
+    }
+}
+
+// MARK: - Apple's check (A23)
+
+extension Session.Manager {
+    static let appleCheckEvery: TimeInterval = 3600
+
+    /// Whether Apple says this person's credential is gone. Asked when Apple hasn't confirmed it within the hour (a
+    /// clock set back counts as due); an answer Apple couldn't give is asked for again at the next active scene.
+    private func appleRevoked(_ credentials: Session.Credentials) async -> Bool {
+        guard credentials.provider == .apple, let userID = credentials.appleUserID else { return false }
+        if let appleConfirmed, appleConfirmed.userID == userID {
+            let since = now().timeIntervalSince(appleConfirmed.at)
+            if since >= 0, since < Self.appleCheckEvery {
+                return false
+            }
+        }
+        switch await appleCredentialState(userID) {
+        case .revoked:
+            return true
+        case .authorized:
+            appleConfirmed = (userID, now())
+            return false
+        case .unknown:
+            return false
         }
     }
 }

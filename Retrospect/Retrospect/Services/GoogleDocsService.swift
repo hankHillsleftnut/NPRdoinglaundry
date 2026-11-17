@@ -111,7 +111,6 @@ class GoogleDocsService: ObservableObject {
             }
             
             print("✅ Successfully restored Google authentication")
-            print("🔑 Access token: \(result.accessToken.tokenString.prefix(20))...")
             
             // Auto-fetch documents if Google Docs is enabled
             if isGoogleDocsEnabled {
@@ -162,7 +161,6 @@ class GoogleDocsService: ObservableObject {
             }
             
             print("✅ Google authentication successful")
-            print("🔑 Access token: \(result.user.accessToken.tokenString.prefix(20))...")
             print("💾 Authentication state persisted")
             
             // Auto-fetch documents after successful authentication
@@ -253,7 +251,7 @@ class GoogleDocsService: ObservableObject {
         do {
             // Ensure we have a valid, fresh token
             let accessToken = try await ensureValidToken()
-            print("✅ Have valid access token: \(accessToken.prefix(20))...")
+            print("✅ Have valid access token")
             
             print("🔄 Making direct REST API call...")
             let documents = try await fetchDocumentsViaRESTAPI(accessToken: accessToken)
@@ -464,7 +462,7 @@ class GoogleDocsService: ObservableObject {
         do {
             // Ensure we have a valid, fresh token
             let accessToken = try await ensureValidToken()
-            print("✅ Have valid access token for content fetch: \(accessToken.prefix(20))...")
+            print("✅ Have valid access token for content fetch")
             
             // Try the export API
             let urlString = "https://www.googleapis.com/drive/v3/files/\(documentId)/export?mimeType=text/plain"

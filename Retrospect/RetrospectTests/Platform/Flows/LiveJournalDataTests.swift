@@ -120,7 +120,8 @@ struct LiveJournalDataTests {
 
         #expect(entries.map(\.kind) == [.typed, .voice, .imported])
         #expect(entries.allSatisfy { $0.delivery == .sent })
-        #expect(StubProtocol.requests(on: session).first?.url?.path == "/v2/entries/today")
+        // A6: today, the brief and the guesses go out side by side, so today is asked for once, in no fixed place
+        #expect(StubProtocol.requests(on: session).count(where: { $0.url?.path == "/v2/entries/today" }) == 1)
     }
 
     @Test("an entry sent shows at once as waiting from the store alone, then as sent, with no copy appended by the seam")

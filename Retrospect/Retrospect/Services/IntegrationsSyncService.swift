@@ -5,18 +5,20 @@ enum IntegrationBackgroundTasks {
     static let refreshIdentifier = "com.shauryanarang.Retrospect.integrations.refresh"
     static let processingIdentifier = "com.shauryanarang.Retrospect.integrations.processing"
 
+    /// PR #420 M1: the old integrations sync belongs to the old home. Under the new root nothing may run it or
+    /// queue it again, including a request an older build left in iOS's queue.
+    static var oldHomeRuns: Bool {
+        RetrospectApp.oldHooksActive(usesNewApp: RetrospectApp.launchUsesNewApp)
+    }
+
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshIdentifier, using: nil) { task in
             guard let refreshTask = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
                 return
             }
-            schedule()
-            let work = Task { @MainActor in
-                await IntegrationsSyncService.shared.syncNow()
-                refreshTask.setTaskCompleted(success: !Task.isCancelled)
-            }
-            refreshTask.expirationHandler = { work.cancel() }
+            let work = fired(active: oldHomeRuns, complete: { refreshTask.setTaskCompleted(success: $0) })
+            refreshTask.expirationHandler = { work?.cancel() }
         }
 
         BGTaskScheduler.shared.register(forTaskWithIdentifier: processingIdentifier, using: nil) { task in
@@ -24,13 +26,45 @@ enum IntegrationBackgroundTasks {
                 task.setTaskCompleted(success: false)
                 return
             }
-            schedule()
-            let work = Task { @MainActor in
-                await IntegrationsSyncService.shared.syncNow()
-                processingTask.setTaskCompleted(success: !Task.isCancelled)
-            }
-            processingTask.expirationHandler = { work.cancel() }
+            let work = fired(active: oldHomeRuns, complete: { processingTask.setTaskCompleted(success: $0) })
+            processingTask.expirationHandler = { work?.cancel() }
         }
+    }
+
+    /// What a background task does when iOS runs it (both identifiers). On the old home: the next run is queued
+    /// and the sync runs. Under the new root (M1): the task is finished at once, with no sync and no next run, so
+    /// a request queued by an older build ends here instead of posting to the old routes every few hours.
+    @discardableResult
+    static func fired(
+        active: Bool,
+        schedule: () -> Void = { IntegrationBackgroundTasks.schedule() },
+        sync: @escaping @MainActor () async -> Void = { await IntegrationsSyncService.shared.syncNow() },
+        complete: @escaping (Bool) -> Void
+    ) -> Task<Void, Never>? {
+        guard active else {
+            complete(true)
+            return nil
+        }
+        schedule()
+        return Task { @MainActor in
+            await sync()
+            complete(!Task.isCancelled)
+        }
+    }
+
+    /// At launch: the old home queues its next run as before; the new root takes both identifiers out of iOS's
+    /// queue (M1), so nothing an older build queued ever fires.
+    static func atLaunch(
+        active: Bool,
+        schedule: () -> Void = { IntegrationBackgroundTasks.schedule() },
+        cancel: (String) -> Void = { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: $0) }
+    ) {
+        guard active else {
+            cancel(refreshIdentifier)
+            cancel(processingIdentifier)
+            return
+        }
+        schedule()
     }
 
     static func schedule() {
@@ -66,10 +100,9 @@ final class IntegrationsSyncService: ObservableObject {
         guard !isSyncing else { return }
         guard RetrospectAPIClient.shared.isAuthenticated else { return }
         isSyncing = true
-        defer {
-            isSyncing = false
-            IntegrationBackgroundTasks.schedule()
-        }
+        // A20: the next background run is scheduled once at launch, on every background and by each background
+        // run itself; a foreground sync no longer submits two more requests on the main thread.
+        defer { isSyncing = false }
         await syncHealthKitIfNeeded()
         await syncNativeSourcesIfNeeded()
     }

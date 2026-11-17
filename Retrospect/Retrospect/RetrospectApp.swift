@@ -18,7 +18,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // run before any paywall queries customerInfo/offerings.
         SubscriptionManager.shared.configure()
         IntegrationBackgroundTasks.register()
-        IntegrationBackgroundTasks.schedule()
+        // A8/A20: the old integrations sync belongs to the old home; under the new root nothing schedules it, the
+        // handlers above do nothing (PR #420 M1), and what an older build left in iOS's queue is cancelled here.
+        IntegrationBackgroundTasks.atLaunch(active: IntegrationBackgroundTasks.oldHomeRuns)
         // Bridge (PL2.2b): the outbox's background drain, registered before launch finishes.
         backgroundDrain.register()
         // L-live (F163): the recording intents reach the capture through this, even when iOS starts the app in the background
@@ -73,12 +75,12 @@ struct RetrospectApp: App {
     @State private var firstPodcastTranscript: TranscriptModel?
     @State private var showFirstPodcastArrival = false
     @State private var firstPodcastError: String?
-    @StateObject private var googleDocsService = GoogleDocsService.shared
+    /// A16/A17: Google Docs and Screen Time are the old home's; under the new root they are never built.
+    @StateObject private var oldServices = OldRootServices(active: RetrospectApp.oldHooksActive(usesNewApp: RetrospectApp.launchUsesNewApp))
     @StateObject private var themeManager = ThemeManager.shared
     @StateObject private var notificationService = PodcastNotificationService.shared
     @StateObject private var firstPodcastOrchestrator = FirstPodcastOrchestrator.shared
     @ObservedObject private var apiClient = RetrospectAPIClient.shared
-    @StateObject private var screenTimeService = ScreenTimeService.shared
     @State private var platform = Platform.AppEnvironment.live()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -119,11 +121,21 @@ struct RetrospectApp: App {
 
     /// The new root on the new backend is the app (APP-ROOT). Debug builds can still open the old home with `-OldHome`.
     private var usesNewApp: Bool {
+        Self.launchUsesNewApp
+    }
+
+    /// The same answer for the whole launch (it is read from the launch arguments), for code that runs before the root exists.
+    static var launchUsesNewApp: Bool {
         #if DEBUG
         NewAppRoot.isDefault(arguments: ProcessInfo.processInfo.arguments, debug: true)
         #else
         NewAppRoot.isDefault(arguments: [], debug: false)
         #endif
+    }
+
+    /// Whether the old home's Google Docs is connected; false under the new root, which has no such service.
+    private var googleConnected: Bool {
+        oldServices.google?.isConnected ?? false
     }
 
     /// PLP.1b: the old root's podcast hooks (the notification-tap cover, the first-podcast cover and the recurring
@@ -235,7 +247,7 @@ struct RetrospectApp: App {
                     NewAppRoot()
                 } else {
                 // Hidden Screen Time backfill report (runs in background when user enables Screen Time)
-                if screenTimeService.isBackfilling, let interval = screenTimeService.currentBackfillDateInterval {
+                if let screenTime = oldServices.screenTime, screenTime.isBackfilling, let interval = screenTime.currentBackfillDateInterval {
                     DeviceActivityReport(
                         DeviceActivityReport.Context("Total Activity"),
                         filter: DeviceActivityFilter(segment: .daily(during: interval))
@@ -350,39 +362,28 @@ struct RetrospectApp: App {
                 }
                 
                 // Show Google auth if properly configured, not connected, onboarding is complete, and backend-authenticated
-                if hasCompletedOnboarding && isAuthenticated && apiClient.isAuthenticated && !googleDocsService.isConnected && isGoogleConfigured {
+                if hasCompletedOnboarding && isAuthenticated && apiClient.isAuthenticated && !googleConnected && isGoogleConfigured {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                         showGoogleAuth = true
                     }
                 }
                 
-                // Listen for voice recording shortcut trigger (when app is already running)
-                NotificationCenter.default.addObserver(
-                    forName: NSNotification.Name("StartVoiceRecordingFromShortcut"),
-                    object: nil,
-                    queue: .main
-                ) { _ in
-                    // Clear the flag in case it was set
-                    UserDefaults.standard.set(false, forKey: "shouldStartVoiceRecordingFromShortcut")
-                    
-                    if hasCompletedOnboarding && isAuthenticated {
-                        shouldStartVoiceRecording = true
-                    }
+            }
+            // A22: these were block observers added in onAppear and never removed, so a second appear of the root
+            // doubled every handler (two recording starts). `onReceive` lives and dies with the view.
+            .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("StartVoiceRecordingFromShortcut")).receive(on: DispatchQueue.main)) { _ in
+                // Clear the flag in case it was set
+                UserDefaults.standard.set(false, forKey: "shouldStartVoiceRecordingFromShortcut")
+
+                if hasCompletedOnboarding && isAuthenticated {
+                    shouldStartVoiceRecording = true
                 }
-                
-                // Listen for podcast notification tap (old home only: PLP.1b)
-                if oldHooksActive {
-                    NotificationCenter.default.addObserver(
-                        forName: NSNotification.Name("ShowPodcastFromNotification"),
-                        object: nil,
-                        queue: .main
-                    ) { notification in
-                        if let podcastId = notification.userInfo?["podcastId"] as? String {
-                            notificationPodcastId = podcastId
-                            showPodcastFromNotification = true
-                        }
-                    }
-                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ShowPodcastFromNotification")).receive(on: DispatchQueue.main)) { notification in
+                // the podcast notification tap is the old home's (PLP.1b)
+                guard oldHooksActive, let podcastId = notification.userInfo?["podcastId"] as? String else { return }
+                notificationPodcastId = podcastId
+                showPodcastFromNotification = true
             }
             .fullScreenCover(isPresented: oldHookCover($showPodcastFromNotification)) {
                 // Show the podcast arrival view
@@ -420,7 +421,7 @@ struct RetrospectApp: App {
                     )
                 }
             }
-            .onChange(of: googleDocsService.isConnected) { _, isConnected in
+            .onChange(of: googleConnected) { _, isConnected in
                 // Hide Google auth when connected
                 if isConnected && showGoogleAuth {
                     showGoogleAuth = false
@@ -428,7 +429,7 @@ struct RetrospectApp: App {
             }
             .onChange(of: isAuthenticated) { _, newValue in
                 // Show Google auth after authentication
-                if newValue && hasCompletedOnboarding && apiClient.isAuthenticated && !googleDocsService.isConnected && isGoogleConfigured {
+                if newValue && hasCompletedOnboarding && apiClient.isAuthenticated && !googleConnected && isGoogleConfigured {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                         showGoogleAuth = true
                     }
@@ -452,7 +453,9 @@ struct RetrospectApp: App {
                 // If recording is active and app goes to background, keep it recording
                 if newPhase == .background {
                     print("📱 App moved to background - recording continues")
-                    IntegrationBackgroundTasks.schedule()
+                    if oldHooksActive {
+                        IntegrationBackgroundTasks.schedule()
+                    }
                 }
                 
                 // Re-check Screen Time auth and refresh data when app becomes active.
@@ -460,12 +463,16 @@ struct RetrospectApp: App {
                 // the extension and write fresh data to the App Group.
                 if newPhase == .active {
                     platform.becameActive() // Bridge (PL1.5): the session's deferred launch check, read, Apple check and refresh.
-                    ScreenTimeService.shared.checkAuthorizationStatus()
-                    ScreenTimeService.shared.refreshData()
-                    IntegrationsSyncService.shared.syncIfNeeded()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    // A8: the old Screen Time refresh and the old integrations sync (30 days of HealthKit posted to the
+                    // old routes, twice) run only on the old home; the new root has its own connectors (PLP.1b's rule).
+                    if oldHooksActive {
+                        ScreenTimeService.shared.checkAuthorizationStatus()
                         ScreenTimeService.shared.refreshData()
                         IntegrationsSyncService.shared.syncIfNeeded()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                            ScreenTimeService.shared.refreshData()
+                            IntegrationsSyncService.shared.syncIfNeeded()
+                        }
                     }
                 }
             }
@@ -517,7 +524,9 @@ struct RetrospectApp: App {
                         object: nil,
                         userInfo: values
                     )
-                    IntegrationsSyncService.shared.syncIfNeeded()
+                    if oldHooksActive {
+                        IntegrationsSyncService.shared.syncIfNeeded()
+                    }
                 }
             }
             // Short screens (SE) take compact layouts, decided once from the window height (UI0.1).
