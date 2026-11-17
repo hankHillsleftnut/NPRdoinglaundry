@@ -10,6 +10,9 @@ extension Platform {
     final class VersionFloor {
         /// How often meta is asked at most.
         static let checkEvery: TimeInterval = 6 * 60 * 60
+        /// B101 (B07: `/v2/meta` asked every few seconds, nonstop): after an ask that failed, meta is not asked again
+        /// for this long. Without it every active scene (and anything else that calls `becameActive`) asked again at once.
+        static let retryAfter: TimeInterval = 5 * 60
 
         private(set) var updateRequired = false
         /// The newest version the server knows, once meta has answered.
@@ -19,6 +22,8 @@ extension Platform {
         private let log: any Platform.LogSink
         private let uptime: @Sendable () -> TimeInterval
         private var lastChecked: TimeInterval?
+        /// When the last ask failed; nil once one has answered.
+        private var lastFailed: TimeInterval?
         private var checking: Task<Void, Never>?
         private var loggedUnreadableRunning = false
         private var loggedUnreadableFloor = false
@@ -44,13 +49,17 @@ extension Platform {
         }
 
         /// Asks meta if six hours have passed since the last answer (or it
-        /// never answered). A failed ask is logged and tried on the next scene.
+        /// never answered). A failed ask is logged and tried again on the first
+        /// scene after `retryAfter` (B101).
         func checkIfDue(using client: Backend.Client) async {
             if let checking {
                 await checking.value
                 return
             }
             if let lastChecked, uptime() - lastChecked < Self.checkEvery {
+                return
+            }
+            if let lastFailed, uptime() - lastFailed < Self.retryAfter {
                 return
             }
             let task = Task { await check(using: client) }
@@ -63,9 +72,11 @@ extension Platform {
             do {
                 let meta = try await client.send(Backend.Endpoints.Meta())
                 lastChecked = uptime()
+                lastFailed = nil
                 latestVersion = Backend.AppVersion(meta.latestVersion)
                 apply(floor: meta.minVersion)
             } catch {
+                lastFailed = uptime()
                 log.record(.versionFloor(.askFailed))
             }
         }
