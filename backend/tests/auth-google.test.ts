@@ -5,7 +5,7 @@ import type { AppDeps } from '../src/app.js';
 import type { JWTVerifyGetKey, JWTPayload } from 'jose';
 import { readFileSync } from 'node:fs';
 import { createSessionRouter, AuthResponse, type SessionRouteDeps } from '../src/sessions/routes.js';
-import { freshDatabase, type PGlite } from './support/database.js';
+import { applyMigration, freshDatabase, type PGlite } from './support/database.js';
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { supabaseSessionStore } from '../src/sessions/store.js';
 import { hashNonce } from '../src/sessions/tokens.js';
@@ -34,9 +34,8 @@ before(async () => {
   otherKey = (await jose.generateKeyPair('RS256')).privateKey;
   originalIds = [...config.google.signInClientIds];
   config.google.signInClientIds.splice(0, Infinity, 'google-ios-test', 'google-web-test');
+  // Migration 045 (Google identity) is part of the numbered sequence now (B05).
   db = await freshDatabase();
-  // Prepared SQL only: migrations are a hard-limit directory for this bite.
-  await db.exec(readFileSync('../docs/team/contracts/google-identity-migration.sql', 'utf8'));
 });
 after(async () => {
   config.google.signInClientIds.splice(0, Infinity, ...originalIds);
@@ -410,8 +409,12 @@ test('Google body is strict, nonce is bounded, and rate limits match Apple', asy
   assert.equal((await post(router, '/google', {})).status, 429);
 });
 
-test('prepared schema is idempotent and enforces at least one unique provider identity', async () => {
-  await db.exec(readFileSync('../docs/team/contracts/google-identity-migration.sql', 'utf8'));
+test('migration 045 is idempotent (production already has it) and enforces at least one unique provider identity', async () => {
+  await applyMigration(db, '045_google_identity.sql');
+  await applyMigration(db, '045_google_identity.sql');
+  // The hand-applied contract SQL and the numbered migration are the same statements.
+  const statements = (file: string) => readFileSync(file, 'utf8').split('\n').filter((l) => !l.startsWith('--')).join('\n').trim();
+  assert.equal(statements('../supabase/migrations/045_google_identity.sql'), statements('../docs/team/contracts/google-identity-migration.sql'));
   await assert.rejects(db.query('INSERT INTO users (email) VALUES ($1)', [email]), (err: unknown) => (err as { code: string }).code === '23514');
   await assert.rejects(db.query("INSERT INTO users (google_user_id) VALUES ('google-subject')"), (err: unknown) => (err as { code: string }).code === '23505');
 });
