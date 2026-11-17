@@ -67,6 +67,9 @@ struct LiveShellRoot: View {
         // the person's library and the one player, for the episode sheet and the mini-player (PC.live.tab, PC.live.mini)
         .environment(\.podcastsData, platform.person?.podcastsData)
         .environment(\.playback, platform.playback)
+        // F382: the cue as an episode's session starts (the player opens, or it plays from a tap) and as it leaves the
+        // player. A leaf of its own: this body never reads the sheet, so a sheet rising does not rebuild the shell
+        .background { SessionSoundsProbe(model: model, playback: platform.playback) }
         // L-live: the capture slip while a thought is taken down (the system hides our Live Activity in the app)
         .overlay(alignment: .top) { CaptureStrip() }
         // L-live: links from the Live Activities, the Control and the shortcuts wait in the router until the shell is up
