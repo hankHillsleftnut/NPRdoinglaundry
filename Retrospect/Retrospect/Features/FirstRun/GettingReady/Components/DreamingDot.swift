@@ -110,20 +110,22 @@ struct DreamingDot: View {
             .animation(reduceMotion ? nil : RMotion.quillNib, value: writing)
     }
 
-    /// Options 1 to 3: the quill and its line where the pose puts them.
-    @ViewBuilder
+    /// Options 1 to 3: the quill and its line where the pose puts them (one on top of the other: a timeline's
+    /// content is not a layer stack by itself).
     private func posedQuill(_ pose: FeatherPose) -> some View {
-        RShape.pill
-            .fill(RColor.glowPrimaryForeground.opacity(Look.inkOpacity * pose.inkOpacity))
-            .frame(width: Look.posedLineLength * pose.ink, height: RDimension.sizeBorderRing)
-            .frame(width: Look.posedLineLength, alignment: motion.inkFromCentre ? .center : .leading)
-            .offset(Look.posedLine)
-        RQuill()
-            .stroke(RColor.glowPrimaryForeground, style: StrokeStyle(lineWidth: Look.quillStroke, lineCap: .round, lineJoin: .round))
-            .frame(width: RDimension.space6, height: RDimension.space6)
-            .rotationEffect(.degrees(pose.turn), anchor: motion.inkFromCentre ? .center : Look.nibAnchor)
-            .offset(x: Look.posedQuill.width + pose.x, y: Look.posedQuill.height + pose.y)
-            .opacity(pose.opacity)
+        ZStack {
+            RShape.pill
+                .fill(RColor.glowPrimaryForeground.opacity(Look.inkOpacity * pose.inkOpacity))
+                .frame(width: Look.posedLineLength * pose.ink, height: RDimension.sizeBorderRing)
+                .frame(width: Look.posedLineLength, alignment: motion.inkFromCentre ? .center : .leading)
+                .offset(Look.posedLine)
+            RQuill()
+                .stroke(RColor.glowPrimaryForeground, style: StrokeStyle(lineWidth: Look.quillStroke, lineCap: .round, lineJoin: .round))
+                .frame(width: RDimension.space6, height: RDimension.space6)
+                .rotationEffect(.degrees(pose.turn), anchor: motion.inkFromCentre ? .center : Look.nibAnchor)
+                .offset(x: Look.posedQuill.width + pose.x, y: Look.posedQuill.height + pose.y)
+                .opacity(pose.opacity)
+        }
     }
 }
 
