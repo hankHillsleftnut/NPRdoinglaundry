@@ -164,14 +164,21 @@ private struct OnTrackDrawing: View {
 
 private struct PodcastDrawing: View {
     var body: some View {
-        Image(systemName: "play.fill")
-            .resizable()
-            .scaledToFit()
-            .frame(width: Geo.triangle, height: Geo.triangle)
-            .foregroundStyle(RColor.glowPrimaryForeground)
-            .frame(width: Geo.play, height: Geo.play)
-            .background(litGradient, in: Circle())
-            .rBoxShadows(RElevation.boxShadowPaywallTileGlowPlay, radius: Geo.play / 2)
+        Group {
+            if DesignV2.inkIcons {
+                // the ink play is 15 of its 24 grid tall: the same triangle height as the SF glyph it replaces
+                RIcon(.play, size: Geo.triangle * RInkMetrics.grid / RInkMetrics.playHeight, tint: RColor.glowPrimaryForeground)
+            } else {
+                Image(systemName: "play.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: Geo.triangle, height: Geo.triangle)
+                    .foregroundStyle(RColor.glowPrimaryForeground)
+            }
+        }
+        .frame(width: Geo.play, height: Geo.play)
+        .background(litGradient, in: Circle())
+        .rBoxShadows(RElevation.boxShadowPaywallTileGlowPlay, radius: Geo.play / 2)
     }
 }
 
