@@ -124,6 +124,28 @@ struct LiveRetroReplyTests {
         #expect(data.reply(for: id) == "here.")
     }
 
+    @Test("F358: the fixed line is never the final answer: a reply that could not be fetched is asked for again at the next look, and replaces it")
+    func aReplyThatTimedOutIsAskedAgainLater() async throws {
+        let slow = Backend.Failure(.upstreamTimeout)
+        scripted.script(Backend.Endpoints.Conversation.self, [.failure(slow), .failure(slow), .failure(slow), answer("here now."), answer("and this.")])
+        let id = try await sendEntry("slow one")
+        for asked in 1 ... LiveJournalData.replyRetries {
+            try await waitUntil { scripted.sent(Backend.Endpoints.Conversation.self).count == asked && clock.pendingSleeps == 1 }
+            clock.advance(by: LiveJournalData.replyRetryWait)
+        }
+        try await waitUntil { scripted.sent(Backend.Endpoints.Conversation.self).count == LiveJournalData.replyRetries + 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        // gave up for now: the fixed line stands in
+        #expect(data.reply(for: id) == nil && data.acknowledgement(for: id) != nil)
+
+        // the next look at the entries (another message is sent) asks again, with the same key
+        await data.send(text: "another")
+        await outbox.drain(reason: .manual)
+        try await waitUntil { data.reply(for: id) != nil }
+        #expect(data.reply(for: id)?.isEmpty == false)
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).count(where: { $0.content.clientTurnId == id }) == LiveJournalData.replyRetries + 2)
+    }
+
     @Test("deleting an entry whose reply is waiting to be asked again: its words are never sent again")
     func deleteCancelsAWaitingReply() async throws {
         scripted.script(Backend.Endpoints.Conversation.self, [.failure(Backend.Failure(.upstreamTimeout)), answer("here.")])

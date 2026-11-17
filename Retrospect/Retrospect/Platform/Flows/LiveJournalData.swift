@@ -491,7 +491,9 @@ final class LiveJournalData: Flows.JournalData {
             } catch let failure as Backend.Failure {
                 // a timeout or a bad moment on the line: the same key again (the server answers once); anything else
                 // (the spend limit, a refusal, no table yet) leaves the fixed line
-                guard Self.retriesReply(failure), retries < Self.replyRetries else { return }
+                guard Self.retriesReply(failure) else { return }
+                // F358: the fixed line is never the final answer: a reply that couldn't be fetched is asked again at the next look
+                guard retries < Self.replyRetries else { return awaitingReply.formUnion([entry]) }
                 retries += 1
                 guard (try? await clock.sleep(for: Self.replyRetryWait)) != nil else { return }
             } catch {
