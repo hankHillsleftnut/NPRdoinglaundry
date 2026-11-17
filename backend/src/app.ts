@@ -64,6 +64,8 @@ import { supabaseSpendGate, type LedgerDbClient, type SpendGate } from './thread
 import { providerBreakModels } from './threads/break-models.js';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
+import { providerReflectModel, type ReflectModel } from './onboarding/reflect.js';
+import { elevenLabsLineVoice, MemoryLineCache, type LineVoice } from './voice/lines.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -164,6 +166,10 @@ export interface AppDeps {
   breakModels?: BreakModels | null;
   /** The topic check's spend cap and ledger (the brain's spend_ledger by default); tests pass a fake. */
   threadSpend?: SpendGate;
+  /** Writes onboarding's reflections (F340); null: neutral lines only. Default: the small Claude model, never under test. */
+  reflectModel?: ReflectModel | null;
+  /** Retro's voice for short lines (F338); null: no voice. Default: ElevenLabs from the environment, never under test. */
+  lineVoice?: LineVoice | null;
 }
 
 /**
@@ -377,6 +383,16 @@ export function createApp(deps: AppDeps): express.Express {
           );
         });
       }),
+      // F340: the reflection is one small Claude call (the journal topic check's model). Tests pass their own or none.
+      reflectModel: deps.reflectModel !== undefined ? deps.reflectModel
+        : process.env.NODE_ENV === 'test' ? null : providerReflectModel(new Anthropic({ apiKey: config.anthropic.apiKey })),
+    },
+    // F338: Retro's real voice. No key or no voice id in the environment: no voice, and the door says so.
+    voice: {
+      voice: deps.lineVoice !== undefined ? deps.lineVoice
+        : process.env.NODE_ENV === 'test' ? null : elevenLabsLineVoice({ apiKey: config.elevenlabs.apiKey, voiceId: config.voice.voiceId, model: config.voice.model }),
+      cache: new MemoryLineCache(),
+      warn: (line) => console.warn(line),
     },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },

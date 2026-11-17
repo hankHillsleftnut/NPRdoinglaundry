@@ -17,6 +17,7 @@ import type { ShareDoorDeps } from '../../shares/doors.js';
 import type { DeviceDoorDeps } from '../../devices/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
 import type { ThreadDoorDeps } from '../../threads/doors.js';
+import type { VoiceDoorDeps } from '../../voice/doors.js';
 
 /**
  * What the `/v2` router needs from outside (P.split.server: moved here from
@@ -48,6 +49,8 @@ export interface V2RouterDeps {
   conversation?: ConversationDoorDeps;
   /** The journal as threads (changes 6 and 36; migration 041). Absent, the doors answer `internal` (and report it): never a silent 404. */
   threads?: ThreadDoorDeps;
+  /** Retro's voice for short spoken lines (F338). Absent, there is no voice: the door answers `upstream_unavailable`. */
+  voice?: VoiceDoorDeps;
 }
 
 /**

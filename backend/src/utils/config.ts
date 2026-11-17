@@ -81,6 +81,14 @@ export const config = {
     maxCharsPerRequest: 4800, // v3 limit is 5,000; leave buffer for safety
   },
 
+  // Retro's own voice for short spoken lines (F338: onboarding's questions and reflections), POST /v2/voice/speak.
+  // The key is ELEVENLABS_API_KEY above. The voice comes from the environment only: RETRO_VOICE_ID, else
+  // ELEVENLABS_VOICE_ID; with neither set there is no voice (the app shows the words silently). Never a default in code.
+  voice: {
+    voiceId: optionalEnv('RETRO_VOICE_ID', '').trim() || optionalEnv('ELEVENLABS_VOICE_ID', '').trim(),
+    model: optionalEnv('RETRO_VOICE_MODEL', '').trim() || 'eleven_flash_v2_5',
+  },
+
   // JWT
   jwt: {
     secret: requireEnv('JWT_SECRET'),

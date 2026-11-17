@@ -54,6 +54,7 @@
     "/v2/threads/:id",
     "/v2/threads/:id/messages",
     "/v2/threads/:id/messages/:mid/reply",
+    "/v2/voice/speak",
     "/v2/waitlist",
     "/v2/you/claims/:kind/:id/verdict",
     "/v2/you/nodes/:kind/:id",
