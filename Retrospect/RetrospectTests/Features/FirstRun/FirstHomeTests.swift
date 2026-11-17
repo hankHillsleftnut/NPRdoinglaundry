@@ -46,6 +46,26 @@ struct FirstHomeTests {
         #expect(learned.areas.count == 1)
     }
 
+    @Test("F345 (B54): the brain's letter, when the server sends one, is the whole card; a server that sends none keeps the areas")
+    func theLetterWinsWhenSent() throws {
+        let answer = Flows.KnownAnswer(id: "a", question: "q", answer: "works on the app", howSure: Flows.HowSure(words: "fairly sure", level: 3), restsOn: 2)
+        let areas = [Flows.KnownArea(id: "work", title: "work", answers: [answer], quietLine: nil)]
+        let withLetter = Flows.WhatIKnow(changedThisWeek: nil, areas: areas, letter: ["You're building your own product.", "You're in london for now."])
+        #expect(FirstDayLearned.areas(from: withLetter) == [
+            .init(title: "who you are", lines: ["You're building your own product.", "You're in london for now."]),
+        ])
+        #expect(FirstDayLearned.areas(from: Flows.WhatIKnow(changedThisWeek: nil, areas: areas)) == [.init(title: "work", lines: ["works on the app"])])
+
+        // on the wire: `letter` is optional (an older server leaves it out), and blank paragraphs are dropped
+        let old = #"{"asOf":"2026-11-16","moved":{"since":null,"answersChanged":0},"areas":[]}"#
+        let new = #"{"asOf":"2026-11-16","moved":{"since":null,"answersChanged":0},"areas":[],"letter":{"paragraphs":[" one. ","","two."],"answerIds":["a"]}}"#
+        let decoder = JSONDecoder()
+        let before = try decoder.decode(Backend.You.Understanding.self, from: Data(old.utf8))
+        let after = try decoder.decode(Backend.You.Understanding.self, from: Data(new.utf8))
+        #expect(before.letter == nil && Flows.YouWords.understanding(before).letter.isEmpty)
+        #expect(Flows.YouWords.understanding(after).letter == ["one.", "two."])
+    }
+
     @Test("the shell's floating player steps aside on the journal tab during first home only")
     func oneMiniPlayerOnFirstHome() {
         #expect(!ShellModel.floatingMiniPlayerAllowed(selection: .journal, firstHomeShowing: true))

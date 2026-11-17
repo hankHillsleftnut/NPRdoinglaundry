@@ -107,19 +107,19 @@ test('two different Apple subjects are two users', async () => {
 
 test('a failed lookup is an error, never a new account', async () => {
   const db = fakeUsers({ failLookup: true });
-  await assert.rejects(getOrCreateUserWith(db.client, 'users', 'apple-1'), /Failed to look up user/);
+  await assert.rejects(getOrCreateUserWith(db.client, 'users', 'apple-1'), /user lookup failed \(unknown\)$/);
   assert.equal(db.rows.length, 0);
 });
 
 test('an insert that fails for another reason is an error, not a retry', async () => {
   const db = fakeUsers({ insertError: { code: '42501', message: 'permission denied' } });
-  await assert.rejects(getOrCreateUserWith(db.client, 'users', 'apple-1'), /Failed to create user/);
+  await assert.rejects(getOrCreateUserWith(db.client, 'users', 'apple-1'), /user create failed \(42501\)$/);
 });
 
 test('a unique violation whose winner can no longer be found is an error', async () => {
   // The other sign-in's row vanished between its insert and our read (deleted in the gap).
   const db = fakeUsers({ insertError: { code: '23505', message: 'duplicate key value' } });
-  await assert.rejects(getOrCreateUserWith(db.client, 'users', 'apple-1'), /Failed to create user/);
+  await assert.rejects(getOrCreateUserWith(db.client, 'users', 'apple-1'), /user create failed \(23505\)$/);
 });
 
 test('an Apple account is created with the first-time name and email, once, even when two sign-ins race', async () => {

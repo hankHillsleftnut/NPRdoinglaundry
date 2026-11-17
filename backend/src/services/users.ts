@@ -28,7 +28,7 @@ export interface UsersClient {
 
 async function findByApple(db: UsersClient, table: string, appleUserId: string): Promise<UserRow | null> {
   const { data, error } = await db.from(table).select(USER_COLUMNS).eq('apple_user_id', appleUserId).maybeSingle();
-  if (error) throw new Error('Failed to look up user');
+  if (error) throw new Error(`user lookup failed (${error.code ?? 'unknown'})`);
   return data;
 }
 
@@ -68,7 +68,7 @@ export async function getOrCreateUserWith(
     const winner = await findByApple(db, table, appleUserId);
     if (winner) return withEmail(db, table, winner, email);
   }
-  throw new Error('Failed to create user');
+  throw new Error(`user create failed (${error?.code ?? 'unknown'})`);
 }
 
 /**
@@ -98,7 +98,7 @@ export async function findOrCreateAppleAccount(
     const winner = await findByApple(db, table, appleUserId);
     if (winner) return { userId: winner.id, isNew: false };
   }
-  throw new Error('Failed to create user');
+  throw new Error(`user create failed (${error?.code ?? 'unknown'})`);
 }
 
 /** Google identity only: email is profile data, never an account lookup key. */
@@ -110,7 +110,7 @@ export async function findOrCreateGoogleAccount(
 ): Promise<{ userId: string; isNew: boolean }> {
   const find = async () => {
     const { data, error } = await db.from(table).select(USER_COLUMNS).eq('google_user_id', googleUserId).maybeSingle();
-    if (error) throw new Error('Failed to look up user');
+    if (error) throw new Error(`user lookup failed (${error.code ?? 'unknown'})`);
     return data;
   };
   const existing = await find();
@@ -123,5 +123,5 @@ export async function findOrCreateGoogleAccount(
     const winner = await find();
     if (winner) return { userId: winner.id, isNew: false };
   }
-  throw new Error('Failed to create user');
+  throw new Error(`user create failed (${error?.code ?? 'unknown'})`);
 }

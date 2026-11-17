@@ -112,6 +112,7 @@ extension Platform.Diagnostics {
         case journalMessages = "/v2/journal/messages"
         case knowsYou = "/v2/knows-you"
         case meta = "/v2/meta"
+        case notificationsPreferences = "/v2/notifications/preferences"
         case onboardingAnswers = "/v2/onboarding/answers"
         case onboardingComplete = "/v2/onboarding/complete"
         case onboardingDreaming = "/v2/onboarding/dreaming"

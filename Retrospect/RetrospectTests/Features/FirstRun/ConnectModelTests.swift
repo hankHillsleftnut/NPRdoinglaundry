@@ -50,6 +50,16 @@ private final class StubConnect: Flows.Connect {
     private(set) var asked: [String] = []
     /// What `connect` answers (the rows never change): `.connected` stands for a seam that claims success it didn't make.
     var says: Flows.ConnectOutcome = .notConnected
+    /// Why the last connect did not land, as the live seam says it (F336).
+    var lastFailure: Flows.ConnectFailure?
+    private(set) var refreshes = 0
+    /// What the next `refresh()` finds (F336: a row that lands late).
+    var onRefresh: (() -> Void)?
+
+    func refresh() async {
+        refreshes += 1
+        onRefresh?()
+    }
 
     init(_ sources: [Flows.ConnectSource], level: Flows.KnowsYou.Level = .little) {
         self.sources = sources
@@ -222,7 +232,7 @@ struct ConnectModelTests {
         #expect(exits.done == [.continued])
     }
 
-    @Test("a source that stopped working or never finished can be connected again; connected and unknown can't")
+    @Test("a source that stopped working can be connected again; one already connecting (PR #413 review: no second sign-in), connected and unknown can't")
     func connectableStates() async {
         let data = StubConnect([
             StubConnect.source("problem", .problem),
@@ -234,7 +244,7 @@ struct ConnectModelTests {
         for id in ["problem", "connecting", "connected", "unknown"] {
             await model.connect(id)
         }
-        #expect(data.asked == ["problem", "connecting"])
+        #expect(data.asked == ["problem"])
     }
 
     @Test("while one connect is out, only that source's pill is live")
@@ -401,5 +411,107 @@ struct ConnectModelTests {
         #expect(abs(RPaperLineBox.onPixels(16.707, scale: 3) - 17) < 0.0001)
         #expect(abs(RPaperLineBox.onPixels(17, scale: 3) - 17) < 0.0001)
         #expect(abs(RPaperLineBox.onPixels(16.707, scale: 0) - 16.707) < 0.0001)
+    }
+
+    // MARK: F336 (B21): the rows after connecting
+
+    @Test("F336: a row on its way shows the quiet dot, never a second 'connect' pill; connected and the rest are as before")
+    func rowStates() {
+        #expect(ConnectModel.rowState(for: .connected) == .connected)
+        #expect(ConnectModel.rowState(for: .connecting) == .syncing)
+        #expect(ConnectModel.rowState(for: .available) == .notConnected)
+        #expect(ConnectModel.rowState(for: .problem) == .notConnected)
+    }
+
+    @Test("F336: a grant still settling says so calmly, with no warning; a real failure keeps its line, drawn above a working 'continue'")
+    func stillConnectingIsCalm() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        #expect(model.failureLine == "still connecting. it will show here in a moment.")
+        #expect(model.failures == 0, "not a failure: no warning haptic")
+        // health is connected, so 'continue' works and its reason line is not drawn: the line shows above it
+        #expect(model.canContinue && model.lineAboveContinue == model.failureLine)
+
+        data.lastFailure = .couldNotConnect
+        await model.connect("gmail")
+        #expect(model.failureLine == "that didn't connect. try again." && model.failures == 1)
+        #expect(model.lineAboveContinue == "that didn't connect. try again.")
+    }
+
+    @Test("PR #413 review: the page looks again only while a source is on its way, and at most `mostLooks` times")
+    func lookingIsCappedAndOnlyWhileSettling() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        // nothing on its way: no look at all
+        #expect(!model.isSettling)
+        await model.keepLooking(wait: {})
+        #expect(data.refreshes == 0)
+
+        // a source on its way that never lands: capped, then nothing more
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        #expect(model.isSettling)
+        await model.keepLooking(wait: {})
+        #expect(data.refreshes == ConnectModel.mostLooks)
+        #expect(!model.isSettling)
+        await model.keepLooking(wait: {})
+        #expect(data.refreshes == ConnectModel.mostLooks)
+    }
+
+    @Test("PR #413 review: looking stops when the page's task is cancelled (the page left the screen, or the app left the front)")
+    func lookingStopsWhenCancelled() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        let looking = Task { await model.keepLooking(wait: { await Task.yield() }) }
+        for _ in 0 ..< 200 where data.refreshes == 0 {
+            await Task.yield()
+        }
+        looking.cancel()
+        await looking.value
+        let seen = data.refreshes
+        #expect(seen >= 1 && seen < ConnectModel.mostLooks)
+        await settle()
+        #expect(data.refreshes == seen)
+        #expect(model.isSettling, "still on its way: the page looks again when it is back")
+    }
+
+    @Test("PR #413 review: a row already on its way is never asked to sign in again")
+    func aConnectingRowIsNotConnectedTwice() async {
+        let data = StubConnect([StubConnect.source("gmail", .connecting, group: .yourOtherApps)])
+        let model = make(data)
+        await model.connect("gmail")
+        #expect(data.asked.isEmpty)
+        #expect(model.isSettling)
+    }
+
+    @Test("F336: the page keeps looking, so a source that lands late shows connected without going back and forth")
+    func aLateLandingShows() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        #expect(model.connections == 0)
+        // the second look finds it connected
+        data.onRefresh = {
+            if data.refreshes == 2 {
+                data.sources[1].state = .connected
+            }
+        }
+        let looking = Task {
+            await model.keepLooking(wait: {
+                await Task.yield()
+            })
+        }
+        for _ in 0 ..< 200 where model.connections == 0 {
+            await Task.yield()
+        }
+        looking.cancel()
+        #expect(model.connections == 1 && model.failureLine == nil)
+        #expect(model.announcement == "gmail connected. knows you a little.")
+        #expect(model.yourOtherApps.map(\.state) == [.connected])
     }
 }

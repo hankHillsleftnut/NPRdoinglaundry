@@ -31,7 +31,7 @@ export function mountSourceDoors(router: Router, door: DoorFactory, deps: Source
     name: 'sources.list', bucket: 'read', request: z.object({}).strict(),
     call: async (ctx) => {
       const connections = await deps.sources.connections(ctx.userId);
-      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC', connectable(entry.id)))) });
+      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC', connectable(entry.id), ctx.now))) });
     },
     map: (r) => r,
     logCounts: (r) => ({
@@ -55,7 +55,7 @@ export function mountSourceDoors(router: Router, door: DoorFactory, deps: Source
       const replayed = await deps.sources.jobByKey(ctx.userId, id, batch.idempotencyKey);
       await ctx.agent.post('/integrations/enqueue-device-batch', batch, { timeoutMs: 30_000, retry: 'none' });
       const connection = (await deps.sources.connections(ctx.userId)).find((c) => c.provider_id === id) ?? null;
-      return { source: toSource(onPhone(id)!, connection, ctx.timeZone ?? 'UTC'), items: body.items.length, replayed };
+      return { source: toSource(onPhone(id)!, connection, ctx.timeZone ?? 'UTC', false, ctx.now), items: body.items.length, replayed };
     },
     map: (r) => BatchResponse.parse({ source: r.source, queued: { items: r.items } }),
     status: (r) => (r.replayed ? 200 : 202),
@@ -69,7 +69,7 @@ export function mountSourceDoors(router: Router, door: DoorFactory, deps: Source
     call: async (ctx, req) => {
       await deps.sources.markConnected(ctx.userId, req.id, new Date(ctx.now).toISOString());
       const connection = (await deps.sources.connections(ctx.userId)).find((c) => c.provider_id === req.id) ?? null;
-      return toSource(onPhone(req.id)!, connection, ctx.timeZone ?? 'UTC');
+      return toSource(onPhone(req.id)!, connection, ctx.timeZone ?? 'UTC', false, ctx.now);
     },
     map: (source) => ConnectedResponse.parse({ source }),
     logCounts: (source) => ({ connected: source.status === 'connected' ? 1 : 0 }),

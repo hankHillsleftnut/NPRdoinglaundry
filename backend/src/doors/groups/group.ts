@@ -17,6 +17,7 @@ import type { ShareDoorDeps } from '../../shares/doors.js';
 import type { DeviceDoorDeps } from '../../devices/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
 import type { ThreadDoorDeps } from '../../threads/doors.js';
+import type { NotificationDoorDeps } from '../../notifications/doors.js';
 import type { VoiceDoorDeps } from '../../voice/doors.js';
 
 /**
@@ -49,6 +50,8 @@ export interface V2RouterDeps {
   conversation?: ConversationDoorDeps;
   /** The journal as threads (changes 6 and 36; migration 041). Absent, the doors answer `internal` (and report it): never a silent 404. */
   threads?: ThreadDoorDeps;
+  /** Which kinds Retro may send (contract 07 §5.4; change 52). Absent, the doors answer `internal` (and report it): never a silent 404. */
+  notifications?: NotificationDoorDeps;
   /** Retro's voice for short spoken lines (F338). Absent, there is no voice: the door answers `upstream_unavailable`. */
   voice?: VoiceDoorDeps;
 }

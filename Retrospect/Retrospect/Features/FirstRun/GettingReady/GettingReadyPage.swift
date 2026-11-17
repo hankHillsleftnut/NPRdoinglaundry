@@ -75,12 +75,15 @@ struct GettingReadyPage: View {
     }
 
     /// F236: the old line leaves first, then the new one arrives; they never overlap (the prototype's hand-over).
+    /// F353 (founder: "make sure all animations are like this", 120 fps): no blur is animated. The new line fades in
+    /// as it rises a few points into place; the old one fades out.
     private var handOver: AnyTransition {
         if reduceMotion {
-            return .rBlurReplace(reduceMotion: true)
+            return AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast))
         }
         return .asymmetric(
-            insertion: AnyTransition(.blurReplace).animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationBase)),
+            insertion: AnyTransition.opacity.combined(with: .offset(y: RDimension.space2))
+                .animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationBase)),
             removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationFast))
         )
     }

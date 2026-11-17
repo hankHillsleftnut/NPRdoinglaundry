@@ -35,6 +35,8 @@ export function mountDeviceDoors(router: Router, door: DoorFactory, deps: Device
     request: RegisterBody,
     call: async (ctx, req) => {
       await deps.store.register(ctx.userId, { token: req.token, environment: req.environment, appVersion: req.appVersion ?? null });
+      // The X-Time-Zone header, when it names a real zone: the sender never pushes at night in it (change 52).
+      if (ctx.timeZone) await deps.store.rememberZone?.(ctx.userId, ctx.timeZone);
       return {};
     },
     map: () => ({}),

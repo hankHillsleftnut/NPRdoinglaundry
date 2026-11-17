@@ -667,6 +667,7 @@
 					"$(SDKROOT)/../../../../../../../../../Users/shauryanarang/Documents/Retrospectapp/Retrospect",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
+				GOOGLE_SIGN_IN_CLIENT_ID_PREFIX = "554366364287-po5osj24tcqrom1lhfkitm3c4qsb3i2c";
 				INFOPLIST_FILE = Retrospect/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
 				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";
@@ -714,6 +715,7 @@
 					"$(SDKROOT)/../../../../../../../../../Users/shauryanarang/Documents/Retrospectapp/Retrospect",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
+				GOOGLE_SIGN_IN_CLIENT_ID_PREFIX = "554366364287-po5osj24tcqrom1lhfkitm3c4qsb3i2c";
 				INFOPLIST_FILE = Retrospect/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
 				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";

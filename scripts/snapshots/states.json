@@ -165,6 +165,18 @@
       "content": [
         "tabs"
       ]
+    },
+    "liveActivities": {
+      "content": [
+        "capture-lock",
+        "capture-island",
+        "capture-standby",
+        "capture-dimmed",
+        "session-lock",
+        "session-island",
+        "session-standby",
+        "small"
+      ]
     }
   }
 }

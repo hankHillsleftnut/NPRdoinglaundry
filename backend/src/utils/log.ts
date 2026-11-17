@@ -26,6 +26,24 @@ import { DOOR_ERROR_CODES, type DoorErrorCode } from '../doors/errors.js';
 
 export { DOOR_ERROR_CODES, type DoorErrorCode };
 
+/** The only words a log line may use for who called (see `callerKind`). */
+export const CALLER_KINDS = ['app', 'curl', 'python', 'browser', 'none', 'other'] as const;
+export type CallerKind = (typeof CALLER_KINDS)[number];
+
+/**
+ * A User-Agent reduced to one fixed word, so a log can tell the phone app from a script or a monitor
+ * without keeping the header (B07: /v2/meta was polled every 2-5 s and nothing in the log said by whom).
+ * The app's requests go through URLSession, which says `<bundle name>/<build> CFNetwork/... Darwin/...`.
+ */
+export function callerKind(userAgent: unknown): CallerKind {
+  if (typeof userAgent !== 'string' || userAgent.trim() === '') return 'none';
+  if (/CFNetwork\//.test(userAgent)) return 'app';
+  if (/^curl\//i.test(userAgent)) return 'curl';
+  if (/^python/i.test(userAgent)) return 'python';
+  if (/^Mozilla\//.test(userAgent)) return 'browser';
+  return 'other';
+}
+
 const KNOWN_CODES: ReadonlySet<string> = new Set(DOOR_ERROR_CODES);
 
 export interface DoorLogLine {
@@ -66,6 +84,12 @@ export interface DoorLogLine {
   /** auth.refresh only: a rotated refresh token was used again (a possible stolen copy). Written only when true. */
   reuse?: boolean;
 
+  /**
+   * meta only (B07): what kind of caller asked, from the User-Agent, as one of a fixed set of words
+   * (`app`, `curl`, `python`, `browser`, `none`, `other`); never the header itself.
+   */
+  client?: CallerKind;
+
   /** Internal errors from the database only: its error code (five characters like `42883`, or `PGRST202`), never a message or a value. */
   dbCode?: string;
 }
@@ -77,7 +101,7 @@ export const DOOR_LOG_COUNT_FIELDS = ['sizeBytes', 'events', 'requests', 'failur
 /** The only fields a door log line can have, in output order. */
 export const DOOR_LOG_FIELDS = [
   'door', 'userId', 'status', 'code', 'ms', 'agentMs', 'costUsd', 'appVersion', 'sizeBytes', 'events', 'requests', 'failures', 'crashes', 'nulledFields',
-  'dropped', 'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse', 'dbCode',
+  'dropped', 'clockSkew', 'sources', 'connected', 'needsYou', 'syncing', 'unknownStatus', 'reuse', 'client', 'dbCode',
 ] as const;
 
 // Compile-time: DOOR_LOG_FIELDS and DoorLogLine name exactly the same keys.
@@ -96,6 +120,14 @@ const PATTERNS: Record<'door' | 'userId' | 'appVersion', RegExp> = {
 
 /** A Postgres error code (SQLSTATE) or a PostgREST one: capitals and digits, 5 to 8 characters. */
 export const DB_CODE_PATTERN = /^[A-Z0-9]{5,8}$/;
+
+/**
+ * The database's error code from a store failure, or undefined. Stores throw `<what> failed (<code>)`
+ * (check() in the stores); only the code is taken, and the log line re-checks its shape.
+ */
+export function databaseCodeOf(err: unknown): string | undefined {
+  return err instanceof Error ? /failed \(([A-Z0-9]{5,8})\)$/.exec(err.message)?.[1] : undefined;
+}
 
 const INVALID = 'invalid';
 
@@ -125,6 +157,7 @@ export function doorLogLine(entry: DoorLogLine): Record<string, string | number 
     if (entry[field] !== undefined) line[field] = safeNumber(entry[field]);
   }
   if (entry.reuse === true) line.reuse = true;
+  if (entry.client !== undefined) line.client = (CALLER_KINDS as readonly string[]).includes(entry.client) ? entry.client : INVALID;
   if (entry.dbCode !== undefined) line.dbCode = typeof entry.dbCode === 'string' && DB_CODE_PATTERN.test(entry.dbCode) ? entry.dbCode : INVALID;
   return line;
 }

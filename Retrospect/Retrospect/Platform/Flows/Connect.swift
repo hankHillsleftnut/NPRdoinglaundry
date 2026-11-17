@@ -96,6 +96,8 @@ extension Flows {
         case offline
         /// Anything else: the sheet failed or was refused, or the door said no.
         case couldNotConnect
+        /// F336: the account said yes, and the source has not started reading yet. Not an error: the row lands on a later look.
+        case stillConnecting
     }
 
     /// Everything ON-6 reads and does. Actions never throw to a view.

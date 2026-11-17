@@ -225,7 +225,11 @@ Facts and answers from search open YO-4 through §3.
     "id": "who" | "want" | "do" | "attention" | "people" | "how" | "inTheWay" | "speak" | "unknown",   // in_the_way → inTheWay
     "silent": boolean,                       // the domain hasn't earned the right to speak: no answers, one warm sentence
     "answers": AnswerRow[]                   // [] when silent
-  }>                                         // always the 8 areas, in question-store order
+  }>,                                        // always the 8 areas, in question-store order
+  "letter": {                                // the welcome card's short letter (F345, 16 Nov); always present
+    "paragraphs": string[],                  // 0 to 2, each at most 600 characters; [] when nothing is known yet
+    "answerIds": string[]                    // the answers the sentences came from (ids from `areas`)
+  }
 } }
 type AnswerRow = {
   id: string;                                // question_answers.id (opens YO-4 as kind "answer")

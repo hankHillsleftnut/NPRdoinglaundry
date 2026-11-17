@@ -74,6 +74,26 @@ struct LiveFirstRunHost: View {
             connected == false ? .connect : .paywall
         }
 
+        /// B20 (founder's phone, 16 Nov: after connecting Google he was back on question 1, then privacy and connect
+        /// again): the page the person was on is kept on the phone (`PersonFlags.firstRunStep`) every time it changes,
+        /// and whenever the host is built again (a relaunch mid-onboarding, the app coming back from the background
+        /// after iOS dropped it, the root rebuilding the first run under the sign-in sheet) it opens exactly there.
+        /// `kept` is that page's name; `derived` is `startStep`'s answer from the kept answers, used when nothing was
+        /// kept (a build before this one) or the name is not a step. Three things still win over the kept page:
+        /// a heard tease (the paywall, as before); a first-half question that is open again (a refused answer: the
+        /// questions, where its words wait); and F263, a page past connect when the sources were read and none is
+        /// connected (connect). "Couldn't tell" (offline) trusts the kept page: they connected to get there.
+        /// The tease is rebuilt from getting ready, which shows it again when the episode is ready.
+        @MainActor
+        static func resumeStep(kept: String?, derived: Step, teaseHeard: Bool?, connected: Bool?) -> Step {
+            if teaseHeard == true {
+                return afterTease(connected: connected)
+            }
+            guard let kept = kept.flatMap(Step.init(rawValue:)), derived != .questions else { return derived }
+            let step: Step = kept == .tease ? .gettingReady : kept
+            return step.needsConnectedSource && connected == false ? .connect : step
+        }
+
         /// F263: whether a source is connected, from a read of the server's sources; nil when the read did not land.
         static func connected(read: Bool, sources: [Flows.ConnectSource]) -> Bool? {
             read ? sources.contains { $0.state == .connected } : nil
@@ -146,12 +166,25 @@ struct LiveFirstRunHost: View {
                 // F263: read the sources before choosing, so a relaunch never lands past connect without one;
                 // nil (offline, no person yet, a failed read) is "can't tell", which never sends a heard person back
                 let connected = await hasConnectedSource()
+                // B20: the page the person was on when the host was last up, kept on the phone
+                let kept = await platform.personFlags?.firstRunStep()
                 guard step == nil else { return }
                 if heard == true {
                     step = Step.afterTease(connected: connected)
                 } else if let seam = platform.firstRun, seam.isLoaded {
-                    step = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
+                    let derived = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
+                    step = Step.resumeStep(kept: kept, derived: derived, teaseHeard: heard, connected: connected)
+                    if step == .gettingReady {
+                        // resumed on getting ready: the wait is timed from here, as `advance()` does
+                        platform.person?.firstEpisode.beginWaiting()
+                    }
                 }
+            }
+            // B20: every page the run lands on is kept, so the next launch (or a rebuilt host) opens exactly here
+            .onChange(of: step) { _, new in
+                guard let new else { return }
+                let flags = platform.personFlags
+                Task { await flags?.keepFirstRunStep(new.rawValue) }
             }
     }
 

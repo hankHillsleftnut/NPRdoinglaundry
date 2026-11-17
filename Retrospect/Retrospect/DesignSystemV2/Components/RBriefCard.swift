@@ -217,10 +217,14 @@ struct RBriefCard: View {
         return ZStack(alignment: .topLeading) {
             RShape.rect(corner)
                 .fill(panelFill)
-            RArtwork(recipe: RArtworkRecipes.morning, width: width ?? RDimension.layoutReadingWidth, height: height, cornerRadius: corner)
-                .opacity(showsArtwork ? 1 : 0)
-                .frame(maxWidth: .infinity)
-                .clipShape(RShape.rect(corner))
+            // F343 (founder, 16 Nov: "a weird gray thing on it on the sides, like its border on the sides"): the picture was
+            // drawn at Paper's 326 whatever the phone, so on a wider phone the panel's wash showed as a grey sliver down
+            // both sides. It is drawn at the panel's own size, so it always fills it, edge to edge.
+            GeometryReader { proxy in
+                RArtwork(recipe: RArtworkRecipes.morning, width: proxy.size.width, height: proxy.size.height, cornerRadius: corner)
+            }
+            .opacity(showsArtwork ? 1 : 0)
+            .clipShape(RShape.rect(corner))
             Text(Self.label(date: date, length: length, state: state))
                 .rText(.briefLabel)
                 .foregroundStyle(showsArtwork ? RColor.glowPrimaryForeground : RColor.textLabel)

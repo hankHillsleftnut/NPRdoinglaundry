@@ -124,6 +124,39 @@ struct LiveRetroReplyTests {
         #expect(data.reply(for: id) == "here.")
     }
 
+    @Test("F358: the fixed line is never the final answer: a reply that could not be fetched is asked for again at the next look, and replaces it")
+    func aReplyThatTimedOutIsAskedAgainLater() async throws {
+        let slow = Backend.Failure(.upstreamTimeout)
+        let timeouts = [Result<Backend.Endpoints.Conversation.Response, Backend.Failure>](
+            repeating: .failure(slow), count: LiveJournalData.replyRetries + 1
+        )
+        scripted.script(Backend.Endpoints.Conversation.self, timeouts + [answer("here now."), answer("and this.")])
+        let id = try await sendEntry("slow one")
+        for asked in 1 ... LiveJournalData.replyRetries {
+            try await waitUntil { scripted.sent(Backend.Endpoints.Conversation.self).count == asked && clock.pendingSleeps == 1 }
+            clock.advance(by: LiveJournalData.replyRetryWait)
+        }
+        try await waitUntil { scripted.sent(Backend.Endpoints.Conversation.self).count == LiveJournalData.replyRetries + 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        // gave up for now: the fixed line stands in
+        #expect(data.reply(for: id) == nil && data.acknowledgement(for: id) != nil)
+
+        // the next look at the entries (another message is sent) asks again, with the same key
+        await data.send(text: "another")
+        await outbox.drain(reason: .manual)
+        try await waitUntil { data.reply(for: id) != nil }
+        #expect(data.reply(for: id)?.isEmpty == false)
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).count(where: { $0.content.clientTurnId == id }) == LiveJournalData.replyRetries + 2)
+    }
+
+    @Test("B113: a reply can take up to 300 s; both doors keep asking by themselves for at least that long")
+    func theAsksCoverASlowReply() {
+        #expect(LiveJournalData.replyRetryWait * LiveJournalData.replyRetries >= .seconds(300))
+        #expect(LiveThreads.replyWait * (LiveThreads.replyAsks - 1) >= .seconds(300))
+        // the server's retry-after is at most 20 s: the app never asks sooner than it says
+        #expect(LiveJournalData.replyRetryWait >= .seconds(20) && LiveThreads.replyWait >= .seconds(20))
+    }
+
     @Test("deleting an entry whose reply is waiting to be asked again: its words are never sent again")
     func deleteCancelsAWaitingReply() async throws {
         scripted.script(Backend.Endpoints.Conversation.self, [.failure(Backend.Failure(.upstreamTimeout)), answer("here.")])
