@@ -202,7 +202,7 @@ struct PerfP5NetworkTests {
         threads.stop()
     }
 
-    @Test("A19: the pacing: the hint when there is one, 20 s when there is none, never under a second, never past the budget or 40 asks")
+    @Test("A19: the pacing: the hint when there is one, 20 s when there is none, never under a second, never past the budget")
     func pacing() {
         let budget = LiveThreads.replyBudget
         func hinted(_ seconds: Int) -> Backend.Failure {
@@ -215,7 +215,12 @@ struct PerfP5NetworkTests {
         #expect(Flows.ReplyPacing.wait(after: hinted(20), asked: 16, waited: .seconds(300), budget: budget) == .seconds(20))
         #expect(Flows.ReplyPacing.wait(after: hinted(20), asked: 17, waited: .seconds(320), budget: budget) == nil)
         #expect(Flows.ReplyPacing.wait(after: hinted(321), asked: 1, waited: .zero, budget: budget) == nil)
-        #expect(Flows.ReplyPacing.wait(after: hinted(1), asked: Flows.ReplyPacing.mostAsks, waited: .seconds(39), budget: budget) == nil)
+        // PR #420 L1: the count follows from the budget, so 40 quick asks (39 s of waiting) are nowhere near the end
+        #expect(Flows.ReplyPacing.wait(after: hinted(1), asked: 40, waited: .seconds(39), budget: budget) == .seconds(1))
+        #expect(Flows.ReplyPacing.mostAsks(within: budget) == 321)
+        #expect(Flows.ReplyPacing.mostAsks(within: LiveJournalData.replyBudget) == 301)
+        // the count still ends a run that lost track of the time
+        #expect(Flows.ReplyPacing.wait(after: hinted(1), asked: 321, waited: .zero, budget: budget) == nil)
         // with no hint the old numbers stand: 17 asks on the threads door, 16 on the old one
         var (asks, waited) = (1, Duration.zero)
         while let wait = Flows.ReplyPacing.wait(after: Backend.Failure(.timedOut), asked: asks, waited: waited, budget: budget) {
@@ -223,6 +228,20 @@ struct PerfP5NetworkTests {
             waited += wait
         }
         #expect(asks == LiveThreads.replyAsks)
+    }
+
+    @Test("A19 (PR #420 L1): however short the door's hints, the asking never ends before the budget is used up", arguments: [0, 1, 2, 3, 7, 19])
+    func theBudgetIsTheOnlyEnd(hint: Int) {
+        for budget in [LiveThreads.replyBudget, LiveJournalData.replyBudget] {
+            let failure = Backend.Failure(Backend.ErrorBody(code: "upstream_timeout", retryAfterSeconds: hint))
+            let step = Duration.seconds(max(hint, 1))
+            var (asks, waited) = (1, Duration.zero)
+            while let wait = Flows.ReplyPacing.wait(after: failure, asked: asks, waited: waited, budget: budget) {
+                asks += 1
+                waited += wait
+            }
+            #expect(waited <= budget && waited + step > budget, "gave up after \(waited) of \(budget), \(asks) asks")
+        }
     }
 
     @Test("A19: a failure carries the body's retryAfterSeconds whatever its code")
@@ -344,6 +363,35 @@ struct PerfP5LifecycleTests {
         let services = OldRootServices(active: false)
         #expect(services.google == nil && services.screenTime == nil)
         #expect(!RetrospectApp.oldHooksActive(usesNewApp: true) && RetrospectApp.oldHooksActive(usesNewApp: false))
+    }
+
+    @Test("A8, A20 (PR #420 M1): under the new root a background task an older build queued ends at once: no sync, no next run")
+    func anOldBackgroundTaskEndsUnderTheNewRoot() async {
+        var (scheduled, synced, completed) = (0, 0, [Bool]())
+        let work = IntegrationBackgroundTasks.fired(active: false, schedule: { scheduled += 1 }, sync: { synced += 1 }, complete: { completed.append($0) })
+        #expect(work == nil && completed == [true], "iOS is told the task is done, straight away")
+        await Task.yield()
+        #expect(scheduled == 0 && synced == 0, "nothing is queued again and nothing is posted to the old routes")
+    }
+
+    @Test("A8, A20 (PR #420 M1): on the old home a background task still queues the next run and syncs, as before")
+    func anOldBackgroundTaskStillRunsOnTheOldHome() async {
+        var (scheduled, synced, completed) = (0, 0, [Bool]())
+        let work = IntegrationBackgroundTasks.fired(active: true, schedule: { scheduled += 1 }, sync: { synced += 1 }, complete: { completed.append($0) })
+        #expect(scheduled == 1 && completed.isEmpty, "the next run is queued before the sync starts")
+        await work?.value
+        #expect(synced == 1 && completed == [true])
+    }
+
+    @Test("A8, A20 (PR #420 M1): at launch the new root takes both old requests out of iOS's queue; the old home queues its next run")
+    func launchCancelsTheOldRequestsUnderTheNewRoot() {
+        var (scheduled, cancelled) = (0, [String]())
+        IntegrationBackgroundTasks.atLaunch(active: false, schedule: { scheduled += 1 }, cancel: { cancelled.append($0) })
+        #expect(scheduled == 0)
+        #expect(cancelled == [IntegrationBackgroundTasks.refreshIdentifier, IntegrationBackgroundTasks.processingIdentifier])
+        IntegrationBackgroundTasks.atLaunch(active: true, schedule: { scheduled += 1 }, cancel: { cancelled.append($0) })
+        #expect(scheduled == 1 && cancelled.count == 2, "the old home cancels nothing")
+        #expect(IntegrationBackgroundTasks.oldHomeRuns == RetrospectApp.oldHooksActive(usesNewApp: RetrospectApp.launchUsesNewApp))
     }
 
     @Test("A23: Apple is asked about the credential once an hour, not on every active scene (5 scenes: 1 ask, it was 5)")

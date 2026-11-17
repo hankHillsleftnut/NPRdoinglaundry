@@ -148,6 +148,8 @@ final class LiveJournalData: Flows.JournalData {
     /// Today from the cache, then the server. False when the load should go no further (cancelled, stopped,
     /// or the day moved on while it waited).
     private func loadToday(day loadDay: String) async -> Bool {
+        // PR #420 L4: the three loads start side by side a moment after `load()` checked; a stop in between asks nothing
+        guard isCurrent(loadDay) else { return false }
         if server == nil, let cached = await repository.cachedToday(day: loadDay), isCurrent(loadDay) {
             server = cached
             publish()
@@ -196,6 +198,8 @@ final class LiveJournalData: Flows.JournalData {
     // MARK: Guesses (PL3.1c)
 
     private func loadGuesses(day loadDay: String) async {
+        // PR #420 L4: beside today's load (A6) this no longer waits for it, so it asks nothing once stopped or the day moved on
+        guard isCurrent(loadDay), !Task.isCancelled else { return }
         if offered == nil, let cached = await repository.cachedGuesses(), isCurrent(loadDay) {
             offered = cached
             await publishGuesses(day: loadDay)
@@ -265,6 +269,8 @@ final class LiveJournalData: Flows.JournalData {
     static let pollOffsets: [Duration] = [.zero, .seconds(120), .seconds(300), .seconds(600), .seconds(900)]
 
     private func loadBrief(day: String) async {
+        // PR #420 L4: as the guesses: nothing is asked once stopped or the day moved on
+        guard isCurrent(day), !Task.isCancelled else { return }
         if latest == nil, let cached = await repository.cachedBrief(), isCurrent(day) {
             latest = cached
             publishBrief(day: day)

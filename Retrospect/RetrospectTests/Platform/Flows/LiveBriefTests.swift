@@ -260,7 +260,7 @@ struct LiveBriefTests {
     }
 
     /// Today answers `today` (the first request waits at `gate`), the brief `brief`, the guesses their list.
-    private func serve(today: String, brief: String = "brief.latest.v2", gate: Gate? = nil, briefGate: Gate? = nil) {
+    private func serve(today: String, brief: String = "brief.latest.v2", gate: Gate? = nil, briefGate: Gate? = nil, guessesGate: Gate? = nil) {
         StubProtocol.register(on: session) { request in
             switch request.url?.path {
             case "/v2/entries/today":
@@ -270,6 +270,7 @@ struct LiveBriefTests {
                 briefGate?.pass()
                 return try (HTTPURLResponse.stub(request, status: 200), Fixtures.data("02", brief))
             default:
+                guessesGate?.pass()
                 return try (HTTPURLResponse.stub(request, status: 200), Fixtures.data("02", "guesses"))
             }
         }
@@ -277,6 +278,11 @@ struct LiveBriefTests {
 
     private func requests(to path: String) -> Int {
         StubProtocol.requests(on: session).filter { $0.url?.path == path }.count
+    }
+
+    /// The doors the session has asked and not yet heard from (a request waiting behind a gate counts).
+    private func inFlight() async -> [String] {
+        await session.allTasks.compactMap { $0.originalRequest?.url?.path }.sorted()
     }
 
     @Test("coming back fetches today, the brief and the guesses again, at most once a minute, and keeps the page as it is")
@@ -360,12 +366,23 @@ struct LiveBriefTests {
         serve(today: "entries.today.empty")
         await data.load()
         moment.advance(60)
-        // A6: the refresh asks for today and the brief side by side. The stub answers one request at a time, so
-        // whichever arrives first waits at the gate with the other behind it: neither has answered before stop().
+        // A6: the refresh asks for today, the brief and the guesses side by side. The stub answers one request at a
+        // time, so whichever arrives first waits at the gate with the others behind it: none has answered before stop().
         let gate = Gate()
-        serve(today: "entries.today", brief: "brief.latest.making", gate: gate, briefGate: gate)
+        serve(today: "entries.today", brief: "brief.latest.making", gate: gate, briefGate: gate, guessesGate: gate)
         let running = Task { await data.refresh() }
         try await waitUntil { gate.arrived }
+        // PR #420 L5: all three of the refresh's requests are out before stop(), so any request counted beyond
+        // them below was sent after it (a brief asked for after stop() would make 3).
+        let refreshAsks = ["/v2/briefs/latest", "/v2/entries/today", "/v2/guesses"]
+        var out = await inFlight()
+        var looks = 0
+        while out != refreshAsks, looks < 1000 {
+            try await Task.sleep(for: .milliseconds(5))
+            out = await inFlight()
+            looks += 1
+        }
+        #expect(out == refreshAsks, "today, the brief and the guesses are all out before stop()")
 
         data.stop()
         gate.open()
@@ -373,6 +390,7 @@ struct LiveBriefTests {
 
         #expect(data.today.value?.isEmpty == true, "the late answer was not written")
         #expect(requests(to: "/v2/briefs/latest") == 2, "nothing more was asked after stop()")
+        #expect(StubProtocol.requests(on: session).count == 6, "the load's three and the refresh's three, none after stop()")
         if case .ready? = data.brief.value {} else {
             Issue.record("the brief was not replaced, got \(data.brief)")
         }

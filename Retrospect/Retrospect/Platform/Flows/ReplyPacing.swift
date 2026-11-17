@@ -14,12 +14,16 @@ extension Flows {
         static let fallback: Duration = .seconds(20)
         /// The shortest wait, whatever the server says.
         static let shortest: Duration = .seconds(1)
-        /// However short the waits, one reply is never asked for more often than this in one run.
-        static let mostAsks = 40
+        /// The most asks one reply can get inside `budget`: one, then one more after each wait, and no wait is
+        /// under `shortest`. It follows from the budget (PR #420 L1: a fixed 40 gave up after about 40 s of 1 s
+        /// hints, long before a 300 s reply), so the count can never end the asking before the time does.
+        static func mostAsks(within budget: Duration) -> Int {
+            Int(budget / shortest) + 1
+        }
 
         /// How long to wait before ask number `asked + 1`; nil when the asking ends here.
         static func wait(after failure: Backend.Failure, asked: Int, waited: Duration, budget: Duration) -> Duration? {
-            guard asked < mostAsks else { return nil }
+            guard asked < mostAsks(within: budget) else { return nil }
             let wait = max(failure.retryAfter ?? fallback, shortest)
             return waited + wait <= budget ? wait : nil
         }

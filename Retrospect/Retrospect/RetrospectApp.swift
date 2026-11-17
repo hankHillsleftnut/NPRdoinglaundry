@@ -18,10 +18,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // run before any paywall queries customerInfo/offerings.
         SubscriptionManager.shared.configure()
         IntegrationBackgroundTasks.register()
-        // A8/A20: the old integrations sync belongs to the old home; under the new root nothing schedules it
-        if RetrospectApp.oldHooksActive(usesNewApp: RetrospectApp.launchUsesNewApp) {
-            IntegrationBackgroundTasks.schedule()
-        }
+        // A8/A20: the old integrations sync belongs to the old home; under the new root nothing schedules it, the
+        // handlers above do nothing (PR #420 M1), and what an older build left in iOS's queue is cancelled here.
+        IntegrationBackgroundTasks.atLaunch(active: IntegrationBackgroundTasks.oldHomeRuns)
         // Bridge (PL2.2b): the outbox's background drain, registered before launch finishes.
         backgroundDrain.register()
         // L-live (F163): the recording intents reach the capture through this, even when iOS starts the app in the background
