@@ -143,6 +143,8 @@ extension QuestionsModel {
         pausing = nil
         nudging = false
         silentLine = nil
+        ahead.lingering = nil
+        ahead.more = []
         data.voice?.stop()
     }
 
@@ -222,9 +224,11 @@ extension QuestionsModel {
         beginTurn()
     }
 
-    /// After a spoken answer is kept: Retro says a short reflection of it, then the page moves on.
-    func reflectBack(_ words: String, on key: Key) async {
-        guard let question, question.key == key, voice != nil || voiceOver else { return }
+    /// After a spoken answer is kept: Retro says a short reflection of it, then the page moves on. Returns true when
+    /// the person went on talking before Retro spoke (review PR #417 M3): then the answer carries on and nothing moves.
+    func reflectBack(_ words: String, on key: Key) async -> Bool {
+        guard let question, question.key == key, voice != nil || voiceOver else { return false }
+        let floor = openAfterthought(for: key)
         let (accepted, lastWord) = (ContinuousClock.now, ahead.lastWord)
         Platform.Speech.TimingLog.note(.quiet, from: lastWord)
         // F365: the line written ahead while the ear was still deciding, when the words are the same; else written
@@ -235,11 +239,21 @@ extension QuestionsModel {
         acknowledging.cancel()
         await acknowledging.value
         Platform.Speech.TimingLog.note(.written, from: accepted, note: writing.ahead ? "(written ahead)" : "(written after)")
-        guard self.question?.key == key, isOnScreen else { return }
+        guard self.question?.key == key, isOnScreen else {
+            closeAfterthought()
+            return false
+        }
+        if await wentOnTalking(after: floor), self.question?.key == key, isOnScreen {
+            // the reflection is held back (it was for half an answer) and nothing he said is dropped
+            await carryOn(from: words)
+            return true
+        }
+        closeAfterthought()
         step(.kept)
         Platform.Speech.TimingLog.note(.whole, from: lastWord)
         await say(line)
         step(.reflected)
+        return false
     }
 
     /// The seam's reflection, or the page's own line when it fails, is empty, or takes longer than the timeout.

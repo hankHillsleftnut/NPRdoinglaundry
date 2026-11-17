@@ -11,10 +11,14 @@ import test from 'node:test';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness } from './support/harness.js';
 import {
-  DONT_KNOW_REFLECTION, MAX_MODEL_ANSWER_UNITS, REFLECT_MAX_TOKENS, MAX_QUOTED_WORDS, MAX_REFLECTION_WORDS, NEUTRAL_REFLECTIONS, REFLECT_SYSTEM, ReflectResponse,
+  DONT_KNOW_REFLECTION, MAX_MODEL_ANSWER_UNITS, MIN_VOICE_MS, REFLECT_MAX_TOKENS, REFLECT_WITH_VOICE_MS, MAX_QUOTED_WORDS, MAX_REFLECTION_WORDS, NEUTRAL_REFLECTIONS, REFLECT_SYSTEM, ReflectResponse,
   longestQuote, neutralReflection, problemWith, providerReflectModel, reflect, reflectPrompt, saidNothing, tidy, type ReflectModel,
 } from '../src/onboarding/reflect.js';
 import { MAX_ANSWER_UNITS } from '../src/onboarding/profile.js';
+import express from 'express';
+import { mountOnboardingDoors } from '../src/onboarding/doors.js';
+import { lineSpeaker } from '../src/voice/doors.js';
+import { elevenLabsLineVoice, MemoryLineCache } from '../src/voice/lines.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const body = { question: 'first, where are you based?', answer: "um, i'm in london" };
@@ -221,6 +225,49 @@ test('F371: with voice: true the line\'s audio comes back in the same answer; a 
     await failing.close();
     await off.close();
   }
+});
+
+test('PR #417 M1: the line and its voice share one budget under the app\'s 4 s: the voice gets what the model left, and a slow model sends the text alone', async () => {
+  assert.ok(REFLECT_WITH_VOICE_MS < 4_000, 'VoiceTiming.reflectTimeout is 4 s: the pair must land inside it');
+  const budgets: (number | undefined)[] = [];
+  const voice = { tag: 't', async say(text: string, timeoutMs?: number) { budgets.push(timeoutMs); return Buffer.from(`mp3:${text}`); } };
+  const router = express.Router();
+  let now = 0;
+  let modelTook = 0;
+  const model: ReflectModel = { async write() { now += modelTook; return { text: 'london. a good place to start from.', usd: 0.0001 }; } };
+  const captured: { call?: (ctx: unknown, body: unknown) => Promise<{ body: { audio?: string | null } }> } = {};
+  const door = ((spec: { name: string; call: never }) => { if (spec.name === 'onboarding.reflect') captured.call = spec.call; return (_req: unknown, _res: unknown) => undefined; }) as never;
+  mountOnboardingDoors(router, door, {
+    onboarding: {} as never, startIngest: () => undefined, reflectModel: model, nowMs: () => now,
+    speakLine: lineSpeaker({ voice, cache: new MemoryLineCache() }),
+  });
+  const ask = async (took: number) => { modelTook = took; return (await captured.call!({}, { ...body, voice: true })).body; };
+  // a quick model: the voice gets the rest of the budget
+  assert.ok((await ask(600)).audio);
+  assert.equal(budgets.at(-1), REFLECT_WITH_VOICE_MS - 600);
+  // the reviewer's case, 2.6 s: the voice gets the 0.8 s that is left, never its own 3.5 s
+  assert.ok((await ask(2600)).audio);
+  assert.equal(budgets.at(-1), REFLECT_WITH_VOICE_MS - 2600);
+  // too little left to voice a line: the text goes back alone and no voice is paid for
+  const calls = budgets.length;
+  const slow = await ask(REFLECT_WITH_VOICE_MS - MIN_VOICE_MS + 1);
+  assert.equal(slow.audio, null);
+  assert.equal(budgets.length, calls, 'the provider was not called');
+});
+
+test('PR #417 M1: a voice budget aborts the provider call when it runs out', async () => {
+  let aborted = false;
+  let fire = () => {};
+  const hang = ((_url: unknown, init?: RequestInit) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')); }))) as typeof fetch;
+  const timers: number[] = [];
+  const voice = elevenLabsLineVoice({ apiKey: 'k', voiceId: 'v', model: 'm', fetch: hang, setTimer: (f, ms) => { timers.push(ms); fire = f; return () => {}; } })!;
+  const speak = lineSpeaker({ voice, cache: new MemoryLineCache() });
+  const pending = speak('london. noted.', 800);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(timers, [800], 'the budget, not the 3.5 s line timeout');
+  fire();
+  assert.deepEqual(await pending, { audio: null, usd: ('london. noted.'.length * 0.15) / 1000 });
+  assert.equal(aborted, true);
 });
 
 test('the door: a written line with its cost in the log; no model is a neutral line; bad bodies are invalid_request; no words in the log', async () => {

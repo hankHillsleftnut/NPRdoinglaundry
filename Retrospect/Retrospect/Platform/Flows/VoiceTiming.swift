@@ -32,6 +32,14 @@ enum VoiceTiming {
     static let pauseNoticed: Duration = .milliseconds(450)
     /// F365: at most this many reflections are written ahead for one question (each is a small model call).
     static let reflectionsAhead = 2
+    /// Review PR #417 M3: after an answer is accepted the ear opens again at once, and Retro says nothing for at
+    /// least this long. If he goes on talking (the recogniser put a full stop at a pause and the turn ended early),
+    /// his words carry on the same answer and nothing is lost.
+    static let afterthoughtFloor: Duration = .milliseconds(400)
+    /// While a voice is at the mic but no word has come out of the recogniser yet, Retro waits in these slices,
+    /// up to this long after the answer was accepted, before it speaks.
+    static let afterthoughtSlice: Duration = .milliseconds(150)
+    static let afterthoughtLongest: Duration = .milliseconds(1500)
     /// F371 ("only when slow"): when the reflection is not ready this long after the answer is accepted, Retro says
     /// "mm." at once (its audio is already on the phone), then the reflection. Faster than this, no "mm.".
     static let acknowledgeAfter: Duration = .milliseconds(400)

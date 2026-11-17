@@ -40,7 +40,8 @@ export const VOICE_USD_PER_1K_CHARS = 0.15;
 export interface LineVoice {
   /** Names the voice and model without revealing them: part of the cache key. */
   readonly tag: string;
-  say(text: string): Promise<Buffer>;
+  /** `timeoutMs`: give up (and abort the provider call) sooner than the usual line timeout. */
+  say(text: string, timeoutMs?: number): Promise<Buffer>;
 }
 
 export interface LineVoiceConfig {
@@ -62,7 +63,7 @@ export function elevenLabsLineVoice(cfg: LineVoiceConfig): LineVoice | null {
   };
   return {
     tag: createHash('sha256').update(`${opts.voiceId}\0${opts.model}`).digest('hex').slice(0, 16),
-    say: (text) => synthesizeSpeech(text, opts),
+    say: (text, timeoutMs) => synthesizeSpeech(text, timeoutMs === undefined ? opts : { ...opts, timeoutMs: Math.min(opts.timeoutMs, timeoutMs) }),
   };
 }
 
@@ -120,7 +121,7 @@ export interface SpokenLines {
   firstFailure: string | null;
 }
 
-export async function speakLines(lines: string[], fixed: boolean | ((text: string) => boolean), deps: { voice: LineVoice; cache: LineCache; concurrency?: number }): Promise<SpokenLines> {
+export async function speakLines(lines: string[], fixed: boolean | ((text: string) => boolean), deps: { voice: LineVoice; cache: LineCache; concurrency?: number; timeoutMs?: number }): Promise<SpokenLines> {
   let synthChars = 0;
   let failures = 0;
   let firstFailure: string | null = null;
@@ -133,7 +134,7 @@ export async function speakLines(lines: string[], fixed: boolean | ((text: strin
     let pending = made.get(key);
     if (!pending) {
       synthChars += text.length;
-      pending = deps.voice.say(text).then((audio) => {
+      pending = deps.voice.say(text, deps.timeoutMs).then((audio) => {
         if (audio.length === 0) throw new SpeechProviderError('http', 200, 'empty audio');
         if (typeof fixed === 'function' ? fixed(text) : fixed) deps.cache.set(key, audio);
         return audio;

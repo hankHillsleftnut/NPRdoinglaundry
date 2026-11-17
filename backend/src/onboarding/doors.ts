@@ -6,7 +6,7 @@ import { ACCESS_STATES } from '../access/store.js';
 import { CLOCK_SKEW_MS } from '../entries/doors.js';
 import { ACCEPTED_QUESTION_KEYS, AnswerCreateBody, GIVEN, MAX_ANSWER_AGE_MS, composeProfile, profileKey } from './profile.js';
 import type { OnboardingStore, StoredAnswer } from './store.js';
-import { ReflectBody, reflect, type ReflectModel } from './reflect.js';
+import { MIN_VOICE_MS, REFLECT_WITH_VOICE_MS, ReflectBody, reflect, type ReflectModel } from './reflect.js';
 import { mapDreaming, type AgentDreaming } from './dreaming.js';
 
 /**
@@ -39,7 +39,9 @@ export interface OnboardingDoorDeps {
    * F371: voices the reflection in the same answer when the app asks (`voice: true`), so a turn is one round trip.
    * Answers the audio and what it cost, or null audio when it could not be voiced; never throws. Absent: no audio.
    */
-  speakLine?: (line: string) => Promise<{ audio: Buffer | null; usd: number }>;
+  speakLine?: (line: string, budgetMs: number) => Promise<{ audio: Buffer | null; usd: number }>;
+  /** The clock for the shared budget; real time unless a test passes its own. */
+  nowMs?: () => number;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -128,9 +130,13 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
     bucket: 'voice',
     request: ReflectBody,
     call: async (_ctx, body) => {
+      const clock = deps.nowMs ?? Date.now;
+      const started = clock();
       const written = await reflect(body, { model: deps.reflectModel ?? null });
       if (body.voice !== true) return written;
-      const spoken = deps.speakLine ? await deps.speakLine(written.body.reflection) : { audio: null, usd: 0 };
+      // The voice gets what the model left of the shared budget; too little, and the text goes back alone, now.
+      const left = REFLECT_WITH_VOICE_MS - (clock() - started);
+      const spoken = deps.speakLine && left >= MIN_VOICE_MS ? await deps.speakLine(written.body.reflection, left) : { audio: null, usd: 0 };
       return { ...written, body: { ...written.body, audio: spoken.audio ? spoken.audio.toString('base64') : null }, usd: written.usd + spoken.usd };
     },
     map: (r) => r.body,

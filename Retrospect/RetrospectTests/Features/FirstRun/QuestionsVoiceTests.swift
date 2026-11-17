@@ -22,6 +22,7 @@ struct QuestionsVoiceTests {
             model.clock = clock
         }
         model.earTail = .zero
+        model.ahead.afterthought = .zero
         await model.appear()
         await until { model.phase == .listening }
         return model
@@ -168,6 +169,7 @@ struct QuestionsVoiceTests {
         data.speaker.holds = true
         let model = QuestionsModel(data: data)
         model.earTail = .zero
+        model.ahead.afterthought = .zero
         await model.appear()
         #expect(model.phase == .questionSpeaking)
         #expect(model.retroSpeaks)
@@ -220,6 +222,7 @@ struct QuestionsVoiceTests {
         let model = QuestionsModel(data: data)
         model.clock = clock
         model.earTail = .zero
+        model.ahead.afterthought = .zero
         await model.appear()
         await until { model.phase == .listening && data.ear.isOpen }
         let listens = data.ear.listens
@@ -303,6 +306,7 @@ struct QuestionsVoiceTests {
         let clock = TestClock()
         let model = QuestionsModel(data: data)
         model.clock = clock
+        model.ahead.afterthought = .zero
         await model.appear()
         // no audio for the question: no tail to wait for, the ear opens straight away
         await until { model.phase == .listening && data.ear.isOpen }

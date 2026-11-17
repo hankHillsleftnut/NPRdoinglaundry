@@ -54,12 +54,18 @@ extension Platform.Speech {
         /// On, once. Already on: nothing is touched.
         static func activate() throws {
             guard !isActive else { return }
-            let session = AVAudioSession.sharedInstance()
-            if session.category != .playAndRecord {
-                try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetoothA2DP])
-            }
-            try session.setActive(true)
+            // the flag first (review PR #417 L1): an `end()` still waiting on its queue then sees the session in use
             active.withLock { $0 = true }
+            do {
+                let session = AVAudioSession.sharedInstance()
+                if session.category != .playAndRecord {
+                    try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetoothA2DP])
+                }
+                try session.setActive(true)
+            } catch {
+                active.withLock { $0 = false }
+                throw error
+            }
         }
 
         /// The conversation is over (the page left, the mic was turned off, the app went away): other apps get

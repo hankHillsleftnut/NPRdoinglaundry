@@ -15,6 +15,7 @@ struct QuestionsReflectAheadTests {
         let model = QuestionsModel(data: data)
         model.clock = clock
         model.earTail = .zero
+        model.ahead.afterthought = .zero
         await model.appear()
         await until { model.phase == .listening && data.ear.isOpen }
         return model

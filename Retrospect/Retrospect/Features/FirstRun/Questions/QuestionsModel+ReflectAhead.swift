@@ -21,6 +21,25 @@ struct ReflectAhead {
     var count = 0
     /// When the last new word was heard (for the debug timing log).
     var lastWord: ContinuousClock.Instant?
+
+    /// Review PR #417 M3, the afterthought (what the ear hears between the answer being accepted and Retro speaking):
+    /// how long Retro stays quiet after an answer is accepted, with the ear open (tests set zero: no afterthought ear).
+    var afterthought: Duration = VoiceTiming.afterthoughtFloor
+    /// What the afterthought ear has heard, in order, until it is taken up as the answer carrying on.
+    var more: [Flows.Heard] = []
+    /// The afterthought was taken up: the ear's events go straight to the turn from here on.
+    var resumed = false
+    var lingering: Task<Void, Never>?
+
+    /// Words were heard after the answer was accepted.
+    var heardMore: Bool {
+        more.contains { event in
+            switch event {
+            case let .partial(texts), let .timedOut(texts): !texts.isEmpty
+            case .ended: false
+            }
+        }
+    }
 }
 
 extension QuestionsModel {
@@ -80,7 +99,9 @@ extension QuestionsModel {
             do {
                 try await Self.pause(VoiceTiming.acknowledgeAfter, on: clock)
             } catch { return }
-            guard let self, !Task.isCancelled, isOnScreen else { return }
+            // never over the person: if they have gone on talking, "mm." is not said; else the ear closes first
+            guard let self, !Task.isCancelled, isOnScreen, !someoneIsTalking else { return }
+            closeAfterthought()
             said.append(VoiceRules.acknowledgeLine)
             Platform.Speech.TimingLog.note(.acknowledged, from: accepted)
             await voice.speak(VoiceRules.acknowledgeLine)
@@ -90,6 +111,83 @@ extension QuestionsModel {
     /// A new turn: nothing written ahead carries over.
     func forgetAhead() {
         ahead.line?.cancel()
+        let afterthought = ahead.afterthought
         ahead = ReflectAhead()
+        ahead.afterthought = afterthought
+    }
+
+    // MARK: - The afterthought (review PR #417 M3)
+
+    /// The answer was accepted, perhaps too soon (the recogniser puts a full stop at a pause). The ear opens again
+    /// at once and stays open until Retro is about to speak; the bar still reads "thinking…". Returns the least
+    /// time Retro stays quiet. Without a voice, or with the afterthought off, nothing listens.
+    func openAfterthought(for key: Key) -> Task<Void, Never> {
+        // the task reading the last afterthought is never cancelled (a turn that carried on runs inside it): closing
+        // the ear ends its stream, and `turn` moving on makes anything late a no-op
+        ahead.lingering = nil
+        ahead.more = []
+        ahead.resumed = false
+        guard voice != nil, ahead.afterthought > .zero, let ear = data.listening(for: key) else { return Task {} }
+        closeEar()
+        turn += 1
+        let current = turn
+        self.ear = ear
+        let stream = ear.listen()
+        ahead.lingering = Task { [weak self] in
+            for await event in stream {
+                guard let self, turn == current, !Task.isCancelled else { return }
+                if ahead.resumed {
+                    await receive(event)
+                } else {
+                    ahead.more.append(event)
+                }
+            }
+        }
+        let (clock, floor) = (clock, ahead.afterthought)
+        return Task { try? await Self.pause(floor, on: clock) }
+    }
+
+    /// A voice is at the afterthought ear right now, or it has already heard words.
+    var someoneIsTalking: Bool {
+        ahead.heardMore || (ahead.lingering != nil && (ear?.level ?? 0) > VoiceTiming.stillTalkingLevel)
+    }
+
+    /// Before Retro speaks: has the person gone on? Waits out the quiet floor, then, while there is a voice at the
+    /// mic but no words yet, a little longer (never past `afterthoughtLongest`).
+    func wentOnTalking(after floor: Task<Void, Never>) async -> Bool {
+        guard ahead.lingering != nil else { return false }
+        await floor.value
+        var waited = ahead.afterthought
+        while !ahead.heardMore, someoneIsTalking, waited < VoiceTiming.afterthoughtLongest {
+            try? await Self.pause(VoiceTiming.afterthoughtSlice, on: clock)
+            waited += VoiceTiming.afterthoughtSlice
+        }
+        return ahead.heardMore
+    }
+
+    /// Retro is about to speak: the afterthought ear closes first (F339), and nothing it half-heard is kept.
+    func closeAfterthought() {
+        guard ahead.lingering != nil else { return }
+        ahead.lingering = nil
+        ahead.more = []
+        turn += 1
+        closeEar()
+    }
+
+    /// The person went on talking after the answer was accepted: the accepted words lead, the new ones follow, and
+    /// the turn is a listening one again. When it ends, the whole answer is sent again and replaces the first.
+    func carryOn(from words: String) async {
+        carried = words.split(whereSeparator: \.isWhitespace).map(String.init)
+        carriedSpoken = true
+        composer = .listening
+        step(.keepListening)
+        showHeard([], pendingLast: false)
+        let heardSoFar = ahead.more
+        ahead.more = []
+        ahead.resumed = true
+        watchSilence()
+        for event in heardSoFar {
+            await receive(event)
+        }
     }
 }

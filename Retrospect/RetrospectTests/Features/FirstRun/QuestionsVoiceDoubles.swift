@@ -109,6 +109,13 @@ final class TalkingEar: Flows.Listening {
         continuation != nil
     }
 
+    /// A voice at the mic that the recogniser has not turned into words yet (nil: quiet).
+    var loud: Double?
+
+    var level: Double? {
+        isOpen ? loud : nil
+    }
+
     func listen() -> AsyncStream<Flows.Heard> {
         listens += 1
         spoken = []

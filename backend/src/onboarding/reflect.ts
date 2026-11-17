@@ -25,6 +25,16 @@ export const MAX_QUOTED_WORDS = 4;
 export const MAX_QUESTION_UNITS = 500;
 /** The model's whole exchange; past it the neutral line is said (the app itself waits a little longer). */
 export const REFLECT_TIMEOUT_MS = 3_000;
+/**
+ * Review PR #417 M1: with `voice: true` the line is written and then voiced in one answer, and the app waits 4 s
+ * (`VoiceTiming.reflectTimeout`). The two together get this long: the voice gets what the model left, and when
+ * that is too little to voice a line (`MIN_VOICE_MS`) the text goes back alone, at once, and the app's voice
+ * fetches the audio itself. So the answer always lands inside the app's wait, and no voice is paid for after
+ * the app has gone.
+ */
+export const REFLECT_WITH_VOICE_MS = 3_400;
+export const MIN_VOICE_MS = 700;
+
 /** How much of a long answer the model reads: the reflection is one line, and the start carries the point. */
 export const MAX_MODEL_ANSWER_UNITS = 2_000;
 /** The small Claude model the journal's topic check already uses (threads/break-models.ts); priced there. */

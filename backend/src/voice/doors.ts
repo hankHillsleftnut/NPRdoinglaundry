@@ -47,10 +47,11 @@ export type SpeakResponse = z.infer<typeof SpeakResponse>;
  * One line in Retro's voice for another door (F371: the reflect door answers with its line's audio). The same
  * voice, cache and stock-line rule as the voice door; never throws, never logs a word.
  */
-export function lineSpeaker(deps: VoiceDoorDeps): (line: string) => Promise<{ audio: Buffer | null; usd: number }> {
-  return async (line) => {
+export function lineSpeaker(deps: VoiceDoorDeps): (line: string, budgetMs?: number) => Promise<{ audio: Buffer | null; usd: number }> {
+  return async (line, budgetMs) => {
     if (!deps.voice || line.length > MAX_LINE_UNITS) return { audio: null, usd: 0 };
-    const spoken = await speakLines([line], (text) => STOCK_LINES.has(text), { voice: deps.voice, cache: deps.cache });
+    // `budgetMs`: the provider call is aborted when it runs out, so nothing is voiced after the caller has gone
+    const spoken = await speakLines([line], (text) => STOCK_LINES.has(text), { voice: deps.voice, cache: deps.cache, ...(budgetMs === undefined ? {} : { timeoutMs: budgetMs }) });
     if (spoken.firstFailure) deps.warn?.(`[voice] a reflection could not be voiced (${spoken.firstFailure})`);
     return { audio: spoken.clips[0] ?? null, usd: (spoken.synthChars * VOICE_USD_PER_1K_CHARS) / 1000 };
   };

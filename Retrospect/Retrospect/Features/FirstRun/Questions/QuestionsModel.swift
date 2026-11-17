@@ -102,7 +102,7 @@ final class QuestionsModel {
     @ObservationIgnored var prefersTyping = false
     /// Words carried in from the field when the mic was tapped: they lead what is heard.
     @ObservationIgnored var carried: [String] = []
-    @ObservationIgnored private var carriedSpoken = false
+    @ObservationIgnored var carriedSpoken = false
     @ObservationIgnored var spokenDraft: String?
     /// The ear in use for the question on screen.
     @ObservationIgnored var ear: (any Flows.Listening)?
@@ -406,8 +406,8 @@ final class QuestionsModel {
                 failedKey = nil
                 tooLongKey = nil
             }
-            if given == .voice {
-                await reflectBack(words, on: key)
+            if given == .voice, await reflectBack(words, on: key) {
+                return // the person went on talking: the same answer carries on, and nothing moves yet
             }
             await advance(from: key)
         case .failedKept:
@@ -531,7 +531,7 @@ final class QuestionsModel {
         }
     }
 
-    private func receive(_ event: Flows.Heard) async {
+    func receive(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
             hear(texts)
