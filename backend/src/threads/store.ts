@@ -75,8 +75,10 @@ export type Landed =
   | { state: 'replied'; companion: { text: string; used: unknown } }
   | { state: 'silent' };
 
-/** Longer than the brain's slowest reply: the brain saves nothing past its own 240 s deadline (retrospect-agent reply.ts CONVERSE_DEADLINE_MS; review L7). A turn with no reply younger than this may still be running. */
-export const BRAIN_MAX_RUN_SECONDS = 300;
+/** The brain's own limit for one reply (retrospect-agent src/conversation/reply.ts CONVERSE_DEADLINE_MS = 240_000): past it the brain saves nothing. Kept here by hand; if the brain's number moves, this one moves with it (B93). */
+export const BRAIN_REPLY_DEADLINE_SECONDS = 240;
+/** Longer than the brain's slowest reply, with a minute to spare (review L7). A turn with no reply younger than this may still be running. */
+export const BRAIN_MAX_RUN_SECONDS = BRAIN_REPLY_DEADLINE_SECONDS + 60;
 
 export interface ThreadStore {
   send(input: {

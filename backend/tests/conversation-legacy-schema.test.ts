@@ -76,10 +76,13 @@ for (const entryId of [undefined, ENTRY]) {
   }));
 }
 
-test('no marker columns: the words landed with no reply is a silent reply; nothing landed is one more brain call', () => withDoor(async (h) => {
+test('no marker columns: the words landed with no reply is a silent reply once the brain can no longer be writing; nothing landed is one more brain call', () => withDoor(async (h) => {
   h.setAgent({ 'POST /conversation': async () => { await insertTurn(db, { userId: USER, role: 'person', text: request.text, at: at(h) }); return 'hang' as const; } });
   assert.equal((await send(h)).status, 504);
   h.clock.now += 90_000;
+  // B93: at 90 s the brain may still be writing (its limit is 240 s): not silent yet, and not asked again.
+  assert.equal(code((await send(h)).body), 'upstream_timeout');
+  h.clock.now += 210_000;
   assert.deepEqual((await send(h)).body, silent);
   assert.equal(brainCalls(h).length, 1);
 

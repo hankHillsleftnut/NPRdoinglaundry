@@ -48,7 +48,11 @@
           "silent": true,
           "answers": []
         }
-      ]
+      ],
+      "letter": {
+        "paragraphs": [],
+        "answerIds": []
+      }
     }
   }
 }

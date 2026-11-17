@@ -357,7 +357,8 @@ test('M1: a reply still being written is never saved as silent; after the brain\
   h.clock.now = T0 + 120_000;
   const busy = await ask(h, id(1), id(1));
   assert.deepEqual([busy.status, code(busy.body)], [504, 'upstream_timeout']);
-  assert.ok(((busy.body as { error: { retryAfterSeconds: number } }).error.retryAfterSeconds) > 0);
+  const hint = (busy.body as { error: { retryAfterSeconds: number } }).error.retryAfterSeconds;
+  assert.ok(hint > 0 && hint <= 20, 'B93: look again soon, so the reply is handed over soon after it lands');
   assert.equal(calls(), before);
   const state = async () => (await db.query<{ reply_state: string }>(`SELECT reply_state FROM journal_messages WHERE id = $1`, [id(1)])).rows[0]!.reply_state;
   assert.equal(await state(), 'pending', 'never marked silent while it may still be written');

@@ -86,7 +86,17 @@
           "silent": true,
           "answers": []
         }
-      ]
+      ],
+      "letter": {
+        "paragraphs": [
+          "You want to run the half in march.",
+          "In october you were running in the evenings."
+        ],
+        "answerIds": [
+          "00000000-0000-4000-8000-000000000703",
+          "00000000-0000-4000-8000-000000000704"
+        ]
+      }
     }
   }
 }

@@ -2,7 +2,7 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory, DoorContext } from '../doors/door.js';
 import { AgentCallError, DoorError, SPEND_RETRY_FALLBACK_SECONDS } from '../doors/errors.js';
-import { mapUsed, storableReply, IN_FLIGHT_SECONDS } from '../conversation/doors.js';
+import { mapUsed, pollAfterSeconds, storableReply, IN_FLIGHT_SECONDS } from '../conversation/doors.js';
 import { CLOCK_SKEW_MS, MAX_ENTRY_UNITS, SENT_TYPES, decodeCursor, encodeCursor, kindOf, readingOf, LIST_LIMIT } from '../entries/doors.js';
 import { requestHash } from '../services/content-insert.js';
 import { checkShareUrl } from '../shares/url.js';
@@ -150,7 +150,7 @@ export function toSummary(t: StoredThread): z.infer<typeof ThreadSummary> {
 
 /** Sent as typed → journal_entry, voice → voice_journal (a transcript), link → link (a placeholder: nothing fetched yet). */
 const CONTENT_TYPE_OF = { typed: 'journal_entry', voice: 'voice_journal', link: 'link' } as const;
-/** How long the brain gets for a reply (as POST /v2/conversation). */
+/** How long this door holds the request open for the brain (as POST /v2/conversation; why it is not the brain's 240 s is said there, B93). */
 const BRAIN_TIMEOUT_MS = 60_000;
 const CLOCK_SLACK_MS = 2_000;
 /** Turns of a thread the brain is asked to read, newest first (its own budget then trims by characters). */
@@ -379,7 +379,8 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
         // Silent only once the brain can no longer be writing (review M1): a turn with no reply yet is still running.
         if (found.state === 'silent') return save({ text: '', intent: 'fyi', used: [] });
         if (found.state === 'running') {
-          throw new DoorError('upstream_timeout', { retryAfterSeconds: Math.max(1, Math.ceil(BRAIN_MAX_RUN_SECONDS - found.ageSeconds)) });
+          // B93: a short hint, so the reply is handed over soon after it lands, not at the far end of the brain's limit.
+          throw new DoorError('upstream_timeout', { retryAfterSeconds: pollAfterSeconds(BRAIN_MAX_RUN_SECONDS - found.ageSeconds) });
         }
       }
       let brain: { intent?: unknown; reply?: unknown; used?: unknown };
