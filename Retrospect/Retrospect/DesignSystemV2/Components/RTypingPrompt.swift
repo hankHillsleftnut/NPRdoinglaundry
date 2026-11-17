@@ -167,8 +167,12 @@ struct RTypingPromptText: View {
     private func line(_ frame: RTypingPrompt.Frame) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: RDimension.sizeBorderDefault) {
             ZStack(alignment: .leading) {
+                // one line at its own width, then given no width: left to wrap in a zero-wide frame it stood five
+                // lines tall (one letter a line), which made the field three lines high with the caret above the words
                 Text(verbatim: "start")
                     .rText(style)
+                    .lineLimit(1)
+                    .fixedSize()
                     .hidden()
                     .frame(width: RDimension.space0, alignment: .leading)
                 words(frame)

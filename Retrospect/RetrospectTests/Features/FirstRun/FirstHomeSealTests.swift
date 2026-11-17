@@ -219,6 +219,17 @@ struct FirstDayLetterTests {
 struct RTypingPromptTests {
     private let prompts = ["start journaling here", "tell us what you're thinking about"]
 
+    @Test("F350: the writing line is one line tall, as the plain placeholder is (it stood three lines high with the caret above the words)")
+    @MainActor
+    func theLineIsOneLineTall() {
+        let room = CGSize(width: 320, height: 1000)
+        let typing = UIHostingController(rootView: RTypingPromptText(prompts: prompts, style: .textMd, color: RColor.textPlaceholder))
+        let plain = UIHostingController(rootView: Text(verbatim: "start").rText(.textMd))
+        let line = plain.sizeThatFits(in: room).height
+        #expect(line > 0)
+        #expect(typing.sizeThatFits(in: room).height <= line + 1)
+    }
+
     @Test("it types the whole prompt, holds it, deletes it back, rests empty, then types the next, and round again")
     func loop() {
         let first = prompts[0]
