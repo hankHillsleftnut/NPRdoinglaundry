@@ -26,6 +26,7 @@ function scene(dayone = false) {
     }))),
     silent: understanding.areas.filter((a: { silent: boolean }) => a.silent).map((a: { id: string }) => ({ domainId: a.id === 'inTheWay' ? 'in_the_way' : a.id, label: 'private label' })),
     patterns: [], whys: [], goals: [], shifts: [], time: {},
+    letter: understanding.letter,
     moves: { since: dayone ? null : '2026-10-14T08:00:00Z', items: dayone ? [] : [704, 705].map((n) => ({ answerId: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, questionId: n === 704 ? 9 : 23, before: null, after: 0.6, isNew: false, newSupporting: 1, newContradicting: 0, evidenceIds: [] })) },
   };
 }

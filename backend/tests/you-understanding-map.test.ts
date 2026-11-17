@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrainUnderstanding, mapUnderstanding, UnderstandingResponse } from '../src/you/understanding-map.js';
+import { BrainUnderstanding, mapLetter, mapUnderstanding, UnderstandingResponse } from '../src/you/understanding-map.js';
 import { QUESTIONS_YOU } from '../src/you/questions-you.js';
 import { UnderstandingCache } from '../src/you/understanding-cache.js';
 
@@ -25,7 +25,7 @@ test('unknown domains kept; silent answers and cap counted; answers sorted', () 
   assert.deepEqual(understanding.areas[1]!.answers.map((a) => a.questionId), Array.from({ length: 12 }, (_, n) => n + 1));
   assert.equal(understanding.areas[8]!.id, 'unknown');
   assert.equal(understanding.areas[8]!.answers[0]!.question, 'their private question?');
-  assert.deepEqual(counts, { areas: 9, silent: 1, answers: 14, guesses: 1, moved: 0, dropped: 3, silentWithAnswers: 1, unknownDomains: 2, unknownQuestions: 2 });
+  assert.deepEqual(counts, { areas: 9, silent: 1, answers: 14, guesses: 1, moved: 0, dropped: 3, silentWithAnswers: 1, unknownDomains: 2, unknownQuestions: 2, letterParagraphs: 0 });
 });
 
 test('confidence boundaries, truncation, guesses, sources, confirmed and moves', () => {
@@ -83,4 +83,38 @@ test('cache expires at five minutes and bounds 500 users by oldest write', () =>
   assert.equal(cache.get('500', 2), undefined);
   cache.clear();
   assert.equal(cache.get('2', 2), undefined);
+});
+
+// ---- F345: the welcome letter (brain PR #173: GET /understanding/:userId answers `letter { paragraphs, answerIds }`) ----
+
+test('F345: the brain\'s letter passes through: two paragraphs and the answers they came from, inside the strict schema', () => {
+  const b = BrainUnderstanding.parse({ ...brain(), letter: { paragraphs: ['You build things with your hands.', 'Lately it has been a boat.'], answerIds: [id(11), id(12)] } });
+  const { understanding, counts } = mapUnderstanding(b);
+  assert.deepEqual(understanding.letter, { paragraphs: ['You build things with your hands.', 'Lately it has been a boat.'], answerIds: [id(11), id(12)] });
+  assert.equal(counts.letterParagraphs, 2);
+  UnderstandingResponse.parse({ understanding });
+  assert.throws(() => UnderstandingResponse.parse({ understanding: { ...understanding, letter: { ...understanding.letter, extra: true } } }), 'the letter is strict too');
+  assert.throws(() => UnderstandingResponse.parse({ understanding: { ...understanding, letter: { paragraphs: ['a', 'b', 'c'], answerIds: [] } } }), 'never three paragraphs');
+});
+
+test('F345: a brain without a letter (before PR #173) still reads: the letter is there and empty', () => {
+  const { understanding, counts } = mapUnderstanding(brain());
+  assert.deepEqual(understanding.letter, { paragraphs: [], answerIds: [] });
+  assert.equal(counts.letterParagraphs, 0);
+  UnderstandingResponse.parse({ understanding });
+});
+
+test('F345: at most two paragraphs, trimmed, empty ones dropped, long ones cut whole; ids are uuids, once each', () => {
+  const long = `${'x'.repeat(599)}😀 and more`;
+  const letter = mapLetter({ paragraphs: ['  ', 7, `  ${long}  `, ' second. ', 'a third that is never shown'], answerIds: [id(1), 'not-an-id', id(1), null, id(2)], extra: 'ignored' });
+  assert.deepEqual(letter.paragraphs, ['x'.repeat(599), 'second.'], 'the emoji would cross 600 and is left out whole');
+  assert.deepEqual(letter.answerIds, [id(1), id(2)]);
+  UnderstandingResponse.parse({ understanding: { ...mapUnderstanding(brain()).understanding, letter } });
+});
+
+test('F345: a letter of the wrong shape never fails the read: it is the empty letter', () => {
+  for (const bad of [null, 'a string', 5, [], ['x'], { paragraphs: 'one string' }, { paragraphs: [{ text: 'x' }] }, { answerIds: [id(1)] }]) {
+    const b = BrainUnderstanding.parse({ ...brain(), letter: bad });
+    assert.deepEqual(mapUnderstanding(b).understanding.letter, { paragraphs: [], answerIds: [] });
+  }
 });
