@@ -59,6 +59,8 @@ enum VoiceRules {
         "and", "but", "so", "because", "cause", "or", "the", "a", "an", "to", "of", "with", "i", "my", "like", "that",
         "which", "if", "when", "then", "is", "was", "are", "in", "on", "for", "at", "about", "maybe", "also", "just",
     ]
+    /// Of those, the words that cannot end a sentence whatever the recogniser's punctuation says.
+    static let danglingEnds: Set<String> = ["and", "but", "so", "because", "cause", "or", "the", "a", "an", "to", "of", "with", "my", "if", "when", "which"]
     /// Self-corrections: what comes after the last one is what they meant.
     static let corrections: [[String]] = [
         ["actually", "no"], ["no", "wait"], ["i", "mean"], ["scratch", "that"], ["let", "me", "start", "again"],
@@ -268,7 +270,12 @@ enum VoiceRules {
         }
         let all = rawWords.map(token).filter { !$0.isEmpty }
         guard let last = all.last else { return false }
-        if fillers.contains(last) || unfinishedEnds.contains(last) {
+        if fillers.contains(last) {
+            return true
+        }
+        // F371: a sentence the recogniser closed ("slower than i'd like.", "what i care about.") is finished even
+        // when its last word could also start more; only a word that cannot end a sentence still holds it open
+        if unfinishedEnds.contains(last), !endsSentence(words) || danglingEnds.contains(last) {
             return true
         }
         return corrections.contains { all.count >= $0.count && all.suffix($0.count).elementsEqual($0) }

@@ -66,6 +66,11 @@ struct VoiceRulesTests {
         ("is it going well?", VoiceTiming.acceptAfterQuiet),
         ("i don't know", VoiceTiming.acceptAfterOpen),
         // still thinking: filler, a joining word, a comma, a correction
+        ("it's going, slower than i'd like.", VoiceTiming.acceptAfterQuiet),
+        ("the people i care about.", VoiceTiming.acceptAfterQuiet),
+        ("slower than i'd like", VoiceTiming.graceAfterUnfinished),
+        ("i'm in london and.", VoiceTiming.graceAfterUnfinished),
+        ("um.", VoiceTiming.graceAfterUnfinished),
         ("i'm in um", VoiceTiming.graceAfterUnfinished),
         ("i'm in london and", VoiceTiming.graceAfterUnfinished),
         ("i'm in london,", VoiceTiming.graceAfterUnfinished),
