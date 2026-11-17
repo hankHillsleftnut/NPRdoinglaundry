@@ -10,7 +10,7 @@ import { applyMigration, asServiceRole, freshDatabase, insertUser, type PGlite }
 import { createAgentBriefTables } from './support/agent-tables.js';
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { supabasePushStore, type PushStore } from '../src/push/store.js';
-import { createPushSender, type Teaser } from '../src/push/sender.js';
+import { createPushSender, TEASER_BUDGET_MS, type Teaser } from '../src/push/sender.js';
 import { firstEpisodeWords, plainWords, payloadFor, wordsFit } from '../src/push/words.js';
 import type { ApnsDevice, ApnsNote, ApnsResult } from '../src/push/apns.js';
 
@@ -24,8 +24,8 @@ const HOUR = 3600_000;
 
 let db: PGlite;
 let store: PushStore;
-function asService<T extends object>(s: T): T {
-  return Object.fromEntries(Object.entries(s).map(([k, fn]) => [k, (...a: unknown[]) => asServiceRole(db, () => (fn as (...x: unknown[]) => Promise<unknown>)(...a))])) as T;
+function asService<T extends object>(s: T, on: () => PGlite = () => db): T {
+  return Object.fromEntries(Object.entries(s).map(([k, fn]) => [k, (...a: unknown[]) => asServiceRole(on(), () => (fn as (...x: unknown[]) => Promise<unknown>)(...a))])) as T;
 }
 before(async () => {
   db = await freshDatabase();
@@ -63,7 +63,7 @@ const logRows = async (userId: string) => (await db.query<{ kind: string; status
   `SELECT kind, status, reason, title, body, words, local_day::text, ref_id FROM notification_log WHERE user_id = $1 ORDER BY created_at, kind`, [userId])).rows;
 
 interface World { clock: { now: number }; sent: Array<{ device: ApnsDevice; note: ApnsNote }>; teaserCalls: Array<{ userId: string; kind: string; id: string }>; lines: string[]; reported: unknown[]; tick: () => Promise<void>; apns: (d: ApnsDevice) => ApnsResult; teaser: () => Promise<Teaser> }
-function world(now: number): World {
+function world(now: number, opts: { store?: PushStore; teaserCallMs?: number } = {}): World {
   const w: World = {
     clock: { now }, sent: [], teaserCalls: [], lines: [], reported: [],
     apns: () => ({ outcome: 'sent', status: 200, reason: null }),
@@ -71,7 +71,8 @@ function world(now: number): World {
     tick: async () => {},
   };
   const sender = createPushSender({
-    store,
+    store: opts.store ?? store,
+    ...(opts.teaserCallMs ? { teaserCallMs: opts.teaserCallMs } : {}),
     apns: { send: async (device, note) => { w.sent.push({ device, note }); return w.apns(device); }, close: () => {} },
     teaser: async (userId, kind, id) => { w.teaserCalls.push({ userId, kind, id }); return w.teaser(); },
     now: () => w.clock.now,
@@ -500,6 +501,85 @@ test('046 is safe to run again: rows and switches are kept, and the functions st
   } finally {
     await db.query(`RESET ROLE`);
   }
+});
+
+// ---- Review of PR #412 ----
+
+test('B1: daily_briefs without brain 155\'s audio columns: no brief pushes, and episodes (the first one too) still go', async () => {
+  const bare = await freshDatabase();
+  // The brain's table as migration 128 made it: no audio_status, audio_updated_at or audio_duration_seconds.
+  await bare.query(`CREATE TABLE daily_briefs (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, brief_date DATE NOT NULL, kind TEXT NOT NULL DEFAULT 'brief', through_line TEXT)`);
+  const bareStore = asService(supabasePushStore(pgliteRpc(bare)), () => bare);
+  const add = async (type: 'first' | 'weekly') => {
+    const id = await insertUser(bare);
+    const token = newToken();
+    await bare.query(`UPDATE users SET time_zone = $2, daily_brief_enabled = true WHERE id = $1`, [id, LA]);
+    await bare.query(`INSERT INTO devices (token, environment, user_id) VALUES ($1, 'production', $2)`, [token, id]);
+    await bare.query(`INSERT INTO daily_briefs (user_id, brief_date) VALUES ($1, '2026-11-14')`, [id]);
+    await bare.query(`INSERT INTO podcast_episodes (user_id, title, script, status, duration_seconds, created_at, generation_type) VALUES ($1, 't', 's', 'ready', 180, $2, $3)`, [id, new Date(DAY - 60_000).toISOString(), type]);
+    return token;
+  };
+  const tokens = [await add('first'), await add('weekly')];
+  const found = await bareStore.discover(DAY - 24 * HOUR, 20);
+  assert.deepEqual(found.map((c) => [c.kind, c.first]).sort(), [['episodeReady', false], ['episodeReady', true]], 'the episodes are answered, no brief, no error');
+  const w = world(DAY, { store: bareStore });
+  await w.tick();
+  assert.deepEqual(w.reported, [], 'nothing fails, so nothing is reported every minute');
+  assert.deepEqual(w.sent.map((s) => s.device.token).sort(), [...tokens].sort());
+
+  // And with no daily_briefs at all (a database the brain never touched).
+  const none = await freshDatabase();
+  assert.deepEqual(await asService(supabasePushStore(pgliteRpc(none)), () => none).discover(DAY - 24 * HOUR, 20), []);
+  // Once 155's columns are there, the same function finds briefs: nothing is remembered from the failed reads.
+  await bare.query(`ALTER TABLE daily_briefs ADD COLUMN audio_status TEXT, ADD COLUMN audio_updated_at TIMESTAMPTZ, ADD COLUMN audio_duration_seconds INTEGER`);
+  await bare.query(`UPDATE daily_briefs SET audio_status = 'ready', audio_duration_seconds = 240, audio_updated_at = $1`, [new Date(DAY).toISOString()]);
+  assert.deepEqual((await bareStore.discover(DAY - 24 * HOUR, 20)).map((c) => c.kind), ['briefReady', 'briefReady']);
+});
+
+test('B1: when finding what is new fails, what is already queued is still sent, and the failure is reported', async () => {
+  const p = await person();
+  await episode(p.id, NIGHT - 60_000);
+  const w0 = world(NIGHT);
+  await w0.tick();
+  assert.deepEqual((await logRows(p.id)).map((r) => r.status), ['queued']);
+  const broken: PushStore = { ...store, discover: async () => { throw new Error('push_discover failed (42703)'); } };
+  const w = world(MORNING, { store: broken });
+  await w.tick();
+  assert.equal(sentTo(w, p), 1, 'the queued push still went');
+  assert.equal(w.reported.length, 1);
+  assert.equal((w.reported[0] as Error).message, 'push_discover failed (42703)');
+});
+
+test('M1: a first episode is sent before the brain is asked for any teaser, and a slow brain gets one tick\'s budget, not twenty calls', async () => {
+  const first = await person();
+  const weekly = [await person(), await person(), await person()];
+  for (const p of weekly) await episode(p.id, DAY - 120_000);
+  await episode(first.id, DAY - 60_000, 180, 'first');
+  const w = world(DAY);
+  const firstSentWhenAsked: number[] = [];
+  // A slow brain: every teaser takes 45 s.
+  w.teaser = async () => { firstSentWhenAsked.push(sentTo(w, first)); w.clock.now += 45_000; return { title: 'a slow teaser', body: 'it came in the end.', source: 'model' }; };
+  await w.tick();
+  assert.ok(firstSentWhenAsked.length >= 1, 'the brain was asked for a weekly teaser in this tick');
+  assert.ok(firstSentWhenAsked.every((n) => n === 1), 'the first episode had already gone before each teaser call');
+  assert.ok(45_000 >= TEASER_BUDGET_MS);
+  assert.equal(w.teaserCalls.length, 1, 'after one 45 s call the budget is spent: no second call in this tick');
+  assert.equal(w.clock.now - DAY, 45_000, 'the tick took one call, not three');
+  // Nothing is lost: the ones not reached have no row yet and are found by the next ticks.
+  for (let i = 0; i < 40 && weekly.some((p) => sentTo(w, p) === 0); i++) await w.tick();
+  assert.deepEqual(weekly.map((p) => sentTo(w, p)), [1, 1, 1]);
+  assert.equal(sentTo(w, first), 1);
+});
+
+test('M1: a teaser call that never answers is given up on: the plain line goes and the tick ends', async () => {
+  const p = await person();
+  await episode(p.id, DAY - 60_000, 720);
+  const w = world(DAY, { teaserCallMs: 20 });
+  w.teaser = () => new Promise<Teaser>(() => {});
+  await w.tick();
+  const mine = w.sent.filter((s) => p.tokens.includes(s.device.token));
+  assert.equal(mine.length, 1);
+  assert.deepEqual((mine[0]!.note.payload as { aps: { alert: unknown } }).aps.alert, plainWords('episodeReady', 12));
 });
 
 test('B94: the first-episode line says it is the first and never "your week"; the weekly line is unchanged', () => {

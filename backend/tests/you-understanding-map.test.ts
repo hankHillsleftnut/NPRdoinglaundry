@@ -88,7 +88,7 @@ test('cache expires at five minutes and bounds 500 users by oldest write', () =>
 // ---- F345: the welcome letter (brain PR #173: GET /understanding/:userId answers `letter { paragraphs, answerIds }`) ----
 
 test('F345: the brain\'s letter passes through: two paragraphs and the answers they came from, inside the strict schema', () => {
-  const b = BrainUnderstanding.parse({ ...brain(), letter: { paragraphs: ['You build things with your hands.', 'Lately it has been a boat.'], answerIds: [id(11), id(12)] } });
+  const b = BrainUnderstanding.parse({ ...brain(), answers: [answer(11, 'who'), answer(12, 'do')], letter: { paragraphs: ['You build things with your hands.', 'Lately it has been a boat.'], answerIds: [id(11), id(12)] } });
   const { understanding, counts } = mapUnderstanding(b);
   assert.deepEqual(understanding.letter, { paragraphs: ['You build things with your hands.', 'Lately it has been a boat.'], answerIds: [id(11), id(12)] });
   assert.equal(counts.letterParagraphs, 2);
@@ -117,4 +117,18 @@ test('F345: a letter of the wrong shape never fails the read: it is the empty le
     const b = BrainUnderstanding.parse({ ...brain(), letter: bad });
     assert.deepEqual(mapUnderstanding(b).understanding.letter, { paragraphs: [], answerIds: [] });
   }
+});
+
+test('L3: the letter names only answers this response carries: silent, capped and unknown ids are left out, the words stay', () => {
+  const b = BrainUnderstanding.parse({
+    ...brain(),
+    answers: [answer(1, 'who'), answer(2, 'do'), ...Array.from({ length: 13 }, (_, n) => answer(20 + n, 'want'))],
+    silent: [{ domainId: 'do', label: 'private' }],
+    letter: { paragraphs: ['One.', 'Two.'], answerIds: [id(1), id(2), id(32), id(20), id(999)] },
+  });
+  const { understanding } = mapUnderstanding(b);
+  assert.deepEqual(understanding.letter.paragraphs, ['One.', 'Two.']);
+  assert.deepEqual(understanding.letter.answerIds, [id(1), id(20)], 'id 2 is in a silent area, 32 is past the 12 shown, 999 is no answer');
+  const shown = new Set(understanding.areas.flatMap((a) => a.answers.map((x) => x.id)));
+  assert.ok(understanding.letter.answerIds.every((x) => shown.has(x)));
 });

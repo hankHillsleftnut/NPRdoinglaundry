@@ -15,7 +15,12 @@
  * too, whatever else went that day, and with a fixed line (no wait on the
  * brain). It still goes once, never when the person switched episodes off,
  * and never stale. It takes no day, so the day's one push is still there for
- * everything else.
+ * everything else. Within a tick it is sent BEFORE any teaser is asked of the
+ * brain, and the teasers of one tick are held to a time budget (review of
+ * PR #412, M1), so a slow brain cannot hold it back.
+ *
+ * Finding and sending fail apart: if finding what is new fails (the database,
+ * the brain), what is already queued is still sent in that tick.
  *
  * Nothing personal is logged: the one line a tick writes is counts. A failed
  * tick is reported by its error's database code or name and tried again on the
@@ -23,7 +28,7 @@
  */
 import type { ApnsClient, ApnsResult } from './apns.js';
 import { EPISODE_KEEPS_MS, expiresAt, isQuiet, isRealZone, localDay, nextMorning, notBefore, pickForToday, type PushKind } from './schedule.js';
-import type { DueRow, PushStore, RetryReason } from './store.js';
+import type { Candidate, DueRow, PushStore, RetryReason } from './store.js';
 import { firstEpisodeWords, payloadFor, plainWords, wordsFit } from './words.js';
 
 export const TICK_EVERY_MS = 60_000;
@@ -32,6 +37,14 @@ export const DISCOVER_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** At most this many teasers are written in one tick (each is a call to the brain). */
 export const DISCOVER_LIMIT = 20;
 export const DUE_LIMIT = 200;
+/**
+ * Teasers are asked one at a time and each may take the brain most of a minute. Once a tick has spent this
+ * long on them it asks no more: what is left has no row yet, so the next tick finds it again. A tick is then
+ * at most this plus one call long, and never the 15 minutes twenty slow calls would take (M1).
+ */
+export const TEASER_BUDGET_MS = 30_000;
+/** One teaser call is given up on after this (just over the caller's own 45 s, so this only bounds its retries); the plain line goes. */
+export const TEASER_CALL_MS = 50_000;
 /** After Apple says "later" or refuses our key or topic, when to try that row again. */
 export const RETRY_AFTER_MS: Record<RetryReason, number> = { apns_retry: 15 * 60_000, apns_auth: 30 * 60_000, apns_config: 30 * 60_000 };
 
@@ -47,6 +60,8 @@ export interface PushSenderDeps {
   now: () => number;
   log: (line: string) => void;
   report: (err: unknown) => void;
+  /** Tests only: how long one teaser call may take (default TEASER_CALL_MS). */
+  teaserCallMs?: number;
 }
 
 interface Counts { found: number; queued: number; sent: number; dropped: number; failed: number; tokensRemoved: number; wordsModel: number; wordsPlain: number }
@@ -63,8 +78,23 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
   let running = false;
   const lastReported = new Map<RetryReason, number>();
 
-  async function discover(c: Counts): Promise<void> {
+  /** The brain's teaser, or a rejection once the call has run too long (the brain's answer is then ignored). */
+  function teaserInTime(cand: Candidate): Promise<Teaser> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new PushProblem('teaser took too long')), deps.teaserCallMs ?? TEASER_CALL_MS);
+      timer.unref?.();
+    });
+    return Promise.race([deps.teaser(cand.userId, cand.kind === 'episodeReady' ? 'episode' : 'brief', cand.refId), late]).finally(() => clearTimeout(timer));
+  }
+
+  /**
+   * What is new, and everything about it that needs no words from the brain: a first episode is queued to go
+   * now, a switched-off kind or an unknown zone is dropped. Answers the rest, which wait for their teaser.
+   */
+  async function discover(c: Counts): Promise<Candidate[]> {
     const now = deps.now();
+    const needWords: Candidate[] = [];
     for (const cand of await deps.store.discover(now - DISCOVER_WINDOW_MS, DISCOVER_LIMIT)) {
       c.found++;
       if (cand.first && cand.enabled) {
@@ -81,15 +111,28 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
         if (await deps.store.enqueue(cand, { status: 'dropped', reason: cand.enabled ? 'no_zone' : 'off' }, now)) c.dropped++;
         continue;
       }
+      needWords.push(cand);
+    }
+    return needWords;
+  }
+
+  /** Asks the brain for each one's teaser and queues it, until the tick's teaser budget is spent; the rest are found again next tick. */
+  async function writeTeasers(cands: Candidate[], c: Counts): Promise<void> {
+    const started = deps.now();
+    for (const cand of cands) {
+      if (deps.now() - started >= TEASER_BUDGET_MS) break;
+      // Checked above, and again here for the type: only a known zone gets this far.
+      if (!isRealZone(cand.timeZone)) continue;
       let words = plainWords(cand.kind, cand.minutes);
       let source: 'model' | 'plain' = 'plain';
       try {
-        const t = await deps.teaser(cand.userId, cand.kind === 'episodeReady' ? 'episode' : 'brief', cand.refId);
+        const t = await teaserInTime(cand);
         if (wordsFit(t)) {
           words = { title: t.title, body: t.body };
           source = t.source === 'model' ? 'model' : 'plain';
         }
       } catch { /* the plain line */ }
+      const now = deps.now();
       const queued = await deps.store.enqueue(cand, {
         status: 'queued', title: words.title, body: words.body, words: source,
         notBefore: notBefore(now, cand.timeZone), expiresAt: expiresAt(cand.kind, cand.readyAt, cand.timeZone),
@@ -155,10 +198,17 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
     return again;
   }
 
-  async function deliver(c: Counts): Promise<void> {
+  /**
+   * Sends what is due. `firstOnly` is the pass before the teasers: only first episodes, and every other row is
+   * left exactly as it is for the full pass. Answers true when the tick should stop (our key or topic is wrong).
+   */
+  async function deliver(c: Counts, firstOnly: boolean): Promise<boolean> {
     const started = deps.now();
     const byPerson = new Map<string, DueRow[]>();
-    for (const row of await deps.store.due(started, DUE_LIMIT)) byPerson.set(row.userId, [...(byPerson.get(row.userId) ?? []), row]);
+    for (const row of await deps.store.due(started, DUE_LIMIT)) {
+      if (firstOnly && !row.first) continue;
+      byPerson.set(row.userId, [...(byPerson.get(row.userId) ?? []), row]);
+    }
     for (const rows of byPerson.values()) {
       // The clock is read per person: a pass that takes minutes must not send by the time it started at.
       const now = deps.now();
@@ -178,7 +228,7 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
       // The claim still re-reads the switch, and a refused or failed send is retried like any other.
       for (const row of urgent) {
         if (!(await deps.store.claim(row.id, null))) continue;
-        if (await send(row, null, now, c)) return;
+        if (await send(row, null, now, c)) return true;
       }
       if (!live.length || !isRealZone(zone)) continue;
       if (isQuiet(now, zone)) {
@@ -201,9 +251,13 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
       if (c.sent > before || (await deps.store.dayTaken(first.userId, day))) {
         for (const row of rest) await notNow(row, zone, now, 'day_taken', c);
       }
-      if (stop) return;
+      if (stop) return true;
     }
+    return false;
   }
+
+  /** The store's errors carry a function name and a database code only; anything else is reported by name. */
+  const problem = (err: unknown) => deps.report(err instanceof Error && /^[a-z_]+ failed \([\w-]+\)$/.test(err.message) ? err : new PushProblem(err instanceof Error ? err.name : 'unknown'));
 
   return {
     async tick() {
@@ -213,11 +267,17 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
       try {
         const swept = await deps.store.sweep(deps.now());
         c.failed += swept.interrupted;
-        await discover(c);
-        await deliver(c);
+        // 1. What is new. A failure here is reported and what is already queued is still sent below.
+        let needWords: Candidate[] = [];
+        try { needWords = await discover(c); } catch (err) { problem(err); }
+        // 2. First episodes go now, before the brain is asked for anything (F361; M1).
+        if (await deliver(c, true)) return;
+        // 3. The teasers, within the tick's budget.
+        try { await writeTeasers(needWords, c); } catch (err) { problem(err); }
+        // 4. Everything else that is due.
+        await deliver(c, false);
       } catch (err) {
-        // The store's errors carry a function name and a database code only; anything else is reported by name.
-        deps.report(err instanceof Error && /^[a-z_]+ failed \([\w-]+\)$/.test(err.message) ? err : new PushProblem(err instanceof Error ? err.name : 'unknown'));
+        problem(err);
       } finally {
         running = false;
         if (Object.values(c).some((n) => n > 0)) {

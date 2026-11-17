@@ -89,14 +89,16 @@ function cut(text: string, max: number = MAX_ANSWER_CHARS): string {
  * The brain's `letter { paragraphs, answerIds }` as the app gets it (F345): text paragraphs only, trimmed,
  * empty ones dropped, at most two, each cut to the limit; ids that are uuids, once each. Anything else
  * (no letter, an older brain, a wrong shape) is the empty letter. No answers means no ids.
+ * With `shown` (the answers this response carries), only those ids are kept: an id the app cannot open
+ * is never handed to it (review of PR #412, L3).
  */
-export function mapLetter(raw: unknown): Understanding['letter'] {
+export function mapLetter(raw: unknown, shown?: ReadonlySet<string>): Understanding['letter'] {
   const letter = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as { paragraphs?: unknown; answerIds?: unknown };
   const paragraphs = (Array.isArray(letter.paragraphs) ? letter.paragraphs : [])
     .flatMap((p) => (typeof p === 'string' && p.trim() ? [cut(p.trim(), MAX_LETTER_PARAGRAPH_CHARS)] : []))
     .slice(0, MAX_LETTER_PARAGRAPHS);
   if (paragraphs.length === 0) return { paragraphs: [], answerIds: [] };
-  const ids = (Array.isArray(letter.answerIds) ? letter.answerIds : []).filter((id): id is string => typeof id === 'string' && UUID.test(id));
+  const ids = (Array.isArray(letter.answerIds) ? letter.answerIds : []).filter((id): id is string => typeof id === 'string' && UUID.test(id) && (!shown || shown.has(id)));
   return { paragraphs, answerIds: [...new Set(ids)].slice(0, MAX_ANSWERS * 3) };
 }
 
@@ -143,7 +145,7 @@ export function mapUnderstanding(brain: BrainUnderstanding): { understanding: Un
     return { id: (domain === 'in_the_way' ? 'inTheWay' : domain) as Understanding['areas'][number]['id'], silent: isSilent, answers };
   });
   counts.areas = areas.length;
-  const letter = mapLetter(brain.letter);
+  const letter = mapLetter(brain.letter, new Set(areas.flatMap((area) => area.answers.map((a) => a.id))));
   counts.letterParagraphs = letter.paragraphs.length;
   return { understanding: { asOf: brain.asOf, moved: { since: brain.moves.since?.slice(0, 10) ?? null, answersChanged: brain.moves.since ? brain.moves.items.length : 0 }, areas, letter }, counts };
 }

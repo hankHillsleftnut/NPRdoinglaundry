@@ -40,9 +40,12 @@
 --   * A dead phone's token is removed by (token, environment) only, the same
 --     key the table has, so one environment's answer never touches the other.
 --
--- Reads podcast_episodes (004) and, when it exists, the brain's daily_briefs
--- (brain migrations 128 and 155). A database without daily_briefs simply has
--- no brief pushes: push_discover checks before it reads.
+-- Reads podcast_episodes (004) and, when it is there in full, the brain's
+-- daily_briefs (brain migration 128 for the table, 155 for its audio columns).
+-- A database without daily_briefs, or with the table and not yet 155's
+-- audio_status / audio_updated_at / audio_duration_seconds, simply has no
+-- brief pushes: push_discover answers the episodes alone (review of PR #412,
+-- B1: a missing brief column must never stop an episode's push).
 --
 -- The first episode (F361): the founder's rule is "as soon as it's ready, it
 -- should be pushed". push_discover and push_due say which rows are a person's
@@ -180,7 +183,9 @@ BEGIN
            AND NOT EXISTS (SELECT 1 FROM notification_log n WHERE n.kind = 'episodeReady' AND n.ref_id = e.id)
          ORDER BY e.created_at
          LIMIT p_limit) x;
-    IF to_regclass('public.daily_briefs') IS NOT NULL THEN
+    -- Briefs are the brain's table. If it is not there, or not yet in the shape this reads (brain 155's
+    -- audio columns), there are no brief pushes and the episodes above are still answered.
+    BEGIN
         SELECT COALESCE(jsonb_agg(to_jsonb(x)), '[]'::jsonb) INTO v_briefs FROM (
             SELECT b.user_id, 'briefReady'::TEXT AS kind, b.id AS ref_id, b.audio_updated_at AS ready_at,
                    CASE WHEN b.audio_duration_seconds > 0 THEN GREATEST(1, round(b.audio_duration_seconds / 60.0))::INTEGER END AS minutes,
@@ -194,7 +199,9 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM notification_log n WHERE n.kind = 'briefReady' AND n.ref_id = b.id)
              ORDER BY b.audio_updated_at
              LIMIT p_limit) x;
-    END IF;
+    EXCEPTION WHEN undefined_table OR undefined_column THEN
+        v_briefs := '[]'::jsonb;
+    END;
     RETURN v_episodes || v_briefs;
 END;
 $$;
