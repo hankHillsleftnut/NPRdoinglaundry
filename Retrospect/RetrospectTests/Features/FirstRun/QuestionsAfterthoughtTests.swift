@@ -113,7 +113,7 @@ struct QuestionsAfterthoughtTests {
         }
         await until { page.question?.key == .workingOn }
         // about (1.5 s - 0.4 s) / 150 ms = 8 slices; the loop here may run one or two past the moment Retro speaks
-        #expect(slices >= 7 && slices <= 11, "\(slices) slices")
+        #expect(slices >= 7 && slices <= 10, "\(slices) slices")
         #expect(noisy.speaker.lines.count >= 2, "Retro spoke in the end")
         #expect(noisy.sent.count == 1)
     }
@@ -136,6 +136,54 @@ struct QuestionsAfterthoughtTests {
         clock.advance(by: VoiceTiming.reflectTimeout)
         await until { model.composer == .listening && model.heardText == "i'm in london. actually, lisbon." }
         #expect(data.speaker.lines == [first])
+    }
+
+    @Test("N1: the app leaving the foreground, or being covered, while the bar reads thinking closes the afterthought ear at once", arguments: [false, true])
+    func backgroundClosesTheEar(inactive: Bool) async {
+        let data = VoicedFirstRun()
+        data.reflection = {
+            try? await Task.sleep(for: .seconds(3600))
+            return "too late"
+        }
+        let clock = TestClock()
+        let model = await open(data, clock: clock)
+        await accept("i'm in london.", on: data, sends: 1)
+        #expect(model.composer == .thinking && data.ear.isOpen)
+        model.sceneLeft(inactive: inactive)
+        #expect(!data.ear.isOpen, "the mic is never left on behind the home screen")
+        #expect(data.speaker.rests == 1, "and the audio session is let go")
+        // nothing said into a closed ear can come back as an answer
+        data.ear.word("something said in the background")
+        await settle()
+        clock.advance(by: VoiceTiming.afterthoughtLongest)
+        await settle()
+        #expect(model.composer == .thinking)
+        #expect(data.ear.listens == 2, "and nothing listens again by itself")
+        #expect(data.sent == [VoiceSent(key: .namePlace, text: "i'm in london.", given: .voice)], "the answer already sent is kept")
+    }
+
+    @Test("N1: stopping Retro's voice during the afterthought closes the ear too, whatever is called after it")
+    func stopVoiceClosesTheEar() async {
+        let data = VoicedFirstRun()
+        // the reflection is still being written, so the turn stays in the afterthought while this is checked
+        data.reflection = {
+            try? await Task.sleep(for: .seconds(3600))
+            return "too late"
+        }
+        let clock = TestClock()
+        let model = await open(data, clock: clock)
+        await accept("i'm in london.", on: data, sends: 1)
+        #expect(data.ear.isOpen)
+        model.stopVoice()
+        #expect(!data.ear.isOpen)
+        model.closeAfterthought()
+        model.stopVoice()
+        #expect(!data.ear.isOpen)
+        data.ear.word("more")
+        clock.advance(by: VoiceTiming.afterthoughtLongest)
+        await settle()
+        #expect(model.composer == .thinking, "words after the stop do not carry the answer on")
+        #expect(data.ear.listens == 2, "and nothing listens again by itself")
     }
 
     @Test("leaving the page during the afterthought closes the ear and keeps the answer that was sent")

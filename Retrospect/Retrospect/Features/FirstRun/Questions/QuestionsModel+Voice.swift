@@ -143,8 +143,8 @@ extension QuestionsModel {
         pausing = nil
         nudging = false
         silentLine = nil
-        ahead.lingering = nil
-        ahead.more = []
+        // an afterthought ear is closed here too, whatever is called next (review PR #417 N1)
+        closeAfterthought()
         data.voice?.stop()
     }
 
@@ -359,6 +359,13 @@ extension QuestionsModel {
     /// first question's prompt closed the ear, and the bar flipped to typing and back for each prompt.
     func sceneLeft(inactive: Bool = false) {
         let listens = composer == .listening || phase == .reflecting || phase == .questionSpeaking
+        // Review PR #417 N1: while the bar reads "thinking…" the afterthought ear is open. The app leaving (or being
+        // covered) always closes it: the mic never stays on behind the home screen. The answer already sent goes on.
+        if isOnScreen, !listens, ahead.lingering != nil {
+            closeAfterthought()
+            data.voice?.rest()
+            return
+        }
         guard isOnScreen, listens, Self.leaves(inactive: inactive, asking: ear?.isAskingAccess ?? false) else { return }
         interrupted = composer == .listening
         stopVoice()

@@ -165,11 +165,14 @@ extension QuestionsModel {
         return ahead.heardMore
     }
 
-    /// Retro is about to speak: the afterthought ear closes first (F339), and nothing it half-heard is kept.
+    /// Retro is about to speak, or the conversation stops (the app leaves, the page leaves, typing): the afterthought
+    /// ear closes, the recogniser and its engine with it, and nothing it half-heard is kept. This is the only place
+    /// that ends an afterthought, so no order of calls can leave the mic open (review PR #417 N1).
     func closeAfterthought() {
-        guard ahead.lingering != nil else { return }
+        let wasOpen = ahead.lingering != nil
         ahead.lingering = nil
         ahead.more = []
+        guard wasOpen else { return }
         turn += 1
         closeEar()
     }
