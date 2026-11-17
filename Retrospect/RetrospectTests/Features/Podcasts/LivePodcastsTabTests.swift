@@ -60,6 +60,44 @@ struct LivePodcastsTabTests {
         #expect(models.model(for: nil) == nil)
     }
 
+    // A14 (perf audit, 16 Nov): coming back reads the library only while the tab is shown, at most once a minute
+
+    @Test("A14: 5 returns to the app with the tab hidden read nothing (they read 5 times); showing the tab then reads once")
+    func comingBackHiddenReadsNothing() throws {
+        let model = try #require(LivePodcastsTab.Models().model(for: ScriptedPodcasts(.loading)))
+        var time = Date(timeIntervalSince1970: 1_792_591_200)
+        let looks = LivePodcastsTab.ComingBack(now: { time })
+        var reads = 0
+        for _ in 0 ..< 5 {
+            looks.cameBack()
+            reads += looks.due(shown: false, active: true, for: model) ? 1 : 0
+            time += 5
+        }
+        #expect(reads == 0)
+        // the return is remembered: the tab reads once when it is next shown, and not again for showing alone
+        #expect(looks.due(shown: true, active: true, for: model))
+        #expect(!looks.due(shown: true, active: true, for: model))
+    }
+
+    @Test("A14: 5 returns in a minute with the tab shown read once; a minute on the next return reads again; a failed read is owed")
+    func comingBackShownReadsOnceAMinute() throws {
+        let model = try #require(LivePodcastsTab.Models().model(for: ScriptedPodcasts(.loading)))
+        var time = Date(timeIntervalSince1970: 1_792_591_200)
+        let looks = LivePodcastsTab.ComingBack(now: { time })
+        var reads = 0
+        for _ in 0 ..< 5 {
+            looks.cameBack()
+            reads += looks.due(shown: true, active: true, for: model) ? 1 : 0
+            time += 5
+        }
+        #expect(reads == 1)
+        #expect(!looks.due(shown: true, active: false, for: model), "never while the app is not active")
+        time += 60
+        #expect(looks.due(shown: true, active: true, for: model), "the returns inside the minute are still owed a read")
+        looks.failed()
+        #expect(looks.owed && looks.due(shown: true, active: true, for: model))
+    }
+
     // (d) never a blank tab in Release
 
     @Test("every state the page cannot draw has a line in Release; the drawn ones have none")

@@ -124,6 +124,20 @@ struct LiveRetroReplyTests {
         #expect(data.reply(for: id) == "here.")
     }
 
+    @Test("A19: the old door's retryAfterSeconds is the wait before the same key is sent again: 5 s, not a fixed 20")
+    func theDoorsHintIsTheWait() async throws {
+        let slow = Backend.Failure(Backend.ErrorBody(code: "upstream_timeout", retryAfterSeconds: 5))
+        scripted.script(Backend.Endpoints.Conversation.self, [.failure(slow), answer("here.")])
+        let id = try await sendEntry("slow one")
+        try await waitUntil { clock.pendingSleeps == 1 }
+        clock.advance(by: .seconds(4))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).count == 1, "never sooner than the door said")
+        clock.advance(by: .seconds(1))
+        try await waitUntil { data.reply(for: id) == "here." }
+        #expect(scripted.sent(Backend.Endpoints.Conversation.self).count == 2)
+    }
+
     @Test("F358: the fixed line is never the final answer: a reply that could not be fetched is asked for again at the next look, and replaces it")
     func aReplyThatTimedOutIsAskedAgainLater() async throws {
         let slow = Backend.Failure(.upstreamTimeout)

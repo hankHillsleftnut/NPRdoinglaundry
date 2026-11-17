@@ -49,6 +49,17 @@ extension Backend {
         /// one (a bare HTTP status from a wrong host, a transport error). A caller that must tell the contract's
         /// `not_found` from any other 404 reads this.
         private(set) var contractCode: String?
+        /// The body's `retryAfterSeconds` (A19). `upstream_timeout` carries one while a reply is still being written,
+        /// and its kind has nowhere to keep it.
+        private var hinted: Duration?
+
+        /// How long the server asked us to wait before the same request again; nil when it didn't say.
+        var retryAfter: Duration? {
+            switch kind {
+            case let .rateLimited(wait), let .spendLimited(wait): wait ?? hinted
+            default: hinted
+            }
+        }
 
         init(_ kind: Kind, message: String? = nil, fromServer: Bool = false) {
             self.kind = kind
@@ -60,6 +71,7 @@ extension Backend {
         init(_ body: ErrorBody) {
             self.init(Self.kind(code: body.code, retryAfterSeconds: body.retryAfterSeconds), message: body.message, fromServer: true)
             contractCode = body.code
+            hinted = body.retryAfterSeconds.map { .seconds($0) }
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {

@@ -48,8 +48,11 @@ final class LiveThreads {
     /// many asks in all; past that the fixed line shows until the next look.
     /// B113: a slow reply can take up to 300 s, and the door answers `upstream_timeout` (retry after at most 20 s) until
     /// then: 17 asks, 20 s apart, wait 320 s in all, so the app keeps asking by itself until the reply lands.
+    /// A19: 20 s is the wait only when the door gave none; its `retryAfterSeconds` is used when it did (`ReplyPacing`).
     static let replyWait: Duration = .seconds(20)
     static let replyAsks = 17
+    /// All the waiting one reply gets before the fixed line shows until the next look: 320 s.
+    static let replyBudget: Duration = replyWait * (replyAsks - 1)
     /// How many of the newest threads a look reads (the journal shows today; today's threads are the newest).
     static let threadsRead = 6
 
@@ -136,22 +139,49 @@ final class LiveThreads {
         } catch {
             return
         }
-        guard !stopped else { return }
+        guard !stopped, !Task.isCancelled else { return }
         available = true
         ledger.markAvailable()
-        let earliest = entries.map(\.createdAt).min()
+        let ids = Self.threadsToRead(listed.threads, entries: entries, wanted: wanted)
+        // A6: today's threads are read side by side, not one after another (each costs a round trip)
+        let found = await fetch(ids)
+        guard !stopped, !Task.isCancelled else { return }
         var seen: Set<String> = []
-        for summary in listed.threads where !summary.legacy {
-            // newest activity first: once a thread ended before today's first entry, so did every one after it
-            if let earliest, summary.lastActivityAt < earliest.addingTimeInterval(-Self.clockSlack) {
-                break
-            }
-            guard let found = try? await client.send(Backend.Endpoints.ThreadByID(id: summary.id)) else { continue }
-            guard !stopped else { return }
-            seen.formUnion(read(found, asking: wanted))
+        for id in ids {
+            guard let thread = found[id] else { continue }
+            seen.formUnion(read(thread, asking: wanted))
             if wanted.isSubset(of: seen) {
                 break
             }
+        }
+    }
+
+    /// The listed threads worth reading for `entries`, newest activity first.
+    private static func threadsToRead(_ listed: [Backend.Threads.Summary], entries: [Journal.Entry], wanted: Set<String>) -> [String] {
+        let earliest = entries.map(\.createdAt).min()
+        var ids: [String] = []
+        for summary in listed where !summary.legacy {
+            // newest activity first: once a thread ended before today's first entry, so did every one after it
+            if let earliest, summary.lastActivityAt < earliest.addingTimeInterval(-clockSlack) {
+                break
+            }
+            ids.append(summary.id)
+        }
+        // nothing sent today to look for: the newest thread alone says what there is to say
+        return wanted.isEmpty ? Array(ids.prefix(1)) : ids
+    }
+
+    private func fetch(_ ids: [String]) async -> [String: Backend.Endpoints.ThreadByID.Found] {
+        let client = client
+        return await withTaskGroup(of: (String, Backend.Endpoints.ThreadByID.Found?).self) { group in
+            for id in ids {
+                group.addTask { await (id, try? client.send(Backend.Endpoints.ThreadByID(id: id))) }
+            }
+            var found: [String: Backend.Endpoints.ThreadByID.Found] = [:]
+            for await (id, thread) in group {
+                found[id] = thread
+            }
+            return found
         }
     }
 
@@ -235,6 +265,7 @@ final class LiveThreads {
             }
         }
         var asks = 0
+        var waited: Duration = .zero
         while !Task.isCancelled, !stopped {
             asks += 1
             do {
@@ -244,14 +275,18 @@ final class LiveThreads {
                 return
             } catch let failure as Backend.Failure {
                 guard !Task.isCancelled, !stopped else { return }
-                guard Self.stillWriting(failure), asks < Self.replyAsks else {
+                // A19: the door's own `retryAfterSeconds` paces the asking, inside the budget
+                guard Self.stillWriting(failure),
+                      let wait = Flows.ReplyPacing.wait(after: failure, asked: asks, waited: waited, budget: Self.replyBudget)
+                else {
                     // refused (the spend limit, a deleted message) or gave up: the fixed line, as before threads
                     if replies[key] == .thinking {
                         replies[key] = nil
                     }
                     return
                 }
-                guard await (try? clock.sleep(for: Self.replyWait)) != nil else { return }
+                waited += wait
+                guard await (try? clock.sleep(for: wait)) != nil else { return }
             } catch {
                 return
             }
@@ -264,10 +299,11 @@ final class LiveThreads {
         cites[key] = Set((answer?.used ?? []).filter { $0.kind == .entry }.map { $0.id.lowercased() })
     }
 
-    /// Retro may still be writing (the door's `upstream_timeout`), or the line dropped: ask again later.
+    /// Retro may still be writing (the door's `upstream_timeout`), or the line dropped: ask again later. A19: the
+    /// server's own `internal` is a fault, not a reply on its way; asking 16 more times never mends it.
     static func stillWriting(_ failure: Backend.Failure) -> Bool {
         switch failure.kind {
-        case .upstreamTimeout, .upstreamUnavailable, .timedOut, .transport, .offline, .rateLimited, .internal: true
+        case .upstreamTimeout, .upstreamUnavailable, .timedOut, .transport, .offline, .rateLimited: true
         default: false
         }
     }

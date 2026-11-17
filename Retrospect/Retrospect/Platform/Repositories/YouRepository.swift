@@ -83,9 +83,12 @@ extension Platform.Repositories {
 
         func atRest() async throws -> Flows.YouAtRest {
             let request = try begin()
-            _ = try await portrait()
+            // A7: the portrait and the sources are asked for side by side (they were one after the other)
+            async let portrayed = portrait()
+            async let listed = client.send(Backend.Endpoints.SourcesList())
+            _ = try await portrayed
             guard !closed, !Task.isCancelled else { throw CancellationError() }
-            let list = try await client.send(Backend.Endpoints.SourcesList()).sources
+            let list = try await listed.sources
             let value = Flows.YouAtRest(questionAbout: nil, sources: Flows.YouWords.sources(list))
             if try accepts(request, for: "rest") {
                 keptRest = value

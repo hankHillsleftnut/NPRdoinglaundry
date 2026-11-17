@@ -34,14 +34,61 @@ struct LivePodcastsTab: View {
 
     @Environment(Platform.AppEnvironment.self) private var platform
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.shellTab) private var shellTab
     @State private var models = Models()
+    @State private var looks = ComingBack()
+
+    /// A14: the library is read again when the app comes back, but only while the tab is the one shown, and at most
+    /// once a minute. Coming back used to read it on every alert, sheet or Control Center, hidden or not. A return
+    /// that found the tab hidden is remembered: the library is read when the tab is next shown.
+    @MainActor
+    final class ComingBack {
+        private(set) var owed = false
+        private let throttle: LookThrottle
+
+        init(now: @escaping () -> Date = { Date() }) {
+            throttle = LookThrottle(now: now)
+        }
+
+        func cameBack() {
+            owed = true
+        }
+
+        /// True when the library should be read now; the read counts as begun.
+        func due(shown: Bool, active: Bool, for model: PodcastsModel) -> Bool {
+            guard owed, shown, active, throttle.begin(for: model) else { return false }
+            owed = false
+            return true
+        }
+
+        /// The read brought nothing to keep: it is still owed, and due at the next show or return.
+        func failed() {
+            owed = true
+            throttle.forget()
+        }
+    }
+
+    private func lookIfDue(_ model: PodcastsModel, shown: Bool, active: Bool) {
+        guard looks.due(shown: shown, active: active, for: model) else { return }
+        Task {
+            await model.retry()
+            switch model.viewState {
+            case .content, .empty: break
+            case .loading, .offline, .failed: looks.failed()
+            }
+        }
+    }
 
     var body: some View {
         if let model = models.model(for: platform.person?.podcastsData) {
             PodcastsPage(model: model)
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .active else { return }
-                    Task { await model.retry() }
+                    looks.cameBack()
+                    lookIfDue(model, shown: shellTab.isShown, active: true)
+                }
+                .onChange(of: shellTab.isShown) { _, shown in
+                    lookIfDue(model, shown: shown, active: scenePhase == .active)
                 }
                 // midnight with the tab open: today's brief becomes yesterday's at once (F104)
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in

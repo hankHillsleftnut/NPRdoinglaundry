@@ -66,10 +66,9 @@ final class IntegrationsSyncService: ObservableObject {
         guard !isSyncing else { return }
         guard RetrospectAPIClient.shared.isAuthenticated else { return }
         isSyncing = true
-        defer {
-            isSyncing = false
-            IntegrationBackgroundTasks.schedule()
-        }
+        // A20: the next background run is scheduled once at launch, on every background and by each background
+        // run itself; a foreground sync no longer submits two more requests on the main thread.
+        defer { isSyncing = false }
         await syncHealthKitIfNeeded()
         await syncNativeSourcesIfNeeded()
     }

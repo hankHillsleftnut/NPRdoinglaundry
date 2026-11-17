@@ -16,6 +16,14 @@ struct LiveYouRoot: View {
     static func makeModel(data: any YouData) -> YouModel {
         YouModel(data: data)
     }
+
+    /// What the server gave is on the page; anything else (offline, a failure) is looked for again at the next show.
+    static func settled(_ state: Flows.YouState<Flows.YouAtRest>) -> Bool {
+        if case .content = state {
+            return true
+        }
+        return false
+    }
 }
 
 /// Identity belongs to the person's data: a switch drops both the model and its navigation path.
@@ -24,6 +32,8 @@ private struct LiveYouContent: View {
     @State private var model: YouModel
     @State private var navigator = YouNavigator()
     @Environment(\.shellTab) private var shellTab
+    /// A7: coming back to the tab reads again at most once a minute.
+    @State private var looks = LookThrottle()
 
     init(data: LiveYouData) {
         self.data = data
@@ -35,8 +45,11 @@ private struct LiveYouContent: View {
             YouPage(model: model, navigator: navigator, loadsOnAppear: false)
         }
         .task(id: shellTab.isShown) {
-            guard shellTab.isShown else { return }
+            guard shellTab.isShown, looks.begin(for: data) else { return }
             await model.load()
+            if !LiveYouRoot.settled(model.restState) || Task.isCancelled {
+                looks.forget()
+            }
         }
     }
 }
