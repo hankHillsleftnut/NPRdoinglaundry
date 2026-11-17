@@ -1,10 +1,14 @@
 //
 //  QuestionsModel+Voice.swift
-//  WK.onboarding-voice (founder, 12 Nov): the questions as a conversation. Retro asks each question out loud with
-//  the ear already open, so the person can talk over it; the ear accepts the answer after the quiet its words earn
-//  (`VoiceRules.quiet(after:)`); Retro says a short reflection back (the reflect door, or its own line after
-//  `VoiceTiming.reflectTimeout`), then asks the next. Commands in the words are done, never sent. Without a voice on
-//  the seam (the sample, most tests) the turns are the same, silently. scopes/WK.onboarding-voice.md.
+//  WK.onboarding-voice (founder, 12 Nov): the questions as a conversation. Retro asks each question out loud; the
+//  ear accepts the answer after the quiet its words earn (`VoiceRules.quiet(after:)`); Retro says a short reflection
+//  back (the reflect door, or its own line after `VoiceTiming.reflectTimeout`), then asks the next. Commands in the
+//  words are done, never sent. Without a voice on the seam (the sample, most tests) the turns are the same, silently.
+//  F339 (founder, 16 Nov: "the mic should be off when the app is talking"): the ear is CLOSED whenever Retro speaks
+//  (a question, a reflection, "take your time.") and opens `VoiceTiming.earOpensAfterVoice` after its voice ends, so
+//  Retro's own voice is never transcribed as the answer. Cutting in is a tap on the bar, not talking over it.
+//  F338: the voice is the server's real one; a line with no audio is shown silently (`silentLine`), never spoken by
+//  the phone. scopes/WK.onboarding-voice.md.
 //
 import Foundation
 
@@ -14,9 +18,10 @@ extension QuestionsModel {
         voiceOver ? nil : data.voice
     }
 
-    /// Retro has the floor: the composer shows "retro is speaking…" and a tap cuts in.
+    /// Retro has the floor: the composer shows "retro is speaking…" and a tap cuts in. Not while a line is shown
+    /// silently (F338): nothing is being said then.
     var retroSpeaks: Bool {
-        voice != nil && (phase == .questionSpeaking || phase == .reflecting)
+        voice != nil && silentLine == nil && (phase == .questionSpeaking || phase == .reflecting || nudging)
     }
 
     /// The live voice level for the waveform, 0...1 (nil: the bars rest).
@@ -35,6 +40,24 @@ extension QuestionsModel {
         phase = VoiceTurn.next(phase, event)
     }
 
+    /// The words heard so far, as one answer.
+    var heardText: String {
+        heard.map(\.text).joined(separator: " ")
+    }
+
+    /// The carried words, then this utterance's; the last is soft while still being recognised.
+    func showHeard(_ texts: [String], pendingLast: Bool) {
+        heard = GettingReadyModel.words(carried + texts, utterance: turn, pendingLast: pendingLast && !texts.isEmpty)
+    }
+
+    /// F339: the turn is a spoken one, but the ear stays closed while Retro has the floor (its voice must never be
+    /// the answer); `listen()` opens it when Retro is done. The composer reads as a spoken turn meanwhile.
+    func holdEar() {
+        closeEar()
+        turn += 1
+        composer = .listening
+    }
+
     // MARK: - Turns
 
     /// The question on screen gets its turn: Retro asks it, or the ear simply listens.
@@ -42,11 +65,14 @@ extension QuestionsModel {
         said = []
         nudged = false
         guard let question else { return }
+        // F338: the questions and Retro's own lines get their audio ahead (only what isn't ready is fetched), so
+        // each starts the moment it is said
+        voice?.prepare(questions.map(\.text) + VoiceRules.spokenLines)
         ask(question.text)
     }
 
-    /// Retro says `line` with the ear open (a question, or a reply to a question back). Said through without
-    /// anyone talking over it, the ear starts again clean, so none of Retro's own voice is in the answer.
+    /// Retro says `line` (a question, or a reply to a question back) with the ear closed (F339), then the ear opens
+    /// clean, a short tail after its voice, so none of Retro's own voice is in the answer.
     func ask(_ line: String) {
         guard let voice else {
             step(.questionShown(speaks: false))
@@ -56,10 +82,13 @@ extension QuestionsModel {
         }
         said.append(line)
         step(.questionShown(speaks: true))
-        listen()
+        holdEar()
         speaking?.cancel()
+        let (clock, tail) = (clock, earTail)
         speaking = Task { [weak self] in
-            await voice.speak(line)
+            if await voice.speak(line) == .heard, tail > .zero {
+                try? await Self.pause(tail, on: clock)
+            }
             guard let self, !Task.isCancelled, phase == .questionSpeaking else { return }
             step(.questionSpoken)
             listen()
@@ -67,13 +96,11 @@ extension QuestionsModel {
         }
     }
 
-    /// Words from the ear. Over Retro's question, enough of the person's own words stop it (barge-in).
+    /// Words from the ear. F339: while Retro has the floor the ear is closed; anything that still arrives then
+    /// (a late partial from an ear just closed) is not the person's answer and is dropped.
     func hear(_ texts: [String]) {
+        guard phase != .questionSpeaking, !nudging else { return }
         let words = withoutOwnVoice(texts)
-        if phase == .questionSpeaking {
-            guard words.count >= VoiceRules.bargeInWords else { return }
-            interruptSpeech()
-        }
         showHeard(words, pendingLast: true)
         guard !words.isEmpty else { return }
         step(.heard)
@@ -85,13 +112,14 @@ extension QuestionsModel {
         said.isEmpty ? texts : VoiceRules.withoutEcho(texts, of: said)
     }
 
-    /// A tap on the bar while Retro speaks, or the person talking over it: Retro stops, the ear keeps listening.
+    /// A tap on the bar while Retro speaks: Retro stops, and the ear opens at once (the person wants the floor).
     func interruptSpeech() {
         speaking?.cancel()
         speaking = nil
         data.voice?.stop()
         guard phase == .questionSpeaking else { return }
         step(.bargedIn)
+        listen()
         watchSilence()
     }
 
@@ -103,6 +131,8 @@ extension QuestionsModel {
         silence = nil
         pausing?.cancel()
         pausing = nil
+        nudging = false
+        silentLine = nil
         data.voice?.stop()
     }
 
@@ -185,9 +215,10 @@ extension QuestionsModel {
     /// After a spoken answer is kept: Retro says a short reflection of it, then the page moves on.
     func reflectBack(_ words: String, on key: Key) async {
         guard let question, question.key == key, voice != nil || voiceOver else { return }
-        step(.kept)
+        // while the line is being written the bar reads "thinking…"; Retro has the floor only once there is a line to say
         let line = await Self.reflection(question: question.text, answer: words, from: data, clock: clock)
         guard self.question?.key == key, isOnScreen else { return }
+        step(.kept)
         await say(line)
         step(.reflected)
     }
@@ -209,12 +240,17 @@ extension QuestionsModel {
     }
 
     /// Retro says a line with the ear closed; under VoiceOver it is announced and the page waits for it (A5).
+    /// F338: a line with no audio is shown under the question for as long as it takes to read, never spoken by the phone.
     func say(_ line: String) async {
         if voiceOver {
             announce(line)
             try? await Self.pause(VoiceTiming.voiceOverCue, on: clock)
-        } else if let voice {
-            await voice.speak(line)
+        } else if let voice, await voice.speak(line) == .silent {
+            silentLine = line
+            try? await Self.pause(VoiceTiming.reading(line), on: clock)
+            if silentLine == line {
+                silentLine = nil
+            }
         }
     }
 
@@ -248,7 +284,17 @@ extension QuestionsModel {
             guard let self, !Task.isCancelled, turn == current, phase == .listening, heard.count == carried.count, !nudged else { return }
             nudged = true
             said.append(VoiceRules.nudgeLine)
-            await voice.speak(VoiceRules.nudgeLine)
+            // F339: the ear is closed while Retro says it, and opens again a short tail after
+            holdEar()
+            nudging = true
+            if await voice.speak(VoiceRules.nudgeLine) == .heard, earTail > .zero {
+                try? await Self.pause(earTail, on: clock)
+            }
+            // stopped by typing, the mic turned off, the app leaving or the page moving on: nothing listens again here
+            guard !Task.isCancelled, nudging else { return }
+            nudging = false
+            guard isOnScreen, phase == .listening, composer == .listening else { return }
+            listen()
         }
     }
 

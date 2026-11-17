@@ -126,6 +126,12 @@ final class LiveFirstRunData: Flows.FirstRun {
             isComplete = true
         }
         isLoaded = true
+        if !sent {
+            // F338: questions are ahead, so their audio is fetched now (the next one first), before the page opens
+            let ahead = questions.filter { rows[$0.key] == nil }.map(\.text)
+            voice?.prepare(Array(ahead.prefix(1)))
+            voice?.prepare(ahead + VoiceRules.spokenLines)
+        }
         // `complete` landed but its receipt was never heard (killed between the send and the listener): the door made
         // the person a member, so the session says so now rather than at its next refresh
         if sent, await accessNow() == .approved, !stopped {

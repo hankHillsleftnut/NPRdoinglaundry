@@ -263,7 +263,30 @@ struct EndpointTests {
         #expect(try #require(String(data: Backend.Coding.encoder.encode(body), encoding: .utf8)) == "{}")
     }
 
-    @Test("WK.onboarding-voice: reflect is an authenticated POST of the question and the answer, 3 s, never retried")
+    @Test("F338: the voice door is an authenticated POST of the lines, never retried; clips decode in order, a missing one is nil")
+    func voiceSpeak() throws {
+        let speak = Backend.Endpoints.VoiceSpeak(lines: ["first, where are you based?", "take your time."], fixed: true)
+        #expect(speak.method == .post)
+        #expect(speak.path == .voiceSpeak && speak.path.rawValue == "/v2/voice/speak")
+        #expect(speak.requiresAuth && speak.idempotencyKey == nil)
+        #expect(speak.retry == .never)
+        #expect(speak.timeout == VoiceTiming.voicePrepareTimeout)
+        #expect(Backend.Endpoints.VoiceSpeak(lines: ["one line"], fixed: false).timeout == VoiceTiming.voiceFetchTimeout)
+        let body = try #require(speak.body)
+        #expect(try #require(String(data: Backend.Coding.encoder.encode(body), encoding: .utf8))
+            == #"{"fixed":true,"lines":["first, where are you based?","take your time."]}"#)
+        let reply = try Backend.Coding.decoder.decode(
+            Backend.Endpoints.VoiceSpeak.Spoken.self,
+            from: Data(#"{"format":"mp3","clips":[{"audio":"bXAz"},{"audio":null},{"audio":"not base64!"}]}"#.utf8)
+        )
+        #expect(reply.audio == [Data("mp3".utf8), nil, nil])
+        let other = try Backend.Coding.decoder.decode(
+            Backend.Endpoints.VoiceSpeak.Spoken.self, from: Data(#"{"format":"wav","clips":[{"audio":"bXAz"}]}"#.utf8)
+        )
+        #expect(other.audio == [nil], "a format the player was not built for is not played")
+    }
+
+    @Test("WK.onboarding-voice: reflect is an authenticated POST of the question and the answer, never retried")
     func onboardingReflect() throws {
         let reflect = Backend.Endpoints.OnboardingReflect(question: "first, where are you based?", answer: "i'm in london")
         #expect(reflect.method == .post)

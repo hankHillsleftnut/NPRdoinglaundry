@@ -51,6 +51,8 @@ services:
         sync: false
       - key: ELEVENLABS_VOICE_ID
         sync: false
+      - key: RETRO_VOICE_ID
+        sync: false
       - key: AGENT_SERVICE_URL
         sync: false
       - key: INTERNAL_API_SECRET

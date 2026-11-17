@@ -1,8 +1,9 @@
 import Foundation
 
 extension Backend.Endpoints {
-    /// `POST /v2/onboarding/reflect` (WK.onboarding-voice, contract 01): the short line Retro says back after a spoken
-    /// answer. Stores nothing. A placeholder on the server until O8 (`placeholder: true`). The app waits
+    /// `POST /v2/onboarding/reflect` (WK.onboarding-voice, F340, contract 01): the short line Retro says back after a
+    /// spoken answer, written for that answer by a small model on the server and checked by its rules
+    /// (`placeholder: false`), or one of its neutral lines (`placeholder: true`). Stores nothing. The app waits
     /// `VoiceTiming.reflectTimeout` and never retries: a late line is worse than its own "got it. thank you.".
     struct OnboardingReflect: Backend.Endpoint {
         struct Body: Codable, Sendable, Equatable {

@@ -206,6 +206,16 @@ struct QuestionsPage: View {
                     .rBlurReplace()
                     .accessibilityIdentifier("questions.offline")
             }
+            // F338: a line of Retro's with no audio (the voice door failed) is shown here, in the offline line's
+            // place and style, never spoken by the phone's own voice
+            if let line = model.silentLine {
+                Text(line)
+                    .rText(.textMd)
+                    .foregroundStyle(RColor.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rBlurReplace()
+                    .accessibilityIdentifier("questions.silentLine")
+            }
         }
         .frame(maxWidth: RDimension.layoutReadingWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,6 +223,7 @@ struct QuestionsPage: View {
         .rQuestionRise()
         // the offline line comes and goes with its own blur; what's around it moves on the spring
         .animation(motion, value: model.offline)
+        .animation(motion, value: model.silentLine)
     }
 
     /// O6: the mic or speech was refused. One line and the way to turn it on; typing works meanwhile.
