@@ -150,6 +150,8 @@ extension Flows.ConnectFailure {
         switch self {
         case .offline: "you're offline. try again when you're back online."
         case .couldNotConnect: "couldn't connect. try again."
+        // F336: the account said yes; the source has not started reading yet
+        case .stillConnecting: "still connecting. it will show here in a moment."
         }
     }
 }

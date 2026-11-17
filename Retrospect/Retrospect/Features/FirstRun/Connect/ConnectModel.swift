@@ -196,7 +196,7 @@ final class ConnectModel {
     }
 
     /// F336: the wait between two quiet looks at the sources while the page is up.
-    static let lookEvery: Duration = .seconds(4)
+    nonisolated static let lookEvery: Duration = .seconds(4)
 
     /// F336 (founder: "it doesn't always immediately reflect that. I had to go back in the onboarding and then get back
     /// to the integrations page"): while the page is up and no connect is out, the sources are read again every few

@@ -56,9 +56,9 @@ final class LiveConnectData: Flows.Connect {
     @ObservationIgnored private let settle: @Sendable () async -> Void
 
     /// F336: how many more times the list is read while a taken grant settles (about 20 seconds in all).
-    static let settleLooks = 10
+    nonisolated static let settleLooks = 10
     /// F336: the wait between those looks.
-    static let settleWait: Duration = .seconds(2)
+    nonisolated static let settleWait: Duration = .seconds(2)
 
     init(
         client: any Backend.Sending, signIn: any AccountSignIn, reachability: any Backend.Reachability,
