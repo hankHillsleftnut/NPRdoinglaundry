@@ -52,10 +52,13 @@ struct RSignInButtons: View {
             .opacity(opacity)
             .disabled(!isRest)
             if case let .disabled(reason) = state {
-                HStack(spacing: RDimension.space1) {
+                HStack(alignment: .firstTextBaseline, spacing: RDimension.space1) {
                     RSymbol(name: "wifi.slash", size: .small, tint: RColor.textLabel)
+                        .rOnFirstLine(of: .metaLine)
                     Text(reason).rText(.metaLine).foregroundStyle(RColor.textLabel)
                 }
+                // F363: on the page's leading edge
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .rBlurReplace()
             }
         }

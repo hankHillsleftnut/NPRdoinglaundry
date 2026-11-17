@@ -178,7 +178,8 @@ struct InviteScreen: View {
     private func promiseColumn(page: GeometryProxy) -> some View {
         let screen = page.size.height + page.safeAreaInsets.top + page.safeAreaInsets.bottom
         return VStack(spacing: RDimension.space0) {
-            VStack(spacing: RDimension.space2) {
+            // F363 (founder 16 Nov, "Everything should be left-aligned"): the gate's words sit on the leading margin
+            VStack(alignment: .leading, spacing: RDimension.space2) {
                 if let label = model.promiseLabel {
                     Text(label)
                         .rText(.labelMedium)
@@ -188,15 +189,15 @@ struct InviteScreen: View {
                 Text(model.promiseTitle)
                     .rText(.inviteTitle)
                     .foregroundStyle(RColor.textPrimary)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .id(model.promiseTitle)
                     .rBlurReplace()
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, RDimension.space8)
-            .frame(height: screen * Self.promiseBlockShare, alignment: .bottom)
+            .frame(height: screen * Self.promiseBlockShare, alignment: .bottomLeading)
             // 20 wider than the ticket, so it overhangs the margins evenly: centred in an overlay
             Color.clear
                 .frame(height: RPrinterSlot.bar)
@@ -206,23 +207,6 @@ struct InviteScreen: View {
         }
         .padding(.top, max(screen * Self.promiseTopShare - page.safeAreaInsets.top, RDimension.space0))
         .rAppear()
-    }
-
-    private var promiseLineView: some View {
-        HStack(spacing: RDimension.space2) {
-            if model.phase == .signingIn {
-                RSpinner(diameter: RDimension.sizeIconDefault)
-            } else if model.phase == .waiting(.offline) {
-                RSymbol(name: "wifi.slash", size: .small, tint: RColor.textLabel)
-            }
-            Text(model.promiseLine)
-                .rText(.body)
-                .foregroundStyle(model.phase == .waiting(.offline) ? RColor.textLabel : RColor.textSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .id(model.promiseLine)
-        .rBlurReplace()
     }
 
     // MARK: T-alt · the ticket
@@ -334,15 +318,15 @@ struct InviteScreen: View {
     // MARK: Words under the ticket
 
     private var captionBlock: some View {
-        VStack(spacing: RDimension.space1) {
+        VStack(alignment: .leading, spacing: RDimension.space1) {
             // change 41: one slot for the caption, the old line gone before the new one comes ("it's yours
             // to take" and "keep going." no longer print over each other as the tear starts)
-            ZStack {
+            ZStack(alignment: .leading) {
                 if let caption = model.caption {
                     Text(caption)
                         .rText(.body)
                         .foregroundStyle(RColor.textSecondary)
-                        .multilineTextAlignment(.center)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .id(caption)
                         .transition(Self.handOver)
@@ -353,7 +337,7 @@ struct InviteScreen: View {
                 Text(sub)
                     .rText(.body)
                     .foregroundStyle(RColor.textSecondary)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .rBlurReplace()
             }
@@ -365,37 +349,42 @@ struct InviteScreen: View {
             if model.offersCheckBySignIn {
                 // f190: the code stays on the tiles; signing in lets the real check decide
                 RButton(title: InviteModel.checkBySignInAction, variant: .text) { Task { await model.checkBySignIn() } }
+                    .padding(.leading, -RDimension.space3) // F363: the link's words on the leading edge, not its padding
                     .accessibilityIdentifier("invite.checkBySignIn")
             }
             if model.waitlistPlace == .link {
                 RButton(title: InviteModel.waitlistAction, variant: .text) { model.openWaitlist() }
+                    .padding(.leading, -RDimension.space3) // F363: the link's words on the leading edge, not its padding
                     .accessibilityIdentifier("invite.waitlist")
             }
             if model.offersMemberSignIn {
                 // F178: quiet, under the code boxes; the existing text link (as a refusal's waitlist link)
                 RButton(title: InviteModel.memberAction, variant: .text) { model.memberSignIn() }
+                    .padding(.leading, -RDimension.space3) // F363: the link's words on the leading edge, not its padding
                     .accessibilityIdentifier("invite.member")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var youreInWords: some View {
-        VStack(spacing: RDimension.space2) {
+        VStack(alignment: .leading, spacing: RDimension.space2) {
             if model.phase == .youreIn {
                 Text(model.youreInTitle)
                     .rText(.inviteTitle)
                     .foregroundStyle(RColor.textPrimary)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .accessibilityAddTraits(.isHeader)
                     .rAppear()
                 Text(model.youreInLine)
                     .rText(.body)
                     .foregroundStyle(RColor.textSecondary)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .rAppear(index: 1)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, RDimension.space6)
     }
 
@@ -406,8 +395,9 @@ struct InviteScreen: View {
         return Text(InviteModel.pausedTitle)
             .rText(.inkCard)
             .foregroundStyle(RColor.textPrimary)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(.leading)
             .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, screen * Self.promiseTopShare)
             .rAppear()
             .accessibilityIdentifier("invite.paused")
@@ -441,7 +431,8 @@ struct InviteScreen: View {
                 Text(InviteModel.legal)
                     .rText(.label)
                     .foregroundStyle(RColor.textLabel)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, margin)
@@ -472,7 +463,9 @@ struct InviteScreen: View {
             Text(footer)
                 .rText(.metaLine) // Paper `2IRU-0`: Geist 12, leading snug, no tracking
                 .foregroundStyle(RColor.textLabel)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, margin)
                 .padding(.bottom, bottomPadding)
                 .id(footer)
                 .rBlurReplace()
@@ -521,7 +514,7 @@ extension InviteScreen {
         Text(text)
             .rText(.pillAction) // Paper `2ISJ-0`: Geist 12 medium, leading snug, no tracking
             .foregroundStyle(RColor.textSecondary)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, RDimension.space3)
             .padding(.vertical, RDimension.space1) // only shows when large text wraps it (one line sits inside 32)

@@ -69,10 +69,16 @@ final class QuestionsModel {
     internal(set) var micRefused = false
     internal(set) var tooLongKey: Key?
     internal(set) var skippedKeys: Set<Key> = []
+    /// F338: a line of Retro's with no audio (the voice door failed), shown under the question; never spoken by the phone.
+    internal(set) var silentLine: String?
+    /// F339: Retro is saying "take your time." and the ear is closed for it.
+    internal(set) var nudging = false
     // The voice's own waits run on `clock` (tests inject one). Under `voiceOver` Retro's lines are `announce`d.
     // `said`: Retro's words this turn, so its voice heard back is never an answer. `interrupted`: the app left mid-turn.
     @ObservationIgnored var clock: any Clock<Duration> = ContinuousClock()
     @ObservationIgnored var voiceOver = false
+    /// F339: the wait between Retro's voice ending and the ear opening (tests set zero).
+    @ObservationIgnored var earTail: Duration = VoiceTiming.earOpensAfterVoice
     @ObservationIgnored var announce: (String) -> Void = { _ in }
     @ObservationIgnored var said: [String] = []
     @ObservationIgnored var nudged = false
@@ -313,11 +319,6 @@ final class QuestionsModel {
             .filter { !$0.isEmpty }
     }
 
-    /// The words heard so far, as one answer.
-    var heardText: String {
-        heard.map(\.text).joined(separator: " ")
-    }
-
     // MARK: - Actions
 
     /// The page's `.task`: a person who has answered everything is done at once; otherwise the open
@@ -348,6 +349,8 @@ final class QuestionsModel {
         prefersTyping = true
         stopVoice()
         stopHearing()
+        // the spoken turn is over (also when Retro was still asking: its bar must not go on saying it speaks)
+        step(.typed)
     }
 
     /// The mic (the composer's corner while typing): listen again. What was in the field counts as
@@ -361,6 +364,7 @@ final class QuestionsModel {
         draft = ""
         showHeard([], pendingLast: false)
         listen()
+        step(.keepListening)
     }
 
     /// Hands the words to the seam. Empty words are never sent; a send while one is on its way
@@ -570,11 +574,6 @@ final class QuestionsModel {
                 heard = []
             }
         }
-    }
-
-    /// The carried words, then this utterance's; the last is soft while still being recognised.
-    func showHeard(_ texts: [String], pendingLast: Bool) {
-        heard = GettingReadyModel.words(carried + texts, utterance: turn, pendingLast: pendingLast && !texts.isEmpty)
     }
 
     /// Stops the ear in use and the task reading it.

@@ -128,6 +128,7 @@ extension Platform.Diagnostics {
         case threadsById = "/v2/threads/:id"
         case threadsByIdMessages = "/v2/threads/:id/messages"
         case threadsByIdMessagesByMidReply = "/v2/threads/:id/messages/:mid/reply"
+        case voiceSpeak = "/v2/voice/speak"
         case waitlist = "/v2/waitlist"
         case youClaimsByKindByIdVerdict = "/v2/you/claims/:kind/:id/verdict"
         case youNodesByKindById = "/v2/you/nodes/:kind/:id"

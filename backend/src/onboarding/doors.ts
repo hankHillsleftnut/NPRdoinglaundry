@@ -6,15 +6,16 @@ import { ACCESS_STATES } from '../access/store.js';
 import { CLOCK_SKEW_MS } from '../entries/doors.js';
 import { ACCEPTED_QUESTION_KEYS, AnswerCreateBody, GIVEN, MAX_ANSWER_AGE_MS, composeProfile, profileKey } from './profile.js';
 import type { OnboardingStore, StoredAnswer } from './store.js';
-import { ReflectBody, reflect } from './reflect.js';
+import { ReflectBody, reflect, type ReflectModel } from './reflect.js';
 import { mapDreaming, type AgentDreaming } from './dreaming.js';
 
 /**
  * First run's doors (BE2.2b.min, contract 01 §3 and §4):
  *   POST /v2/onboarding/answers   one answer, once (Idempotency-Key = clientEntryId)
  *   POST /v2/onboarding/complete  approved -> member, idempotent
- *   POST /v2/onboarding/reflect   a short line said back after a spoken answer (WK.onboarding-voice);
- *                                 a placeholder today, nothing stored or logged (reflect.ts, TODO O8)
+ *   POST /v2/onboarding/reflect   a short line said back after a spoken answer (WK.onboarding-voice, F340):
+ *                                 one small model call, checked by rules, a neutral line otherwise;
+ *                                 nothing stored, nothing about the words logged (reflect.ts)
  *   GET  /v2/onboarding/dreaming  the getting-ready page's thinking-aloud lines from the brain's first
  *                                 read of calendar and mail (change 48, dreaming.ts); never logged
  * Neither calls the brain while answering. A new answer re-composes the
@@ -32,6 +33,8 @@ export interface OnboardingDoorDeps {
   onboarding: OnboardingStore;
   /** Starts the brain's read of one stored row (the newest profile, from complete), after the response; never throws into the door. */
   startIngest: (userId: string, rawContentId: string) => void;
+  /** Writes the reflection (F340). Absent or null: every answer gets a neutral line, never a spliced one. */
+  reflectModel?: ReflectModel | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,14 +113,18 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
     logCounts: (r) => (r.skewed && r.created ? { clockSkew: 1 } : {}),
   }));
 
-  // The line Retro says back after a spoken answer, before the next question. v0 is reflect.ts's
-  // placeholder: no model, no store, nothing about the words in the log line (TODO O8: the brain).
+  // The line Retro says back after a spoken answer, before the next question (F340). One small model call
+  // (expensive bucket: the per-person limit and the daily spend cap), its line checked by reflect.ts's rules;
+  // a slow, failed or refused line is a neutral one. The log line carries the cost and counts, never a word:
+  // `events` 1 when the line was written for this answer, `failures` 1 when a model call failed or was refused.
   router.post('/onboarding/reflect', door({
     name: 'onboarding.reflect',
-    bucket: 'read',
+    bucket: 'expensive',
     request: ReflectBody,
-    call: async (_ctx, body) => reflect(body),
-    map: (r) => r,
+    call: async (_ctx, body) => reflect(body, { model: deps.reflectModel ?? null }),
+    map: (r) => r.body,
+    cost: (r) => r.usd,
+    logCounts: (r) => ({ events: r.fellBack === 'none' ? 1 : 0, ...(r.fellBack === 'failed' || r.fellBack === 'refused' ? { failures: 1 } : {}) }),
   }));
 
   // The getting-ready page's thinking-aloud lines (change 48, F260), polled every 10 s while the page is

@@ -45,6 +45,8 @@ enum VoiceRules {
     static let micOffLine = "the mic is off for retrospect. turn it on in settings to talk."
     /// VoiceOver's cue before the page moves on by itself (A5).
     static let voiceOverCue = "got it."
+    /// F338: every line Retro says on its own, fetched ahead with the questions so each starts at once.
+    static let spokenLines = [fallbackReflection, skipLine, nudgeLine, askedBackLine, tooLongLine]
 
     // MARK: - Phrase lists (lowercase, without punctuation; curly apostrophes are straightened first)
 
@@ -99,8 +101,6 @@ enum VoiceRules {
     static let softeners: Set<String> = ["okay", "ok", "so", "well", "oh", "yeah", "hey", "retro", "please", "sorry", "um", "uh"]
     /// The longest question back that is still taken as one.
     static let askBackMostWords = 12
-    /// Words heard over Retro's question that aren't its own echo before it stops talking (barge-in).
-    static let bargeInWords = 2
     /// The door's limit for one answer (contract 01 §4), in UTF-16 units after trimming.
     static let longestAnswer = 8000
 

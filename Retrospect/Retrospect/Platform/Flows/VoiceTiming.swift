@@ -19,8 +19,28 @@ enum VoiceTiming {
     static let pauseNoticed: Duration = .seconds(1)
     /// Complete silence (no words at all) before Retro says "take your time." once.
     static let silentNudgeAfter: Duration = .seconds(12)
-    /// The longest the app waits for the reflection door before its own acknowledgement.
-    static let reflectTimeout: Duration = .seconds(3)
+    /// The longest the app waits for the reflection door before its own acknowledgement. F340: the reflection is a
+    /// real model call now (the server gives it 4 s, then sends a neutral line), so the app waits a little past that.
+    static let reflectTimeout: Duration = .seconds(6)
+    /// F339: after Retro's voice ends, how long before the mic opens, so the room's tail of its last word is never
+    /// heard as the answer.
+    static let earOpensAfterVoice: Duration = .milliseconds(300)
+    /// F338: the longest one line's audio is waited for (a reflection, or a question on the very first launch);
+    /// past it the line is shown silently.
+    static let voiceFetchTimeout: Duration = .seconds(4)
+    /// F338: the fixed lines are fetched ahead in one request, with nobody waiting on it.
+    static let voicePrepareTimeout: Duration = .seconds(20)
+    /// F338: after the voice door fails, how long before it is asked again (lines are shown silently meanwhile).
+    static let voiceRetryAfter: Duration = .seconds(30)
+    /// F338: a line with no audio stays on screen long enough to read: a beat, plus a little per character, capped.
+    static let silentLineBeat: Duration = .milliseconds(1200)
+    static let silentLinePerCharacter: Duration = .milliseconds(45)
+    static let silentLineLongest: Duration = .milliseconds(4500)
+
+    /// How long a line shown silently stays up.
+    static func reading(_ line: String) -> Duration {
+        min(silentLineLongest, silentLineBeat + silentLinePerCharacter * line.count)
+    }
     /// After the recogniser is told to finish, how long its final words may take.
     static let finalResultWait: Duration = .milliseconds(500)
     /// VoiceOver: after the "got it." cue, before the page moves on (A5).

@@ -55,6 +55,7 @@
     { "method": "GET", "path": "/v2/threads/:id" },
     { "method": "POST", "path": "/v2/threads/:id/messages" },
     { "method": "POST", "path": "/v2/threads/:id/messages/:mid/reply" },
+    { "method": "POST", "path": "/v2/voice/speak" },
     { "method": "POST", "path": "/v2/waitlist" },
     { "method": "POST", "path": "/v2/you/claims/:kind/:id/verdict" },
     { "method": "GET", "path": "/v2/you/nodes/:kind/:id" },

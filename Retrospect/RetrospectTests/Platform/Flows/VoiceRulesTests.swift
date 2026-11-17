@@ -88,7 +88,7 @@ struct VoiceRulesTests {
         #expect(VoiceTiming.graceAfterHoldOn > VoiceTiming.graceAfterUnfinished)
         #expect(VoiceTiming.commandQuiet < VoiceTiming.acceptAfterQuiet)
         #expect(VoiceTiming.acceptAfterQuiet == .seconds(5))
-        #expect(VoiceTiming.reflectTimeout == .seconds(3))
+        #expect(VoiceTiming.reflectTimeout == .seconds(6))
     }
 
     @Test("Retro's own voice at the start of what's heard is dropped; one shared word is kept")

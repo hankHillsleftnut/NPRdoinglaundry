@@ -54,6 +54,9 @@ final class SampleFirstRunData: Flows.FirstRun {
     @ObservationIgnored private let holdsStill: Bool
 
     @ObservationIgnored private let clock: any Clock<Duration>
+    /// The voice loop on sample data (`-SampleVoice heard|silent`, for film strips of F338 to F340); nil: Retro
+    /// never speaks, as before.
+    @ObservationIgnored private let sampleVoice: SampleVoice?
 
     /// How long the pretend save takes (short: a typed answer saves on the phone first).
     static let saveDelay: Duration = .milliseconds(250)
@@ -61,10 +64,12 @@ final class SampleFirstRunData: Flows.FirstRun {
     init(
         scenario: FirstRunScenario,
         questions: [Flows.FirstRunQuestion] = Flows.FirstRunQuestion.core,
-        clock: any Clock<Duration> = ContinuousClock()
+        clock: any Clock<Duration> = ContinuousClock(),
+        voice: SampleVoice.Mode? = SampleVoice.Mode(rawValue: UserDefaults.standard.string(forKey: "SampleVoice") ?? "")
     ) {
         self.questions = scenario == .questionsQuick ? [.paperQuickAnswers] : questions
         self.clock = clock
+        sampleVoice = voice.map { SampleVoice(mode: $0, clock: clock) }
         isOffline = scenario == .questionsOffline
         holdsStill = scenario == .questionsStill
         answeredKeys = scenario == .questionsResume ? Set(questions.prefix(3).map(\.key)) : []
@@ -112,6 +117,65 @@ final class SampleFirstRunData: Flows.FirstRun {
 
     func finishQuestions() async {
         finishCount += 1
+    }
+
+    var voice: (any Platform.Speech.Speaking)? {
+        sampleVoice
+    }
+
+    /// What Retro says back to sam's answers when the sample has a voice (sample-only lines, never product copy;
+    /// live, the reflect door writes them).
+    func reflect(question: String, answer _: String) async -> String? {
+        guard sampleVoice != nil, let key = questions.first(where: { $0.text == question })?.key else { return nil }
+        try? await clock.sleep(for: Self.reflectDelay)
+        return Self.reflections[key]
+    }
+
+    static let reflectDelay: Duration = .milliseconds(700)
+    static let reflections: [Flows.QuestionKey: String] = [
+        .namePlace: "london. a good place to start from.",
+        .workingOn: "building retrospect, slower than you'd like. noted.",
+        .onYourMind: "the raise is sitting on you this week.",
+        .careMost: "your sister, your health, and the team.",
+        .struggle: "sleep keeps losing to one more hour.",
+    ]
+}
+
+/// Retro's voice on sample data: no sound (the simulator has no server voice), only the time a real clip takes.
+/// `heard` holds the floor about as long as the line takes to say; `silent` is the voice door failing, so the page
+/// shows the line instead.
+@MainActor
+final class SampleVoice: Platform.Speech.Speaking {
+    enum Mode: String {
+        case heard, silent
+    }
+
+    /// About a calm speaking pace.
+    static let perCharacter: Duration = .milliseconds(55)
+
+    private let mode: Mode
+    private let clock: any Clock<Duration>
+    private var saying: Task<Void, Never>?
+
+    init(mode: Mode, clock: any Clock<Duration>) {
+        self.mode = mode
+        self.clock = clock
+    }
+
+    func speak(_ text: String) async -> Platform.Speech.Spoken {
+        guard mode == .heard else { return .silent }
+        saying?.cancel()
+        let clock = clock
+        let task = Task<Void, Never> {
+            _ = try? await clock.sleep(for: Self.perCharacter * text.count)
+        }
+        saying = task
+        await task.value
+        return task.isCancelled ? .stopped : .heard
+    }
+
+    func stop() {
+        saying?.cancel()
     }
 }
 #endif

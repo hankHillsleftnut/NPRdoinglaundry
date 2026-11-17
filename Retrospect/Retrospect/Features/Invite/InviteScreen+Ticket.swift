@@ -27,4 +27,26 @@ extension InviteScreen {
         insertion: AnyTransition(.blurReplace).animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationFast)),
         removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationFast))
     )
+
+    /// The line under the slot, on the leading margin (F363).
+    var promiseLineView: some View {
+        // F364: the mark sits level with the first line's capitals, wrapped or not
+        HStack(alignment: .firstTextBaseline, spacing: RDimension.space2) {
+            if model.phase == .signingIn {
+                RSpinner(diameter: RDimension.sizeIconDefault)
+                    .rOnFirstLine(of: .body)
+            } else if model.phase == .waiting(.offline) {
+                RSymbol(name: "wifi.slash", size: .small, tint: RColor.textLabel)
+                    .rOnFirstLine(of: .body)
+            }
+            Text(model.promiseLine)
+                .rText(.body)
+                .foregroundStyle(model.phase == .waiting(.offline) ? RColor.textLabel : RColor.textSecondary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .id(model.promiseLine)
+        .rBlurReplace()
+    }
 }
