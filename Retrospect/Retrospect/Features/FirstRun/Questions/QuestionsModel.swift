@@ -82,6 +82,7 @@ final class QuestionsModel {
     @ObservationIgnored var announce: (String) -> Void = { _ in }
     @ObservationIgnored var said: [String] = []
     @ObservationIgnored var nudged = false
+    @ObservationIgnored var ahead = ReflectAhead()
     @ObservationIgnored var interrupted = false
     @ObservationIgnored var speaking: Task<Void, Never>?
     @ObservationIgnored var silence: Task<Void, Never>?
@@ -101,7 +102,7 @@ final class QuestionsModel {
     @ObservationIgnored var prefersTyping = false
     /// Words carried in from the field when the mic was tapped: they lead what is heard.
     @ObservationIgnored var carried: [String] = []
-    @ObservationIgnored private var carriedSpoken = false
+    @ObservationIgnored var carriedSpoken = false
     @ObservationIgnored var spokenDraft: String?
     /// The ear in use for the question on screen.
     @ObservationIgnored var ear: (any Flows.Listening)?
@@ -337,8 +338,7 @@ final class QuestionsModel {
     /// The page left the screen: the ear closes, and what was heard waits in the field.
     func disappear() {
         isOnScreen = false
-        stopVoice()
-        stopHearing()
+        leaveConversation()
     }
 
     /// Mic off (the composer's corner while listening or thinking): stop, the words heard so far
@@ -347,8 +347,7 @@ final class QuestionsModel {
         // only while listening: thinking, the answer is already on its way and decides what's next
         guard composer == .listening else { return }
         prefersTyping = true
-        stopVoice()
-        stopHearing()
+        leaveConversation()
         // the spoken turn is over (also when Retro was still asking: its bar must not go on saying it speaks)
         step(.typed)
     }
@@ -407,8 +406,8 @@ final class QuestionsModel {
                 failedKey = nil
                 tooLongKey = nil
             }
-            if given == .voice {
-                await reflectBack(words, on: key)
+            if given == .voice, await reflectBack(words, on: key) {
+                return // the person went on talking: the same answer carries on, and nothing moves yet
             }
             await advance(from: key)
         case .failedKept:
@@ -532,7 +531,7 @@ final class QuestionsModel {
         }
     }
 
-    private func receive(_ event: Flows.Heard) async {
+    func receive(_ event: Flows.Heard) async {
         switch event {
         case let .partial(texts):
             hear(texts)

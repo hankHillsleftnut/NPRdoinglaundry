@@ -64,6 +64,7 @@ extension QuestionsModel {
     func beginTurn() {
         said = []
         nudged = false
+        forgetAhead()
         guard let question else { return }
         // F338: the questions and Retro's own lines get their audio ahead (only what isn't ready is fetched), so
         // each starts the moment it is said
@@ -103,6 +104,7 @@ extension QuestionsModel {
         let words = withoutOwnVoice(texts)
         showHeard(words, pendingLast: true)
         guard !words.isEmpty else { return }
+        ahead.lastWord = .now
         step(.heard)
         notePause()
     }
@@ -123,6 +125,14 @@ extension QuestionsModel {
         watchSilence()
     }
 
+    /// The spoken conversation stops for now (the page left, the mic was turned off): Retro and the ear stop, and
+    /// the audio session held for the whole conversation is let go (review PR #414 M1: once, not per turn).
+    func leaveConversation() {
+        stopVoice()
+        stopHearing()
+        data.voice?.rest()
+    }
+
     /// Stops everything Retro is saying or waiting to say.
     func stopVoice() {
         speaking?.cancel()
@@ -133,6 +143,8 @@ extension QuestionsModel {
         pausing = nil
         nudging = false
         silentLine = nil
+        // an afterthought ear is closed here too, whatever is called next (review PR #417 N1)
+        closeAfterthought()
         data.voice?.stop()
     }
 
@@ -212,15 +224,36 @@ extension QuestionsModel {
         beginTurn()
     }
 
-    /// After a spoken answer is kept: Retro says a short reflection of it, then the page moves on.
-    func reflectBack(_ words: String, on key: Key) async {
-        guard let question, question.key == key, voice != nil || voiceOver else { return }
-        // while the line is being written the bar reads "thinking…"; Retro has the floor only once there is a line to say
-        let line = await Self.reflection(question: question.text, answer: words, from: data, clock: clock)
-        guard self.question?.key == key, isOnScreen else { return }
+    /// After a spoken answer is kept: Retro says a short reflection of it, then the page moves on. Returns true when
+    /// the person went on talking before Retro spoke (review PR #417 M3): then the answer carries on and nothing moves.
+    func reflectBack(_ words: String, on key: Key) async -> Bool {
+        guard let question, question.key == key, voice != nil || voiceOver else { return false }
+        let floor = openAfterthought(for: key)
+        let (accepted, lastWord) = (ContinuousClock.now, ahead.lastWord)
+        Platform.Speech.TimingLog.note(.quiet, from: lastWord)
+        // F365: the line written ahead while the ear was still deciding, when the words are the same; else written
+        // now. While it is being written the bar reads "thinking…", and "okay." is said if it takes more than a moment.
+        let writing = reflectionLine(for: words, question: question)
+        let acknowledging = acknowledgeIfSlow(since: accepted)
+        let line = await writing.line.value
+        acknowledging.cancel()
+        await acknowledging.value
+        Platform.Speech.TimingLog.note(.written, from: accepted, note: writing.ahead ? "(written ahead)" : "(written after)")
+        guard self.question?.key == key, isOnScreen else {
+            closeAfterthought()
+            return false
+        }
+        if await wentOnTalking(after: floor), self.question?.key == key, isOnScreen {
+            // the reflection is held back (it was for half an answer) and nothing he said is dropped
+            await carryOn(from: words)
+            return true
+        }
+        closeAfterthought()
         step(.kept)
+        Platform.Speech.TimingLog.note(.whole, from: lastWord)
         await say(line)
         step(.reflected)
+        return false
     }
 
     /// The seam's reflection, or the page's own line when it fails, is empty, or takes longer than the timeout.
@@ -298,7 +331,8 @@ extension QuestionsModel {
         }
     }
 
-    /// Words, then a quiet: a thinking pause (state only; the ear decides when the answer is done).
+    /// Words, then a quiet: a thinking pause (the ear decides when the answer is done). F365: a finished-looking
+    /// answer's reflection starts being written now, ahead of the ear accepting it.
     func notePause() {
         pausing?.cancel()
         let current = turn
@@ -309,6 +343,7 @@ extension QuestionsModel {
             } catch { return }
             guard let self, !Task.isCancelled, turn == current else { return }
             step(.paused)
+            reflectAhead()
         }
     }
 
@@ -324,9 +359,17 @@ extension QuestionsModel {
     /// first question's prompt closed the ear, and the bar flipped to typing and back for each prompt.
     func sceneLeft(inactive: Bool = false) {
         let listens = composer == .listening || phase == .reflecting || phase == .questionSpeaking
+        // Review PR #417 N1: while the bar reads "thinking…" the afterthought ear is open. The app leaving (or being
+        // covered) always closes it: the mic never stays on behind the home screen. The answer already sent goes on.
+        if isOnScreen, !listens, ahead.lingering != nil {
+            closeAfterthought()
+            data.voice?.rest()
+            return
+        }
         guard isOnScreen, listens, Self.leaves(inactive: inactive, asking: ear?.isAskingAccess ?? false) else { return }
         interrupted = composer == .listening
         stopVoice()
+        data.voice?.rest()
         if composer == .listening {
             stopHearing()
             // what was heard stays a spoken answer when listening carries on from it

@@ -8,7 +8,9 @@ import test from 'node:test';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness } from './support/harness.js';
 import { SpeechProviderError } from '../src/services/speech-synth.js';
-import { MAX_LINES, MAX_LINE_UNITS, MemoryLineCache, VOICE_USD_PER_1K_CHARS, elevenLabsLineVoice, lineKey, speakLines, type LineVoice } from '../src/voice/lines.js';
+import { DOOR_LIMITS } from '../src/doors/limits.js';
+import { DONT_KNOW_REFLECTION, NEUTRAL_REFLECTIONS } from '../src/onboarding/reflect.js';
+import { LINE_TIMEOUT_MS, MAX_LINES, MAX_LINE_UNITS, MemoryLineCache, VOICE_USD_PER_1K_CHARS, elevenLabsLineVoice, lineKey, speakLines, type LineVoice } from '../src/voice/lines.js';
 import { SpeakResponse } from '../src/voice/doors.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -31,7 +33,7 @@ function fakeVoice(fail: (text: string) => boolean = () => false) {
 const b64 = (text: string) => Buffer.from(`mp3:${text}`).toString('base64');
 
 doorSuite({
-  method: 'POST', path: '/v2/voice/speak', bucket: 'expensive',
+  method: 'POST', path: '/v2/voice/speak', bucket: 'voice',
   validBody: { lines: ['first, where are you based?'], fixed: true },
   invalid: { body: { lines: ['hello'], userId: USER } },
   stores: () => ({ lineVoice: fakeVoice().voice }),
@@ -59,6 +61,40 @@ test('a reflection (not fixed) is never kept', async () => {
   await speakLines(['the bay area. noted.'], false, { voice, cache });
   assert.equal(said.length, 2);
   assert.equal(cache.size, 0);
+});
+
+test('M3: the server\'s stock reflections are kept whoever asks, and the voice door has its own bucket with the spend cap', async () => {
+  const { voice, said } = fakeVoice();
+  const h = await startHarness({ lineVoice: voice });
+  try {
+    const auth = { Authorization: `Bearer ${h.asUser(USER)}` };
+    for (const line of [...NEUTRAL_REFLECTIONS, DONT_KNOW_REFLECTION]) {
+      for (let i = 0; i < 2; i++) assert.equal((await h.request('POST', '/v2/voice/speak', { lines: [line] }, auth)).status, 200);
+    }
+    assert.equal(said.length, NEUTRAL_REFLECTIONS.length + 1, 'each stock line is synthesized once, with no fixed flag from the app');
+    // a whole onboarding and more in one minute: 2 prefetches + a line per reflection, repeat, skip and nudge
+    const used = 2 * (NEUTRAL_REFLECTIONS.length + 1);
+    for (let i = used; i < DOOR_LIMITS.buckets.voice[0]!.max; i++) assert.equal((await h.request('POST', '/v2/voice/speak', { lines: [`line ${i}`] }, auth)).status, 200);
+    assert.ok(DOOR_LIMITS.buckets.voice[0]!.max >= 24, 'room for one onboarding twice over');
+    // the voice never used the expensive doors' ten a minute
+    for (let i = 0; i < DOOR_LIMITS.buckets.expensive[0]!.max; i++) assert.equal(h.limiter.take(USER, 'expensive', h.clock.now).ok, true);
+    const over = await h.request('POST', '/v2/voice/speak', { lines: ['one more'] }, auth);
+    assert.equal(over.status, 429);
+    assert.equal((over.body as { error: { code: string } }).error.code, 'rate_limited');
+    // the spend cap binds on this bucket too
+    const capped = '22222222-2222-4222-8222-222222222222';
+    h.users.set(capped, { ...h.users.get(USER)!, id: capped });
+    h.limiter.recordSpend(capped, DOOR_LIMITS.dailySpendCapUsd, h.clock.now);
+    const spent = await h.request('POST', '/v2/voice/speak', { lines: ['hello'] }, { Authorization: `Bearer ${h.asUser(capped)}` });
+    assert.equal(spent.status, 429);
+    assert.equal((spent.body as { error: { code: string } }).error.code, 'spend_limited');
+  } finally {
+    await h.close();
+  }
+});
+
+test('the provider is given less time than the app waits (L3)', () => {
+  assert.ok(LINE_TIMEOUT_MS < 4_000, 'VoiceTiming.voiceFetchTimeout is 4 s');
 });
 
 test('one line failing leaves the others; the failure is counted and named without its words', async () => {

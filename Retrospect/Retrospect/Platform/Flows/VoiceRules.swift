@@ -45,8 +45,10 @@ enum VoiceRules {
     static let micOffLine = "the mic is off for retrospect. turn it on in settings to talk."
     /// VoiceOver's cue before the page moves on by itself (A5).
     static let voiceOverCue = "got it."
+    /// F371: said at once, only when the reflection is slow, so the person is never left in silence.
+    static let acknowledgeLine = "mm."
     /// F338: every line Retro says on its own, fetched ahead with the questions so each starts at once.
-    static let spokenLines = [fallbackReflection, skipLine, nudgeLine, askedBackLine, tooLongLine]
+    static let spokenLines = [acknowledgeLine, fallbackReflection, skipLine, nudgeLine, askedBackLine, tooLongLine]
 
     // MARK: - Phrase lists (lowercase, without punctuation; curly apostrophes are straightened first)
 
@@ -57,6 +59,8 @@ enum VoiceRules {
         "and", "but", "so", "because", "cause", "or", "the", "a", "an", "to", "of", "with", "i", "my", "like", "that",
         "which", "if", "when", "then", "is", "was", "are", "in", "on", "for", "at", "about", "maybe", "also", "just",
     ]
+    /// Of those, the words that cannot end a sentence whatever the recogniser's punctuation says.
+    static let danglingEnds: Set<String> = ["and", "but", "so", "because", "cause", "or", "the", "a", "an", "to", "of", "with", "my", "if", "when", "which"]
     /// Self-corrections: what comes after the last one is what they meant.
     static let corrections: [[String]] = [
         ["actually", "no"], ["no", "wait"], ["i", "mean"], ["scratch", "that"], ["let", "me", "start", "again"],
@@ -245,7 +249,16 @@ enum VoiceRules {
         if endsOnHoldOn(spoken) {
             return VoiceTiming.graceAfterHoldOn
         }
-        return isUnfinished(words) ? VoiceTiming.graceAfterUnfinished : VoiceTiming.acceptAfterQuiet
+        if isUnfinished(words) {
+            return VoiceTiming.graceAfterUnfinished
+        }
+        return endsSentence(words) ? VoiceTiming.acceptAfterQuiet : VoiceTiming.acceptAfterOpen
+    }
+
+    /// The recogniser closed the sentence: the last word carries a full stop, a question mark or an exclamation mark.
+    static func endsSentence(_ words: [String]) -> Bool {
+        guard let last = raw(words).last?.trimmingCharacters(in: CharacterSet(charactersIn: "\"'\u{2019}\u{201D})")) else { return false }
+        return last.hasSuffix(".") || last.hasSuffix("?") || last.hasSuffix("!")
     }
 
     /// The words stop mid-thought: on a filler, a joining word, a correction, or a comma or dash.
@@ -257,7 +270,12 @@ enum VoiceRules {
         }
         let all = rawWords.map(token).filter { !$0.isEmpty }
         guard let last = all.last else { return false }
-        if fillers.contains(last) || unfinishedEnds.contains(last) {
+        if fillers.contains(last) {
+            return true
+        }
+        // F371: a sentence the recogniser closed ("slower than i'd like.", "what i care about.") is finished even
+        // when its last word could also start more; only a word that cannot end a sentence still holds it open
+        if unfinishedEnds.contains(last), !endsSentence(words) || danglingEnds.contains(last) {
             return true
         }
         return corrections.contains { all.count >= $0.count && all.suffix($0.count).elementsEqual($0) }
