@@ -55,6 +55,14 @@ final class LiveConnectData: Flows.Connect {
     /// F336: the wait between two looks at the list while a grant settles (tests pass none).
     @ObservationIgnored private let settle: @Sendable () async -> Void
 
+    /// When a taken grant's rows stop being held as `connecting` whatever the server says (review, PR #413).
+    @ObservationIgnored private var settlingUntil: ContinuousClock.Instant?
+    @ObservationIgnored private let instant: @Sendable () -> ContinuousClock.Instant
+    /// How long a taken grant's rows are held as `connecting` (no connect pill, so no second sign-in) while the
+    /// server still reads "needs you": a fresh grant reads that until its first read starts. After this the server's
+    /// word is believed again. A row lands (connected) or is let go (not connected) sooner, as soon as the server says so.
+    nonisolated static let settleHold: Duration = .seconds(100)
+
     /// F336: how many more times the list is read while a taken grant settles (about 20 seconds in all).
     nonisolated static let settleLooks = 10
     /// F336: the wait between those looks.
@@ -63,8 +71,10 @@ final class LiveConnectData: Flows.Connect {
     init(
         client: any Backend.Sending, signIn: any AccountSignIn, reachability: any Backend.Reachability,
         deviceConnectors: [any OnDeviceConnector] = [],
-        settle: @escaping @Sendable () async -> Void = { try? await ContinuousClock().sleep(for: LiveConnectData.settleWait) }
+        settle: @escaping @Sendable () async -> Void = { try? await ContinuousClock().sleep(for: LiveConnectData.settleWait) },
+        instant: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
+        self.instant = instant
         self.client = client
         self.signIn = signIn
         self.reachability = reachability
@@ -79,6 +89,7 @@ final class LiveConnectData: Flows.Connect {
         sources = []
         listed = []
         settling = []
+        settlingUntil = nil
         accountDoors = [:]
         knowsYou = Flows.KnowsYou(filled: 1, steps: Self.meterSteps, level: .little)
         lastFailure = nil
@@ -124,7 +135,16 @@ final class LiveConnectData: Flows.Connect {
 
     /// The server's last list as the page shows it; a row whose grant is settling shows `connecting` until it lands.
     private func draw() {
-        sources = Self.map(listed, connectors: Set(connectors.keys)).map { source in
+        let mapped = Self.map(listed, connectors: Set(connectors.keys))
+        // a held row is let go when it lands, when the server says it is not connected at all, or when the hold runs out
+        if let until = settlingUntil, instant() >= until {
+            settling = []
+        }
+        settling.subtract(mapped.filter { $0.state == .connected || $0.state == .available }.map(\.id))
+        if settling.isEmpty {
+            settlingUntil = nil
+        }
+        sources = mapped.map { source in
             var source = source
             if settling.contains(source.id), source.state != .connected {
                 source.state = .connecting
@@ -247,24 +267,25 @@ final class LiveConnectData: Flows.Connect {
     }
 
     /// F336: the server took the grant; its rows read "needs you" until their first read starts. They show
-    /// `connecting` while the list is read a few more times, and stop as soon as the tapped row lands, a read fails,
-    /// or the looks run out. Then every row is drawn as the server last said.
+    /// `connecting` while the list is read a few more times, and the wait ends as soon as the tapped row lands (or is
+    /// let go), a read fails, or the looks run out. Rows still held stay `connecting` (see `settleHold`).
     private func settleGrant(of source: Flows.ConnectSource) async {
         let grant = listed.first { $0.id == source.id }?.sharedGrant
         let rows = grant == nil ? [source.id] : listed.filter { $0.sharedGrant == grant }.map(\.id)
+        guard sources.first(where: { $0.id == source.id })?.state != .connected else { return }
+        // held from now: the rows show `connecting` (no pill to press again) until they land, the server says they
+        // are not connected, or the hold runs out. The page keeps looking after this window (`ConnectModel.keepLooking`).
+        settling = Set(rows)
+        settlingUntil = instant() + Self.settleHold
+        draw()
         var looks = 0
-        while !stopped, !Task.isCancelled, looks < Self.settleLooks,
-              sources.first(where: { $0.id == source.id })?.state != .connected {
-            settling = Set(rows)
-            draw()
+        while !stopped, !Task.isCancelled, looks < Self.settleLooks, settling.contains(source.id) {
             await settle()
             guard !stopped, !Task.isCancelled, await readSources() else { break }
             looks += 1
         }
         guard !stopped else { return }
-        settling = []
-        draw()
-        if sources.first(where: { $0.id == source.id })?.state != .connected {
+        if settling.contains(source.id) {
             // the grant was taken; the row has not landed in the looks there were. Calm words, never "that didn't connect"
             lastFailure = .stillConnecting
         }

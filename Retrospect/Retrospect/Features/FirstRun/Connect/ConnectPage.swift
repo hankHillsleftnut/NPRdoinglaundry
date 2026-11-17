@@ -55,10 +55,13 @@ struct ConnectPage: View {
         .ignoresSafeArea(.container, edges: .bottom)
         .sensoryFeedback(RHaptic.confirm, trigger: model.connections)
         .sensoryFeedback(RHaptic.warning, trigger: model.failures)
-        .task {
-            await model.appeared()
-            // F336: a source that lands late shows without leaving the page
-            await model.keepLooking()
+        .task { await model.appeared() }
+        // F336: a source that lands late shows without leaving the page. Only while one is on its way, the page is on
+        // screen and the app is in front; capped (`ConnectModel.mostLooks`). Leaving any of those cancels it.
+        .task(id: model.isSettling && scenePhase == .active) {
+            if model.isSettling, scenePhase == .active {
+                await model.keepLooking()
+            }
         }
         // F336: back from the sign-in sheet or from another app: read the sources at once
         .onChange(of: scenePhase) { _, phase in

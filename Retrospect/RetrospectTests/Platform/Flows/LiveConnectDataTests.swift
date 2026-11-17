@@ -43,6 +43,8 @@ struct LiveConnectDataTests {
     private let backend = ScriptedBackend()
     private let signIn = ScriptedSignIn()
     private let network = ManualReachability()
+    /// How much time has passed on the hold's clock.
+    private let passed = Platform.Box(Duration.zero)
     private let authorize = URL(string: "https://accounts.google.com/o/oauth2/v2/auth?state=invented")!
 
     private func fixture(_ name: String) throws -> Listed {
@@ -54,8 +56,13 @@ struct LiveConnectDataTests {
     }
 
     private func make(_ connectors: [any OnDeviceConnector] = []) -> LiveConnectData {
-        // no wait between the looks at a settling grant (F336)
-        LiveConnectData(client: backend, signIn: signIn, reachability: network, deviceConnectors: connectors, settle: {})
+        // no wait between the looks at a settling grant (F336); the hold's clock is the test's
+        let passed = passed
+        let start = ContinuousClock.now
+        return LiveConnectData(
+            client: backend, signIn: signIn, reachability: network, deviceConnectors: connectors, settle: {},
+            instant: { start + passed.value }
+        )
     }
 
     /// The fixture list with `google_docs` (a `notConnected` offered row) as `status`.
@@ -444,8 +451,32 @@ struct LiveConnectDataTests {
         let outcome = await data.connect("google_docs")
         #expect(outcome == .notConnected)
         #expect(data.lastFailure == .stillConnecting)
-        #expect(state(data, "google_docs") == .problem, "drawn as the server last said, not left 'connecting'")
         #expect(backend.sent(Backend.Endpoints.GetSources.self).count == LiveConnectData.settleLooks + 2)
+        // PR #413 review: the row stays "connecting" after the window, so there is no connect pill to press a second time
+        #expect(state(data, "google_docs") == .connecting)
+        try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture(docs: .needsYou)), .success(fixture(docs: .needsYou))])
+        await data.refresh()
+        #expect(state(data, "google_docs") == .connecting, "a later look that still reads needs-you keeps it held")
+        // once the hold has run out the server's word is believed: needs you, so connect is offered again
+        passed.value = LiveConnectData.settleHold
+        await data.refresh()
+        #expect(state(data, "google_docs") == .problem)
+    }
+
+    @Test("PR #413 review: a held row is let go at once when the server says it is not connected, and lands when it says connected")
+    func aHeldRowFollowsTheServer() async throws {
+        for (status, shown) in [(Backend.Sources.Status.notConnected, Flows.ConnectSource.State.available), (.syncing, .connected)] {
+            let data = try await loaded()
+            backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+            var lists = try [Result<Listed, Backend.Failure>](repeating: .success(fixture(docs: .needsYou)), count: LiveConnectData.settleLooks + 1)
+            try lists.append(.success(fixture(docs: status)))
+            backend.script(Backend.Endpoints.GetSources.self, lists)
+            signIn.results = [.finished(provider: "google_docs", status: "syncing")]
+            _ = await data.connect("google_docs")
+            #expect(state(data, "google_docs") == .connecting)
+            await data.refresh()
+            #expect(state(data, "google_docs") == shown)
+        }
     }
 
     @Test("F336: an error return or a failed sheet still reads the list again, so rows that did land show connected")

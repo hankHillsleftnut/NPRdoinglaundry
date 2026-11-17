@@ -45,7 +45,7 @@ final class ConnectModel {
     private(set) var failures = 0
 
     /// F336: the source whose account said yes and which had not landed when its connect returned; `keepLooking` lands it.
-    @ObservationIgnored private var settlingID: Flows.ConnectSource.ID?
+    private var settlingID: Flows.ConnectSource.ID?
     @ObservationIgnored private let data: any Flows.Connect
     @ObservationIgnored private let onDone: (Exit) -> Void
     @ObservationIgnored private let onBack: () -> Void
@@ -111,9 +111,10 @@ final class ConnectModel {
     /// "+ connect" on a row. One connect at a time, only for a source that isn't connected yet,
     /// never after the page was left.
     func connect(_ id: Flows.ConnectSource.ID) async {
+        // a source already on its way is never asked to sign in a second time
         guard phase == .ready,
               let source = data.sources.first(where: { $0.id == id }),
-              source.state.canConnect
+              source.state.canConnect, source.state != .connecting
         else { return }
         phase = .connecting(id)
         failureLine = nil
@@ -195,18 +196,29 @@ final class ConnectModel {
         }
     }
 
-    /// F336: the wait between two quiet looks at the sources while the page is up.
+    /// F336: the wait between two quiet looks at the sources while a source is on its way.
     nonisolated static let lookEvery: Duration = .seconds(4)
+    /// The most looks one wait gets (about two minutes): after that the page stops asking (review, PR #413).
+    nonisolated static let mostLooks = 30
+
+    /// Something is on its way: a source whose account said yes and has not landed, or a row the seam shows connecting.
+    /// The page looks again only while this is true.
+    var isSettling: Bool {
+        phase == .ready && (settlingID != nil || data.sources.contains { $0.state == .connecting })
+    }
 
     /// F336 (founder: "it doesn't always immediately reflect that. I had to go back in the onboarding and then get back
-    /// to the integrations page"): while the page is up and no connect is out, the sources are read again every few
-    /// seconds, so a source that lands late shows without leaving the page. Ends when the page leaves (its task is
-    /// cancelled) or was left. `wait` is the pause between looks (tests pass their own).
+    /// to the integrations page"): while a source is on its way, the sources are read again every few seconds, so one
+    /// that lands late shows without leaving the page. It stops as soon as nothing is on its way, after `mostLooks`
+    /// looks at the most, and when its task is cancelled: the page runs it only while it is on screen and the app is
+    /// in front. `wait` is the pause between looks (tests pass their own).
     func keepLooking(wait: @Sendable () async -> Void = { try? await ContinuousClock().sleep(for: ConnectModel.lookEvery) }) async {
-        while !Task.isCancelled, phase != .left {
+        var looks = 0
+        while !Task.isCancelled, isSettling, looks < Self.mostLooks {
             await wait()
-            guard !Task.isCancelled, phase == .ready else { continue }
+            guard !Task.isCancelled, isSettling else { break }
             await data.refresh()
+            looks += 1
             // a late landing: the row says connected, so the calm line goes and the page says so (haptic, VoiceOver)
             if let id = settlingID, let row = data.sources.first(where: { $0.id == id }), row.state == .connected {
                 settlingID = nil
@@ -214,6 +226,10 @@ final class ConnectModel {
                 lastConnected = row
                 connections += 1
             }
+        }
+        if looks >= Self.mostLooks {
+            // gave up looking: the next visit, or the app coming forward, reads once more
+            settlingID = nil
         }
     }
 

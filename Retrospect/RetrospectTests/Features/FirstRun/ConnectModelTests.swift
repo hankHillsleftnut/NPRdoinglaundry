@@ -440,6 +440,54 @@ struct ConnectModelTests {
         #expect(model.lineAboveContinue == "that didn't connect. try again.")
     }
 
+    @Test("PR #413 review: the page looks again only while a source is on its way, and at most `mostLooks` times")
+    func lookingIsCappedAndOnlyWhileSettling() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        // nothing on its way: no look at all
+        #expect(!model.isSettling)
+        await model.keepLooking(wait: {})
+        #expect(data.refreshes == 0)
+
+        // a source on its way that never lands: capped, then nothing more
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        #expect(model.isSettling)
+        await model.keepLooking(wait: {})
+        #expect(data.refreshes == ConnectModel.mostLooks)
+        #expect(!model.isSettling)
+        await model.keepLooking(wait: {})
+        #expect(data.refreshes == ConnectModel.mostLooks)
+    }
+
+    @Test("PR #413 review: looking stops when the page's task is cancelled (the page left the screen, or the app left the front)")
+    func lookingStopsWhenCancelled() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        let looking = Task { await model.keepLooking(wait: { await Task.yield() }) }
+        for _ in 0 ..< 200 where data.refreshes == 0 {
+            await Task.yield()
+        }
+        looking.cancel()
+        await looking.value
+        let seen = data.refreshes
+        #expect(seen >= 1 && seen < ConnectModel.mostLooks)
+        await settle()
+        #expect(data.refreshes == seen)
+        #expect(model.isSettling, "still on its way: the page looks again when it is back")
+    }
+
+    @Test("PR #413 review: a row already on its way is never asked to sign in again")
+    func aConnectingRowIsNotConnectedTwice() async {
+        let data = StubConnect([StubConnect.source("gmail", .connecting, group: .yourOtherApps)])
+        let model = make(data)
+        await model.connect("gmail")
+        #expect(data.asked.isEmpty)
+        #expect(model.isSettling)
+    }
+
     @Test("F336: the page keeps looking, so a source that lands late shows connected without going back and forth")
     func aLateLandingShows() async {
         let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
