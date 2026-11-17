@@ -24,7 +24,7 @@ struct RSessionSoundTests {
         return moments.compactMap { tracker.take($0) }
     }
 
-    @Test("the player opens: start, once, however the load goes; it closes paused: end")
+    @Test("the player opens: start, once, however the load goes; closing it, paused or playing, is never a cue")
     func openAndClose() {
         #expect(cues([
             Input(presented: "a"),
@@ -32,8 +32,34 @@ struct RSessionSoundTests {
             Input(presented: "a", held: "a", sounding: false), // loaded, paused
             Input(presented: "a", held: "a", sounding: true), // playing
             Input(presented: "a", held: "a", sounding: false), // the person pauses
-            Input(held: "a", sounding: false), // and closes
-        ]) == [.start, .end])
+            Input(held: "a", sounding: false), // and closes: it stays in the mini player
+        ]) == [.start])
+        #expect(cues([
+            Input(presented: "a"),
+            Input(presented: "a", held: "a", sounding: true),
+            Input(held: "a", sounding: true), // closes while it plays
+        ]) == [.start])
+    }
+
+    @Test("PR #418 H1: a paused close is silent, and so is the mini player opening the full player again")
+    func pausedCloseThenMiniReopen() {
+        var tracker = RSessionSoundTracker()
+        _ = tracker.take(Input())
+        #expect(tracker.take(Input(presented: "a")) == .start)
+        #expect(tracker.take(Input(presented: "a", held: "a", sounding: true)) == nil)
+        #expect(tracker.take(Input(presented: "a", held: "a", sounding: false)) == nil) // paused
+        #expect(tracker.take(Input(held: "a", sounding: false)) == nil) // closed paused: no end
+        #expect(tracker.session == "a")
+        #expect(tracker.take(Input(presented: "a", held: "a", sounding: false)) == nil) // the mini player opens it: no start
+        #expect(tracker.take(Input(presented: "a", held: "a", sounding: true)) == nil) // play
+        #expect(tracker.take(Input(held: "a", sounding: true)) == nil)
+        // failed or offline in the player reads the same as paused (held, not sounding)
+        #expect(tracker.take(Input(held: "a", sounding: false)) == nil)
+        #expect(tracker.take(Input(presented: "a", held: "a", sounding: false)) == nil)
+        #expect(tracker.take(Input(held: "a", sounding: false)) == nil)
+        // the end comes only as the episode leaves the player
+        #expect(tracker.take(Input()) == .end)
+        #expect(tracker.session == nil)
     }
 
     @Test("closing while it plays hands the session to the mini player: no end, and opening it again is not a start")
@@ -71,19 +97,31 @@ struct RSessionSoundTests {
             Input(held: "a", sounding: true), // playing
             Input(), // signed out, or a brief took the player
         ]) == [.start, .end])
-        // closed while paused ended it; play on the mini player is a new start
+        // closed while paused kept the session; play on the mini player is the same one, and unloading ends it once
         #expect(cues([
             Input(presented: "a"),
             Input(presented: "a", held: "a", sounding: false),
             Input(held: "a", sounding: false),
             Input(held: "a", sounding: true),
-        ]) == [.start, .end, .start])
+            Input(),
+            Input(held: "b", sounding: false),
+        ]) == [.start, .end])
+        // another episode played from a ticket while one is held: one start for the new one, no end between
+        #expect(cues([
+            Input(held: "a", sounding: true),
+            Input(held: "a", sounding: false),
+            Input(held: "b", sounding: true),
+            Input(),
+        ]) == [.start, .start, .end])
     }
 
     @Test("a loaded, silent episode alone is no session; nothing ends twice")
     func quietMoments() {
         #expect(cues([Input(held: "a", sounding: false), Input()]).isEmpty)
-        #expect(cues([Input(presented: "a"), Input(), Input(), Input(held: "a", sounding: false)]) == [.start, .end])
+        // the player closed before its episode ever loaded: nothing was in the player, so nothing ends
+        #expect(cues([Input(presented: "a"), Input(), Input(), Input(held: "a", sounding: false)]) == [.start])
+        // the episode left under its own open player (signed out), then the sheet went: one end
+        #expect(cues([Input(presented: "a"), Input(presented: "a", held: "a", sounding: true), Input(presented: "a"), Input()]) == [.start, .end])
         // the player closed before its own episode loaded, over another that plays on: no cue for the old one
         #expect(cues([
             Input(held: "a", sounding: true),
@@ -92,14 +130,16 @@ struct RSessionSoundTests {
         ]) == [.start, .start])
     }
 
-    @Test("an episode already playing when the shell arrives is not a start; closing it later is still an end")
+    @Test("an episode already playing when the shell arrives is not a start; closing it is silent, unloading it is still an end")
     func firstMomentSetsTheScene() {
         var tracker = RSessionSoundTracker()
         #expect(tracker.take(Input(held: "a", sounding: true)) == nil)
         #expect(tracker.session == "a")
         #expect(tracker.take(Input(presented: "a", held: "a", sounding: true)) == nil)
         #expect(tracker.take(Input(presented: "a", held: "a", sounding: false)) == nil)
-        #expect(tracker.take(Input(held: "a", sounding: false)) == .end)
+        #expect(tracker.take(Input(held: "a", sounding: false)) == nil)
+        #expect(tracker.session == "a")
+        #expect(tracker.take(Input()) == .end)
         #expect(tracker.session == nil)
     }
 
@@ -134,6 +174,8 @@ struct RSessionSoundTests {
         #expect(counter.played.isEmpty)
         driver.take(Input(presented: "a", held: "a", sounding: false))
         driver.take(Input(held: "a", sounding: false))
+        #expect(counter.played.isEmpty)
+        driver.take(Input())
         #expect(counter.played == [.end])
     }
 

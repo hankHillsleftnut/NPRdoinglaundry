@@ -8,7 +8,7 @@ import Testing
 
 @MainActor
 struct SettingsOrderTests {
-    @Test("appearance at the top, then the pages, then the report rows, and delete account the last row (F354)")
+    @Test("appearance at the top, then the pages, then sounds, then the report rows, and delete account the last row (F354, F382)")
     func order() {
         #expect(SettingsHubV0Page.order == [.appearance, .pages, .sounds, .report, .delete])
         #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.appearance, .pages, .sounds, .report, .delete])

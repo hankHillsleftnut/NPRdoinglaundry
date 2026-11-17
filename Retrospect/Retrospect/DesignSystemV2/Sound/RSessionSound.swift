@@ -84,13 +84,14 @@ final class RSessionSoundPlayer: RSessionSoundPlaying {
 }
 
 /// When a listening session starts and ends (F382). A session is one episode, from the moment its player opens (or
-/// it starts playing from a tap elsewhere) until the person closes it.
+/// it starts playing from a tap elsewhere) until that episode leaves the one player.
 ///
 /// - The player opens, or an episode starts sounding with no session: start.
-/// - Another episode takes over: start, once.
+/// - Another episode takes over: start, once, and no end for the one it replaced.
 /// - The mini player opening the full player, a pause, a resume, buffering: nothing (the same session).
-/// - The player closes while the episode still plays: nothing; it goes on in the mini player, the session with it.
-/// - The player closes with the episode not playing, or the episode is unloaded: end.
+/// - The full player closes, playing or paused: nothing, ever. The episode stays in the mini player, the session
+///   with it, so opening it again from there is silent too.
+/// - The episode leaves the player (unloaded, signed out, a brief takes the player): end.
 struct RSessionSoundTracker: Equatable, Sendable {
     /// What the app shows and plays at one moment.
     struct Input: Equatable, Sendable {
@@ -104,6 +105,9 @@ struct RSessionSoundTracker: Equatable, Sendable {
 
     /// The episode of the session that is open now.
     private(set) var session: String?
+    /// The session's episode has been in the one player. Until then (its sheet is up, still loading) there is
+    /// nothing to leave, so there is no end to play.
+    private var loaded = false
     private var last: Input?
 
     /// Takes the next moment and answers with the cue to play, if any. The first moment only sets the scene: an
@@ -112,32 +116,45 @@ struct RSessionSoundTracker: Equatable, Sendable {
         defer { last = input }
         guard let last else {
             session = input.presented ?? (input.sounding ? input.held : nil)
+            loaded = session != nil && input.held == session
             return nil
         }
         guard input != last else { return nil }
         if let presented = input.presented {
-            guard presented != session else { return nil }
+            if presented == session {
+                loaded = loaded || input.held == presented
+                return nil
+            }
             session = presented
+            loaded = input.held == presented
             return .start
         }
-        let closedNow = last.presented != nil
         guard let session else {
             // no session, no player up: one begins only when an episode starts sounding (the mini player, a ticket)
             guard input.sounding, let held = input.held else { return nil }
-            session = held
+            self.session = held
+            loaded = true
             return .start
         }
-        if input.sounding, let held = input.held {
-            guard held != session else { return nil }
-            self.session = held
-            // the player closed before its own episode loaded: what was playing goes on, without a cue
-            return closedNow ? nil : .start
-        }
-        if input.held == session, !closedNow {
-            // paused, ended or failed in the mini player: still the same session
+        if input.held == session {
+            // closed, paused, ended or failed, and still in the mini player: the same session
+            loaded = true
             return nil
         }
+        guard loaded else {
+            // the player closed before its own episode loaded: whatever the player holds goes on, without a cue
+            self.session = input.held
+            loaded = input.held != nil
+            return nil
+        }
+        if let held = input.held {
+            // another episode took the player: its start, and no end for the one it replaced
+            self.session = held
+            return .start
+        }
+        // the episode left the player
         self.session = nil
+        loaded = false
         return .end
     }
 }
@@ -158,25 +175,5 @@ final class RSessionSoundDriver {
     func take(_ input: RSessionSoundTracker.Input) {
         guard let cue = tracker.take(input), isOn() else { return }
         player.play(cue)
-    }
-}
-
-private struct RSessionSounds: ViewModifier {
-    let input: RSessionSoundTracker.Input
-    @State private var driver = RSessionSoundDriver()
-
-    func body(content: Content) -> some View {
-        content
-            .onChange(of: input, initial: true) { _, now in
-                driver.take(now)
-            }
-            .task { RSessionSoundPlayer.shared.prepare() }
-    }
-}
-
-extension View {
-    /// Plays the session cues for what the app shows and plays (F382). One per shell.
-    func rSessionSounds(_ input: RSessionSoundTracker.Input) -> some View {
-        modifier(RSessionSounds(input: input))
     }
 }
