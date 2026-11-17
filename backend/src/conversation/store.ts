@@ -28,7 +28,7 @@ export type BeginOutcome =
 export type Landed =
   | { landed: false }
   | { landed: true; state: 'pending'; rawContentId: string | null }
-  | { landed: true; state: 'complete'; companion: { text: string; used: unknown } | null };
+  | { landed: true; state: 'complete'; companion: { text: string; used: unknown } | null; /** Read from the brain's own marker for this key: a null companion is then confirmed silence, not a reply still being written. */ exact?: true };
 
 export interface ConversationStore {
   begin(input: { userId: string; clientTurnId: string; textHash: string; nowIso: string }): Promise<BeginOutcome>;
@@ -105,7 +105,7 @@ async function markedLanded(db: ConversationDbClient, userId: string, clientTurn
     return { landed: true, state: 'pending', rawContentId };
   }
   if (marker.reply_state !== 'complete') throw new MarkerUnreadableError('marker lookup: incomplete marker');
-  if (marker.reply_turn_id === null) return { landed: true, state: 'complete', companion: null };
+  if (marker.reply_turn_id === null) return { landed: true, state: 'complete', companion: null, exact: true };
   if (typeof marker.reply_turn_id !== 'string') throw new MarkerUnreadableError('marker lookup: malformed reply pointer');
   const replies = data<unknown>('conversation_turns reply lookup', await db.from('conversation_turns')
     .select('text,used').eq('user_id', userId).eq('role', 'companion').eq('id', marker.reply_turn_id).limit(1));
@@ -114,7 +114,7 @@ async function markedLanded(db: ConversationDbClient, userId: string, clientTurn
     // sets the marker's pointer NULL, which the next lookup can confirm without another model call.
     throw new MarkerUnreadableError('reply lookup: reply unavailable');
   }
-  return { landed: true, state: 'complete', companion: { text: replies[0].text, used: replies[0].used } };
+  return { landed: true, state: 'complete', companion: { text: replies[0].text, used: replies[0].used }, exact: true };
 }
 
 export function supabaseConversationStore(db: ConversationDbClient): ConversationStore {

@@ -21,7 +21,8 @@ import { doorSuite } from './support/door-suite.js';
 import { startHarness, type Harness } from './support/harness.js';
 import { asServiceRole, freshDatabase, type PGlite } from './support/database.js';
 import { createAgentConversationTables, insertTurn, pgliteConversation } from './support/pglite-conversation.js';
-import { LOOKUP_FAILED_LOG, PENDING_REFUSALS_MAX } from '../src/conversation/doors.js';
+import { LOOKUP_FAILED_LOG, PENDING_REFUSALS_MAX, REPLY_POLL_SECONDS, pollAfterSeconds } from '../src/conversation/doors.js';
+import { BRAIN_MAX_RUN_SECONDS, BRAIN_REPLY_DEADLINE_SECONDS } from '../src/threads/store.js';
 import { supabaseConversationStore, type ConversationStore } from '../src/conversation/store.js';
 
 const FIXTURES = join(__dirname, '..', '..', 'docs', 'team', 'contracts', 'fixtures', '02');
@@ -184,14 +185,40 @@ test('(b) a timeout after the brain saved the words: the retry answers from conv
   assert.equal(brainCalls(h).length, 1);
 }, { quick: true }));
 
-test('(b) the words landed but no reply followed: a silent reply, zero more calls', () => withDoor(async (h) => {
+test('(b) the words landed but no reply followed: a silent reply once the brain can no longer be writing, zero more calls', () => withDoor(async (h) => {
   h.setAgent({ 'POST /conversation': async () => { await insertTurn(db, { userId: USER, role: 'person', text: request.text, at: at(h) }); return 'hang' as const; } });
   assert.equal((await send(h)).status, 504);
-  h.clock.now += 90_000;
+  h.clock.now += BRAIN_MAX_RUN_SECONDS * 1000;
   const retry = await send(h);
   assert.equal(retry.status, 200);
   assert.deepEqual(retry.body, fixture('conversation.response.silent.json'));
   assert.equal(brainCalls(h).length, 1);
+}, { quick: true }));
+
+test('B93: a reply the brain takes 61 to 240 s over is never called silent: the retry waits, then hands over the reply, one brain call', () => withDoor(async (h) => {
+  assert.ok(BRAIN_MAX_RUN_SECONDS > BRAIN_REPLY_DEADLINE_SECONDS, 'silence is only decided after the brain\'s own limit');
+  assert.equal(BRAIN_REPLY_DEADLINE_SECONDS, 240, 'the brain\'s CONVERSE_DEADLINE_MS (retrospect-agent src/conversation/reply.ts); move both together');
+  const started = h.clock.now;
+  // The brain has the words (its person turn is written first) and is still writing when this door stops listening.
+  h.setAgent({ 'POST /conversation': async () => { await insertTurn(db, { userId: USER, role: 'person', text: request.text, at: at(h) }); return 'hang' as const; } });
+  assert.equal((await send(h)).status, 504);
+  for (const seconds of [80, 120, 235, 299]) {
+    h.clock.now = started + seconds * 1000;
+    const busy = await send(h);
+    assert.deepEqual([busy.status, code(busy.body)], [504, 'upstream_timeout'], `still running at ${seconds} s`);
+    const hint = (busy.body as { error: { retryAfterSeconds?: number } }).error.retryAfterSeconds ?? 0;
+    assert.ok(hint >= 1 && hint <= REPLY_POLL_SECONDS, `look again soon (${hint} s), not at the far end of the brain's limit`);
+    assert.equal(await sendState(), 'pending', 'never stored silent while the reply may still be written');
+  }
+  assert.equal(pollAfterSeconds(1.2), 2);
+  assert.equal(pollAfterSeconds(500), REPLY_POLL_SECONDS);
+  // The reply lands at 239 s by the brain's clock; the next ask returns it.
+  await insertTurn(db, { userId: USER, role: 'companion', text: 'a slow, real reply', at: at(h, -60_000) });
+  const retry = await send(h);
+  assert.equal(retry.status, 200);
+  assert.equal((retry.body as { data: { reply: { text: string } } }).data.reply.text, 'a slow, real reply');
+  assert.equal(brainCalls(h).length, 1, 'the brain was asked once');
+  assert.equal(await sendState(), 'done');
 }, { quick: true }));
 
 test('(b) a timeout before the brain wrote anything: the retry calls the brain exactly once more', () => withDoor(async (h) => {

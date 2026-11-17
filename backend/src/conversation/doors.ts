@@ -5,6 +5,7 @@ import type { DoorFactory } from '../doors/door.js';
 import { AgentCallError, DoorError, SPEND_RETRY_FALLBACK_SECONDS } from '../doors/errors.js';
 import type { DoorLogLine } from '../utils/log.js';
 import { MarkerUnreadableError, type ConversationReply, type ConversationStore } from './store.js';
+import { BRAIN_MAX_RUN_SECONDS } from '../threads/store.js';
 
 /**
  * `POST /v2/conversation` (BE.conversation; contract 02 §2): what the person
@@ -21,7 +22,12 @@ import { MarkerUnreadableError, type ConversationReply, type ConversationStore }
  *   same key, other text         409 idempotency_mismatch, brain not called
  *   same key, done               the stored reply, brain not called
  *   same key, pending < 75 s     upstream_timeout with retryAfterSeconds, brain not called (in flight)
- *   same key, pending, older     look for the owner's exact client-key marker: complete -> exact reply
+ *   same key, pending, older     (B93) the brain may take 240 s and this door stops waiting at 60 s, so until
+ *                                300 s a send whose words landed and whose reply has not is STILL RUNNING:
+ *                                upstream_timeout with a short retryAfterSeconds, no second brain call and
+ *                                never silence. The reply is handed over on the first retry after it lands.
+ *                                Then, and past 300 s:
+ *                                look for the owner's exact client-key marker: complete -> exact reply
  *                                pointer (or confirmed silence), no brain call; pending -> retry with its
  *                                stored entry link, never finalize silence. Unmarked turns, and a brain
  *                                whose schema has no marker columns yet, use the text/time fallback;
@@ -74,7 +80,19 @@ export type ConversationOut = z.infer<typeof ConversationOut>;
 
 /** Longer than the brain call's 60 s: a pending row younger than this may still be in flight. */
 export const IN_FLIGHT_SECONDS = 75;
+/**
+ * How long this door holds the app's request open for the brain (B93). The brain allows itself 240 s
+ * (BRAIN_REPLY_DEADLINE_SECONDS) and keeps writing after this door stops listening, so the two numbers are
+ * different on purpose: the app gets `upstream_timeout` after a minute instead of hanging for four, asks
+ * again with the same key, and gets the reply from the database once it has landed (no second brain call).
+ * What makes that safe is BRAIN_MAX_RUN_SECONDS (300 s, above the brain's 240 s): until then a send with
+ * no reply is "still running", never "silent" and never asked twice.
+ */
 const BRAIN_TIMEOUT_MS = 60_000;
+/** While a reply is still being written the app is told to look again this soon, not at the far end of the brain's limit. */
+export const REPLY_POLL_SECONDS = 20;
+/** The retry hint for a reply that may still be running `leftSeconds` longer. */
+export const pollAfterSeconds = (leftSeconds: number): number => Math.max(1, Math.min(REPLY_POLL_SECONDS, Math.ceil(leftSeconds)));
 /**
  * How many refusals end a send the brain holds as a pending marker. A refusal is an answer a retry cannot
  * change: the brain's 400 on the stored entry link (the entry is gone and no tombstone says so), or a
@@ -176,7 +194,12 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
           if (refusedOut || await store.refuse(base) >= PENDING_REFUSALS_MAX) throw new DoorError('not_found');
           throw err;
         });
+        // B93: the brain may still be writing (its limit is 240 s; this door stopped listening at 60 s).
+        const stillRunning = began.ageSeconds < BRAIN_MAX_RUN_SECONDS;
+        const lookAgain = () => new DoorError('upstream_timeout', { retryAfterSeconds: pollAfterSeconds(BRAIN_MAX_RUN_SECONDS - began.ageSeconds) });
         if (found.landed && found.state === 'complete') {
+          // Words with no reply after them are silence only when the brain's own marker says so, or when it can no longer be writing.
+          if (!found.companion && !found.exact && stillRunning) throw lookAgain();
           const reply: ConversationReply = found.companion
             ? { text: found.companion.text, intent: 'chat', used: mapUsed(found.companion.used) }
             : { text: '', intent: 'fyi', used: [] };
