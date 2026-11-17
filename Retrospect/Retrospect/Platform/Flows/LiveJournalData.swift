@@ -56,7 +56,7 @@ final class LiveJournalData: Flows.JournalData {
     /// 24b: the looks at the threads under way (cancelled on stop).
     @ObservationIgnored private var threadLooks: [Task<Void, Never>] = []
     /// How many times a reply that timed out is asked for again, and the wait between.
-    static let replyRetries = 2
+    static let replyRetries = 15 // B113: 15 waits of 20 s cover a reply that takes up to 300 s
     static let replyRetryWait: Duration = .seconds(20)
     @ObservationIgnored private var observing: Task<Void, Never>?
     @ObservationIgnored private var watchingReachability: Task<Void, Never>?
@@ -491,7 +491,9 @@ final class LiveJournalData: Flows.JournalData {
             } catch let failure as Backend.Failure {
                 // a timeout or a bad moment on the line: the same key again (the server answers once); anything else
                 // (the spend limit, a refusal, no table yet) leaves the fixed line
-                guard Self.retriesReply(failure), retries < Self.replyRetries else { return }
+                guard Self.retriesReply(failure) else { return }
+                // F358: the fixed line is never the final answer: a reply that couldn't be fetched is asked again at the next look
+                guard retries < Self.replyRetries else { return awaitingReply.formUnion([entry]) }
                 retries += 1
                 guard (try? await clock.sleep(for: Self.replyRetryWait)) != nil else { return }
             } catch {

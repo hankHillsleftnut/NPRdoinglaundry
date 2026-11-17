@@ -28,8 +28,9 @@
 //  of the band (a content margin of the band less that chrome). Reduce
 //  Transparency: the canvas fade alone (RProgressBlur); Reduce Motion: unchanged. While the keyboard
 //  is up the bar steps aside (it never rides on the keys) and the composer sits on the keyboard as it
-//  does in JR-1. A tab change cross-fades the page, edge included, over motion.duration.fast (Reduce
-//  Motion: none); the bar plays haptic.tab for a tap.
+//  does in JR-1. A tap on a tab turns the pages the way a swipe to that tab would (F315): they slide in the
+//  swipe's direction on the swipe's own spring, across any page between in one move, and the bar's highlight
+//  goes to the tapped tab at once (Reduce Motion: the switch); the bar plays haptic.tab for a tap.
 //
 //  G0b (plan-glue.md §1c; DISC L0-14, PCD-10): the sheet host and the mini-player are the shell's.
 //  One RSheetHost wraps the pages AND the bar, so a sheet (an `AppSheet` from any page, or a page's
@@ -160,13 +161,14 @@ struct ShellPage: View {
     /// The bar's height with its padding, so a page can draw on to the screen's foot under it.
     @State private var barHeight: CGFloat = 0
     /// B.tab-swipe (change 2): the finger's pull on the strip of pages (0 at rest), the pages' width, the
-    /// cross-fade veil for a tap, the landing tick, and the one owner per touch shared with the drawer.
+    /// landing tick, and the one owner per touch shared with the drawer.
     @State private var pagerDrag = ShellPagerDrag()
     @GestureState private var touchID: Int?
     @State private var pageWidth: CGFloat = 0
-    @State private var veil: Double = 1
-    /// The tab a tap is fading to; a second tap while the old page fades out only changes where it lands.
-    @State private var fadingTo: RTab?
+    /// F315: the tab a tap is turning the strip to (the bar's highlight from the tap on), and the turn asked for:
+    /// its pages are built first, then the strip slides (`slide`).
+    @State private var tappedTab: RTab?
+    @State private var tapTurn: TapAsk?
     /// F259: where the journal's pages are during the drawer's turn (nil flat and closed).
     @State private var drawerFoot: ShellDrawerFoot?
     @State private var landings = 0
@@ -214,8 +216,9 @@ struct ShellPage: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 .simultaneousGesture(pager)
                 .scrollDisabled(pagerDrag.paging)
-                .opacity(veil)
                 .sensoryFeedback(RHaptic.tab, trigger: landings)
+                // F315: the pages a tap turns through are built by now; the strip slides to the tapped tab
+                .onChange(of: tapTurn) { _, ask in slide(ask) }
                 .onChange(of: model.selection, initial: true) { _, tab in arbiter.tab = tab }
                 .onChange(of: keyboardUp, initial: true) { _, up in arbiter.keyboardUp = up }
                 .environment(\.shellSelectTab) { go(to: $0) }
@@ -224,7 +227,7 @@ struct ShellPage: View {
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
                 .onChange(of: model.selection) { _, tab in
                     // a tab change from outside a swipe or a tap (a link, the mini-player's own ask)
-                    guard playerTab != nil, playerTab != tab, fadingTo == nil else { return }
+                    guard playerTab != nil, playerTab != tab, tappedTab == nil else { return }
                     withAnimation(RMotion.standard(RNumber.motionDurationFast)) { playerTab = tab }
                 }
             if !keyboardUp {
@@ -320,8 +323,7 @@ struct ShellPage: View {
                     // player the room above the box itself (F308)
                     .safeAreaPadding(.bottom, tab == .journal ? RDimension.space0 : miniPlayerRoom)
                     // change 2: the pages lie side by side and follow the finger; only what is on screen draws
-                    .offset(x: offset(of: tab))
-                    .opacity(abs(offset(of: tab)) < max(pageWidth, 1) ? 1 : 0)
+                    .modifier(ShellPagePlace(offset: offset(of: tab), width: pageWidth))
                     .allowsHitTesting(context.isShown)
                     .accessibilityHidden(!context.isShown)
                 }
@@ -374,16 +376,12 @@ struct ShellPage: View {
     /// canvas: the page's edge reaches full canvas at the bar's top, so the two meet with no line.
     private func bar(bottomInset: CGFloat) -> some View {
         RTabBar(
-            // F300: the highlight is the page mostly on screen, through a swipe and its landing
-            selection: Binding(get: { shownTab }, set: { go(to: $0) }),
+            // F300: the highlight is the page mostly on screen, through a swipe and its landing; F315: a tapped
+            // tab lights at once, while its page slides in
+            selection: Binding(get: { tappedTab ?? shownTab }, set: { go(to: $0) }),
             available: model.available
         ) { tab in
-            // a tap on the page that is fading out is a way back to it, not a re-tap (change 3)
-            if fadingTo == nil {
-                model.reselect(tab)
-            } else {
-                go(to: tab)
-            }
+            model.reselect(tab)
         }
         .padding(.bottom, max(RDimension.space0, RDimension.space3 - bottomInset))
     }
@@ -422,38 +420,49 @@ struct ShellPage: View {
         turn.lift(rest: playerTab ?? model.selection) { $0 == .journal && !keyboardUp ? journalLift : RDimension.space0 }
     }
 
-    /// A tap on the bar (or a page asking for a tab): the old page fades out, then the new one fades in,
-    /// never two pages over each other (change 3). Reduce Motion: the switch.
+    /// One tap's ask to turn the strip; its own value each time, so the same tab tapped again mid-turn asks again.
+    private struct TapAsk: Equatable {
+        var turn: ShellSwipeRule.TapTurn
+        var id: Int
+    }
+
+    /// A tap on the bar (or a page asking for a tab), F315: the pages turn the way a swipe to that tab would, on
+    /// the swipe's spring, across any page between in one continuous move; the tab lights at once. A second tap
+    /// mid-turn turns the strip on from where it is. Reduce Motion: the switch.
     private func go(to tab: RTab) {
-        let step = ShellTabFade.tap(
-            tab, selection: model.selection, fading: fadingTo != nil, available: model.available, reduceMotion: reduceMotion
-        )
-        // change 3: one fade at a time, so a quick second tap never swaps a page in at full strength;
-        // it only changes where the fade lands, back on the page that is fading out included
-        guard step == .start else {
-            if step == .retarget {
-                fadingTo = tab
-            } else {
-                model.select(tab)
-            }
+        guard let turn = ShellSwipeRule.tapTurn(to: tab, from: model.selection, strip: model.strip, reduceMotion: reduceMotion) else {
             return
         }
-        fadingTo = tab
-        withAnimation(RMotion.exit(RNumber.motionDurationFast), completionCriteria: .logicallyComplete) {
-            veil = 0
+        guard turn.slides else {
+            model.select(tab)
+            return
+        }
+        // the pages the turn passes are built first, where the strip stands now (never popping in mid-slide);
+        // the slide starts once they are in the strip (`onChange(of: tapTurn)`)
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            turn.crossed.forEach(model.prepare)
+            turning = true
+            tappedTab = tab
+            tapTurn = TapAsk(turn: turn, id: (tapTurn?.id ?? 0) + 1)
+        }
+    }
+
+    /// The strip slides to the tapped tab: every page moves to its new place on the swipe's spring, and the
+    /// mini-player goes to its rest on that page with them (F308).
+    private func slide(_ ask: TapAsk?) {
+        guard let ask else { return }
+        let target = ask.turn.target
+        withAnimation(RMotion.sheet, completionCriteria: .logicallyComplete) {
+            model.select(target)
+            playerTab = target
         } completion: {
-            let target = fadingTo ?? tab
-            fadingTo = nil
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) {
-                pagerDrag.pull = 0
-                model.select(target)
-            }
-            withAnimation(RMotion.standard(RNumber.motionDurationFast)) {
-                veil = 1
-                playerTab = model.selection
-            }
+            // a later tap has the strip now: it lands on its own
+            guard tapTurn == ask else { return }
+            tapTurn = nil
+            tappedTab = nil
+            landed()
         }
     }
 
@@ -497,6 +506,8 @@ struct ShellPage: View {
                     pagerDrag.paging = true
                     turning = true
                     playerTab = model.selection
+                    // the finger has the strip now: the highlight is the page mostly on screen again
+                    tappedTab = nil
                     // the page the finger is pulling in is built as the swipe starts (then kept, as a visited tab is)
                     for near in [index - 1, index + 1] where strip.indices.contains(near) {
                         model.prepare(strip[near])
@@ -529,10 +540,6 @@ struct ShellPage: View {
                         playerTab = strip[target]
                         pagerDrag.pull += CGFloat(target - index) * pageWidth
                     }
-                    // a swipe that lands while a tap's fade runs decides where that fade ends too
-                    if fadingTo != nil {
-                        fadingTo = strip[target]
-                    }
                 }
                 let toward = (pagerDrag.pull > 0 ? -1 : 1) * value.velocity.width
                 let speed = DrawerTurn.releaseSpeed(velocity: toward, distance: -pagerDrag.pull)
@@ -549,7 +556,7 @@ struct ShellPage: View {
 
     /// The pages have come to rest: the journal takes its desk and corners back, unless a new swipe already has them.
     private func landed() {
-        if !pagerDrag.paging, pagerDrag.pull == 0 {
+        if !pagerDrag.paging, pagerDrag.pull == 0, tapTurn == nil {
             turning = false
         }
     }

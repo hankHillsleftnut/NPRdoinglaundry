@@ -1,9 +1,11 @@
 @testable import Retrospect
+import SwiftUI
 import Testing
 
-/// Change 47 (F151, F222, F229): tapping the privacy icon turns a safe's dial. By default the page is the
-/// original icon with no extra rings; on the tap hairline rings grow out, the dial turns notch by notch (a click
-/// each), "locked." shows, and then the rings fade and the page is as it was.
+/// Change 47 (F151, F222, F229), redone for F325: about a second and a half after the privacy page is up the rings
+/// and marks round the lock turn a safe's combination (a click each notch) and fade. The lock itself never changes
+/// (founder: "the icon should not change from the lock to a safe dial"). It plays once, by itself, with no tap; the
+/// page's words never change; at rest the icon is the original.
 struct PrivacyDialTests {
     @Test("the dial's turns click through one notch per 10°")
     func notches() {
@@ -12,14 +14,22 @@ struct PrivacyDialTests {
         #expect(PrivacyDial.notchCount == 28)
     }
 
-    @Test("its line, said once the dial rests")
-    func line() {
-        #expect(PrivacyDial.line == "locked. it stays yours.")
-    }
-
     @Test("rings only while it plays: none at rest, three while open")
-    func ringsOnlyOnTap() {
+    func ringsOnlyWhilePlaying() {
         #expect(PrivacyDial.rings(open: false) == 0)
         #expect(PrivacyDial.rings(open: true) == 3)
+    }
+
+    @Test("F325: it plays by itself a second or two after the page is up, and only once")
+    func autoplaysOnce() {
+        #expect(PrivacyDial.autoplayDelay >= 1)
+        #expect(PrivacyDial.autoplayDelay <= 2)
+        #expect(PrivacyDial.autoplays(played: false))
+        #expect(!PrivacyDial.autoplays(played: true))
+    }
+
+    @Test("F325: the page's words are the model's, whatever the dial does")
+    func wordsNeverChange() {
+        #expect(PrivacyModel.body.hasPrefix("i only read what you connect"))
     }
 }

@@ -273,8 +273,12 @@ extension QuestionsModel {
     // MARK: - Interruptions
 
     /// The app left the foreground (a call, Siri, the home screen): Retro stops, the words go in the field.
-    func sceneLeft() {
-        guard isOnScreen, composer == .listening || phase == .reflecting || phase == .questionSpeaking else { return }
+    /// F320: `inactive` is the app only covered, not gone. When what covers it is iOS's own mic or speech prompt
+    /// (the ear is asking), the ear stays open behind it and starts the moment the person allows it; before, the
+    /// first question's prompt closed the ear, and the bar flipped to typing and back for each prompt.
+    func sceneLeft(inactive: Bool = false) {
+        let listens = composer == .listening || phase == .reflecting || phase == .questionSpeaking
+        guard isOnScreen, listens, Self.leaves(inactive: inactive, asking: ear?.isAskingAccess ?? false) else { return }
         interrupted = composer == .listening
         stopVoice()
         if composer == .listening {
@@ -283,6 +287,12 @@ extension QuestionsModel {
             spokenDraft = draft.isEmpty ? nil : draft
         }
         step(.typed)
+    }
+
+    /// Whether the scene changing stops the turn: always when the app goes to the background; when it is only
+    /// covered, not while iOS's own permission prompt is what covers it.
+    nonisolated static func leaves(inactive: Bool, asking: Bool) -> Bool {
+        !(inactive && asking)
     }
 
     /// Back in the foreground: a turn that was interrupted listens again, carrying on from the field.

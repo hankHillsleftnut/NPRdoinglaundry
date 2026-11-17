@@ -26,8 +26,9 @@ extension AppDestinations {
         static let notBuilt: Set<AppRoute.Kind> = [.whyThisIsHere]
         static let sheetsNotBuilt: Set<AppSheet.Kind> = []
 
+        /// F346: the player rises as a card page (`RSheetDetent.card`): a grabber, a card's border, the canvas behind.
         static func detent(for _: AppSheet) -> RSheetDetent {
-            .page
+            .card
         }
     }
 }
@@ -41,29 +42,48 @@ private struct EpisodeRouteSheet: View {
     @Environment(\.podcastsData) private var podcasts
     @Environment(\.playback) private var playback
     @Environment(Platform.AppEnvironment.self) private var platform: Platform.AppEnvironment?
-    @State private var model: EpisodeSheetModel?
+    /// The rise's model, made with the sheet's first frame (F317), not after it.
+    @State private var rise = Rise()
+
+    /// Not observed: it is filled while the first frame is built, so that frame already has the model.
+    @MainActor
+    private final class Rise {
+        var model: EpisodeSheetModel?
+    }
 
     var body: some View {
-        // the player from the first frame, on the sheet's own surface; the words arrive into it (P.load-box)
+        // F317: the model exists on the first frame. An episode the player already holds (or whose words were
+        // kept) shows its words at once; before, the model was made in a task after the sheet had appeared, so
+        // the sheet rose without its words and they popped in a few frames later.
+        let model = readyModel()
+        // the player from the first frame, on the sheet's own surface; words still to fetch arrive into it (P.load-box)
         EpisodeOpenSheet(model: model, title: podcasts.flatMap { Self.title(of: id, in: $0.state.library) }, onCollapse: context.back)
             .task {
-                guard model == nil else { return }
-                guard let podcasts, let playback else {
+                guard let model else {
                     context.back()
                     return
                 }
-                let made = EpisodeSheetModel(
-                    episodeID: id, title: Self.title(of: id, in: podcasts.state.library),
-                    podcasts: podcasts, playback: playback, onCollapse: context.back,
-                    feedback: { [platform, id] verdict in
-                        // signed out: no person, nothing to send (and the shell is gone)
-                        guard let outbox = platform?.person?.outbox else { return }
-                        Task { _ = try? await outbox.enqueueEpisodeFeedback(episodeID: id, verdict: verdict) }
-                    }
-                )
-                model = made
-                await made.load()
+                await model.load()
             }
+    }
+
+    private func readyModel() -> EpisodeSheetModel? {
+        if let made = rise.model {
+            return made
+        }
+        guard let podcasts, let playback else { return nil }
+        let made = EpisodeSheetModel(
+            episodeID: id, title: Self.title(of: id, in: podcasts.state.library),
+            podcasts: podcasts, playback: playback, onCollapse: context.back,
+            feedback: { [platform, id] verdict in
+                // signed out: no person, nothing to send (and the shell is gone)
+                guard let outbox = platform?.person?.outbox else { return }
+                Task { _ = try? await outbox.enqueueEpisodeFeedback(episodeID: id, verdict: verdict) }
+            }
+        )
+        made.prepare()
+        rise.model = made
+        return made
     }
 
     /// The shown library's title for `id`, so a failed open still has a name.

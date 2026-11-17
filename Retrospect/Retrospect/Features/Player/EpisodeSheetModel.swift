@@ -30,6 +30,13 @@ final class EpisodeSheetModel {
     /// The words of the episode last opened, so re-opening it from the mini-player needs no second request.
     private static var lastTranscript: Flows.Transcript?
 
+    #if DEBUG
+    /// The launcher's `attached` state: the words as an earlier open would have kept them.
+    static func keepForLaunch(_ transcript: Flows.Transcript) {
+        lastTranscript = transcript
+    }
+    #endif
+
     init(
         episodeID: String,
         title: String?,
@@ -44,6 +51,18 @@ final class EpisodeSheetModel {
         self.playback = playback
         self.onCollapse = onCollapse
         self.feedback = feedback
+    }
+
+    /// F317: what can be shown without waiting, made before the sheet's first frame so it never rises empty. The
+    /// episode the player already holds is attached to (its words and all); one whose words were kept from the
+    /// last open shows them while it is asked for again. Anything else waits for `load` (the loading lines).
+    func prepare() {
+        guard !started, sheet == nil else { return }
+        if alreadyLoaded {
+            attach()
+        } else if let kept = Self.lastTranscript, kept.itemID == episodeID {
+            sheet = makeSheet(transcript: kept)
+        }
     }
 
     /// Runs once per rise.
@@ -61,7 +80,12 @@ final class EpisodeSheetModel {
         switch answer {
         case let .success(episode):
             Self.lastTranscript = episode.transcript
-            sheet = makeSheet(transcript: episode.transcript)
+            if let sheet {
+                // the kept words are already up (`prepare`): the same sheet takes the fresh ones
+                sheet.updateTranscript(episode.transcript)
+            } else {
+                sheet = makeSheet(transcript: episode.transcript)
+            }
             await playback.load(episode.playbackItem)
             guard !hasCollapsed, !Task.isCancelled, playback.item?.id == episode.id else { return }
             playback.play()
@@ -71,7 +95,9 @@ final class EpisodeSheetModel {
                 return
             }
             needsTranscript = true
-            sheet = makeSheet(transcript: Flows.Transcript(itemID: episodeID, lines: []))
+            if sheet == nil {
+                sheet = makeSheet(transcript: Flows.Transcript(itemID: episodeID, lines: []))
+            }
             await playback.load(Flows.PlaybackItem(id: episodeID, kind: .episode, title: title ?? "", parts: [], durationSeconds: nil))
         }
         watchRecovery()

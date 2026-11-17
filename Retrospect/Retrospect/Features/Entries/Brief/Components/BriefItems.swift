@@ -73,6 +73,8 @@ struct BriefReading: View {
             .scrollBounceBehavior(.basedOnSize)
             // F244: the sheet's own soft edges, on its surface
             .rInsetEdges()
+            // F346: a drag on the words scrolls them; anywhere else on the card it pulls the card down
+            .rSheetWords()
             // from the moment the sheet opens: a brief opened mid-way shows the part being read
             .onChange(of: current, initial: true) { _, part in
                 guard let part else { return }

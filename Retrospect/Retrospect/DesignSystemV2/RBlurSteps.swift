@@ -333,10 +333,13 @@ final class RPlainBlurView: UIVisualEffectView {
     func neutralise() {
         guard let backdrop = subviews.first?.layer else { return }
         Self.neutralise(self, backdrop: backdrop)
-        // F301 (founder, 16 Nov: "the discoloration at the bottom"): light only; dark keeps today's material (F172)
-        if traitCollection.userInterfaceStyle != .dark {
-            Self.keepOnlyBlur(backdrop)
-        }
+        // F301 (founder, 16 Nov: "the discoloration at the bottom"), and F349 for dark ("weird artifacting ... at the
+        // top and the bottom of the transition point in the dark mode"): on his phone the dark material's own
+        // luminance filters turned the warm canvas (22, 19, 18) into a neutral grey band (21, 21, 19) with a lighter
+        // stripe (24, 24, 22) where it fades in, ending in a hard step above the box and under the brief. Dark now
+        // keeps only the blur too, as light does: the edge softens what passes under it and changes no colour (F241),
+        // and the fade is the canvas ramp drawn over it. The dark canvas itself is untouched (F172).
+        Self.keepOnlyBlur(backdrop)
     }
 
     /// The backdrop filter that blurs.

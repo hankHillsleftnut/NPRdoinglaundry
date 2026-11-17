@@ -48,7 +48,6 @@ struct EpisodeOpenSheet: View {
         .rAnimation(RMotion.standard(RNumber.motionDurationFast), value: sheet != nil)
         .accessibilityAction(.escape, collapse)
         .sensoryFeedback(RHaptic.confirm, trigger: sheet?.givenVerdict)
-        .playerPageTop()
     }
 
     /// The header's title: the episode's own once it has answered with one, else the library's, else none.

@@ -14,6 +14,8 @@ final class LiveListening: Flows.Listening {
     private let log: any Platform.LogSink
     private var access: Task<Platform.Speech.Access, Never>?
     private var refused = false
+    /// F320: true from the first ask until the person has answered iOS's prompts.
+    private(set) var isAskingAccess = false
     private var continuation: AsyncStream<Flows.Heard>.Continuation?
     private var reading: Task<Void, Never>?
     private var quiet: Task<Void, Never>?
@@ -64,7 +66,12 @@ final class LiveListening: Flows.Listening {
             }
         }
         if access == nil {
-            access = Task { await recognizer.requestAccess() }
+            isAskingAccess = true
+            access = Task {
+                let answer = await recognizer.requestAccess()
+                isAskingAccess = false
+                return answer
+            }
         }
         reading = Task { [weak self, access] in
             let granted = await access?.value

@@ -147,8 +147,37 @@ struct VersionFloorTests {
         await floor.checkIfDue(using: client)
         #expect(recorder.events.contains(.versionFloor(.askFailed)))
         reachability.set(online: true)
+        // B101: a failed ask is not repeated at once (every active scene asked again, with no pause)
         await floor.checkIfDue(using: client)
-        #expect(StubProtocol.requests(on: session).count == 3, "a failed ask doesn't start the six hours")
+        await floor.checkIfDue(using: client)
+        uptime.value += Platform.VersionFloor.retryAfter - 1
+        await floor.checkIfDue(using: client)
+        #expect(StubProtocol.requests(on: session).count == 2, "nothing is asked inside the pause after a failed ask")
+        uptime.value += 1
+        await floor.checkIfDue(using: client)
+        #expect(StubProtocol.requests(on: session).count == 3, "a failed ask doesn't start the six hours: it is asked again after the pause")
+    }
+
+    @Test("B101: an ask that keeps failing is tried once per pause, however many scenes become active")
+    func aFailingMetaIsNotAskedOnEveryScene() async {
+        defer { StubProtocol.clear(session) }
+        let floor = floor()
+        let client = client(floor: floor)
+        reachability.set(online: false)
+        func failures() -> Int {
+            recorder.events.count(where: { $0 == .versionFloor(.askFailed) })
+        }
+        // B07: a scene every few seconds, for a minute
+        for _ in 0 ..< 20 {
+            await floor.checkIfDue(using: client)
+            uptime.value += 3
+        }
+        #expect(failures() == 1)
+        uptime.value += Platform.VersionFloor.retryAfter
+        for _ in 0 ..< 20 {
+            await floor.checkIfDue(using: client)
+        }
+        #expect(failures() == 2)
     }
 
     @Test("two active scenes at once ask meta once")

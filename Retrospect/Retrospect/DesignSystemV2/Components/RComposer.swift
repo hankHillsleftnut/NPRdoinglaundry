@@ -54,15 +54,31 @@ struct RGrowingField: View {
     let style: RTextStyle
     let growth: RFieldGrowth
     var focused: FocusState<Bool>.Binding
+    /// F345: prompts the empty, unfocused field types to itself in place of the placeholder; none by default.
+    var prompts: [String] = []
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The field writes its prompts only while it is empty and nobody is in it: focus stops it at once.
+    static func typesPrompts(_ prompts: [String], empty: Bool, focused: Bool) -> Bool {
+        !prompts.isEmpty && empty && !focused
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             // In the layout only while empty, so a long hint wraps (accessibility sizes) rather
             // than truncating; fades out as the first character lands, back in when it empties.
-            if text.isEmpty {
+            if Self.typesPrompts(prompts, empty: text.isEmpty, focused: focused.wrappedValue) {
+                RTypingPromptText(
+                    prompts: prompts, style: style,
+                    color: contrast == .increased ? RColor.textSecondary : RColor.textPlaceholder
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationInstant)))
+            } else if text.isEmpty {
                 Text(placeholder)
                     .rText(style)
                     .foregroundStyle(contrast == .increased ? RColor.textSecondary : RColor.textPlaceholder)

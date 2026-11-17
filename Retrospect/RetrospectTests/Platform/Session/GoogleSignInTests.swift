@@ -48,6 +48,15 @@ struct GoogleSignInTests {
         ))
     }
 
+    @Test("B03: the app as built has Google sign-in on: the project sets the client id, and its callback scheme is one the app registers")
+    func theBuiltAppOffersGoogle() throws {
+        // no command-line override: this is the test host's own bundle, built from the project's settings
+        let config = try #require(Session.GoogleConfiguration.read(), "GOOGLE_SIGN_IN_CLIENT_ID_PREFIX is not set in the project")
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? []
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        #expect(schemes.contains(config.callbackScheme), "Google's return address must be a URL scheme in Info.plist")
+    }
+
     @Test("no client id means no live Google action")
     func hiddenWithoutConfiguration() throws {
         let h = try SessionHarness(stored: nil)

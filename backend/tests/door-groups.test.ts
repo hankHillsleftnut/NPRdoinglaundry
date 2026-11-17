@@ -62,6 +62,7 @@ const PINNED_TEMPLATES = [
   '/v2/notifications/preferences',
   '/v2/onboarding/answers',
   '/v2/onboarding/complete',
+  '/v2/onboarding/dreaming',
   '/v2/onboarding/goals',
   '/v2/onboarding/reflect',
   '/v2/podcasts',

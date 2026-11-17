@@ -85,23 +85,13 @@ struct PrivacyPage: View {
         .accessibilityIdentifier("screen.ON-5")
     }
 
-    /// Change 47: taps on the lock, and whether the dial's line is showing.
-    @State private var dialTaps = 0
-    @State private var dialSaying = false
-
     // MARK: - The column
 
     /// Orb, then the words, centred in the space between the bar and the composer (Paper 1F7X-0).
     private var column: some View {
         VStack(spacing: compactHeight ? RDimension.space6 : RDimension.space8) {
-            PrivacyOrb(compact: compactOrb)
-                // change 47 (F222, F229): a tap on the lock turns the safe's dial; nothing extra at rest
-                .overlay { PrivacyDialOverlay(trigger: dialTaps, saying: $dialSaying) }
-                .contentShape(Circle())
-                .onTapGesture {
-                    guard !dialSaying else { return }
-                    dialTaps += 1
-                }
+            // F325: the rings and marks round the lock turn like a safe's dial, once, by itself; the lock stays the lock
+            PrivacyDialOrb(compact: compactOrb)
                 .rAppear(index: 0)
             VStack(spacing: RDimension.space3) {
                 Text(PrivacyModel.title)
@@ -114,9 +104,8 @@ struct PrivacyPage: View {
                     .accessibilityIdentifier("privacy.title")
                     .rBalancedLines()
                     .rAppear(index: 1)
-                Text(dialSaying ? PrivacyDial.line : PrivacyModel.body)
-                    .contentTransition(.opacity)
-                    .animation(RMotion.standard(RNumber.motionDurationBase), value: dialSaying)
+                // F325: the description never changes while the dial plays
+                Text(PrivacyModel.body)
                     .rText(.purposeDescription)
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.center)
@@ -270,15 +259,17 @@ struct PrivacyOrb: View {
                 }
             }
             .overlay {
-                if DesignV2.inkIcons {
-                    // the hero: the shackle drops shut once as the page appears (PLAN.md §2.8)
-                    RIcon(.lock, size: Self.lock, tint: RColor.glowPrimaryForeground, arrives: true)
-                } else {
-                    Image("privacy-lock")
-                        .renderingMode(.template)
-                        .resizable()
-                        .foregroundStyle(RColor.glowPrimaryForeground)
-                        .frame(width: Self.lock, height: Self.lock)
+                Group {
+                    if DesignV2.inkIcons {
+                        // the hero: the shackle drops shut once as the page appears (PLAN.md §2.8)
+                        RIcon(.lock, size: Self.lock, tint: RColor.glowPrimaryForeground, arrives: true)
+                    } else {
+                        Image("privacy-lock")
+                            .renderingMode(.template)
+                            .resizable()
+                            .foregroundStyle(RColor.glowPrimaryForeground)
+                            .frame(width: Self.lock, height: Self.lock)
+                    }
                 }
             }
     }

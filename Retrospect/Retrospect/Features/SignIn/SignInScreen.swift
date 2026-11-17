@@ -318,16 +318,17 @@ private struct SplashBalance: ViewModifier {
 
 // MARK: - Splash composition (change 57)
 
-/// The splash's map and words as one composed group in a given height. The room left after both is
-/// shared out evenly in three: above the map (clearance under the safe area, capped), between the map
-/// and the headline (capped), and under the words (the rest). Small phones share the two minimums.
+/// The splash's map and words as one composed group in a given height (change 57; F314, founder 16 Nov: "the
+/// illustration should be lower, and the text should be higher"). The map and the headline sit close (the map
+/// carries its own air around its rings), and the room left is shared equally above the map and under the
+/// words, so the group stands balanced between the status bar and the buttons instead of the map riding high
+/// with a hole under it. Small phones share the two minimums.
 struct SplashComposition: SwiftUI.Layout {
     var height: CGFloat
 
     static let topMin = RDimension.space6
-    static let topMax = RDimension.space16
-    static let gapMin = RDimension.space6
-    static let gapMax = RDimension.space12
+    static let gapMin = RDimension.space2
+    static let gapMax = RDimension.space4
 
     struct Split: Equatable {
         var top: CGFloat
@@ -341,9 +342,11 @@ struct SplashComposition: SwiftUI.Layout {
         guard free > floor else {
             return Split(top: free * topMin / floor, gap: free * gapMin / floor, bottom: 0)
         }
-        let share = (free - floor) / 3 // literal-ok: three equal shares (top, gap, bottom)
-        let top = min(topMax, topMin + share)
+        let share = (free - floor) / 3 // literal-ok: three equal shares (top, gap, bottom) until the gap is full
         let gap = min(gapMax, gapMin + share)
+        // what the gap leaves is the group's margin: the same above the map and under the words, never less
+        // above than the map's clearance
+        let top = max(topMin, (free - gap) / 2) // literal-ok: half each, above and below
         return Split(top: top, gap: gap, bottom: free - top - gap)
     }
 

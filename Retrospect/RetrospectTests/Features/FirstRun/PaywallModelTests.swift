@@ -205,3 +205,49 @@ struct NudgeRulesTests {
         #expect(PaywallPage.playHint == "the rest comes with a plan")
     }
 }
+
+/// F330 (founder, 16 Nov: "the paywall should be better than this, and it should have an animation that loads up
+/// into the top area"): the paywall builds up behind the first episode as it lands in the mini player, top to
+/// bottom, and each benefit's drawing comes alive once its row has landed.
+struct PaywallBuildTests {
+    @Test("the parts rise in reading order: the six benefits, the plans, the links (the headline arrives with the player)")
+    func order() {
+        let count = Benefit.paper.count
+        let parts = (0 ..< count).map(PaywallBuild.benefit) + [PaywallBuild.plans(benefits: count), PaywallBuild.links(benefits: count)]
+        #expect(parts == Array(0 ..< count + 2))
+        let delays = parts.map(PaywallBuild.delay)
+        #expect(delays.first == 0)
+        #expect(zip(delays.dropFirst(), delays).allSatisfy { $0 > $1 }, "each part follows the one above it")
+        #expect((delays.last ?? 0) < 1, "the whole page is up within a second of starting")
+    }
+
+    @Test("each part starts below its place, so it rises up into the top area")
+    func rises() {
+        #expect(PaywallBuild.rise > 0)
+    }
+
+    @Test("pulled up behind the collapsing sheet, the build starts during the collapse; a relaunch builds at once")
+    func startsWithTheLanding() {
+        let behindTheSheet = PaywallBuild.start(collapsing: true)
+        #expect(behindTheSheet > 0)
+        #expect(behindTheSheet < FirstEpisodeHandOver.collapseResponse, "before the sheet has landed: one move, not two")
+        #expect(PaywallBuild.start(collapsing: false) < behindTheSheet)
+    }
+
+    @Test("a drawing comes alive only after its row has landed, one row after another")
+    func aliveAfterLanding() {
+        let times = Benefit.paper.indices.map(PaywallBuild.alive)
+        for (index, time) in times.enumerated() {
+            #expect(time > PaywallBuild.delay(part: PaywallBuild.benefit(index)))
+        }
+        #expect(zip(times.dropFirst(), times).allSatisfy { $0 > $1 })
+    }
+
+    @Test("Reduce Motion: a drawing is at rest whether or not it has come alive")
+    @MainActor
+    func reduceMotionRests() {
+        #expect(BenefitTile.rests(alive: false, reduceMotion: true))
+        #expect(BenefitTile.rests(alive: true, reduceMotion: false))
+        #expect(!BenefitTile.rests(alive: false, reduceMotion: false))
+    }
+}

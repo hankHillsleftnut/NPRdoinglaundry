@@ -116,12 +116,14 @@ enum EpisodeOpenPace: String, CaseIterable {
     case opening
     case openingFast = "opening-fast"
     case loading
+    /// F317: the player already holds the episode (the mini-player's tap), so its words are on the first frame.
+    case attached
 
     /// How long the sample episode takes to answer; nil never answers.
     var answersAfter: Duration? {
         switch self {
         case .opening: .milliseconds(1600)
-        case .openingFast: .milliseconds(200)
+        case .openingFast, .attached: .milliseconds(200)
         case .loading: nil
         }
     }
@@ -173,17 +175,22 @@ struct EpisodeOpenLaunch: View {
     let pace: EpisodeOpenPace
     @State private var open = false
     @State private var podcasts: SlowSamplePodcasts
-    @State private var playback = SamplePlayback(scenario: .briefPaused, clock: ContinuousClock())
+    @State private var playback: SamplePlayback
 
     init(pace: EpisodeOpenPace) {
         self.pace = pace
         _podcasts = State(initialValue: SlowSamplePodcasts(answersAfter: pace.answersAfter))
+        _playback = State(initialValue: SamplePlayback(scenario: pace == .attached ? .weeklyEpisodeStill : .briefPaused, clock: ContinuousClock()))
+        if pace == .attached {
+            // opened before, as it is when the mini-player is tapped: its words were kept
+            EpisodeSheetModel.keepForLaunch(SlowSamplePodcasts.weekly.transcript)
+        }
     }
 
     var body: some View {
         RSheetHost {
             PodcastsPage(model: PodcastsModel(data: podcasts, words: SamplePodcastsData.words))
-                .rSheet(isPresented: $open, detent: .page) {
+                .rSheet(isPresented: $open, detent: .card) {
                     EpisodeOpenLaunchSheet(podcasts: podcasts, playback: playback) { open = false }
                 }
         }
@@ -200,22 +207,34 @@ private struct EpisodeOpenLaunchSheet: View {
     let podcasts: SlowSamplePodcasts
     let playback: SamplePlayback
     let onCollapse: () -> Void
-    @State private var model: EpisodeSheetModel?
+    @State private var rise = Rise()
+
+    @MainActor
+    private final class Rise {
+        var model: EpisodeSheetModel?
+    }
 
     private static var title: String {
         SamplePlayback.item(for: .weeklyEpisode).title
     }
 
     var body: some View {
+        // as the route does (F317): the model is made with the first frame, and what is already here shows at once
+        let model = readyModel()
         EpisodeOpenSheet(model: model, title: Self.title, onCollapse: onCollapse)
-            .task {
-                guard model == nil else { return }
-                let made = EpisodeSheetModel(
-                    episodeID: SamplePlayback.weeklyEpisodeID, title: Self.title, podcasts: podcasts, playback: playback, onCollapse: onCollapse
-                )
-                model = made
-                await made.load()
-            }
+            .task { await model.load() }
+    }
+
+    private func readyModel() -> EpisodeSheetModel {
+        if let made = rise.model {
+            return made
+        }
+        let made = EpisodeSheetModel(
+            episodeID: SamplePlayback.weeklyEpisodeID, title: Self.title, podcasts: podcasts, playback: playback, onCollapse: onCollapse
+        )
+        made.prepare()
+        rise.model = made
+        return made
     }
 }
 

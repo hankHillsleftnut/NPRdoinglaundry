@@ -7,6 +7,9 @@
 //  ambient shadow), the episode's mesh panel (radius.panel, 180; 132 on a short phone) with its
 //  corner line in white, the 44 lit play on the panel's seam 16 from the trailing edge, then the
 //  inky title (2xl, 48 kept clear for the play) and one plain line.
+//  F362 (founder's pick, 16 Nov, after stills of an edge-to-edge version): the hero and the squares KEEP Paper's
+//  8 of card round the picture. Do not run the picture to the card's edge. (F343's grey sliver was the journal's
+//  brief card drawing its picture too narrow, fixed in RBriefCard.)
 //  Square: the same card without the ambient shadow, padding 8, 8 between the square mesh and the
 //  words, 4 between the inky title (base, two lines at most) and the date line.
 //

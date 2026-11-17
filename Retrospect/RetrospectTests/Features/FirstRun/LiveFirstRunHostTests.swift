@@ -82,7 +82,7 @@ struct LiveFirstRunHostTests {
         #expect(await flags.teaseHeard() == true)
     }
 
-    @Test("the fourth live answer hands on to privacy with the seam still open; the last one finishes it and goes on to getting ready")
+    @Test("the second live answer hands on to privacy with the seam still open; the last one finishes it and goes on to getting ready")
     func lastAnswerHandsOnToPrivacy() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
@@ -96,7 +96,7 @@ struct LiveFirstRunHostTests {
         let model = QuestionsModel(data: seam, part: .first, kept: seam.kept)
         var step: LiveFirstRunHost.Step? = .questions
         model.onDone = { step = LiveFirstRunHost.next(after: .questions) }
-        await model.send("the fourth answer.")
+        await model.send("the second answer.")
         #expect(!seam.completeQueued, "more questions follow connect")
         #expect(step == .privacy)
 
@@ -124,7 +124,7 @@ struct LiveFirstRunHostTests {
         #expect(done == 0)
     }
 
-    @Test("every answer kept reopens on the rest's page, which hands straight on to getting ready; back from privacy opens question four without handing on")
+    @Test("every answer kept reopens on the rest's page, which hands straight on to getting ready; back from privacy opens question two without handing on")
     func keptAnswersResumeAndBack() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
@@ -191,7 +191,7 @@ struct LiveFirstRunHostTests {
         let seam = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
         await seam.open()
         #expect(await seam.answer(.namePlace, text: "sam.", given: .typed) == .saved)
-        #expect(await seam.answer(.yearFromNow, text: "the seed is raised.", given: .typed) == .saved)
+        #expect(await seam.answer(.workingOn, text: "the seed is raised.", given: .typed) == .saved)
 
         let again = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
         try await database.writer.write { try $0.execute(sql: "ALTER TABLE first_run_answers RENAME TO first_run_answers_away") }
@@ -202,8 +202,8 @@ struct LiveFirstRunHostTests {
         try await database.writer.write { try $0.execute(sql: "ALTER TABLE first_run_answers_away RENAME TO first_run_answers") }
         await again.open()
         #expect(LiveFirstRunHost.Content.choose(seam: again) == .questions)
-        #expect(again.answeredKeys == [.namePlace, .yearFromNow])
-        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .careMost)
+        #expect(again.answeredKeys == [.namePlace, .workingOn])
+        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .onYourMind)
     }
 
     @Test("the seam is opened once, by the environment with the store: the host waits on it and opens nothing, so a late second read can't land over an answer")
@@ -304,7 +304,7 @@ struct LiveFirstRunHostTests {
         let seam = try #require(first.firstRun)
         try await settle { seam.isLoaded }
         _ = await seam.answer(.namePlace, text: "sam.", given: .typed)
-        _ = await seam.answer(.yearFromNow, text: "the seed is raised.", given: .typed)
+        _ = await seam.answer(.workingOn, text: "the seed is raised.", given: .typed)
         await first.closeStore(erasing: false) // the app dies: nothing erased
 
         let relaunched = Platform.AppEnvironment.preview(openDatabase: open)
@@ -313,10 +313,10 @@ struct LiveFirstRunHostTests {
         try await settle { again.isLoaded }
 
         #expect(await relaunched.personFlags?.firstRun() == Store.PersonFlags.FirstRun(started: true, done: false))
-        #expect(again.answeredKeys == [.namePlace, .yearFromNow])
+        #expect(again.answeredKeys == [.namePlace, .workingOn])
         #expect(again.kept[.namePlace] == "sam.")
         // the page the host builds opens on the third question
-        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .careMost)
+        #expect(QuestionsModel(data: again, kept: again.kept).question?.key == .onYourMind)
         await relaunched.closeStore(erasing: false)
     }
 
@@ -337,5 +337,69 @@ struct LiveFirstRunHostTests {
         let connectAt = seen.firstIndex(of: .connect)
         let firstNeeding = seen.firstIndex { $0.needsConnectedSource }
         #expect(try connectAt != nil && firstNeeding != nil && #require(connectAt) + 1 == #require(firstNeeding))
+    }
+
+    // MARK: B20: resume exactly where you were
+
+    @Test("B20: the kept page wins over the page worked out from the answers, so coming back from Google's sign-in never restarts at question 1")
+    func resumesOnTheKeptStep() {
+        typealias Step = LiveFirstRunHost.Step
+        let core = Flows.FirstRunQuestion.core
+        let firstHalf = Set(QuestionsModel.parts(of: core).first.map(\.key))
+        // his phone, 16 Nov: on connect with the first half answered. The answers alone say "privacy" (the page before);
+        // the kept page says connect
+        let derived = Step.startStep(teaseHeard: false, questions: core, answered: firstHalf, connected: true)
+        #expect(derived == .privacy)
+        #expect(Step.resumeStep(kept: "connect", derived: derived, teaseHeard: false, connected: true) == .connect)
+        #expect(Step.resumeStep(kept: "connect", derived: derived, teaseHeard: false, connected: false) == .connect)
+        #expect(Step.resumeStep(kept: "connect", derived: derived, teaseHeard: nil, connected: nil) == .connect)
+        // every page resumes as itself; the tease is rebuilt from getting ready
+        for step in Step.allCases where step != .tease {
+            #expect(Step.resumeStep(kept: step.rawValue, derived: .privacy, teaseHeard: false, connected: true) == step)
+        }
+        #expect(Step.resumeStep(kept: "tease", derived: .questionsRest, teaseHeard: false, connected: true) == .gettingReady)
+    }
+
+    @Test("B20: nothing kept, or a name that is no step, falls back to the answers; an open first-half question, a heard tease and F263 still win")
+    func theKeptStepNeverSkipsARule() {
+        typealias Step = LiveFirstRunHost.Step
+        #expect(Step.resumeStep(kept: nil, derived: .privacy, teaseHeard: false, connected: true) == .privacy)
+        #expect(Step.resumeStep(kept: "not-a-step", derived: .questionsRest, teaseHeard: false, connected: true) == .questionsRest)
+        // a first-half question is open again (a refused answer): its page, whatever was kept
+        #expect(Step.resumeStep(kept: "gettingReady", derived: .questions, teaseHeard: false, connected: true) == .questions)
+        // the tease was heard: the paywall (or connect when the read shows no source), as before
+        #expect(Step.resumeStep(kept: "connect", derived: .privacy, teaseHeard: true, connected: true) == .paywall)
+        #expect(Step.resumeStep(kept: "paywall", derived: .privacy, teaseHeard: true, connected: false) == .connect)
+        // F263: past connect needs a source when the read says there is none; "couldn't tell" trusts the kept page
+        #expect(Step.resumeStep(kept: "questionsRest", derived: .connect, teaseHeard: false, connected: false) == .connect)
+        #expect(Step.resumeStep(kept: "gettingReady", derived: .connect, teaseHeard: false, connected: false) == .connect)
+        #expect(Step.resumeStep(kept: "questionsRest", derived: .connect, teaseHeard: false, connected: nil) == .questionsRest)
+    }
+
+    @Test("B20: the page is kept in the person's own store: the newest replaces the last, it reads back after a relaunch, and a closed store keeps nothing")
+    func theStepIsKeptPerPerson() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let flags = Store.PersonFlags(database: database)
+        #expect(await flags.firstRunStep() == nil)
+        #expect(await flags.keepFirstRunStep(LiveFirstRunHost.Step.privacy.rawValue))
+        #expect(await flags.keepFirstRunStep(LiveFirstRunHost.Step.connect.rawValue))
+        #expect(await flags.firstRunStep() == "connect")
+        // a relaunch: a new flags object on the same store
+        #expect(await Store.PersonFlags(database: database).firstRunStep() == "connect")
+        // another person's store has none
+        let other = try Store.PersonFlags(database: Store.LocalDatabase.inMemory(ownerUserID: "user-b"))
+        #expect(await other.firstRunStep() == nil)
+        await flags.close()
+        #expect(await flags.firstRunStep() == nil)
+        #expect(await flags.keepFirstRunStep("paywall") == false)
+    }
+
+    @Test("B20: a page's back chevron takes presses only once the page has settled, so a burst of presses stops at the page it reaches")
+    func backArmsAfterThePageSettles() {
+        #expect(RFlowTopRow.takesPress(hasBack: true, armed: false) == false)
+        #expect(RFlowTopRow.takesPress(hasBack: true, armed: true))
+        #expect(RFlowTopRow.takesPress(hasBack: false, armed: true) == false)
+        // five presses a second (rec-1420, 2:22) are 200 ms apart: at least two of them fall inside the wait
+        #expect(RFlowTopRow.backArmsAfter >= .milliseconds(400))
     }
 }

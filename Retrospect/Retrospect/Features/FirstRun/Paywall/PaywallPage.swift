@@ -7,25 +7,89 @@
 //  restore · privacy · terms. Founder, 26 Oct night: no "not now" (22ME-0) and no "yearly works out to…"
 //  line (22MP-0): both removed, PAPER-UPDATE; restore/privacy/terms do nothing yet; the mini-player's
 //  play nudges the lit plan instead of replaying. The thumb zone sits on the bottom safe area (§10).
+//  F330 (founder, 16 Nov: "the paywall should be better than this, and it should have an animation that loads up
+//  into the top area"): the page builds up behind the first episode as it lands in the mini player. The headline
+//  rides up with the player as one piece (on the simulator film a headline building by itself crossed the landing
+//  player for a few frames); under it each benefit, then the plans rise into place one after another toward the top
+//  (`PaywallBuild`), and each benefit's drawing comes alive once its row has landed. Opened any other way (a relaunch) it builds the same way
+//  under the resting player. Reduce Motion: one short fade, the drawings at rest.
 //
 import SwiftUI
 
+/// F330: the paywall's build-up, apart from the view so it can be tested.
+enum PaywallBuild {
+    /// How far below its place each part starts: it rises up into the top area.
+    static let rise = RDimension.space8
+    /// The benefits are the first parts, top to bottom, then the plans and the links. (The headline is no part: it
+    /// belongs to the player above it and arrives with it.)
+    static func benefit(_ index: Int) -> Int {
+        index
+    }
+
+    static func plans(benefits: Int) -> Int {
+        benefits
+    }
+
+    static func links(benefits: Int) -> Int {
+        1 + benefits
+    }
+
+    /// When the build starts after the page appears: pulled up behind the collapsing sheet, part way through the
+    /// collapse, so the parts arrive as the sheet lands in the mini player (one continuous move); otherwise at once.
+    static func start(collapsing: Bool) -> Double {
+        collapsing ? FirstEpisodeHandOver.collapseResponse / 2 : RNumber.motionDurationFast
+    }
+
+    /// Each part follows the one above it by one stagger.
+    static func delay(part: Int) -> Double {
+        Double(max(part, 0)) * RNumber.motionStagger
+    }
+
+    /// A part's rise: a settling spring with visible mass; with Reduce Motion one short fade, all together.
+    static func animation(part: Int, reduceMotion: Bool) -> Animation {
+        reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle.delay(delay(part: part))
+    }
+
+    /// How long after the build starts a benefit's drawing comes alive: once its row has landed.
+    static func alive(benefit index: Int) -> Double {
+        delay(part: benefit(index)) + RNumber.motionSpringSettleResponse
+    }
+}
+
+private struct PaywallBuildPart: ViewModifier {
+    let part: Int
+    let built: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            // opacity and offset only: no blur is recomputed while the parts move, so the build holds 120 fps (F353)
+            .opacity(built ? 1 : 0)
+            .offset(y: built || reduceMotion ? 0 : PaywallBuild.rise)
+            .animation(PaywallBuild.animation(part: part, reduceMotion: reduceMotion), value: built)
+    }
+}
+
 struct PaywallPage: View {
     @State private var model: PaywallModel
+    /// Held for stills and the nudge film: everything in place from the first frame.
+    private let still: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.firstEpisodeCollapsing) private var collapsing
 
     @Environment(\.openURL) private var openURL
     private let legal = LegalLinks.main
 
-    init(model: PaywallModel) {
-        _model = State(initialValue: model)
-    }
+    /// F330: the parts have been told to rise, and how many benefit drawings have come alive.
+    @State private var built: Bool
+    @State private var alive: Int
 
-    @Environment(\.firstEpisodeHandOver) private var handOver
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var landed = false
-    private var lands: Bool {
-        FirstEpisodeHandOver.lands(handedOver: handOver != nil, reduceMotion: reduceMotion)
+    init(model: PaywallModel, still: Bool = false) {
+        _model = State(initialValue: model)
+        self.still = still
+        _built = State(initialValue: still)
+        _alive = State(initialValue: still ? Benefit.paper.count : 0)
     }
 
     var body: some View {
@@ -47,18 +111,29 @@ struct PaywallPage: View {
                 }
             }
         }
-        // change 49: pulled up behind the collapsing sheet, it lands a little low and springs up to rest
-        .offset(y: landed ? 0 : FirstEpisodeHandOver.landing(reduceMotion: !lands))
-        // only when a sheet was handed over: no bump or haptic on a relaunch, or on a paywall outside the first run
-        .sensoryFeedback(RHaptic.sheetSnap, trigger: landed) { _, new in new && lands }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
-        .task {
-            guard !landed, lands else { return }
-            try? await Task.sleep(for: .seconds(FirstEpisodeHandOver.collapseResponse * 0.8)) // literal-ok: near the collapse's end
-            withAnimation(RMotion.pop) { landed = true }
-        }
         .task { await model.load() }
+        .task { await build() }
         .accessibilityIdentifier("paywall")
+    }
+
+    /// F330: the parts rise one after another, then each benefit's drawing comes alive as its row lands.
+    private func build() async {
+        guard !built else { return }
+        guard !reduceMotion else {
+            alive = Benefit.paper.count
+            built = true
+            return
+        }
+        try? await Task.sleep(for: .seconds(PaywallBuild.start(collapsing: collapsing)))
+        built = true
+        var waited = 0.0
+        for index in Benefit.paper.indices {
+            let due = PaywallBuild.alive(benefit: index)
+            try? await Task.sleep(for: .seconds(due - waited))
+            waited = due
+            alive = index + 1
+        }
     }
 
     // MARK: top (22TP-0)
@@ -76,8 +151,9 @@ struct PaywallPage: View {
                 wellHint: Self.playHint,
                 wellHaptic: Self.playTapPressHaptic
             )
-            // change 49: the tease's sheet collapses into this mini player (one object)
-            .firstEpisodeHandOver(handOver)
+            // change 49 (F276, 49-D): the tease's sheet collapses into this mini player (one object); the host
+            // pulls the page up behind it (`firstEpisodeCollapse`)
+            .firstEpisodeHandOverTarget()
             Text(Self.headline)
                 .rText(.inkTitle)
                 .foregroundStyle(RColor.textPrimary)
@@ -94,7 +170,10 @@ struct PaywallPage: View {
 
     private var benefitList: some View {
         VStack(spacing: RDimension.space1) {
-            ForEach(Benefit.paper) { BenefitRow(benefit: $0) }
+            ForEach(Array(Benefit.paper.enumerated()), id: \.element.id) { index, benefit in
+                BenefitRow(benefit: benefit, alive: alive > index)
+                    .modifier(PaywallBuildPart(part: PaywallBuild.benefit(index), built: built))
+            }
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.top, RDimension.space4)
@@ -127,8 +206,10 @@ struct PaywallPage: View {
                         .rNudge(trigger: model.nudges)
                 }
                 .padding(.top, RDimension.space2)
+                .modifier(PaywallBuildPart(part: PaywallBuild.plans(benefits: Benefit.paper.count), built: built))
             }
             links
+                .modifier(PaywallBuildPart(part: PaywallBuild.links(benefits: Benefit.paper.count), built: built))
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.top, RDimension.space4)

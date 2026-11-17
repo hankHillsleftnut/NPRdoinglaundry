@@ -123,21 +123,37 @@ struct ShellModelTests {
         #expect(model.sheet == nil)
     }
 
-    @Test("change 3: a second tap while a tab fade runs decides where it lands, back on the fading page included")
-    func tabFadeTaps() {
-        let all = Set(RTab.allCases)
-        func tap(_ tab: RTab, fading: Bool, available: Set<RTab> = all, reduceMotion: Bool = false) -> ShellTabFade {
-            ShellTabFade.tap(tab, selection: .journal, fading: fading, available: available, reduceMotion: reduceMotion)
+    @Test("F315: a tap on a tab turns the strip the way a swipe would, across the pages between; Reduce Motion only switches")
+    func tabTapTurns() {
+        let strip = RTab.allCases
+        func tap(_ tab: RTab, from selection: RTab = .journal, strip: [RTab] = strip, reduceMotion: Bool = false) -> ShellSwipeRule.TapTurn? {
+            ShellSwipeRule.tapTurn(to: tab, from: selection, strip: strip, reduceMotion: reduceMotion)
         }
-        // nothing fading: another tab starts the fade, the tab up only switches (a no-op)
-        #expect(tap(.podcasts, fading: false) == .start)
-        #expect(tap(.journal, fading: false) == .select)
-        #expect(tap(.podcasts, fading: false, reduceMotion: true) == .select)
-        // journal is fading out to podcasts: a tap back on journal lands there, not on podcasts
-        #expect(tap(.journal, fading: true) == .retarget)
-        #expect(tap(.goals, fading: true) == .retarget)
-        // a tab with no page never becomes where a fade lands
-        #expect(tap(.goals, fading: true, available: [.journal, .podcasts]) == .select)
+        // the next tab: one page, the pages moving left as a swipe left moves them
+        #expect(tap(.podcasts) == .init(target: .podcasts, steps: 1, crossed: [.podcasts]))
+        // two tabs away: one move across the page between, which is built on the way
+        #expect(tap(.goals) == .init(target: .goals, steps: 2, crossed: [.podcasts, .goals]))
+        #expect(tap(.you) == .init(target: .you, steps: 3, crossed: [.podcasts, .goals, .you]))
+        // back along the bar: the pages move right ("tap goals from you ... to get to podcasts": the other way)
+        #expect(tap(.podcasts, from: .goals) == .init(target: .podcasts, steps: -1, crossed: [.podcasts]))
+        #expect(tap(.journal, from: .you) == .init(target: .journal, steps: -3, crossed: [.goals, .podcasts, .journal]))
+        // the tab already up, or Reduce Motion: no slide, only the switch
+        #expect(tap(.journal)?.slides == false)
+        #expect(tap(.goals, reduceMotion: true) == .init(target: .goals, steps: 0, crossed: []))
+        // a strip without some pages turns only through the pages it has; a tab with no page turns nothing
+        #expect(tap(.you, strip: [.journal, .you]) == .init(target: .you, steps: 1, crossed: [.you]))
+        #expect(tap(.goals, strip: [.journal, .podcasts]) == nil)
+    }
+
+    @Test("F315: a page draws while any of it is on screen, so one sliding out after a tap is never cut short")
+    func pageDrawsWhileOnScreen() {
+        #expect(ShellPagePlace.draws(offset: 0, width: 402))
+        #expect(ShellPagePlace.draws(offset: -401, width: 402))
+        #expect(ShellPagePlace.draws(offset: 200, width: 402))
+        #expect(!ShellPagePlace.draws(offset: 402, width: 402))
+        #expect(!ShellPagePlace.draws(offset: -804, width: 402))
+        // before the width is measured only the page up draws
+        #expect(ShellPagePlace.draws(offset: 0, width: 0))
     }
 
     @Test("G0b: a passed-through sheet host clears the mark for what it holds (covers inside keep their sheets)")

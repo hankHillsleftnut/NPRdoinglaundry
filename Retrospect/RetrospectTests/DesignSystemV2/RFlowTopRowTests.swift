@@ -5,7 +5,7 @@ import UIKit
 
 /// O.bar-row (change 37, F140): the first run's top row, laid out in a real window. The back chevron and
 /// the progress bar are on one line; the chevron keeps its 44 hit area with its 32 circle on the margin;
-/// the bar fills the rest to the other margin; and with no way back the bar is exactly where it was.
+/// the bar fills the rest, leaving the chevron's room mirrored before the other margin (F276); and with no way back the bar is exactly where it was.
 @MainActor
 @Suite(.serialized)
 struct RFlowTopRowTests {
@@ -81,7 +81,8 @@ struct RFlowTopRowTests {
             let laid = try await layOut(canGoBack: true, margin: margin)
             #expect(laid.back.size == CGSize(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget))
             #expect(abs(laid.back.minX + RFlowTopRow.hitOverhang - margin) <= 0.5)
-            #expect(abs(laid.bar.maxX - (laid.width - margin)) <= 0.5)
+            // F276 (change 4): the chevron's room is mirrored on the right, so the bar ends that far inside the margin
+            #expect(abs(laid.bar.maxX - (laid.width - margin - RFlowTopRow.chevronRoom)) <= 0.5)
             // changes 45/46: the hairline is now the checkpoint bar, as tall as a full checkpoint circle (its line stays
             // sizeProgress thick)
             #expect(abs(laid.bar.height - RCheckpointBar.big * 2) <= 0.01)
@@ -97,6 +98,15 @@ struct RFlowTopRowTests {
         #expect(with.bar == without.bar)
         #expect(with.back == without.back)
         #expect(with.bar.minX >= with.back.maxX)
+    }
+
+    @Test("the bar sits centred on the page, with the chevron and without it (F276)")
+    func barCentred() async throws {
+        for canGoBack in [true, false] {
+            let laid = try await layOut(canGoBack: canGoBack)
+            #expect(abs(laid.bar.midX - laid.width / 2) <= 0.5, "bar centre \(laid.bar.midX), page centre \(laid.width / 2)")
+            #expect(abs(laid.bar.minX - (laid.width - laid.bar.maxX)) <= 0.5)
+        }
     }
 
     @Test("the row is one navigation bar tall, at the top of the page")

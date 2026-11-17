@@ -133,6 +133,7 @@ struct GettingReadyModelTests {
         let model = GettingReadyModel(
             firstRun: firstRun ?? RecordingFirstRun(),
             episode: episode,
+            dreaming: NoDreaming(),
             listening: listening ?? HeldListening(),
             kept: kept,
             clock: clock,
@@ -389,7 +390,7 @@ struct GettingReadyModelTests {
     func readyWaitsForSave() async {
         let firstRun = SuspendingFirstRun()
         let episode = waiting
-        let model = GettingReadyModel(firstRun: firstRun, episode: episode, listening: HeldListening(), clock: clock, now: { start })
+        let model = GettingReadyModel(firstRun: firstRun, episode: episode, dreaming: NoDreaming(), listening: HeldListening(), clock: clock, now: { start })
         var ready = 0
         model.onReady = { ready += 1 }
         await model.heard(.partial(["pottery"]))
@@ -410,7 +411,7 @@ struct GettingReadyModelTests {
         for outcome in outcomes {
             let firstRun = SuspendingFirstRun()
             let listening = HeldListening()
-            let model = GettingReadyModel(firstRun: firstRun, episode: waiting, listening: listening, clock: clock, now: { start })
+            let model = GettingReadyModel(firstRun: firstRun, episode: waiting, dreaming: NoDreaming(), listening: listening, clock: clock, now: { start })
             let run = Task { await model.run() }
             await settle { listening.listens == 1 }
             await model.heard(.partial(["first"]))
@@ -434,7 +435,7 @@ struct GettingReadyModelTests {
     @Test("sends that finish out of order: only the newest decides the chip, the kept answer and the field")
     func newestSendWins() async {
         let firstRun = SuspendingFirstRun()
-        let model = GettingReadyModel(firstRun: firstRun, episode: waiting, listening: HeldListening(), clock: clock, now: { start })
+        let model = GettingReadyModel(firstRun: firstRun, episode: waiting, dreaming: NoDreaming(), listening: HeldListening(), clock: clock, now: { start })
         var answered: [String] = []
         model.onAnswered = { _, words in answered.append(words) }
         await model.heard(.partial(["the", "investor", "call"]))
@@ -631,7 +632,7 @@ struct GettingReadyModelTests {
     ) -> GettingReadyModel {
         let now = start.addingTimeInterval(GettingReadyModel.slowAfter)
         let model = GettingReadyModel(
-            firstRun: firstRun ?? RecordingFirstRun(), episode: episode, listening: listening, clock: clock, now: { now }
+            firstRun: firstRun ?? RecordingFirstRun(), episode: episode, dreaming: NoDreaming(), listening: listening, clock: clock, now: { now }
         )
         let calls = calls
         model.onReady = { calls.ready += 1 }
@@ -710,7 +711,7 @@ struct GettingReadyModelTests {
     func quietKeepsAnswers() async {
         let firstRun = RecordingFirstRun()
         let model = GettingReadyModel(
-            firstRun: firstRun, episode: HeldEpisode(.quiet(line: "a quiet week.")), listening: nil, clock: clock, now: { start }
+            firstRun: firstRun, episode: HeldEpisode(.quiet(line: "a quiet week.")), dreaming: NoDreaming(), listening: nil, clock: clock, now: { start }
         )
         #expect(model.phase == .quiet(line: "a quiet week."))
         await model.sendTyped("a slow week")
@@ -747,5 +748,171 @@ struct GettingReadyModelTests {
         #expect(leaves.count == 1)
         #expect(calls.ready == 0)
         page.cancel()
+    }
+}
+
+// MARK: - Change 48 (F243 E1, F260): the thinking-aloud lines. The page shows only lines the read gave it.
+
+@MainActor
+@Observable
+private final class ScriptedDreaming: Flows.Dreaming {
+    var state = Flows.DreamingState()
+    var asks = 0
+    func refresh() async {
+        asks += 1
+    }
+}
+
+@MainActor
+struct DreamingTests {
+    private func line(_ id: String) -> Flows.DreamLine {
+        Flows.DreamLine(id: id, text: "line \(id)")
+    }
+
+    private func answer(_ lines: [(String, String)], sources: [String] = ["calendar"], reading: Bool = true) -> Backend.Endpoints.OnboardingDreaming.Dreaming {
+        .init(lines: lines.map { .init(id: $0.0, text: $0.1) }, sources: sources, reading: reading)
+    }
+
+    @Test("the next line: in order, round again after the last; none when there are none")
+    func nextThought() {
+        let lines = [line("a"), line("b"), line("c")]
+        #expect(GettingReadyModel.nextThought(after: nil, in: []) == nil)
+        #expect(GettingReadyModel.nextThought(after: "a", in: []) == nil)
+        #expect(GettingReadyModel.nextThought(after: nil, in: lines) == lines[0])
+        #expect(GettingReadyModel.nextThought(after: "a", in: lines) == lines[1])
+        #expect(GettingReadyModel.nextThought(after: "c", in: lines) == lines[0])
+        #expect(GettingReadyModel.nextThought(after: "gone", in: lines) == lines[0])
+        #expect(GettingReadyModel.nextThought(after: "a", in: [line("a")]) == line("a"))
+    }
+
+    @Test("the page shows no line until the read gives one, then the read's lines one at a time")
+    func pageShowsOnlyReadLines() {
+        let dreaming = ScriptedDreaming()
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
+        )
+        model.showNextThought()
+        #expect(model.thought == nil)
+        dreaming.state.lines = [line("a"), line("b")]
+        model.showNextThought()
+        #expect(model.thought == line("a"))
+        model.showNextThought()
+        #expect(model.thought == line("b"))
+        model.showNextThought()
+        #expect(model.thought == line("a"))
+    }
+
+    @Test("a quiet week shows the server's own line, not a read line")
+    func quietWeek() {
+        let dreaming = ScriptedDreaming()
+        dreaming.state.lines = [line("a")]
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.quiet(line: "a quiet week.")), dreaming: dreaming, listening: nil
+        )
+        model.showNextThought()
+        #expect(model.thought?.text == "a quiet week.")
+    }
+
+    @Test("F263 + pick A: a slow read (or a read with no sources) shows no line at all, only the dot and the field")
+    func slowReadShowsNoLine() {
+        let dreaming = ScriptedDreaming()
+        dreaming.state = Flows.DreamingState(lines: [], hasSources: false, reading: false, hasAnswered: true)
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
+        )
+        for _ in 0 ..< 3 {
+            model.showNextThought()
+            #expect(model.thought == nil)
+        }
+        dreaming.state.reading = true
+        model.showNextThought()
+        #expect(model.thought == nil)
+        #expect(GettingReadyScenario.allCases.map(\.rawValue) == ["getting-ready", "getting-ready-still", "getting-ready-slow-read"])
+        #expect(GettingReadyScenario.slowRead.dreamLines.isEmpty)
+    }
+
+    @Test("review L1: the page asks for lines on arrival and then every 10 s, never more often")
+    func asksEveryTenSeconds() async {
+        let dreaming = ScriptedDreaming()
+        dreaming.state.reading = true
+        let clock = TestClock()
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil, clock: clock
+        )
+        #expect(GettingReadyModel.dreamAskEvery == .seconds(10))
+        let task = Task { await model.dream() }
+        for _ in 0 ..< 50 {
+            await Task.yield()
+        }
+        #expect(dreaming.asks == 1)
+        // three holds (9.6 s): no new ask; the fourth (12.8 s) asks once
+        for expected in [1, 1, 1, 2] {
+            clock.advance(by: GettingReadyModel.lineHold)
+            for _ in 0 ..< 50 {
+                await Task.yield()
+            }
+            #expect(dreaming.asks == expected)
+        }
+        task.cancel()
+    }
+
+    @Test("no dreaming seam: never a line")
+    func noDreaming() async {
+        let model = GettingReadyModel(firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: NoDreaming(), listening: nil)
+        model.showNextThought()
+        #expect(model.thought == nil)
+        let none = NoDreaming()
+        await none.refresh()
+        #expect(none.state.lines.isEmpty)
+    }
+
+    @Test("the live seam: new lines join at the end, shown lines keep their place, repeats and blanks are dropped")
+    func merged() {
+        var state = LiveDreaming.merged(Flows.DreamingState(), with: answer([("1", "reading your calendar…"), ("2", " ")]))
+        #expect(state.lines.map(\.id) == ["1"])
+        #expect(state.hasSources && state.reading && state.hasAnswered)
+        state = LiveDreaming.merged(state, with: answer([("3", "most of it happens before noon."), ("1", "changed")], reading: false))
+        #expect(state.lines.map(\.id) == ["1", "3"])
+        #expect(state.lines[0].text == "reading your calendar…")
+        #expect(!state.reading)
+        // a restarted brain answers empty for a while: what was shown stays
+        state = LiveDreaming.merged(state, with: answer([], sources: []))
+        #expect(state.lines.map(\.id) == ["1", "3"])
+        #expect(state.hasSources)
+    }
+
+    @Test("the live seam keeps what it had when an ask fails, and asks nothing once stopped")
+    func liveFailsSoft() async {
+        var replies: [Backend.Endpoints.OnboardingDreaming.Dreaming?] = [answer([("1", "reading your mail…")]), nil]
+        var asks = 0
+        let live = LiveDreaming(fetch: {
+            asks += 1
+            return replies.isEmpty ? nil : replies.removeFirst()
+        })
+        await live.refresh()
+        await live.refresh()
+        #expect(live.state.lines.map(\.id) == ["1"])
+        live.stop()
+        await live.refresh()
+        #expect(asks == 2)
+    }
+
+    @Test("the description names counts only, never a line")
+    func description() {
+        var state = Flows.DreamingState()
+        state.lines = [Flows.DreamLine(id: "1", text: "tuesday is the fullest day.")]
+        #expect(!String(describing: state).contains("tuesday"))
+        #expect(!String(reflecting: state).contains("tuesday"))
+    }
+
+    @Test("the endpoint: an authenticated GET of /v2/onboarding/dreaming that decodes lines, sources and reading")
+    func endpoint() throws {
+        let endpoint = Backend.Endpoints.OnboardingDreaming()
+        #expect(endpoint.method == .get)
+        #expect(endpoint.path == .onboardingDreaming && endpoint.path.rawValue == "/v2/onboarding/dreaming")
+        #expect(endpoint.requiresAuth)
+        let json = #"{"lines":[{"id":"a1b2c3d4e5f60718","text":"reading your calendar…"}],"sources":["calendar"],"reading":true}"#
+        let decoded = try Backend.Coding.decoder.decode(Backend.Endpoints.OnboardingDreaming.Dreaming.self, from: Data(json.utf8))
+        #expect(decoded == answer([("a1b2c3d4e5f60718", "reading your calendar…")]))
     }
 }

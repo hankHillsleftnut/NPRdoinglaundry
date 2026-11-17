@@ -165,14 +165,14 @@ struct FlowHostTests {
         page.onAnswered = { key, words in first.answered(key, words: words) }
         await page.send("sam, in london.")
         #expect(first.answers == [.namePlace: "sam, in london."])
-        #expect(page.question?.key == .yearFromNow)
+        #expect(page.question?.key == .workingOn)
 
         // relaunch: a new model on the same store, a new page on a fresh seam
         let again = flow(store)
         #expect(again.step == .questions)
         #expect(again.answers == [.namePlace: "sam, in london."])
         let resumed = QuestionsModel(data: again.firstRun, kept: again.answers)
-        #expect(resumed.question?.key == .yearFromNow)
+        #expect(resumed.question?.key == .workingOn)
         // an unanswered question opens empty (only an all-answered page opens with words in the composer)
         #expect(resumed.draft.isEmpty)
         resumed.back()
@@ -198,7 +198,7 @@ struct FlowHostTests {
 
     // MARK: The end
 
-    @Test("the fourth question hands on to privacy; privacy's end goes on to connect; connect to the rest of the questions; the last answer to getting ready")
+    @Test("the second question hands on to privacy; privacy's end goes on to connect; connect to the rest of the questions; the last answer to getting ready")
     func questionsToPrivacyToConnect() async {
         let store = MemoryFlowStore(SampleFlowSaved(step: .questions))
         let model = flow(store)
@@ -228,8 +228,8 @@ struct FlowHostTests {
         #expect(model.step == .connect)
         #expect(model.isAtEnd == false)
 
-        // change 44: connect hands on to the rest of the questions, on a new page that starts at question five
-        #expect(page.questions.count == 4)
+        // change 44: connect hands on to the rest of the questions, on a new page that starts at question three
+        #expect(page.questions.count == 2)
         #expect(model.questionsFinished == false)
         #expect(model.firstRun.finishCount == 0)
         model.send(.connectDone)
@@ -239,18 +239,18 @@ struct FlowHostTests {
         rest.onAnswered = { key, words in model.answered(key, words: words) }
         rest.onBack = { model.send(.back) }
         rest.onDone = { model.send(.questionsDone) }
-        #expect(rest.question?.key == .struggle)
-        #expect(rest.stepLabel == "step 5 of 9")
+        #expect(rest.question?.key == .onYourMind)
+        #expect(rest.stepLabel == "step 3 of 5")
         for question in rest.questions {
             await rest.send("an answer for \(question.key.rawValue).")
         }
         #expect(model.step == .gettingReady)
         #expect(model.questionsFinished)
         #expect(model.firstRun.finishCount == 1)
-        #expect(model.answers.count == 9)
+        #expect(model.answers.count == 5)
     }
 
-    @Test("back walks the same road: question five to connect, connect to privacy, privacy to question four; forward again lands on question five's page")
+    @Test("back walks the same road: question three to connect, connect to privacy, privacy to question two; forward again lands on question three's page")
     func backAcrossTheMiddle() {
         let store = MemoryFlowStore()
         let model = flow(store, start: .questionsRest)
@@ -452,7 +452,7 @@ struct FlowHostTests {
         #expect(model.isAtEnd == false)
     }
 
-    @Test("back from privacy opens question four with its words in the composer; sent unchanged, on to privacy")
+    @Test("back from privacy opens question two with its words in the composer; sent unchanged, on to privacy")
     func backFromPrivacyKeepsTheAnswers() async throws {
         let model = flow(MemoryFlowStore(SampleFlowSaved(step: .questions)))
         let page = QuestionsModel(data: model.firstRun, part: .first, kept: model.answers)
@@ -469,7 +469,7 @@ struct FlowHostTests {
 
         // the host mounts a new questions page on the same seam with the kept words, as the host does
         let last = try #require(page.questions.last)
-        #expect(last.key == .onYourMind)
+        #expect(last.key == .workingOn)
         #expect(model.questionsFinished == false, "the first half never finishes the seam")
         let again = QuestionsModel(
             data: model.firstRun, part: .first, kept: model.answers, cameBack: model.cameBack, seamFinished: model.questionsFinished
@@ -575,6 +575,7 @@ struct FlowHostTests {
         let page = GettingReadyModel(
             firstRun: model.firstRun,
             episode: SampleFirstEpisode(scenario: .ready),
+            dreaming: NoDreaming(),
             listening: SampleListening(clock: FlowImmediateClock(), ends: false, waits: false),
             clock: FlowImmediateClock()
         )
@@ -597,6 +598,7 @@ struct FlowHostTests {
         let resumed = GettingReadyModel(
             firstRun: again.firstRun,
             episode: again.gettingReadyEpisode(),
+            dreaming: NoDreaming(),
             listening: again.listening,
             kept: again.answers[.thisWeek],
             clock: FlowImmediateClock()

@@ -6,6 +6,10 @@
 //  depth.boxShadow.paywall.tile) holding a tiny drawing made only of design-system colours and shapes:
 //  no images. Used on one screen, so it lives with the paywall. The drawings' geometry is Paper's,
 //  point for point (the numbers below are illustration geometry with their node ids, not layout sizes).
+//  F330 (founder, 16 Nov: "the paywall should be better than this, and it should have an animation that loads up
+//  into the top area"): each drawing comes alive once as its row lands: the sun rises over its horizon, the map's
+//  threads reach out from "you", the dash is typed, the tracks fill, the play pops, the journal answers. `alive`
+//  false is the pose before; true is Paper's drawing, exactly as it rested before. Reduce Motion: always at rest.
 //
 import SwiftUI
 
@@ -16,6 +20,18 @@ enum BenefitTileKind: CaseIterable {
 
 struct BenefitTile: View {
     let kind: BenefitTileKind
+    /// F330: false holds the drawing in its pose before it comes alive; true is the drawing at rest.
+    var alive = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// At rest whenever it is alive, and always with Reduce Motion.
+    static func rests(alive: Bool, reduceMotion: Bool) -> Bool {
+        alive || reduceMotion
+    }
+
+    private var on: Bool {
+        Self.rests(alive: alive, reduceMotion: reduceMotion)
+    }
 
     var body: some View {
         drawing
@@ -28,12 +44,12 @@ struct BenefitTile: View {
 
     @ViewBuilder private var drawing: some View {
         switch kind {
-        case .brief: BriefDrawing()
-        case .map: MapDrawing()
-        case .ask: AskDrawing()
-        case .onTrack: OnTrackDrawing()
-        case .podcast: PodcastDrawing()
-        case .journal: JournalDrawing()
+        case .brief: BriefDrawing(on: on)
+        case .map: MapDrawing(on: on)
+        case .ask: AskDrawing(on: on)
+        case .onTrack: OnTrackDrawing(on: on)
+        case .podcast: PodcastDrawing(on: on)
+        case .journal: JournalDrawing(on: on)
         }
     }
 }
@@ -82,6 +98,8 @@ private let litGradient = LinearGradient(
 )
 
 private struct BriefDrawing: View {
+    var on = true
+
     var body: some View {
         ZStack(alignment: .top) {
             // the sky clips the sun at the horizon
@@ -89,7 +107,9 @@ private struct BriefDrawing: View {
                 .fill(litGradient)
                 .frame(width: Geo.sun, height: Geo.sun)
                 .rBoxShadows(RElevation.boxShadowPaywallTileGlowSun, radius: Geo.sun / 2)
-                .offset(y: Geo.sunTop)
+                // F330: the sun rises from under the horizon to where Paper rests it
+                .offset(y: on ? Geo.sunTop : Geo.skyHeight)
+                .animation(RMotion.settle, value: on)
                 .frame(width: RDimension.sizeBenefitTile, height: Geo.skyHeight, alignment: .top)
                 .clipped()
             RColor.borderStrong
@@ -102,6 +122,8 @@ private struct BriefDrawing: View {
 }
 
 private struct MapDrawing: View {
+    var on = true
+
     var body: some View {
         ZStack {
             Canvas { context, _ in
@@ -120,24 +142,34 @@ private struct MapDrawing: View {
                     context.fill(Path(ellipseIn: dot), with: .color(RColor.surfaceStrong))
                 }
             }
+            // F330: the threads reach out from "you", which lights first
+            .scaleEffect(on ? 1 : RNumber.motionScalePopoverFrom / 2)
+            .opacity(on ? 1 : 0)
+            .animation(RMotion.settle.delay(RNumber.motionDurationFast), value: on)
             Circle()
                 .fill(litGradient)
                 .frame(width: Geo.you, height: Geo.you)
                 .rBoxShadows(RElevation.boxShadowPaywallTileGlowYou, radius: Geo.you / 2)
+                .scaleEffect(on ? 1 : RNumber.motionScalePopoverFrom)
+                .animation(RMotion.pop, value: on)
         }
     }
 }
 
 private struct AskDrawing: View {
+    var on = true
+
     var body: some View {
         HStack(spacing: Geo.fieldGap) {
             RColor.iconMuted
-                .frame(width: Geo.dash.width, height: Geo.dash.height)
+                // F330: the dash is typed in front of the cursor
+                .frame(width: on ? Geo.dash.width : RDimension.space0, height: Geo.dash.height)
                 .clipShape(RShape.rect(Geo.hairCorner))
             RColor.accentDefault
                 .frame(width: Geo.cursor.width, height: Geo.cursor.height)
                 .clipShape(RShape.rect(Geo.hairCorner))
         }
+        .animation(RMotion.standard(RNumber.motionDurationSlow * 2), value: on)
         .padding(.leading, Geo.fieldLead)
         .frame(width: Geo.fieldWidth, height: Geo.fieldHeight, alignment: .leading)
         .background(RColor.surfaceControl, in: RShape.pill)
@@ -146,6 +178,8 @@ private struct AskDrawing: View {
 }
 
 private struct OnTrackDrawing: View {
+    var on = true
+
     var body: some View {
         VStack(spacing: Geo.trackGap) {
             ForEach(Array(Geo.fills.enumerated()), id: \.offset) { index, fill in
@@ -153,7 +187,9 @@ private struct OnTrackDrawing: View {
                     .frame(height: Geo.track)
                     .overlay(alignment: .leading) {
                         (index == 1 ? RColor.accentDefault : RColor.surfaceTrackFill)
-                            .frame(width: fill)
+                            // F330: the tracks fill, one after another
+                            .frame(width: on ? fill : RDimension.space0)
+                            .animation(RMotion.settle.delay(Double(index) * RNumber.motionStagger), value: on)
                     }
                     .clipShape(RShape.rect(Geo.trackCorner))
             }
@@ -163,11 +199,13 @@ private struct OnTrackDrawing: View {
 }
 
 private struct PodcastDrawing: View {
+    var on = true
+
     var body: some View {
         Group {
             if DesignV2.inkIcons {
                 // the ink play is 15 of its 24 grid tall: the same triangle height as the SF glyph it replaces
-                RIcon(.play, size: Geo.triangle * RInkMetrics.grid / RInkMetrics.playHeight, tint: RColor.glowPrimaryForeground)
+                RIcon(.play, size: Geo.triangle * RInkMetrics.grid / RInkMetrics.playHeight, tint: RColor.glowPrimaryForeground, act: on)
             } else {
                 Image(systemName: "play.fill")
                     .resizable()
@@ -179,20 +217,35 @@ private struct PodcastDrawing: View {
         .frame(width: Geo.play, height: Geo.play)
         .background(litGradient, in: Circle())
         .rBoxShadows(RElevation.boxShadowPaywallTileGlowPlay, radius: Geo.play / 2)
+        // F330: the play pops up to its size
+        .scaleEffect(on ? 1 : RNumber.motionScalePopoverFrom)
+        .opacity(on ? 1 : 0)
+        .animation(RMotion.pop, value: on)
     }
 }
 
 private struct JournalDrawing: View {
+    var on = true
+
+    /// F330: you say something, then Retro answers, a line at a time.
+    private func turn(_ index: Int) -> Animation {
+        RMotion.standard(RNumber.motionDurationSlow).delay(Double(index) * RNumber.motionStagger * 3) // literal-ok: a beat between turns
+    }
+
     var body: some View {
         VStack(spacing: Geo.journalGap) {
             RColor.surfaceControl
                 .frame(width: Geo.bubble.width, height: Geo.bubble.height)
                 .clipShape(RShape.pill)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .opacity(on ? 1 : 0)
+                .animation(turn(0), value: on)
             RColor.iconMuted
                 .frame(width: Geo.line.width, height: Geo.line.height)
                 .clipShape(RShape.rect(Geo.hairCorner))
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(on ? 1 : 0)
+                .animation(turn(1), value: on)
             HStack(spacing: Geo.fieldGap) {
                 RColor.iconMuted
                     .frame(width: Geo.shortLine.width, height: Geo.shortLine.height)
@@ -202,6 +255,8 @@ private struct JournalDrawing: View {
                     .frame(width: Geo.dot, height: Geo.dot)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(on ? 1 : 0)
+            .animation(turn(2), value: on)
         }
         .padding(.horizontal, Geo.journalInset)
     }

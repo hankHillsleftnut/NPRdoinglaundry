@@ -30,6 +30,9 @@ struct RComposerPaperSurface: View {
     /// Paper's rest and listening stacks, whole, from tokens (depth.boxShadow.composer.*).
     static let rest = RElevation.boxShadowComposerRest
     static let listening = RElevation.boxShadowComposerListening
+    /// What the lit bar draws of it: the top light, the ring and the contact shadow. Paper's four offset glows after
+    /// them are no longer drawn: the one listening glow is F257's, behind the bar (founder, 16 Nov).
+    static let litEdge = Array(listening.prefix(3)) // literal-ok: the stack's first three layers
 
     var body: some View {
         let radius = RDimension.radiusComposer
@@ -38,10 +41,10 @@ struct RComposerPaperSurface: View {
         // cross-fade. Outer layers behind the fill, inset layers over it, each masked to its side.
         ZStack {
             RBoxShadows(layers: Self.rest.filter { !$0.inset }, radius: radius).opacity(isLit ? 0 : 1)
-            RBoxShadows(layers: Self.listening.filter { !$0.inset }, radius: radius).opacity(isLit ? 1 : 0)
+            RBoxShadows(layers: Self.litEdge.filter { !$0.inset }, radius: radius).opacity(isLit ? 1 : 0)
             shape.fill(RColor.backgroundRaised)
             RInsetShadows(layers: Self.rest.filter(\.inset), radius: radius).opacity(isLit ? 0 : 1)
-            RInsetShadows(layers: Self.listening.filter(\.inset), radius: radius).opacity(isLit ? 1 : 0)
+            RInsetShadows(layers: Self.litEdge.filter(\.inset), radius: radius).opacity(isLit ? 1 : 0)
             // Increase Contrast: a 1pt border.control ring at rest (voice-composer.md), as today
             if contrast == .increased, !isLit {
                 shape.strokeBorder(RColor.borderControl, lineWidth: RDimension.sizeBorderDefault)

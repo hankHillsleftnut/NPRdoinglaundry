@@ -42,6 +42,8 @@ extension Backend {
         case onboardingComplete = "/v2/onboarding/complete"
         /// WK.onboarding-voice: a short reflection of one spoken answer, said back before the next question.
         case onboardingReflect = "/v2/onboarding/reflect"
+        /// Change 48 (F260): getting ready's thinking-aloud lines, from the first read of calendar and mail.
+        case onboardingDreaming = "/v2/onboarding/dreaming"
         case youPortrait = "/v2/you/portrait"
         case youUnderstanding = "/v2/you/understanding"
         case youNodeByKindByID = "/v2/you/nodes/:kind/:id"

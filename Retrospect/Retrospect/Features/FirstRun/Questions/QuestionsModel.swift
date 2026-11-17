@@ -177,9 +177,10 @@ final class QuestionsModel {
         questions.firstIndex { !answered.contains($0.key) }
     }
 
-    /// The questions' share of the whole first run's bar (Paper p-J-0: 14% on the first question,
-    /// about 41% on the last; privacy, connect and getting ready fill the rest). Never a step count.
-    static let flowProgress: ClosedRange<Double> = 0.14 ... 0.41
+    /// The questions' share of the whole first run's bar: empty on the first question (F322, founder 16 Nov: "it
+    /// should not be so far along before I've even answered the first question"; Paper p-J-0 drew 14%), about 41%
+    /// on the last; privacy, connect and getting ready fill the rest. Never a step count.
+    static let flowProgress: ClosedRange<Double> = 0 ... 0.41
 
     /// How far the whole-flow bar is filled on question `index` of `count`: the range's start on
     /// the first question, exactly its end on the last, and front-loaded between (change 38, F142):
@@ -221,7 +222,7 @@ final class QuestionsModel {
         Self.progress(index: index, count: questions.count, in: flowRange)
     }
 
-    /// "step 3 of 9", for VoiceOver: counted over the whole first run's questions, whichever part this page asks.
+    /// "step 3 of 5", for VoiceOver: counted over the whole first run's questions, whichever part this page asks.
     var stepLabel: String {
         "step \(min(offset + index + 1, total)) of \(total)"
     }

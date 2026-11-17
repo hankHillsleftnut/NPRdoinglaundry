@@ -36,8 +36,10 @@ protocol PrivacyReadAloud: AnyObject, Sendable {
 
 @MainActor @Observable
 final class PrivacyModel {
-    /// ON-5's place in the flow (change 44: after the fourth question): 33%, arriving from the first questions' 26%.
-    static let progress = FlowProgress(from: QuestionsModel.firstProgress.upperBound, to: 0.33)
+    /// ON-5's place in the flow (change 44: after the fourth question): the first checkpoint, arriving from the first
+    /// questions' 26%. F326 (founder, 16 Nov: "the black UI needs to fill that blob"): exactly the checkpoint, so the
+    /// ink lands on its circle and fills it (0.33 stopped a point short of it).
+    static let progress = FlowProgress(from: QuestionsModel.firstProgress.upperBound, to: Double(RCheckpointBar.flowStops[0]))
     /// The privacy policy: the one destination the paywall's "privacy" link opens (`LegalLinks`, the plist's
     /// `PrivacyPolicyURL`). nil (the plist has none) hides the link rather than send it anywhere else.
     static var policyURL: URL? {

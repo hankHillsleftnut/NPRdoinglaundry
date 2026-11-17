@@ -47,7 +47,7 @@ struct LiveFirstRunHost: View {
         /// questions, worked out from the answers the seam already keeps (nothing else is stored): a first-half
         /// question still open starts there; an answer to any later question means privacy and connect were
         /// passed, so the rest of the questions open (and hand straight on when all are answered); otherwise
-        /// privacy, the page after the fourth answer.
+        /// privacy, the page after the first half.
         /// F263: connecting is required, so a relaunch never lands past connect without a connected source: anywhere
         /// after connect (the rest, or the paywall) opens connect instead. `connected` nil is "couldn't tell" (offline, no
         /// person yet, a failed read): before the tease that opens connect, whose page reads the sources again; after the
@@ -72,6 +72,26 @@ struct LiveFirstRunHost: View {
         /// (F263). Unknown keeps the paywall: they connected to get this far, and connect would walk the tail again.
         static func afterTease(connected: Bool?) -> Step {
             connected == false ? .connect : .paywall
+        }
+
+        /// B20 (founder's phone, 16 Nov: after connecting Google he was back on question 1, then privacy and connect
+        /// again): the page the person was on is kept on the phone (`PersonFlags.firstRunStep`) every time it changes,
+        /// and whenever the host is built again (a relaunch mid-onboarding, the app coming back from the background
+        /// after iOS dropped it, the root rebuilding the first run under the sign-in sheet) it opens exactly there.
+        /// `kept` is that page's name; `derived` is `startStep`'s answer from the kept answers, used when nothing was
+        /// kept (a build before this one) or the name is not a step. Three things still win over the kept page:
+        /// a heard tease (the paywall, as before); a first-half question that is open again (a refused answer: the
+        /// questions, where its words wait); and F263, a page past connect when the sources were read and none is
+        /// connected (connect). "Couldn't tell" (offline) trusts the kept page: they connected to get there.
+        /// The tease is rebuilt from getting ready, which shows it again when the episode is ready.
+        @MainActor
+        static func resumeStep(kept: String?, derived: Step, teaseHeard: Bool?, connected: Bool?) -> Step {
+            if teaseHeard == true {
+                return afterTease(connected: connected)
+            }
+            guard let kept = kept.flatMap(Step.init(rawValue:)), derived != .questions else { return derived }
+            let step: Step = kept == .tease ? .gettingReady : kept
+            return step.needsConnectedSource && connected == false ? .connect : step
         }
 
         /// F263: whether a source is connected, from a read of the server's sources; nil when the read did not land.
@@ -113,22 +133,28 @@ struct LiveFirstRunHost: View {
     @State private var step: Step?
     @State private var cameBack = false
     @State private var tease: TeaseModel?
-    /// Change 49: true once the tease's sheet has collapsed into the paywall; a relaunch straight onto the paywall has no hand-over.
-    @State private var handedOver = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func next(after step: Step) -> Step? {
         Step.next(after: step)
     }
 
-    /// Change 49: the tease's sheet and the paywall's mini player are one object.
-    @Namespace private var handOver
+    /// Change 49 (F276, 49-D): the tease's sheet is collapsing into the paywall's mini player.
+    @State private var handingOver = false
 
     var body: some View {
         content
             // behind the keyboard and the home indicator too: the keyboard's rounded corners would show the window's white (F48)
             .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
-            .environment(\.firstEpisodeHandOver, reduceMotion || !handedOver ? nil : handOver)
+            // change 49 (F276, 49-D): one continuous move, the sheet into the paywall's mini player, the paywall
+            // pulled up behind it
+            .firstEpisodeCollapse(active: handingOver) {
+                if let sheet = tease?.sheet {
+                    PlayerSheetScreen { PlayerSheet(model: sheet) }
+                }
+            } landed: {
+                handingOver = false
+            }
             // a haptic as the run moves to its next page (F51); not for the first page appearing
             .sensoryFeedback(trigger: step) { old, new in
                 old != nil && new != nil ? RHaptic.select : nil
@@ -140,12 +166,25 @@ struct LiveFirstRunHost: View {
                 // F263: read the sources before choosing, so a relaunch never lands past connect without one;
                 // nil (offline, no person yet, a failed read) is "can't tell", which never sends a heard person back
                 let connected = await hasConnectedSource()
+                // B20: the page the person was on when the host was last up, kept on the phone
+                let kept = await platform.personFlags?.firstRunStep()
                 guard step == nil else { return }
                 if heard == true {
                     step = Step.afterTease(connected: connected)
                 } else if let seam = platform.firstRun, seam.isLoaded {
-                    step = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
+                    let derived = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
+                    step = Step.resumeStep(kept: kept, derived: derived, teaseHeard: heard, connected: connected)
+                    if step == .gettingReady {
+                        // resumed on getting ready: the wait is timed from here, as `advance()` does
+                        platform.person?.firstEpisode.beginWaiting()
+                    }
                 }
+            }
+            // B20: every page the run lands on is kept, so the next launch (or a rebuilt host) opens exactly here
+            .onChange(of: step) { _, new in
+                guard let new else { return }
+                let flags = platform.personFlags
+                Task { await flags?.keepFirstRunStep(new.rawValue) }
             }
     }
 
@@ -193,7 +232,7 @@ struct LiveFirstRunHost: View {
                 case .paywall:
                     // change 49 (F223): pulled up behind the collapsing sheet
                     LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                        .transition(reduceMotion ? .opacity : .identity)
                 }
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -214,7 +253,8 @@ struct LiveFirstRunHost: View {
     private func gettingReady(seam: LiveFirstRunData) -> some View {
         if let episode = platform.person?.firstEpisode {
             GettingReadyPageContainer(
-                firstRun: seam, episode: episode, listening: seam.listening(for: .thisWeek), kept: seam.kept[.thisWeek],
+                firstRun: seam, episode: episode, dreaming: platform.person?.dreaming as (any Flows.Dreaming)? ?? NoDreaming(),
+                listening: seam.listening(for: .thisWeek), kept: seam.kept[.thisWeek],
                 onAnswered: { _, _ in },
                 onReady: { gettingReadyFinished(episode: episode) },
                 onLeave: { onDone() },
@@ -227,7 +267,6 @@ struct LiveFirstRunHost: View {
             .overlay {
                 if let tease, let sheet = tease.sheet {
                     PlayerSheetScreen { PlayerSheet(model: sheet) }
-                        .firstEpisodeHandOver(reduceMotion ? nil : handOver)
                         .accessibilityElement(children: .contain)
                         .accessibilityAddTraits(.isModal)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
@@ -263,11 +302,17 @@ struct LiveFirstRunHost: View {
         Task {
             _ = await flags?.markTeaseHeard()
             step = .tease
-            // change 49: one move, the sheet into the mini player with the paywall behind it
-            withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : FirstEpisodeHandOver.collapse) {
-                // only a sheet that rose is handed over; a skipped tease moves on with nothing to collapse
-                handedOver = tease?.sheet != nil
-                advance()
+            if reduceMotion || tease?.sheet == nil {
+                withAnimation(RMotion.standard(RNumber.motionDurationFast)) { advance() }
+            } else {
+                // change 49 (F276, 49-D): the page changes under the held sheet with no animation of its own; the
+                // collapse is the one move
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) {
+                    handingOver = true
+                    advance()
+                }
             }
         }
     }

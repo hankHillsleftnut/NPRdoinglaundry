@@ -3,7 +3,7 @@
 //  O.connect-mid (change 44, F150): privacy and connect sit in the middle of the questions. A questions page
 //  asks a part of them: the host shows the first half, then privacy and connect, then the rest. Only the rest's
 //  last answer finishes the seam's questions. Back on the rest's first question leaves for connect. VoiceOver's
-//  "step 5 of 9" counts over all of them, and each part has its own share of the first run's bar.
+//  "step 4 of 5" counts over all of them, and each part has its own share of the first run's bar.
 //
 import Foundation
 
@@ -18,7 +18,7 @@ extension QuestionsModel {
         /// The questions after connect. Answering them finishes the seam.
         case rest
 
-        /// How many of `count` questions come before privacy and connect: half, rounded down (4 of 8 or 9).
+        /// How many of `count` questions come before privacy and connect: half, rounded down (2 of 5).
         static func firstCount(of count: Int) -> Int {
             max(count, 0) / 2
         }
@@ -39,9 +39,10 @@ extension QuestionsModel {
         }
     }
 
-    /// The first part's share of the whole first run's bar: 14% on the first question, 26% on the fourth.
-    /// Privacy and connect take it to 40% (`PrivacyModel.progress`, `ConnectModel.progress`).
-    static let firstProgress: ClosedRange<Double> = 0.14 ... 0.26
+    /// The first part's share of the whole first run's bar: empty on the first question (F322: nothing is filled
+    /// before the first answer), 26% on the second. Privacy fills the first checkpoint and connect takes it to 40%
+    /// (`PrivacyModel.progress`, `ConnectModel.progress`).
+    static let firstProgress: ClosedRange<Double> = 0 ... 0.26
     /// The rest's share: from where connect left the bar to 55%, where getting ready takes over.
     static let restProgress: ClosedRange<Double> = 0.40 ... 0.55
 
@@ -75,7 +76,7 @@ extension QuestionsModel {
     }
 
     /// Back to the previous question; its answer is kept and shown under it. On the page's first question, back
-    /// leaves the page by the host's way back, when there is one (question 5, back to connect).
+    /// leaves the page by the host's way back, when there is one (question 3, back to connect).
     func back() {
         guard index > 0 else {
             leaveBack()

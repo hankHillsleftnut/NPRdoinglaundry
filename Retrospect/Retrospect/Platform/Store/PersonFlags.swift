@@ -31,6 +31,9 @@ extension Store {
             case teaseHeard = "tease_heard"
             /// J3: the journal's unfinished words (the value is the text), kept across an app kill.
             case journalDraft = "journal_draft"
+            /// B20: the first-run page the person is on (the value is the step's name), so a relaunch, or the root
+            /// rebuilding the first run under them, resumes exactly there.
+            case firstRunStep = "first_run_step"
         }
 
         fileprivate let database: LocalDatabase
@@ -127,6 +130,27 @@ extension Store {
         @discardableResult
         func markYoureInSeen() -> Bool {
             (try? set(.youreInSeen)) != nil
+        }
+
+        /// B20: the first-run step last shown on this phone; nil when none was kept, or the store is closed or unreadable.
+        func firstRunStep() -> String? {
+            guard !closed else { return nil }
+            return try? database.writer.read { db in
+                try String.fetchOne(db, sql: "SELECT value FROM flags WHERE key = ?", arguments: [Key.firstRunStep.rawValue])
+            }
+        }
+
+        /// B20: keeps the first-run step now on screen (the newest replaces the last). False when nothing was written.
+        @discardableResult
+        func keepFirstRunStep(_ step: String) -> Bool {
+            guard !closed else { return false }
+            let stamp = Backend.Coding.timestamp(now())
+            return (try? database.writer.write { db in
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO flags (key, value, set_at) VALUES (?, ?, ?)",
+                    arguments: [Key.firstRunStep.rawValue, step, stamp]
+                )
+            }) != nil
         }
 
         struct Closed: Error {}

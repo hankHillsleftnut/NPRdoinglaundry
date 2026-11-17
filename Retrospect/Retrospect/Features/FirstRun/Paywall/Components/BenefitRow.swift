@@ -44,10 +44,12 @@ struct Benefit: Identifiable, Equatable {
 
 struct BenefitRow: View {
     let benefit: Benefit
+    /// F330: the tile's drawing comes alive once the row has landed (the words never move while it does, F276).
+    var alive = true
 
     var body: some View {
         HStack(spacing: RDimension.space4) {
-            BenefitTile(kind: benefit.tile)
+            BenefitTile(kind: benefit.tile, alive: alive)
                 .rotationEffect(.degrees(benefit.turn))
             VStack(alignment: .leading, spacing: RDimension.sizeBorderRing) {
                 Text(benefit.title)

@@ -58,11 +58,11 @@ struct LiveFirstRunDataTests {
 
     // MARK: The questions
 
-    @Test("the live seam asks the 9 questions the door accepts, in the core order, struggle fifth")
+    @Test("the live seam asks the 5 questions the door accepts, in the core order, struggle fifth and last")
     func asksOnlyAcceptedKeys() async {
         await data.open()
         #expect(data.isLoaded)
-        #expect(data.questions.map(\.key) == [.namePlace, .yearFromNow, .careMost, .onYourMind, .struggle, .workingOn, .keepMeaning, .yesterday, .people])
+        #expect(data.questions.map(\.key) == [.namePlace, .workingOn, .onYourMind, .careMost, .struggle])
         #expect(data.answeredKeys.isEmpty)
         #expect(data.listening(for: .namePlace) == nil, "typed only until a recogniser lands")
     }

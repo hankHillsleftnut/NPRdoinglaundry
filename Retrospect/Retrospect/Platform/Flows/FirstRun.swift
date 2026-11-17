@@ -51,23 +51,30 @@ extension Flows {
             key
         }
 
-        /// The 9 core questions, in the order they are asked: the approved set (founder, 2 Nov,
-        /// ON.questions-review, scopes/BE.questions.md). `high.low` is cut; `yesterday` is the backend's
-        /// own line (`QUESTION_LINES.yesterday`); `this.week` stays on getting ready. The first is Paper
-        /// ON-3–9's frame.
+        /// The 5 questions asked before the first episode, light to deep (F337, founder, 16 Nov: "ask them a couple
+        /// questions about themselves and then like order the questions in increasing intensity"): where you are, what
+        /// you are working on, what is on your mind, what you care about most, what you are struggling with. The
+        /// first two come before privacy and connect ("a couple about themselves"), the other three after.
+        /// `this.week` stays on getting ready (dreaming). The first is Paper ON-3–9's frame.
         static let core: [Self] = [
             Self(key: .namePlace, text: "first, where are you based?"),
-            Self(
-                key: .yearFromNow,
-                text: "picture a year from now, and everything has gone as well as it realistically could. what does your life look like?"
-            ),
-            Self(key: .careMost, text: "what do you care about most: the things you'd protect even if they cost you?"),
+            Self(key: .workingOn, text: "what are you working on right now, and how is it actually going?"),
             Self(key: .onYourMind, text: "what's been taking up most of your head lately?"),
+            Self(key: .careMost, text: "what do you care about most: the things you'd protect even if they cost you?"),
             Self(
                 key: .struggle,
                 text: "what's one thing you're really struggling with these days that could be really important?"
             ),
-            Self(key: .workingOn, text: "what are you working on right now, and how is it actually going?"),
+        ]
+
+        /// TODO(F337): these four left onboarding on 16 Nov and move to the journal over the first days (Retro asks
+        /// one when the day is quiet). Not built yet: nothing asks them now. The backend still accepts their keys
+        /// (`profile.ts`), so answers kept from earlier first runs stay valid. Kept here so the words are not lost.
+        static let laterInTheJournal: [Self] = [
+            Self(
+                key: .yearFromNow,
+                text: "picture a year from now, and everything has gone as well as it realistically could. what does your life look like?"
+            ),
             Self(key: .keepMeaning, text: "what's one thing you keep meaning to change, and what's gotten in the way so far?"),
             Self(
                 key: .yesterday,
@@ -132,12 +139,19 @@ extension Flows {
         func stop()
         /// The live voice level, 0...1, or nil when there is none to show (the bars then rest).
         var level: Double? { get }
+        /// F320: iOS is asking the person for the mic or speech recognition right now. Its prompt makes the app
+        /// inactive; that is not the person leaving, so the page keeps listening behind it.
+        var isAskingAccess: Bool { get }
     }
 }
 
 extension Flows.Listening {
     var level: Double? {
         nil
+    }
+
+    var isAskingAccess: Bool {
+        false
     }
 }
 

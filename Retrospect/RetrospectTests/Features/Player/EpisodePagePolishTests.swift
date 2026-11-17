@@ -36,10 +36,25 @@ struct EpisodePagePolishTests {
         #expect(TranscriptEdges(accessibilitySize: true).stops(line: CGRect(x: 0, y: 0, width: 346, height: 87), viewport: 700).isEmpty)
     }
 
-    @Test("episodes request a page covering the shell instead of an inset sheet")
+    @Test("F346: episodes and briefs rise as the card page covering the shell; other sheets are as they were")
     func episodeDetent() {
-        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .page)
+        #expect(AppRoutes.detent(for: .episode(id: "fixture")) == .card)
+        #expect(AppRoutes.detent(for: .brief(id: nil)) == .card)
+        #expect(RSheetDetent.card.height(in: 812) == 812)
         #expect(RSheetDetent.page.height(in: 812) == 812)
+    }
+
+    @Test("F317: a brief the player holds is shown from the player's own parts, with no request")
+    func briefFromThePlayer() {
+        let item = Flows.PlaybackItem(
+            id: "b1", kind: .brief, title: "today's brief",
+            parts: [.init(id: 0, title: nil, text: "Morning. Short one today. One thing moved.", startSeconds: 0)],
+            durationSeconds: 60
+        )
+        let content = AppDestinations.Journal.briefContent(of: item)
+        #expect(content == BriefSheetContent(kind: .brief(parts: [
+            .init(title: "Morning", why: nil, source: nil, text: "Morning. Short one today. One thing moved."),
+        ])))
     }
 
     @Test("17 Pro: the transcript gains at least 60pt and meets the correction pill")

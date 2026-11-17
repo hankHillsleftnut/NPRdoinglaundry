@@ -46,8 +46,10 @@ final class LiveThreads {
 
     /// While Retro is still writing (the door's `upstream_timeout`), how long to wait before asking again, and how
     /// many asks in all; past that the fixed line shows until the next look.
+    /// B113: a slow reply can take up to 300 s, and the door answers `upstream_timeout` (retry after at most 20 s) until
+    /// then: 17 asks, 20 s apart, wait 320 s in all, so the app keeps asking by itself until the reply lands.
     static let replyWait: Duration = .seconds(20)
-    static let replyAsks = 8
+    static let replyAsks = 17
     /// How many of the newest threads a look reads (the journal shows today; today's threads are the newest).
     static let threadsRead = 6
 

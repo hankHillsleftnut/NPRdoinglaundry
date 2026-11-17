@@ -96,6 +96,8 @@ struct JournalPage: View {
     @State private var threadPosition = ScrollPosition(edge: .bottom)
     @State private var threadRoom: CGFloat = 0
     @State private var threadHeight: CGFloat = 0
+    /// F345: the first day's welcome card, as tall as it is drawn.
+    @State private var recapHeight: CGFloat = 0
 
     static let composerBottomPadding = RDimension.space4
     @Environment(\.rCompactHeight) private var compactHeight
@@ -163,7 +165,8 @@ struct JournalPage: View {
             }
             // inside the host: its request travels up by preference, so a sheet asked for outside
             // the host is never seen (the sheet never opened before C26.1)
-            .rSheet(isPresented: $model.playerShown, detent: .full) {
+            // F346: the brief rises as a card page, the same card as the player
+            .rSheet(isPresented: $model.playerShown, detent: .card) {
                 briefSheet
             }
             // a swipe down closes the sheet without its collapse: drop the sheet's model with it
@@ -334,8 +337,11 @@ struct JournalPage: View {
         // F297 (founder, 16 Nov: "dont remove tell us something new, just have it closer to the message area"): on
         // an empty first day the pointer stands just above the box (and the mini-player resting on it)
         .overlay(alignment: .bottom) {
-            if model.firstDay != nil, Self.pointerAtTheBox(rows: model.thread.count, failed: model.failureLine != nil, loading: model.isLoading) {
-                FirstDayPointer()
+            if Self.pointerAtTheBox(
+                rows: model.thread.count, failed: model.failureLine != nil, loading: model.isLoading,
+                firstDay: model.firstDay != nil, long: recapIsLong
+            ) {
+                FirstDayPointer(typing: Self.pointerSteps(aside: model.composing, draft: model.draft))
                     .padding(.horizontal, margin)
                     .padding(.bottom, composerHeight + miniPlayerRoom + FirstDayPointer.restGap)
                     .accessibilityHidden(model.isWriting)
@@ -420,12 +426,14 @@ struct JournalPage: View {
         } else if let firstDay = model.firstDay {
             // ON-13 1FIZ-0: the recap at the bottom of the first day, today's entries after it (FH-Q4 A)
             VStack(spacing: RDimension.space5) {
-                SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou)
+                // F331: the card makes its entrance once, on the hand-off from the first run
+                SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou, arrives: firstDay.celebrate)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { recapHeight = $0 }
                 threadItems
                 // change 50 (F155): the dotted arrow down to the box. Once the day has rows it follows the last
                 // one, which rests at the box; on an empty day it stands at the box itself (F297, `thread`)
-                if !Self.pointerAtTheBox(rows: model.thread.count, failed: false, loading: false) {
-                    FirstDayPointer()
+                if !recapIsLong, !Self.pointerAtTheBox(rows: model.thread.count, failed: false, loading: false) {
+                    FirstDayPointer(typing: Self.pointerSteps(aside: model.composing, draft: model.draft))
                 }
             }
         } else if model.thread.isEmpty {
@@ -436,10 +444,8 @@ struct JournalPage: View {
         }
     }
 
-    /// F297: on a first day with nothing said yet, the pointer stands over the thread's foot, just above the box,
-    /// not up under the welcome card. Not while the day is loading or failed (the thread shows that instead).
-    static func pointerAtTheBox(rows: Int, failed: Bool, loading: Bool) -> Bool {
-        rows == 0 && !failed && !loading
+    private var recapIsLong: Bool {
+        Self.recapIsLong(card: recapHeight, room: threadRoom)
     }
 
     /// Lazy: a long day's entries (each measuring itself to fold) lay out only as they scroll in.
@@ -545,6 +551,7 @@ struct JournalPage: View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
+        .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: model.thread.count))
         // change 5 (F85): a message box, not a writing page: what you type is sent into the thread
         // the overlay proposes the page height; the bar keeps its own until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)
@@ -564,10 +571,12 @@ private struct JournalEntryRow: View {
     @State private var menuOpen = false
 
     var body: some View {
-        RMessageBubble(text: entry.text, delivery: JournalViewModel.delivery(entry)) {
-            Task { await model.retry(entry) }
-        }
-        .rMessageMenu(isPresented: $menuOpen, rows: model.menu(for: entry))
+        // F316: the menu is the bubble's own, so only the bubble lifts and the menu opens under it, on its side
+        RMessageBubble(
+            text: entry.text, delivery: JournalViewModel.delivery(entry),
+            retry: { Task { await model.retry(entry) } },
+            menu: .init(isPresented: $menuOpen, rows: model.menu(for: entry))
+        )
         .accessibilityIdentifier("journal.entry.\(entry.id)")
     }
 }

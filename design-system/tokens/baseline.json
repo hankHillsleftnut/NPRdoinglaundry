@@ -220,9 +220,9 @@
   "    /// Listening glow, the faint amber warmth top left (amber.200 at 26%; offset −10 −12, blur 26, spread −16).",
   "    public static let voiceGlowTop = dynamic(UIColor(red: 1, green: 0.7843, blue: 0.3608, alpha: 0.26), UIColor(red: 0.8157, green: 0.6118, blue: 0.1804, alpha: 0.26))",
   "    /// A purpose page's orb, the radial wash at its centre (sky.300 at 40%, Paper ON-5 1F82-0).",
-  "    public static let orbWashCentre = dynamic(UIColor(red: 0.498, green: 0.8039, blue: 1, alpha: 0.4), UIColor(red: 0.5333, green: 0.702, blue: 0.8118, alpha: 0.6))",
+  "    public static let orbWashCentre = dynamic(UIColor(red: 0.498, green: 0.8039, blue: 1, alpha: 0.4), UIColor(red: 0.1569, green: 0.6, blue: 0.8745, alpha: 0.24))",
   "    /// A purpose page's orb, the wash as it fades at 62% of the way out (sky.200 at 14%, Paper ON-5 1F82-0).",
-  "    public static let orbWashEdge = dynamic(UIColor(red: 0.702, green: 0.8824, blue: 1, alpha: 0.14), UIColor(red: 0.5333, green: 0.702, blue: 0.8118, alpha: 0.14))",
+  "    public static let orbWashEdge = dynamic(UIColor(red: 0.702, green: 0.8824, blue: 1, alpha: 0.14), UIColor(red: 0.1569, green: 0.6, blue: 0.8745, alpha: 0.08))",
   "    /// A purpose page's orb, the wide light around the wash (sky.400 at 32%; 0 0 70 −10, Paper ON-5 1F82-0).",
   "    public static let orbGlow = dynamic(UIColor(red: 0.2627, green: 0.7176, blue: 1, alpha: 0.32), UIColor(red: 0.1373, green: 0.6039, blue: 0.8706, alpha: 0.32))",
   "    /// A purpose page's orb, the 0.5 inner edge of its ring (sky.300 at 60%, Paper ON-5 1F83-0).",
@@ -1674,11 +1674,11 @@
   },
   "color.orb.washCentre": {
    "value": "rgba(127,205,255,0.40)",
-   "dark": "rgba(136,179,207,0.60)"
+   "dark": "rgba(40,153,223,0.24)"
   },
   "color.orb.washEdge": {
    "value": "rgba(179,225,255,0.14)",
-   "dark": "rgba(136,179,207,0.14)"
+   "dark": "rgba(40,153,223,0.08)"
   },
   "color.orb.glow": {
    "value": "rgba(67,183,255,0.32)",

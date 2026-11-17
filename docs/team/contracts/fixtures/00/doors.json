@@ -42,6 +42,7 @@
     { "method": "PUT", "path": "/v2/notifications/preferences" },
     { "method": "POST", "path": "/v2/onboarding/answers" },
     { "method": "POST", "path": "/v2/onboarding/complete" },
+    { "method": "GET", "path": "/v2/onboarding/dreaming" },
     { "method": "POST", "path": "/v2/onboarding/reflect" },
     { "method": "GET", "path": "/v2/ping" },
     { "method": "GET", "path": "/v2/podcasts" },

@@ -578,8 +578,9 @@ extension JournalViewModel {
 }
 
 extension Flows.JournalData {
-    /// What Retro says under a sent entry: its real reply when one came (a silent one says nothing), else the
-    /// fixed line (offline, a failure, or the reply still on its way).
+    /// What Retro says under a sent entry: its real reply when one came (a silent one says nothing). The fixed line
+    /// only stands in while the reply is on its way, or can't be fetched yet (offline, a slow brain); F358: it is
+    /// never the final answer, the reply replaces it as soon as it is read.
     func retroLine(for clientEntryId: String) -> String? {
         guard let reply = reply(for: clientEntryId) else { return acknowledgement(for: clientEntryId) }
         return reply.isEmpty ? nil : reply

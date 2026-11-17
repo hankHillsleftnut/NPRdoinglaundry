@@ -188,7 +188,7 @@ enum DemoFlowEdges {
         DemoEdge("F07", .inviteGate, "tear", .swipe, .youreIn, .flow(from: "inviteGate", event: "ticketTorn", to: "youreIn"), .main),
         DemoEdge("F08", .youreIn, "begin", .tap, .questions, .flow(from: "youreIn", event: "begin", to: "questions"), .main),
         DemoEdge("F09", .questions, "send · chip · back", .tap, nil, .inPlace, .main),
-        DemoEdge("F10", .questions, "the fourth answer", .tap, .privacy, .flow(from: "questions", event: "questionsDone", to: "privacy"), .main),
+        DemoEdge("F10", .questions, "the second answer", .tap, .privacy, .flow(from: "questions", event: "questionsDone", to: "privacy"), .main),
         DemoEdge("F11", .privacy, "back", .back, .questions, .flow(from: "privacy", event: "back", to: "questions"), .main),
         DemoEdge(
             "F12",
@@ -221,7 +221,7 @@ enum DemoFlowEdges {
             .flow(from: "questionsRest", event: "questionsDone", to: "gettingReady"),
             .main
         ),
-        DemoEdge("F16b", .questions, "back on question 5", .back, .connect, .flow(from: "questionsRest", event: "back", to: "connect"), .main),
+        DemoEdge("F16b", .questions, "back on question 3", .back, .connect, .flow(from: "questionsRest", event: "back", to: "connect"), .main),
         DemoEdge(
             "F18",
             .gettingReady,

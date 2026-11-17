@@ -59,21 +59,27 @@ private struct ShellMiniPlayerRoom: ViewModifier {
     }
 }
 
-/// Change 3: what a tap on a tab (the bar's, a page's ask) does to the cross-fade.
-enum ShellTabFade: Equatable {
-    /// No fade: the tab already up, a tab with no page, or Reduce Motion (the switch).
-    case select
-    /// The old page fades out, then the new one fades in.
-    case start
-    /// A fade is running: it lands on this tab instead, the page that is fading out included.
-    case retarget
+/// The pages' place in the strip (F315). The offset is the animated value, and whether a page draws follows it:
+/// a page sliding out after a tab tap stays drawn until it has left the screen, and one sliding in is drawn from
+/// the moment its edge enters, exactly as under a finger.
+struct ShellPagePlace: ViewModifier, Animatable {
+    var offset: CGFloat
+    var width: CGFloat
 
-    static func tap(_ tab: RTab, selection: RTab, fading: Bool, available: Set<RTab>, reduceMotion: Bool) -> Self {
-        guard available.contains(tab) else { return .select }
-        if fading {
-            return .retarget
-        }
-        return tab == selection || reduceMotion ? .select : .start
+    var animatableData: CGFloat {
+        get { offset }
+        set { offset = newValue }
+    }
+
+    /// Only what is on screen draws.
+    static func draws(offset: CGFloat, width: CGFloat) -> Bool {
+        abs(offset) < max(width, 1)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: offset)
+            .opacity(Self.draws(offset: offset, width: width) ? 1 : 0)
     }
 }
 

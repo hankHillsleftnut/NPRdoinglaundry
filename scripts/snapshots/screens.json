@@ -85,11 +85,13 @@
       "connect-walkthrough",
       "getting-ready",
       "getting-ready-still",
+      "getting-ready-slow-read",
       "paywall",
       "paywall-still",
       "paywall-nudge",
       "first-home",
-      "first-home-still"
+      "first-home-still",
+      "first-home-long"
     ]
   },
   {
@@ -259,7 +261,8 @@
       "playing-still",
       "opening",
       "opening-fast",
-      "loading"
+      "loading",
+      "attached"
     ]
   },
   {

@@ -40,7 +40,7 @@ struct QuestionsVoiceTests {
         let model = await open(data)
         data.speaker.onSpeak = { spokenOn.append(($0, model.question?.key)) }
         answer(data.ear, "i'm in", "london.")
-        await until { model.question?.key == .yearFromNow && model.phase == .listening }
+        await until { model.question?.key == .workingOn && model.phase == .listening }
         #expect(data.sent == [Sent(key: .namePlace, text: "i'm in london.", given: .voice)])
         #expect(data.speaker.lines == [first, "you're in london. got it.", second])
         // the reflection is said while the answered question is still on screen
@@ -55,7 +55,7 @@ struct QuestionsVoiceTests {
         data.reflection = { nil }
         let model = await open(data)
         answer(data.ear, "london.")
-        await until { model.question?.key == .yearFromNow && model.phase == .listening }
+        await until { model.question?.key == .workingOn && model.phase == .listening }
         #expect(data.speaker.lines == [first, VoiceRules.fallbackReflection, second])
     }
 
@@ -79,7 +79,7 @@ struct QuestionsVoiceTests {
         }
         #expect(model.question?.key == .namePlace, "still waiting before the 3 seconds are up")
         clock.advance(by: .milliseconds(100))
-        await until { model.question?.key == .yearFromNow && model.phase == .listening }
+        await until { model.question?.key == .workingOn && model.phase == .listening }
         #expect(data.speaker.lines == [first, VoiceRules.fallbackReflection, second])
         #expect(!data.speaker.lines.contains("too late"))
     }
@@ -91,7 +91,7 @@ struct QuestionsVoiceTests {
         let data = VoicedFirstRun()
         let model = await open(data)
         answer(data.ear, "skip")
-        await until { model.question?.key == .yearFromNow && model.phase == .listening }
+        await until { model.question?.key == .workingOn && model.phase == .listening }
         #expect(data.sent.isEmpty)
         #expect(model.skippedKeys == [.namePlace])
         #expect(data.speaker.lines == [first, VoiceRules.skipLine, second])
@@ -136,13 +136,13 @@ struct QuestionsVoiceTests {
         let data = VoicedFirstRun()
         let model = await open(data)
         answer(data.ear, "london.")
-        await until { model.question?.key == .yearFromNow && model.phase == .listening }
+        await until { model.question?.key == .workingOn && model.phase == .listening }
         answer(data.ear, "go back")
         await until { model.question?.key == .namePlace && model.phase == .listening }
         #expect(model.answer == "london.")
         #expect(model.draft.isEmpty)
         answer(data.ear, "paris,", "actually no,", "berlin.")
-        await until { model.question?.key == .yearFromNow && data.sent.count == 2 }
+        await until { model.question?.key == .workingOn && data.sent.count == 2 }
         #expect(data.sent.map(\.text) == ["london.", "paris, actually no, berlin."])
         #expect(data.sent.allSatisfy { $0.key == .namePlace && $0.given == .voice })
     }
@@ -152,7 +152,7 @@ struct QuestionsVoiceTests {
         let data = VoicedFirstRun()
         let model = await open(data)
         answer(data.ear, "london,", "that's it")
-        await until { model.question?.key == .yearFromNow }
+        await until { model.question?.key == .workingOn }
         #expect(data.sent.first?.text == "london")
     }
 
@@ -251,7 +251,7 @@ struct QuestionsVoiceTests {
         #expect(model.question?.key == .namePlace, "the cue plays before the page moves on")
         #expect(data.speaker.lines.isEmpty, "Retro never talks over VoiceOver")
         clock.advance(by: VoiceTiming.voiceOverCue)
-        await until { model.question?.key == .yearFromNow }
+        await until { model.question?.key == .workingOn }
     }
 
     @Test("typed answers move straight on, with no spoken reflection")
@@ -261,7 +261,7 @@ struct QuestionsVoiceTests {
         model.typeInstead()
         await model.send("london")
         #expect(data.sent == [Sent(key: .namePlace, text: "london", given: .typed)])
-        #expect(model.question?.key == .yearFromNow)
+        #expect(model.question?.key == .workingOn)
         #expect(data.speaker.lines == [first])
     }
 
