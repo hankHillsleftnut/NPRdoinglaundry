@@ -132,7 +132,7 @@ struct RSessionSoundTracker: Equatable, Sendable {
         guard let session else {
             // no session, no player up: one begins only when an episode starts sounding (the mini player, a ticket)
             guard input.sounding, let held = input.held else { return nil }
-            self.session = held
+            session = held
             loaded = true
             return .start
         }
