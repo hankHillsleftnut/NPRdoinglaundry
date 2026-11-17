@@ -813,6 +813,85 @@ struct DreamingTests {
         #expect(model.thought?.text == "a quiet week.")
     }
 
+    // MARK: F370 (founder: "I don't see any text for the dreaming part right now"): the page's own line is always there
+
+    @Test("F370: the calm line is there from the first frame, before anything is asked, in the founder's lowercase voice")
+    func waitLineAtOnce() {
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: NoDreaming(), listening: nil
+        )
+        #expect(model.waitLine == "this takes a few minutes. feel free to close the app, we'll ping you when it's ready.")
+        #expect(GettingReadyModel.waitLine == GettingReadyModel.waitLine.lowercased())
+        #expect(GettingReadyModel.arrival.contains(GettingReadyModel.waitLine))
+    }
+
+    @Test("F370: no lines ever come (the read answers empty): the calm line stays, and no read line is made up")
+    func waitLineWithNoLines() async {
+        let dreaming = LiveDreaming(fetch: { .init(lines: [], sources: [], reading: true) })
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
+        )
+        for _ in 0 ..< 3 {
+            await dreaming.refresh()
+            model.showNextThought()
+            #expect(model.waitLine == GettingReadyModel.waitLine)
+            #expect(model.thought == nil)
+        }
+    }
+
+    @Test("F370: the ask fails (the brain's route answered 404 on his phone): the calm line stays through the page's own loop")
+    func waitLineWhenTheAskFails() async {
+        // a 404 reaches the seam as a thrown send, which `LiveDreaming(client:)` turns into no answer
+        var asks = 0
+        let dreaming = LiveDreaming(fetch: {
+            asks += 1
+            return nil
+        })
+        let clock = TestClock()
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil, clock: clock
+        )
+        let task = Task { await model.dream() }
+        for _ in 0 ..< 4 {
+            for _ in 0 ..< 50 {
+                await Task.yield()
+            }
+            #expect(model.waitLine == GettingReadyModel.waitLine)
+            #expect(model.thought == nil)
+            clock.advance(by: GettingReadyModel.lineHold)
+        }
+        #expect(asks >= 1)
+        #expect(!dreaming.state.hasAnswered)
+        task.cancel()
+    }
+
+    @Test("F370: read lines arriving take their own place; the calm line is not removed or replaced by them")
+    func waitLineBesideReadLines() {
+        let dreaming = ScriptedDreaming()
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
+        )
+        model.showNextThought()
+        #expect(model.thought == nil)
+        #expect(model.waitLine == GettingReadyModel.waitLine)
+        dreaming.state.lines = [line("a"), line("b")]
+        for expected in ["a", "b", "a"] {
+            model.showNextThought()
+            #expect(model.thought == line(expected))
+            #expect(model.waitLine == GettingReadyModel.waitLine)
+        }
+    }
+
+    @Test("F370: a quiet week has no episode to ping about, so only the server's own line shows")
+    func waitLineQuietWeek() {
+        let model = GettingReadyModel(
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.quiet(line: "a quiet week.")), dreaming: NoDreaming(), listening: nil
+        )
+        model.showNextThought()
+        #expect(model.waitLine == nil)
+        #expect(model.thought?.text == "a quiet week.")
+    }
+
     @Test("F263 + pick A: a slow read (or a read with no sources) shows no line at all, only the dot and the field")
     func slowReadShowsNoLine() {
         let dreaming = ScriptedDreaming()

@@ -4,7 +4,8 @@
 //  light and dark; a live tab bar and transport to tap; and the film strips. `-InkTrack <icon/track>`
 //  lays one track out frame by frame at 120 fps, drawn by the app's own shader at the icon's real size,
 //  light above dark, so a simulator screenshot is that track's strip. `-InkTabs 1` cycles the tab bar on
-//  its own, for a recording.
+//  its own, for a recording. `-InkCompare feather,mic,journal,send,heart` sets the named icons side by side
+//  (F374), large and at 24 pt, in light, in dark and in white on the dreaming dot's blue.
 //
 #if DEBUG
 import SwiftUI
@@ -12,10 +13,14 @@ import SwiftUI
 struct RInkLab: View {
     private static let asked = UserDefaults.standard.string(forKey: "InkTrack")
     private static let cyclesTabs = UserDefaults.standard.bool(forKey: "InkTabs")
+    private static let compared = (UserDefaults.standard.string(forKey: "InkCompare") ?? "")
+        .split(separator: ",").compactMap { RGlyph(rawValue: String($0)) }
 
     var body: some View {
         if let asked = Self.asked, let track = RInkStore.track(asked) {
             RInkStrip(track: track)
+        } else if !Self.compared.isEmpty {
+            RInkCompare(glyphs: Self.compared)
         } else if Self.cyclesTabs {
             RInkTabCycle()
         } else {
@@ -65,6 +70,36 @@ private struct RInkSheet: View {
                 }
             }
         }
+    }
+}
+
+/// A few icons side by side through the app's own ink drawing, for a still: large, then at 24 pt.
+private struct RInkCompare: View {
+    let glyphs: [RGlyph]
+
+    var body: some View {
+        VStack(spacing: RDimension.space0) {
+            row(tint: RColor.iconDefault).background(RColor.backgroundCanvas).environment(\.colorScheme, .light)
+            row(tint: RColor.iconDefault).background(RColor.backgroundCanvas).environment(\.colorScheme, .dark)
+            row(tint: RColor.glowPrimaryForeground).background(RColor.glowPrimaryGradientBottom)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RColor.backgroundCanvas)
+    }
+
+    private func row(tint: Color) -> some View {
+        VStack(spacing: RDimension.space4) {
+            HStack(spacing: RDimension.space3) {
+                ForEach(glyphs, id: \.self) { RIcon($0, size: RDimension.space16, tint: tint) }
+            }
+            HStack(spacing: RDimension.space3) {
+                ForEach(glyphs, id: \.self) { glyph in
+                    RIcon(glyph, size: RDimension.space6, tint: tint).frame(width: RDimension.space16)
+                }
+            }
+        }
+        .padding(.vertical, RDimension.space6)
+        .frame(maxWidth: .infinity)
     }
 }
 
