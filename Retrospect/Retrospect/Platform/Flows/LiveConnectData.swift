@@ -297,7 +297,10 @@ final class LiveConnectData: Flows.Connect {
         if sources.first(where: { $0.id == source.id })?.state == .connected {
             return .connected
         }
-        restore(source)
+        // a row held while its grant settles stays `connecting` (no connect pill): it is not put back to its old state
+        if !settling.contains(source.id) {
+            restore(source)
+        }
         return .notConnected
     }
 

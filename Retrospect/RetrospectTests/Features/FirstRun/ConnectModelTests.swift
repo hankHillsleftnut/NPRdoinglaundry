@@ -232,7 +232,7 @@ struct ConnectModelTests {
         #expect(exits.done == [.continued])
     }
 
-    @Test("a source that stopped working or never finished can be connected again; connected and unknown can't")
+    @Test("a source that stopped working can be connected again; one already connecting (PR #413 review: no second sign-in), connected and unknown can't")
     func connectableStates() async {
         let data = StubConnect([
             StubConnect.source("problem", .problem),
@@ -244,7 +244,7 @@ struct ConnectModelTests {
         for id in ["problem", "connecting", "connected", "unknown"] {
             await model.connect(id)
         }
-        #expect(data.asked == ["problem", "connecting"])
+        #expect(data.asked == ["problem"])
     }
 
     @Test("while one connect is out, only that source's pill is live")
