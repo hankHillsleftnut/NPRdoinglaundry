@@ -6,7 +6,7 @@ import { mapUsed, pollAfterSeconds, storableReply, IN_FLIGHT_SECONDS } from '../
 import { CLOCK_SKEW_MS, MAX_ENTRY_UNITS, SENT_TYPES, decodeCursor, encodeCursor, kindOf, readingOf, LIST_LIMIT } from '../entries/doors.js';
 import { requestHash } from '../services/content-insert.js';
 import { checkShareUrl } from '../shares/url.js';
-import { BREAK_RULES, clockDecision, detectBreak, type BreakDecision, type BreakModels, type BreakRules } from './breaks.js';
+import { BREAK_RULES, clockDecision, detectBreak, wordCount, type BreakDecision, type BreakModels, type BreakRules } from './breaks.js';
 import type { SpendGate } from './spend.js';
 import { MISSING_FUNCTION_CODES } from '../entries/store.js';
 import { BRAIN_MAX_RUN_SECONDS, type ReplyIn, type StoredMessage, type StoredThread, type ThreadHead, type ThreadStore } from './store.js';
@@ -150,8 +150,14 @@ export function toSummary(t: StoredThread): z.infer<typeof ThreadSummary> {
 
 /** Sent as typed → journal_entry, voice → voice_journal (a transcript), link → link (a placeholder: nothing fetched yet). */
 const CONTENT_TYPE_OF = { typed: 'journal_entry', voice: 'voice_journal', link: 'link' } as const;
-/** How long this door holds the request open for the brain (as POST /v2/conversation; why it is not the brain's 240 s is said there, B93). */
-const BRAIN_TIMEOUT_MS = 60_000;
+/**
+ * How long this door holds the request open for the brain (why it is not the brain's 240 s is said at
+ * POST /v2/conversation, B93). 50 s, under the app's own 60 s request timeout (B4): this door reads the
+ * database before it calls the brain, so at 60 s the app always gave up first on a slow reply, saw a
+ * network error with no hint, and waited its full 20 s before asking again. Now the app gets
+ * `upstream_timeout` while it is still listening.
+ */
+export const BRAIN_TIMEOUT_MS = 50_000;
 const CLOCK_SLACK_MS = 2_000;
 /** Turns of a thread the brain is asked to read, newest first (its own budget then trims by characters). */
 export const REPLY_CONTEXT_TURNS = 40;
@@ -251,6 +257,14 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
       // their messages landed in between (a second device, two sends in flight), the store answers `tail_moved` and
       // the choice is made again from the new tail. The last try stores without the check, so a send always lands.
       let costUsd = 0;
+      const rules = deps.breakRules ?? BREAK_RULES;
+      const nowIso = new Date(ctx.now).toISOString();
+      // B10: the spend read does not depend on the tail, so it starts with the tail read instead of after it
+      // (one round trip less before the send is acknowledged). Only for a message long enough that the topic
+      // check can run at all; awaited where it was read before, so a failure surfaces at the same place.
+      const spendAllowed = p.breakText !== null && deps.breakModels && deps.spend && wordCount(p.breakText) >= rules.minWords
+        ? deps.spend.allowed(ctx.userId, nowIso) : null;
+      spendAllowed?.catch(() => undefined);
       for (let attempt = 1; ; attempt++) {
         const t = await threads.tail({ userId: ctx.userId, messageId, context: BREAK_RULES.contextMessages });
         if (t.outcome === 'no_user') throw new DoorError('unauthenticated');
@@ -258,13 +272,11 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
         if (t.existing) return finish(ctx, await store(ctx, t.existing.threadId, messageId, p, body, null), p, null);
 
         const tail = t.tail ? { threadId: t.tail.threadId, lastAtIso: t.tail.lastAtIso, recent: t.tail.recent } : null;
-        const rules = deps.breakRules ?? BREAK_RULES;
         const clockOnly = () => topicOff(clockDecision(tail, p.atIso, p.breakText ?? '', { ...rules, minWords: Number.MAX_SAFE_INTEGER }));
         let decision: BreakDecision;
-        const nowIso = new Date(ctx.now).toISOString();
         if (p.breakText === null || !deps.breakModels || !deps.spend) {
           decision = clockOnly();
-        } else if (clockDecision(tail, p.atIso, p.breakText, rules) === null && !(await deps.spend.allowed(ctx.userId, nowIso))) {
+        } else if (clockDecision(tail, p.atIso, p.breakText, rules) === null && !(await (spendAllowed ?? deps.spend.allowed(ctx.userId, nowIso)))) {
           // Over the daily cap: the message is stored as usual, the topic check is skipped and the record says why.
           const d = clockOnly();
           decision = { ...d, detail: { ...d.detail, rule: d.breaks ? d.detail.rule : 'spend_capped' } };
@@ -405,6 +417,8 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
           if (landed.state === 'none') await threads.replyForgetAttempt({ userId: ctx.userId, messageId });
         }
         // Timeouts and 5xx stay pending: the brain may have written, so the retry resolves from the database first.
+        // B4: a timeout says when to look again (the brain is still writing), as the pending answers above do.
+        if (f?.kind === 'timeout') throw new DoorError('upstream_timeout', { retryAfterSeconds: pollAfterSeconds(BRAIN_MAX_RUN_SECONDS - BRAIN_TIMEOUT_MS / 1000) });
         throw err;
       }
       const intent = (INTENTS as readonly unknown[]).includes(brain?.intent) ? (brain.intent as ReplyIn['intent']) : 'chat';

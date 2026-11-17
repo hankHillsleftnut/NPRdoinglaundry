@@ -60,14 +60,32 @@ export interface UserRowsClient {
   };
 }
 
-export function userLookupWith(db: UserRowsClient): UserLookup {
+/**
+ * How long the column set that last worked is used first (B6). On a database missing the newest column every
+ * authenticated request paid one or two failing reads before the one that works. Not for ever: a migration
+ * applied while the server runs is picked up at the next look. What is read is never cached, only which
+ * columns to ask for, so a bumped token_version or a changed access state still counts on the very next request.
+ */
+export const COLUMN_SET_TTL_MS = 5 * 60_000;
+
+export function userLookupWith(db: UserRowsClient, opts: { now?: () => number } = {}): UserLookup {
+  const now = opts.now ?? Date.now;
+  /** The first column set this database answered, and when that was learned. */
+  let known: { from: number; at: number } | null = null;
   return async (userId) => {
     const read = (columns: string) => db.from(Tables.USERS).select(columns).eq('id', userId).maybeSingle();
     // Newest schema first; each fallback is a migration not yet applied.
     let found: { data: unknown; error: { code?: string } | null } | null = null;
-    for (const [i, columns] of COLUMN_SETS.entries()) {
-      found = await read(columns);
-      if (found.error?.code !== UNDEFINED_COLUMN || i === COLUMN_SETS.length - 1) break;
+    const from = known && now() - known.at < COLUMN_SET_TTL_MS ? known.from : 0;
+    for (let i = from; i < COLUMN_SETS.length; i++) {
+      found = await read(COLUMN_SETS[i]!);
+      if (found.error?.code !== UNDEFINED_COLUMN || i === COLUMN_SETS.length - 1) {
+        // Remembered only once the database answered with those columns; any other failure teaches nothing.
+        // A set that worked because it was remembered keeps its time, so the newest set is tried again when it runs out.
+        if (!found.error && i === 0) known = null;
+        else if (!found.error && from === 0) known = { from: i, at: now() };
+        break;
+      }
       warnOnce(i);
     }
     const { data, error } = found!;

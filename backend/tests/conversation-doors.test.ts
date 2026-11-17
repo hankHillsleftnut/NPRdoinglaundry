@@ -45,7 +45,7 @@ before(async () => {
 const store = () => supabaseConversationStore(pgliteConversation(db, (fn) => asServiceRole(db, fn)));
 const reset = async (): Promise<void> => { await db.exec('DELETE FROM conversation_sends; DELETE FROM conversation_turns; DELETE FROM entry_tombstones; DELETE FROM raw_content;'); };
 
-/** Every agent timeout fires within 1.5 s: the door's 60 s never passes in a test. */
+/** Every agent timeout fires within 1.5 s: the door's 50 s never passes in a test. */
 const quickTimer = (fire: () => void, ms: number) => {
   const t = setTimeout(fire, Math.min(ms, 1500));
   return () => clearTimeout(t);
