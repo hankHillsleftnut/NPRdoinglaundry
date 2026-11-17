@@ -1,6 +1,6 @@
 import type { Request, RequestHandler, Response } from 'express';
 import type { ZodType, ZodTypeDef } from 'zod';
-import { APP_VERSION_PATTERN, type DoorLogCounts, type DoorLogLine } from '../utils/log.js';
+import { APP_VERSION_PATTERN, databaseCodeOf, type DoorLogCounts, type DoorLogLine } from '../utils/log.js';
 import type { AccessState } from '../access/store.js';
 import type { AgentCallOptions, AgentDoorClient } from './agent.js';
 import { DoorError, fromAgentError, sendError, type DoorErrorCode } from './errors.js';
@@ -153,6 +153,9 @@ export function createDoorKit(deps: DoorKitDeps) {
       const appVersion = req.header('X-App-Version');
       let costUsd: number | undefined;
       let counts: DoorLogCounts = {};
+      // B01/B05: an `internal` that came from the database says which database error (its code only), so a
+      // missing migration reads as `42883` / `42703` / `PGRST202` in the log instead of a bare 500.
+      let dbCode: string | undefined;
 
       const finish = (status: number, code?: DoorErrorCode) => {
         deps.log.door({
@@ -165,6 +168,7 @@ export function createDoorKit(deps: DoorKitDeps) {
           ...(costUsd !== undefined ? { costUsd } : {}),
           ...(appVersion !== undefined ? { appVersion } : {}),
           ...counts,
+          ...(code === 'internal' && dbCode ? { dbCode } : {}),
         });
       };
 
@@ -198,6 +202,7 @@ export function createDoorKit(deps: DoorKitDeps) {
         } catch (err) {
           if (err instanceof DoorError) throw err;
           const mapped = fromAgentError(err);
+          dbCode = databaseCodeOf(err);
           if (mapped.isBug) report(err);
           throw mapped.error;
         }

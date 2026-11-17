@@ -121,6 +121,14 @@ const PATTERNS: Record<'door' | 'userId' | 'appVersion', RegExp> = {
 /** A Postgres error code (SQLSTATE) or a PostgREST one: capitals and digits, 5 to 8 characters. */
 export const DB_CODE_PATTERN = /^[A-Z0-9]{5,8}$/;
 
+/**
+ * The database's error code from a store failure, or undefined. Stores throw `<what> failed (<code>)`
+ * (check() in the stores); only the code is taken, and the log line re-checks its shape.
+ */
+export function databaseCodeOf(err: unknown): string | undefined {
+  return err instanceof Error ? /failed \(([A-Z0-9]{5,8})\)$/.exec(err.message)?.[1] : undefined;
+}
+
 const INVALID = 'invalid';
 
 function safeString(field: keyof typeof PATTERNS, value: unknown): string {
