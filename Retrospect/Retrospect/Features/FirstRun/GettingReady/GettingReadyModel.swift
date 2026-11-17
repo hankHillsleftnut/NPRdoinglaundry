@@ -10,7 +10,10 @@
 //  look (founder decision 10). Nothing here logs: the words are the person's.
 //  Change 48 (dreaming E1, F243 F260): while it waits, Retro thinks aloud, one line at a time, from
 //  `Flows.Dreaming`: lines from the first real read of the person's calendar and mail, checked on the brain.
-//  The page never makes a line up; with no line yet, the dot writes and the field asks, and that is all.
+//  The page never makes a read line up; with no read line yet, the dot writes and the field asks.
+//  F370 (and F342): the page always says its own calm line under the dot, "feel free to close the app, we'll ping
+//  you", from the first frame. It is the page's, not the read's: it shows with no lines, with a failed ask, and
+//  beside the read's lines when they come.
 //
 import Foundation
 import Observation
@@ -221,6 +224,16 @@ final class GettingReadyModel {
             }
             sinceAsk = (sinceAsk ?? .zero) + Self.lineHold
         }
+    }
+
+    /// F370: the page's own line under the dot, there from the first frame whatever the read is doing (no lines yet,
+    /// a failed ask, lines arriving). Nil only when the week ended quiet: no episode is coming, so there is nothing
+    /// to ping about, and the server's own line says so.
+    var waitLine: String? {
+        if case .quiet = phase {
+            return nil
+        }
+        return Self.waitLine
     }
 
     /// The next line onto the page.
@@ -499,8 +512,10 @@ final class GettingReadyModel {
     static let cardTitle = "your first episode"
     static let cardLine = "weaving in what you just said · ~2 min"
     static let keepTalking = "keep talking; it all goes in."
+    /// F370, F342 (founder: "feel free to close the app. We'll ping you when your dream is ready"): always shown.
+    static let waitLine = "this takes a few minutes. feel free to close the app, we'll ping you when it's ready."
     /// Read when the page arrives: where you are, then the question.
-    static let arrival = "getting your first episode ready. \(question)"
+    static let arrival = "getting your first episode ready. \(waitLine) \(question)"
     /// Read when the episode is made.
     static let readyAnnouncement = "your first episode is ready."
     /// The way out after 15 minutes of waiting (and when the week ended quiet).
