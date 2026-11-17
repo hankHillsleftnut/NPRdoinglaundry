@@ -194,7 +194,17 @@ export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: Si
   const log = opts.log ?? ((line: string) => console.warn(line));
   return {
     async firstEpisode(userId, nowMs) {
-      let user = await db.from('users').select('access').eq('id', userId).maybeSingle();
+      // B7: the four reads below do not depend on each other, so they go out together (one wait, not four).
+      // They are still judged in the old order, so who gets `none` and which failure is reported are unchanged.
+      // BR.quiet: kind first_episode_try; quiet models quiet_week and nothing_safe_to_say.
+      const marks = () => db.from('spend_ledger').select('at').eq('user_id', userId).eq('kind', 'first_episode_try');
+      const [firstUser, ready, quietWeek, nothingSafe] = await Promise.all([
+        db.from('users').select('access').eq('id', userId).maybeSingle(),
+        db.from('podcast_episodes').select('id').eq('user_id', userId).eq('status', 'ready').limit(1),
+        marks().eq('model', 'quiet_week').order('at', { ascending: false }).limit(1),
+        marks().eq('model', 'nothing_safe_to_say').order('at', { ascending: false }).limit(1),
+      ]);
+      let user = firstUser;
       // Legacy databases without access treat existing users as members, like null access.
       if (user.error?.code === '42703' || user.error?.code === 'PGRST204') {
         user = await db.from('users').select('id').eq('id', userId).maybeSingle();
@@ -204,37 +214,28 @@ export function supabasePodcastStore(db: PodcastDbClient, opts: { signAudio?: Si
       const access = (user.data as Record<string, unknown>).access ?? 'member';
       if (access !== 'member' && access !== 'staff') return { state: 'none' };
 
-      const ready = await db.from('podcast_episodes').select('id').eq('user_id', userId).eq('status', 'ready').limit(1);
       if (ready.error) throw new Error(`podcasts ready failed (${ready.error.code ?? 'unknown'})`);
       if ((ready.data as unknown[]).length) return { state: 'none' };
 
-      // BR.quiet: kind first_episode_try; quiet models quiet_week and nothing_safe_to_say.
-      const marks = () => db.from('spend_ledger').select('at').eq('user_id', userId).eq('kind', 'first_episode_try');
-      const [quietWeek, nothingSafe] = await Promise.all([
-        marks().eq('model', 'quiet_week').order('at', { ascending: false }).limit(1),
-        marks().eq('model', 'nothing_safe_to_say').order('at', { ascending: false }).limit(1),
-      ]);
       for (const r of [quietWeek, nothingSafe]) {
         if (r.error) throw new Error(`podcasts first episode failed (${r.error.code ?? 'unknown'})`);
       }
       const times = (data: unknown) => (data as Array<{ at: string | Date }>).map((r) => new Date(r.at).getTime());
       const newestQuiet = Math.max(...times(quietWeek.data), ...times(nothingSafe.data));
-      if (Number.isFinite(newestQuiet)) {
-        const arrival = await db.from('raw_content').select('created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(1);
-        if (arrival.error) throw new Error(`podcasts arrival failed (${arrival.error.code ?? 'unknown'})`);
-        const rows = arrival.data as Array<{ created_at: string | Date }>;
-        if (!rows.length || new Date(rows[0]!.created_at).getTime() <= newestQuiet) {
-          // Contract 03 §2: quietWeek shows for 7 days (exactly 7 still shows). Older with nothing newer:
-          // the brain will not try again and nothing is being made, so none (never making).
-          return nowMs - newestQuiet <= QUIET_WINDOW_MS ? { state: 'quiet' } : { state: 'none' };
-        }
-      }
+      // One read answers both questions that follow: the newest row is the latest arrival, and the batch's
+      // types say whether there is any material. (It was two reads of the same rows.)
       // An all-skipped completion stores no profile and ingests nothing, leaving only onboarding_answer rows:
       // no material, so nothing is being made. Any other raw_content (profile, journal, ...) is material.
       // The filter has no neq: read a bounded batch of types (answers are one row per question, far under the cap).
-      const material = await db.from('raw_content').select('content_type').eq('user_id', userId).order('created_at', { ascending: false }).limit(200);
+      const material = await db.from('raw_content').select('content_type,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(200);
       if (material.error) throw new Error(`podcasts material failed (${material.error.code ?? 'unknown'})`);
-      if (!(material.data as Array<{ content_type: string }>).some((r) => r.content_type !== 'onboarding_answer')) return { state: 'none' };
+      const rows = material.data as Array<{ content_type: string; created_at: string | Date }>;
+      if (Number.isFinite(newestQuiet) && (!rows.length || new Date(rows[0]!.created_at).getTime() <= newestQuiet)) {
+        // Contract 03 §2: quietWeek shows for 7 days (exactly 7 still shows). Older with nothing newer:
+        // the brain will not try again and nothing is being made, so none (never making).
+        return nowMs - newestQuiet <= QUIET_WINDOW_MS ? { state: 'quiet' } : { state: 'none' };
+      }
+      if (!rows.some((r) => r.content_type !== 'onboarding_answer')) return { state: 'none' };
       // Ledger and trace retry counts both leave the state making, so neither needs reading.
       return { state: 'making' };
     },

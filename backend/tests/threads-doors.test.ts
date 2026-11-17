@@ -164,6 +164,20 @@ test('M2: the topic check spends under the cap and is written to the ledger; ove
     assert.equal(row.n, '1');
   }, { models: capped.models, spend: fakeSpend(false).gate });
 
+  // B10: the spend read starts with the tail read, once per send, and only when the topic check can run at all.
+  const asked: string[] = [];
+  const counting: SpendGate = { allowed: async (userId) => { asked.push(userId); return true; }, record: async () => undefined };
+  await withDoors(async (h) => {
+    await journal(h, 1, 'Trying to get back into running, legs are dead.', '2026-11-14T09:00:00.000Z');
+    assert.equal(asked.length, 1, 'a first message asks (the tail is not known yet) and breaks on the clock anyway');
+    await journal(h, 2, 'ok then', '2026-11-14T09:01:00.000Z');
+    assert.equal(asked.length, 1, 'a message too short for the topic check never asks');
+    await h.request('POST', '/v2/journal/messages', { clientMessageId: id(3), kind: 'link', url: 'https://example.com/a', createdAt: '2026-11-14T09:02:00.000Z' }, { ...auth(h), 'Idempotency-Key': id(3) });
+    assert.equal(asked.length, 1, 'a link never asks');
+    const s = data<Sent>(await journal(h, 4, 'Need to remember to renew the car insurance.', '2026-11-14T09:05:00.000Z'));
+    assert.deepEqual([asked.length, s.thread.break.reason], [2, 'topic'], 'a topic-checked message asks exactly once');
+  }, { models: fakeModels(0.9, 'new').models, spend: counting });
+
   const ungated = fakeModels(0.9, 'new');
   await withDoors(async (h) => {
     await journal(h, 1, 'Trying to get back into running, legs are dead.', '2026-11-14T09:00:00.000Z');
@@ -478,6 +492,7 @@ test('recovery after a lost answer finds the reply by entry id, not by text: two
   h.setAgent({ 'POST /conversation': () => 'hang' });
   const lost = await ask(h, id(1), id(2));
   assert.equal(code(lost.body), 'upstream_timeout');
+  assert.equal((lost.body as { error: { retryAfterSeconds?: number } }).error.retryAfterSeconds, 20, 'B4: the timeout itself says when to look again');
   await db.query(`INSERT INTO conversation_turns (user_id, role, text, raw_content_id, created_at) VALUES ($1, 'person', 'same words', $2, $3), ($1, 'companion', 'the reply to message one', NULL, $4)`,
     [USER, await entry(1), new Date(T0).toISOString(), new Date(T0 + 1).toISOString()]);
   // Still in flight: the brain is not called again.

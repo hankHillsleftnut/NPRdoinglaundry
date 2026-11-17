@@ -78,17 +78,19 @@ export const ConversationOut = z.object({
 }).strict();
 export type ConversationOut = z.infer<typeof ConversationOut>;
 
-/** Longer than the brain call's 60 s: a pending row younger than this may still be in flight. */
+/** Longer than the brain call's 50 s: a pending row younger than this may still be in flight. */
 export const IN_FLIGHT_SECONDS = 75;
 /**
  * How long this door holds the app's request open for the brain (B93). The brain allows itself 240 s
  * (BRAIN_REPLY_DEADLINE_SECONDS) and keeps writing after this door stops listening, so the two numbers are
- * different on purpose: the app gets `upstream_timeout` after a minute instead of hanging for four, asks
+ * different on purpose: the app gets `upstream_timeout` after 50 s instead of hanging for four minutes, asks
  * again with the same key, and gets the reply from the database once it has landed (no second brain call).
  * What makes that safe is BRAIN_MAX_RUN_SECONDS (300 s, above the brain's 240 s): until then a send with
  * no reply is "still running", never "silent" and never asked twice.
+ * 50 s and not 60 (B4): the app's own request timeout is 60 s and this door does database work before the
+ * call, so at 60 s the app always gave up first and never saw the `upstream_timeout` at all.
  */
-const BRAIN_TIMEOUT_MS = 60_000;
+const BRAIN_TIMEOUT_MS = 50_000;
 /** While a reply is still being written the app is told to look again this soon, not at the far end of the brain's limit. */
 export const REPLY_POLL_SECONDS = 20;
 /** The retry hint for a reply that may still be running `leftSeconds` longer. */

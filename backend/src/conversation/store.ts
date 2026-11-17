@@ -84,6 +84,13 @@ const NO_MARKERS = Symbol('no marker columns');
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/**
+ * How long a "no marker columns" answer is trusted before the columns are asked for again (B3). Without it
+ * every reply poll paid a failing round trip first, for as long as the brain's marker migration is not applied.
+ * Not for ever: the brain's migration can land while this server keeps running.
+ */
+export const NO_MARKERS_TTL_MS = 5 * 60_000;
+
 /** Completed attempts sort first before the bound: a newer failed retry cannot hide an earlier finished one. */
 async function markedLanded(db: ConversationDbClient, userId: string, clientTurnId: string): Promise<Landed | typeof NO_MARKERS | null> {
   const answer = await db.from('conversation_turns')
@@ -117,7 +124,11 @@ async function markedLanded(db: ConversationDbClient, userId: string, clientTurn
   return { landed: true, state: 'complete', companion: { text: replies[0].text, used: replies[0].used }, exact: true };
 }
 
-export function supabaseConversationStore(db: ConversationDbClient): ConversationStore {
+export function supabaseConversationStore(db: ConversationDbClient, opts: { now?: () => number } = {}): ConversationStore {
+  const now = opts.now ?? Date.now;
+  /** When the marker columns were last found missing; null while they are there, or not yet asked for. */
+  let noMarkersAt: number | null = null;
+  const markersKnownMissing = () => noMarkersAt !== null && now() - noMarkersAt < NO_MARKERS_TTL_MS;
   return {
     async begin({ userId, clientTurnId, textHash, nowIso }) {
       // The tombstone check is inside conversation_send_begin (044), under the lock entry_tombstone holds:
@@ -156,7 +167,11 @@ export function supabaseConversationStore(db: ConversationDbClient): Conversatio
       return count;
     },
     async findLanded({ userId, clientTurnId, text, sinceIso }) {
-      const marked = await markedLanded(db, userId, clientTurnId);
+      let marked: Awaited<ReturnType<typeof markedLanded>> = NO_MARKERS;
+      if (!markersKnownMissing()) {
+        marked = await markedLanded(db, userId, clientTurnId);
+        noMarkersAt = marked === NO_MARKERS ? now() : null;
+      }
       if (marked !== null && marked !== NO_MARKERS) return marked;
       const lookup = (columns: string) => db.from('conversation_turns').select(columns).eq('user_id', userId).gte('created_at', sinceIso)
         .order('created_at', { ascending: true }).limit(LOOKUP_LIMIT);
