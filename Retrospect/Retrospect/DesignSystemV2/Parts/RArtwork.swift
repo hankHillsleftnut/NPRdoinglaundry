@@ -111,6 +111,27 @@ struct RArtwork: View {
         self.cornerRadius = cornerRadius
     }
 
+    /// PERF-AUDIT-1 A13: compiles the mesh shader ahead of the first tile (the shell calls it as it appears), as the
+    /// ink's is (`RInkStore.prewarm`). Left to the first draw, the compile was a 20 to 80 ms hitch the first time a
+    /// tile came on screen: the first swipe to podcasts.
+    @MainActor static func prewarm() {
+        guard !warmed else { return }
+        warmed = true
+        let recipe = RArtworkRecipes.morning
+        let shader = ShaderLibrary.rArtworkMesh(
+            .float2(1, 1),
+            .floatArray(recipe.shaderPoints),
+            .float3(recipe.shaderBase.x, recipe.shaderBase.y, recipe.shaderBase.z),
+            .float(recipe.softness),
+            .float(recipe.grain.opacity),
+            .float(recipe.grain.mode == .mono ? 0 : 1),
+            .float(recipe.grain.size)
+        )
+        Task { try? await shader.compile(as: .colorEffect) }
+    }
+
+    @MainActor private static var warmed = false
+
     var body: some View {
         Rectangle()
             .frame(width: width, height: height)

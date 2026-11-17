@@ -62,16 +62,15 @@ struct RTextStyle {
         case .label: RFamily.label(weight)
         case .text, .mono: nil
         }
-        let key = "\(name ?? (isMono ? "mono" : "text"))|\(weight.uiWeight.rawValue)|\(scaledSize)" as NSString
-        if let cached = RLineHeightCache.shared.object(forKey: key) {
-            return CGFloat(cached.doubleValue)
+        // A11: a plain value for the key (the old one built a string on every pass of every text)
+        let key = RTypeCache.Line(name: name, mono: isMono, weight: weight.uiWeight.rawValue, size: scaledSize)
+        return RTypeCache.lineHeight(key) {
+            let uiFont = name.flatMap { UIFont(name: $0, size: scaledSize) }
+                ?? (isMono
+                    ? UIFont.monospacedSystemFont(ofSize: scaledSize, weight: weight.uiWeight)
+                    : UIFont.systemFont(ofSize: scaledSize, weight: weight.uiWeight))
+            return uiFont.lineHeight
         }
-        let uiFont = name.flatMap { UIFont(name: $0, size: scaledSize) }
-            ?? (isMono
-                ? UIFont.monospacedSystemFont(ofSize: scaledSize, weight: weight.uiWeight)
-                : UIFont.systemFont(ofSize: scaledSize, weight: weight.uiWeight))
-        RLineHeightCache.shared.setObject(NSNumber(value: Double(uiFont.lineHeight)), forKey: key)
-        return uiFont.lineHeight
     }
 
     /// The ink faces whose Paper leading is tighter than the font's own line box (Exposure's is
@@ -109,15 +108,69 @@ struct RTextStyle {
     }
 
     /// `size` scaled the way iOS scales `relativeTo` at this Dynamic Type size.
+    /// A11: worked out once for each style, size and text size. It used to make a trait collection and font
+    /// metrics on every pass of every text (about 1 ms across one pass of the journal).
     func scaledSize(at dynamicTypeSize: DynamicTypeSize) -> CGFloat {
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        return UIFontMetrics(forTextStyle: relativeTo.uiTextStyle).scaledValue(for: size, compatibleWith: traits)
+        RTypeCache.scaled(RTypeCache.Scale(style: relativeTo, size: size, textSize: dynamicTypeSize)) {
+            let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+            return UIFontMetrics(forTextStyle: relativeTo.uiTextStyle).scaledValue(for: size, compatibleWith: traits)
+        }
     }
 }
 
-/// Measured line heights, keyed by family, weight and size (thread-safe).
-private enum RLineHeightCache {
-    static let shared = NSCache<NSString, NSNumber>()
+/// Measured line heights and scaled sizes, keyed by plain values (thread-safe). Both are fixed for a key: a font's
+/// line height at a size, and what iOS scales a size to at a text size.
+enum RTypeCache {
+    struct Line: Hashable {
+        let name: String?
+        let mono: Bool
+        let weight: CGFloat
+        let size: CGFloat
+    }
+
+    struct Scale: Hashable {
+        let style: Font.TextStyle
+        let size: CGFloat
+        let textSize: DynamicTypeSize
+    }
+
+    /// The tables, behind one lock.
+    private final class Store: @unchecked Sendable {
+        let lock = NSLock()
+        var lines: [Line: CGFloat] = [:]
+        var scales: [Scale: CGFloat] = [:]
+    }
+
+    private static let store = Store()
+
+    static func lineHeight(_ key: Line, measure: () -> CGFloat) -> CGFloat {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        if let cached = store.lines[key] {
+            return cached
+        }
+        let measured = measure()
+        store.lines[key] = measured
+        return measured
+    }
+
+    static func scaled(_ key: Scale, measure: () -> CGFloat) -> CGFloat {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        if let cached = store.scales[key] {
+            return cached
+        }
+        let measured = measure()
+        store.scales[key] = measured
+        return measured
+    }
+
+    /// How many sizes have been worked out (tests).
+    static var scaledCount: Int {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        return store.scales.count
+    }
 }
 
 private extension Font.Weight {

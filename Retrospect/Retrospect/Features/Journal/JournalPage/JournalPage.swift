@@ -121,7 +121,10 @@ struct JournalPage: View {
     }
 
     var body: some View {
-        RSheetHost {
+        // A10: the thread is put together once for each pass (a sort and two tables), not once for each of the five
+        // places that read it
+        let items = model.thread
+        return RSheetHost {
             VStack(spacing: RDimension.space0) {
                 RTopBar(variant: .journal(title: "journal", collapsed: model.titleCollapsed, openDrawer: model.openDrawer))
                     // F258: the thread passes under the title, never over it
@@ -134,14 +137,14 @@ struct JournalPage: View {
                     briefCard
                         // F258: the thread passes under the brief, never over it
                         .zIndex(Self.briefLayer)
-                    thread
+                    thread(items)
                 }
                 // F299: first home's card steps out for the mini-player, and the day moves up into its place
                 .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: miniPlayerShows)
                 .accessibilityHidden(model.isWriting)
                 // over the brief as well as the thread: the writing page takes them both
                 .overlay(alignment: .bottom) {
-                    composer
+                    composer(rows: items.count)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             // the thread keeps the room of the bar at rest, whatever the page does
                             if !model.isWriting {
@@ -228,7 +231,8 @@ struct JournalPage: View {
                 activationToken += 1
             }
         }
-        .onChange(of: model.playback?.position) { model.notePosition() }
+        // A9: the player's position is read in a view of its own, so its four ticks a second never run this body
+        .background { JournalPositionNote(model: model) }
         // F308: the shell rests its mini-player above the box
         .onChange(of: composerHeight, initial: true) { _, height in reportLift(height) }
         // change 55: the brief stays docked while the keyboard is up for the box
@@ -327,9 +331,9 @@ struct JournalPage: View {
         content()
     }
 
-    private var thread: some View {
+    private func thread(_ items: [JournalViewModel.Item]) -> some View {
         Self.threadViewport {
-            threadScroll
+            threadScroll(items)
                 // the last row rests above the box; the thread itself runs on behind it
                 // F308: and above the mini-player, which rests on the box
                 .safeAreaPadding(.bottom, composerHeight + miniPlayerRoom)
@@ -338,7 +342,7 @@ struct JournalPage: View {
         // an empty first day the pointer stands just above the box (and the mini-player resting on it)
         .overlay(alignment: .bottom) {
             if Self.pointerAtTheBox(
-                rows: model.thread.count, failed: model.failureLine != nil, loading: model.isLoading,
+                rows: items.count, failed: model.failureLine != nil, loading: model.isLoading,
                 firstDay: model.firstDay != nil, long: recapIsLong
             ) {
                 FirstDayPointer(typing: Self.pointerSteps(aside: model.composing, draft: model.draft))
@@ -349,10 +353,10 @@ struct JournalPage: View {
         }
     }
 
-    private var threadScroll: some View {
+    private func threadScroll(_ items: [JournalViewModel.Item]) -> some View {
         ScrollView {
             RLoading(isLoading: model.isLoading, slot: "journal.thread") {
-                threadContent
+                threadContent(items)
             } skeleton: {
                 threadSkeleton
             }
@@ -417,7 +421,7 @@ struct JournalPage: View {
     }
 
     @ViewBuilder
-    private var threadContent: some View {
+    private func threadContent(_ items: [JournalViewModel.Item]) -> some View {
         if let line = model.failureLine {
             RErrorState(message: line) {
                 Task { await model.load() }
@@ -429,18 +433,18 @@ struct JournalPage: View {
                 // F331: the card makes its entrance once, on the hand-off from the first run
                 SetupRecapCard(name: firstDay.recap.name, learned: firstDay.learned, openYou: firstDay.openYou, arrives: firstDay.celebrate)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { recapHeight = $0 }
-                threadItems
+                threadItems(items)
                 // change 50 (F155): the dotted arrow down to the box. Once the day has rows it follows the last
                 // one, which rests at the box; on an empty day it stands at the box itself (F297, `thread`)
-                if !recapIsLong, !Self.pointerAtTheBox(rows: model.thread.count, failed: false, loading: false) {
+                if !recapIsLong, !Self.pointerAtTheBox(rows: items.count, failed: false, loading: false) {
                     FirstDayPointer(typing: Self.pointerSteps(aside: model.composing, draft: model.draft))
                 }
             }
-        } else if model.thread.isEmpty {
+        } else if items.isEmpty {
             REmptyLine(line: "nothing yet. write anything.", subline: "your journals show up here, by day", symbol: "doc.text")
                 .accessibilityIdentifier("journal.empty")
         } else {
-            threadItems
+            threadItems(items)
         }
     }
 
@@ -455,8 +459,7 @@ struct JournalPage: View {
     static let lazyThreadFrom = 60 // literal-ok: rows, far past a usual day
 
     @ViewBuilder
-    private var threadItems: some View {
-        let items = model.thread
+    private func threadItems(_ items: [JournalViewModel.Item]) -> some View {
         // F159 pick 5: the earlier topic steps back behind the thread's last "new topic" line
         let earlier = JournalViewModel.earlierTopic(items)
         // the line rides on the entry it opens, in one row with it
@@ -547,11 +550,11 @@ struct JournalPage: View {
 
     // MARK: - The composer
 
-    private var composer: some View {
+    private func composer(rows: Int) -> some View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
-        .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: model.thread.count))
+        .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: rows))
         // change 5 (F85): a message box, not a writing page: what you type is sent into the thread
         // the overlay proposes the page height; the bar keeps its own until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)
@@ -559,6 +562,19 @@ struct JournalPage: View {
         .padding(.bottom, model.isWriting ? RDimension.space0 : Self.composerBottomPadding)
         .rAnimation(RMotion.sheet, value: model.isWriting)
         .accessibilityIdentifier("journal.composer")
+    }
+}
+
+/// Notes the brief's place as it plays (PERF-AUDIT-1 A9). Read on the page itself, the position rebuilt the whole
+/// journal four times a second during playback; here it reruns nothing but this empty view.
+private struct JournalPositionNote: View {
+    let model: JournalViewModel
+
+    var body: some View {
+        Color.clear
+            .onChange(of: model.playback?.position) { model.notePosition() }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
