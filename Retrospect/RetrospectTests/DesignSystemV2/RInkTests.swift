@@ -29,6 +29,8 @@ struct RInkTests {
             #expect(RInkStore.still(glyph.rawValue) != nil, "no still for \(glyph.rawValue)")
         }
         #expect(Set(RInkStore.icons) == Set(RGlyph.allCases.map(\.rawValue)))
+        // F374: 51 drawings and the dreaming feather
+        #expect(RGlyph.allCases.count == 52)
     }
 
     @Test("the tab symbols are ink drawings")
@@ -43,9 +45,9 @@ struct RInkTests {
         }
     }
 
-    @Test("all 40 tracks load, 65 steps each, starting and ending where they say")
+    @Test("all 41 tracks load, 65 steps each, starting and ending where they say")
     func tracks() throws {
-        #expect(RInkStore.trackNames.count == 40)
+        #expect(RInkStore.trackNames.count == 41)
         for name in RInkStore.trackNames {
             let track = try #require(RInkStore.track(name))
             #expect(track.steps.count == 65, "\(name)")
