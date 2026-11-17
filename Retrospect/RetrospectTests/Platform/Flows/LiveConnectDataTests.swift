@@ -54,7 +54,8 @@ struct LiveConnectDataTests {
     }
 
     private func make(_ connectors: [any OnDeviceConnector] = []) -> LiveConnectData {
-        LiveConnectData(client: backend, signIn: signIn, reachability: network, deviceConnectors: connectors)
+        // no wait between the looks at a settling grant (F336)
+        LiveConnectData(client: backend, signIn: signIn, reachability: network, deviceConnectors: connectors, settle: {})
     }
 
     /// The fixture list with `google_docs` (a `notConnected` offered row) as `status`.
@@ -414,5 +415,55 @@ struct LiveConnectDataTests {
         }
         #expect(SystemAccountSignIn.result(callback: nil, error: nil) == .failed)
         #expect(SystemAccountSignIn.result(callback: nil, error: CancellationError()) == .failed)
+    }
+
+    // MARK: F336 (B21): the rows after the sheet returns
+
+    @Test("F336: a grant the server took reads 'needs you' until its first read starts; the row lands connected on a later look, with no failure")
+    func aTakenGrantSettles() async throws {
+        let data = try await loaded()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        // his phone, 16 Nov: the consent landed and the rows still said "connect"; they turned connected a little later
+        try backend.script(Backend.Endpoints.GetSources.self, [
+            .success(fixture(docs: .needsYou)), .success(fixture(docs: .needsYou)), .success(fixture(docs: .connected)),
+        ])
+        signIn.results = [.finished(provider: "google_docs", status: "syncing")]
+        let outcome = await data.connect("google_docs")
+        #expect(outcome == .connected)
+        #expect(state(data, "google_docs") == .connected && data.lastFailure == nil)
+        #expect(backend.sent(Backend.Endpoints.GetSources.self).count == 4, "the first read, the read on return, two more looks")
+        #expect(signIn.opened.count == 1, "one consent: never asked to connect Google again")
+    }
+
+    @Test("F336: a grant that has not landed when the looks run out is 'still connecting', never 'that didn't connect'; the row is as the server last said")
+    func aGrantStillSettlingIsNotAFailure() async throws {
+        let data = try await loaded()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        try backend.script(Backend.Endpoints.GetSources.self, Array(repeating: .success(fixture(docs: .needsYou)), count: LiveConnectData.settleLooks + 1))
+        signIn.results = [.finished(provider: "google_docs", status: "syncing")]
+        let outcome = await data.connect("google_docs")
+        #expect(outcome == .notConnected)
+        #expect(data.lastFailure == .stillConnecting)
+        #expect(state(data, "google_docs") == .problem, "drawn as the server last said, not left 'connecting'")
+        #expect(backend.sent(Backend.Endpoints.GetSources.self).count == LiveConnectData.settleLooks + 2)
+    }
+
+    @Test("F336: an error return or a failed sheet still reads the list again, so rows that did land show connected")
+    func aFailedReturnStillReadsTheList() async throws {
+        // the callback said error (one member of the grant failed) while this row's connection landed
+        var data = try await loaded()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture(docs: .connected))])
+        signIn.results = [.finished(provider: "google_docs", status: "error")]
+        #expect(await data.connect("google_docs") == .connected)
+        #expect(state(data, "google_docs") == .connected && data.lastFailure == nil)
+
+        // nothing landed: the failure, as before, after one look
+        data = try await loaded()
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        try backend.script(Backend.Endpoints.GetSources.self, [.success(fixture("sources"))])
+        signIn.results = [.failed]
+        #expect(await data.connect("google_docs") == .notConnected)
+        #expect(state(data, "google_docs") == .available && data.lastFailure == .couldNotConnect)
     }
 }

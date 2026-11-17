@@ -4,6 +4,9 @@
 //  server (`GET /v2/sources`, `GET /v2/knows-you`); an account source connects through the system sign-in sheet
 //  (`POST /v2/sources/:id/connect`), an on-phone one through a registered `OnDeviceConnector`. After `stop()`
 //  nothing is read or changed, a sheet that returns late changes nothing, and the shown list is erased.
+//  F336 (B21): whatever the sheet returns, the list is read again, so the rows always say what the server says; a
+//  grant the server took still shows "needs you" until its first read starts, so the rows of that grant show
+//  "connecting" while the list is looked at a few more times (`settle` between looks), then land.
 //  Not logged: provider ids, addresses, state, error text. The page is wired by CN.live, not here.
 //
 import Foundation
@@ -45,14 +48,27 @@ final class LiveConnectData: Flows.Connect {
     @ObservationIgnored private var runningAccount: String?
     /// One attempt per source at a time: a second tap gets the first's outcome.
     @ObservationIgnored private var running: [String: Task<Flows.ConnectOutcome, Never>] = [:]
+    /// F336: the server's last list as it came, so the rows can be drawn again once a grant has settled.
+    @ObservationIgnored private var listed: [Backend.Sources.Source] = []
+    /// F336: rows whose grant the server took and whose first read has not started: shown `connecting`, never the pill.
+    @ObservationIgnored private var settling: Set<String> = []
+    /// F336: the wait between two looks at the list while a grant settles (tests pass none).
+    @ObservationIgnored private let settle: @Sendable () async -> Void
+
+    /// F336: how many more times the list is read while a taken grant settles (about 20 seconds in all).
+    static let settleLooks = 10
+    /// F336: the wait between those looks.
+    static let settleWait: Duration = .seconds(2)
 
     init(
         client: any Backend.Sending, signIn: any AccountSignIn, reachability: any Backend.Reachability,
-        deviceConnectors: [any OnDeviceConnector] = []
+        deviceConnectors: [any OnDeviceConnector] = [],
+        settle: @escaping @Sendable () async -> Void = { try? await ContinuousClock().sleep(for: LiveConnectData.settleWait) }
     ) {
         self.client = client
         self.signIn = signIn
         self.reachability = reachability
+        self.settle = settle
         connectors = Dictionary(deviceConnectors.map { ($0.sourceID, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -61,6 +77,8 @@ final class LiveConnectData: Flows.Connect {
         stopped = true
         generation += 1
         sources = []
+        listed = []
+        settling = []
         accountDoors = [:]
         knowsYou = Flows.KnowsYou(filled: 1, steps: Self.meterSteps, level: .little)
         lastFailure = nil
@@ -92,7 +110,8 @@ final class LiveConnectData: Flows.Connect {
         let meter = try? await client.send(Backend.Endpoints.GetKnowsYou())
         // Only the newest look is shown, and never after stop().
         guard !stopped, !Task.isCancelled, mine == generation else { return false }
-        sources = Self.map(listed.sources, connectors: Set(connectors.keys))
+        self.listed = listed.sources
+        draw()
         accountDoors = Dictionary(listed.sources.compactMap { source in
             guard source.place == .account, let door = Self.accountDoor(for: source) else { return nil }
             return (source.id, door)
@@ -101,6 +120,17 @@ final class LiveConnectData: Flows.Connect {
             knowsYou = Self.knowsYou(from: meter)
         }
         return true
+    }
+
+    /// The server's last list as the page shows it; a row whose grant is settling shows `connecting` until it lands.
+    private func draw() {
+        sources = Self.map(listed, connectors: Set(connectors.keys)).map { source in
+            var source = source
+            if settling.contains(source.id), source.state != .connected {
+                source.state = .connecting
+            }
+            return source
+        }
     }
 
     // MARK: Connecting
@@ -192,13 +222,51 @@ final class LiveConnectData: Flows.Connect {
             restore(source)
             return .notConnected
         case .failed:
-            return failed(source)
+            return await failedAfterLooking(source)
         case let .finished(_, status):
-            guard status == "syncing" else { return failed(source) }
+            guard status == "syncing" else { return await failedAfterLooking(source) }
             let read = await readSources()
             guard !stopped else { return .notConnected }
             guard read else { return failed(source) }
+            await settleGrant(of: source)
+            guard !stopped else { return .notConnected }
             return finish(source)
+        }
+    }
+
+    /// F336 (B21): the sheet or the callback said it failed, but the grant fans out to several rows and some may have
+    /// landed (his Gmail failed while docs, calendar and YouTube connected): one look, so the rows never stay stale.
+    /// Connected only when the list now says so; otherwise the failure, as before.
+    private func failedAfterLooking(_ source: Flows.ConnectSource) async -> Flows.ConnectOutcome {
+        let read = await readSources()
+        guard !stopped, !Task.isCancelled else { return .notConnected }
+        if read, sources.first(where: { $0.id == source.id })?.state == .connected {
+            return .connected
+        }
+        return failed(source)
+    }
+
+    /// F336: the server took the grant; its rows read "needs you" until their first read starts. They show
+    /// `connecting` while the list is read a few more times, and stop as soon as the tapped row lands, a read fails,
+    /// or the looks run out. Then every row is drawn as the server last said.
+    private func settleGrant(of source: Flows.ConnectSource) async {
+        let grant = listed.first { $0.id == source.id }?.sharedGrant
+        let rows = grant == nil ? [source.id] : listed.filter { $0.sharedGrant == grant }.map(\.id)
+        var looks = 0
+        while !stopped, !Task.isCancelled, looks < Self.settleLooks,
+              sources.first(where: { $0.id == source.id })?.state != .connected {
+            settling = Set(rows)
+            draw()
+            await settle()
+            guard !stopped, !Task.isCancelled, await readSources() else { break }
+            looks += 1
+        }
+        guard !stopped else { return }
+        settling = []
+        draw()
+        if sources.first(where: { $0.id == source.id })?.state != .connected {
+            // the grant was taken; the row has not landed in the looks there were. Calm words, never "that didn't connect"
+            lastFailure = .stillConnecting
         }
     }
 

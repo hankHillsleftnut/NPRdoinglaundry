@@ -50,6 +50,16 @@ private final class StubConnect: Flows.Connect {
     private(set) var asked: [String] = []
     /// What `connect` answers (the rows never change): `.connected` stands for a seam that claims success it didn't make.
     var says: Flows.ConnectOutcome = .notConnected
+    /// Why the last connect did not land, as the live seam says it (F336).
+    var lastFailure: Flows.ConnectFailure?
+    private(set) var refreshes = 0
+    /// What the next `refresh()` finds (F336: a row that lands late).
+    var onRefresh: (() -> Void)?
+
+    func refresh() async {
+        refreshes += 1
+        onRefresh?()
+    }
 
     init(_ sources: [Flows.ConnectSource], level: Flows.KnowsYou.Level = .little) {
         self.sources = sources
@@ -401,5 +411,59 @@ struct ConnectModelTests {
         #expect(abs(RPaperLineBox.onPixels(16.707, scale: 3) - 17) < 0.0001)
         #expect(abs(RPaperLineBox.onPixels(17, scale: 3) - 17) < 0.0001)
         #expect(abs(RPaperLineBox.onPixels(16.707, scale: 0) - 16.707) < 0.0001)
+    }
+
+    // MARK: F336 (B21): the rows after connecting
+
+    @Test("F336: a row on its way shows the quiet dot, never a second 'connect' pill; connected and the rest are as before")
+    func rowStates() {
+        #expect(ConnectModel.rowState(for: .connected) == .connected)
+        #expect(ConnectModel.rowState(for: .connecting) == .syncing)
+        #expect(ConnectModel.rowState(for: .available) == .notConnected)
+        #expect(ConnectModel.rowState(for: .problem) == .notConnected)
+    }
+
+    @Test("F336: a grant still settling says so calmly, with no warning; a real failure keeps its line, drawn above a working 'continue'")
+    func stillConnectingIsCalm() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        #expect(model.failureLine == "still connecting. it will show here in a moment.")
+        #expect(model.failures == 0, "not a failure: no warning haptic")
+        // health is connected, so 'continue' works and its reason line is not drawn: the line shows above it
+        #expect(model.canContinue && model.lineAboveContinue == model.failureLine)
+
+        data.lastFailure = .couldNotConnect
+        await model.connect("gmail")
+        #expect(model.failureLine == "that didn't connect. try again." && model.failures == 1)
+        #expect(model.lineAboveContinue == "that didn't connect. try again.")
+    }
+
+    @Test("F336: the page keeps looking, so a source that lands late shows connected without going back and forth")
+    func aLateLandingShows() async {
+        let data = StubConnect([StubConnect.source("healthkit", .connected), StubConnect.source("gmail", .available, group: .yourOtherApps)])
+        let model = make(data)
+        data.lastFailure = .stillConnecting
+        await model.connect("gmail")
+        #expect(model.connections == 0)
+        // the second look finds it connected
+        data.onRefresh = {
+            if data.refreshes == 2 {
+                data.sources[1].state = .connected
+            }
+        }
+        let looking = Task {
+            await model.keepLooking(wait: {
+                await Task.yield()
+            })
+        }
+        for _ in 0 ..< 200 where model.connections == 0 {
+            await Task.yield()
+        }
+        looking.cancel()
+        #expect(model.connections == 1 && model.failureLine == nil)
+        #expect(model.announcement == "gmail connected. knows you a little.")
+        #expect(model.yourOtherApps.map(\.state) == [.connected])
     }
 }

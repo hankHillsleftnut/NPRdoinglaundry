@@ -18,6 +18,7 @@ struct ConnectPage: View {
 
     @Environment(\.rCompactHeight) private var compactHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     /// Where the progress line is drawn: `from` on the first frame, `to` once the page is up.
     @State private var shownProgress: Double?
     @State private var overflows = false
@@ -54,7 +55,17 @@ struct ConnectPage: View {
         .ignoresSafeArea(.container, edges: .bottom)
         .sensoryFeedback(RHaptic.confirm, trigger: model.connections)
         .sensoryFeedback(RHaptic.warning, trigger: model.failures)
-        .task { await model.appeared() }
+        .task {
+            await model.appeared()
+            // F336: a source that lands late shows without leaving the page
+            await model.keepLooking()
+        }
+        // F336: back from the sign-in sheet or from another app: read the sources at once
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await model.cameForward() }
+            }
+        }
         .onChange(of: model.failures) {
             if let line = model.failureLine {
                 AccessibilityNotification.Announcement(line).post()
@@ -138,7 +149,7 @@ struct ConnectPage: View {
             title: source.name,
             purpose: source.purpose,
             symbol: source.symbol,
-            state: source.state == .connected ? .connected : .notConnected,
+            state: ConnectModel.rowState(for: source.state),
             density: .onboarding,
             margin: margin,
             connect: { Task { await model.connect(source.id) } }
@@ -153,6 +164,27 @@ struct ConnectPage: View {
     /// "continue" (F263): always drawn, disabled until a source is connected, with the reason under it: what
     /// unlocks it, or the calm line after a connect that didn't land. No "later": connecting is required.
     private var thumbZone: some View {
+        VStack(spacing: RDimension.space3) {
+            // F336: with "continue" already working, the button has no reason line; a connect that didn't land still says so
+            if let line = model.lineAboveContinue {
+                Text(line)
+                    .rText(.textMd)
+                    .foregroundStyle(RColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("connect.failureLine")
+            }
+            continueButton
+        }
+        .animation(RMotion.standard(RNumber.motionDurationBase), value: model.lineAboveContinue)
+        .padding(.horizontal, margin)
+        .padding(.top, RDimension.space4)
+        // 32 above the screen's edge (Paper); a phone with no home indicator keeps a tighter 16
+        .padding(.bottom, compactHeight ? RDimension.space4 : RDimension.space8)
+    }
+
+    private var continueButton: some View {
         RButton(
             title: ConnectModel.continueTitle,
             status: model.canContinue ? .rest : .disabled(reason: model.continueReason)
@@ -162,10 +194,6 @@ struct ConnectPage: View {
                 reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationBase),
                 value: model.canContinue
             )
-            .padding(.horizontal, margin)
-            .padding(.top, RDimension.space4)
-            // 32 above the screen's edge (Paper); a phone with no home indicator keeps a tighter 16
-            .padding(.bottom, compactHeight ? RDimension.space4 : RDimension.space8)
     }
 }
 

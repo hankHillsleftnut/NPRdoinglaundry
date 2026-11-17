@@ -44,6 +44,8 @@ final class ConnectModel {
     /// Counts connects that didn't land, so VoiceOver hears each one once.
     private(set) var failures = 0
 
+    /// F336: the source whose account said yes and which had not landed when its connect returned; `keepLooking` lands it.
+    @ObservationIgnored private var settlingID: Flows.ConnectSource.ID?
     @ObservationIgnored private let data: any Flows.Connect
     @ObservationIgnored private let onDone: (Exit) -> Void
     @ObservationIgnored private let onBack: () -> Void
@@ -115,6 +117,7 @@ final class ConnectModel {
         else { return }
         phase = .connecting(id)
         failureLine = nil
+        settlingID = nil
         let outcome = await data.connect(id)
         // the page may have been left while the connect was out: nothing lands on a page that's gone
         guard phase == .connecting(id) else { return }
@@ -125,7 +128,12 @@ final class ConnectModel {
             connections += 1
         } else {
             failureLine = Self.failureLine(for: data.lastFailure)
-            failures += 1
+            if data.lastFailure == .stillConnecting {
+                // not a failure: no warning haptic, and the page keeps looking for it
+                settlingID = id
+            } else {
+                failures += 1
+            }
         }
     }
 
@@ -179,7 +187,55 @@ final class ConnectModel {
     /// The calm line after a connect that didn't land. Offline says so; anything else (a failure, a denial, a
     /// sign-in left) is one plain retry line. Never anything from the server.
     static func failureLine(for failure: Flows.ConnectFailure?) -> String {
-        failure == .offline ? "you're offline. connect again when you're back." : "that didn't connect. try again."
+        switch failure {
+        case .offline: "you're offline. connect again when you're back."
+        // F336: the account said yes and the source has not started yet; the page keeps looking (`keepLooking`)
+        case .stillConnecting: "still connecting. it will show here in a moment."
+        case .couldNotConnect, nil: "that didn't connect. try again."
+        }
+    }
+
+    /// F336: the wait between two quiet looks at the sources while the page is up.
+    static let lookEvery: Duration = .seconds(4)
+
+    /// F336 (founder: "it doesn't always immediately reflect that. I had to go back in the onboarding and then get back
+    /// to the integrations page"): while the page is up and no connect is out, the sources are read again every few
+    /// seconds, so a source that lands late shows without leaving the page. Ends when the page leaves (its task is
+    /// cancelled) or was left. `wait` is the pause between looks (tests pass their own).
+    func keepLooking(wait: @Sendable () async -> Void = { try? await ContinuousClock().sleep(for: ConnectModel.lookEvery) }) async {
+        while !Task.isCancelled, phase != .left {
+            await wait()
+            guard !Task.isCancelled, phase == .ready else { continue }
+            await data.refresh()
+            // a late landing: the row says connected, so the calm line goes and the page says so (haptic, VoiceOver)
+            if let id = settlingID, let row = data.sources.first(where: { $0.id == id }), row.state == .connected {
+                settlingID = nil
+                failureLine = nil
+                lastConnected = row
+                connections += 1
+            }
+        }
+    }
+
+    /// The app came back to the front (the sign-in sheet closing, the app reopened): read the sources at once.
+    func cameForward() async {
+        guard phase == .ready else { return }
+        await data.refresh()
+    }
+
+    /// The row's look for a source's state: connected, on its way (F336: the quiet dot, no pill to press twice), or the pill.
+    static func rowState(for state: Flows.ConnectSource.State) -> RSourceRow.State {
+        switch state {
+        case .connected: .connected
+        case .connecting: .syncing
+        case .available, .problem, .unknown: .notConnected
+        }
+    }
+
+    /// The failure line is drawn above "continue" when "continue" already works (a source is connected, so the
+    /// disabled button's reason line is not there to carry it). F336: a connect that failed said nothing at all.
+    var lineAboveContinue: String? {
+        canContinue ? failureLine : nil
     }
 
     /// Read when the page arrives: where you are, then the title.
