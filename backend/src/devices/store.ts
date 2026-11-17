@@ -10,8 +10,8 @@ export interface DeviceStore {
   register(userId: string, input: { token: string; environment: 'sandbox' | 'production'; appVersion: string | null }): Promise<void>;
   unregister(userId: string, token: string): Promise<void>;
   /**
-   * The phone's zone, kept so quiet hours are the person's own (migration 043). Best effort:
-   * registering never fails over it, and before 043 is applied it does nothing.
+   * The phone's zone, kept so quiet hours are the person's own (migration 046). Best effort:
+   * registering never fails over it, and before 046 is applied it does nothing.
    */
   rememberZone?(userId: string, timeZone: string): Promise<void>;
 }

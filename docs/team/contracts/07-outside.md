@@ -168,11 +168,12 @@ type InboxItem = {
 
 ### 5.1b What is built (change 52, 14 Nov) and what is not
 
-Built: the sender for `episodeReady` and `briefReady` (backend `src/push/`, migration 043), the preferences door (§5.4), and the brain's writer as `POST /notifications/teaser` (brain `src/notifications/teaser.ts`). Differences from the rules above, on purpose:
+Built: the sender for `episodeReady` and `briefReady` (backend `src/push/`, migration 046), the preferences door (§5.4), and the brain's writer as `POST /notifications/teaser` (brain `src/notifications/teaser.ts`). Differences from the rules above, on purpose:
 
 - **One text, not two.** The writer makes one teaser and it is held to the *fallback's* standard for subjects: no health, distress, family or love life, money, work trouble, law, faith or loss, checked by a word list and then by a model that must clearly say "not private"; nothing invented, checked word by word and then by the claim guard. So the text is safe to ride in the payload, and it does.
 - **A person may be named** when the script names them (founder, F171, 14 Nov): this changes the deny list above, which had "named people" in it. A name the script never says is refused as invented. The Notification Service Extension, the notify token and `GET /v2/notifications/:id/content` (§5.6, §5.7) are **not built**; the payload already carries `mutable-content: 1` and `r.id`, so they can be added without changing what is sent.
 - **The plain line exists.** When the writer or its check does not answer, or the spend cap is reached, the push says "your episode is ready" / "it's about your week. about 12 minutes, whenever you want it." (founder, 14 Nov). It names nothing.
+- **The first episode goes at once** (founder, F361, 16 Nov: "As soon as it's ready, it should be pushed. Don't overcomplicate it."). A person's first episode (`generation_type = 'first'`) is pushed in the minute it is ready, at night too, and outside the day's one push: it neither waits for it nor uses it up. Its words are fixed, "your first episode is ready" / "it's made from what you told us. about 3 minutes, whenever you want it.", and the brain is not asked (B94). It needs no zone. Off still means off, and it is still sent once and never stale. Every other push keeps the rules here.
 - **An episode is held, not dropped.** If today's one push has already gone, an episode waits for the next 08:00 (inside its 48 hours); a brief is dropped, as above.
 - **A held push is not rewritten** when it is sent in the morning.
 - **No silent refresh** (§5.3), no `question`, `checkIn` or `exportReady` kinds yet.

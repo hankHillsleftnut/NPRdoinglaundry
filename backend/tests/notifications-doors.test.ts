@@ -1,6 +1,6 @@
 /**
  * Change 52 (F157): the off switch (contract 07 §5.4), against a real Postgres
- * (PGlite, migration 043). The door suite runs on both doors; the rest proves
+ * (PGlite, migration 046). The door suite runs on both doors; the rest proves
  * a new person reads everything on, a PUT changes only what it names, one
  * person's switch is never another's, and registering a phone remembers its zone.
  */

@@ -1,6 +1,7 @@
 -- ============================================================================
--- 046: the "it's ready" push (N.push-send; change 52, F157, F342)
---      (written as 043 on its own branch; 040 to 045 were taken by the time it was merged, so it is 046; never applied as 043)
+-- 046: the "it's ready" push (N.push-send; change 52, F157, F342, F361)
+--      (written as 043 on its own branch; 040 to 045 were taken by the time
+--      it was merged, so it is 046. It was never applied anywhere as 043.)
 --
 -- Goal: when a person's episode or brief is ready, the backend sends ONE push
 -- with a short written teaser, by day only, at most one a day, and never when
@@ -43,7 +44,16 @@
 -- (brain migrations 128 and 155). A database without daily_briefs simply has
 -- no brief pushes: push_discover checks before it reads.
 --
+-- The first episode (F361): the founder's rule is "as soon as it's ready, it
+-- should be pushed". push_discover and push_due say which rows are a person's
+-- first episode (podcast_episodes.generation_type = 'first', migration 029);
+-- the sender sends those at once, at night too, and claims them with NO day
+-- (push_claim's p_day NULL), so they neither use nor wait for the day's one
+-- push: the unique index never sees a NULL day. Every other push keeps the
+-- rules above.
+--
 -- Additive: two new tables, new functions, nothing existing is changed.
+-- Safe to run again: IF NOT EXISTS and CREATE OR REPLACE throughout.
 -- Files only: never applied to production by an agent.
 -- ============================================================================
 
@@ -160,7 +170,8 @@ BEGIN
     SELECT COALESCE(jsonb_agg(to_jsonb(x)), '[]'::jsonb) INTO v_episodes FROM (
         SELECT e.user_id, 'episodeReady'::TEXT AS kind, e.id AS ref_id, e.created_at AS ready_at,
                CASE WHEN e.duration_seconds > 0 THEN GREATEST(1, round(e.duration_seconds / 60.0))::INTEGER END AS minutes,
-               u.time_zone, COALESCE(p.episode_ready, true) AS enabled
+               u.time_zone, COALESCE(p.episode_ready, true) AS enabled,
+               (e.generation_type = 'first') AS first
           FROM podcast_episodes e
           JOIN users u ON u.id = e.user_id
           LEFT JOIN notification_preferences p ON p.user_id = e.user_id
@@ -215,6 +226,7 @@ AS $$
     SELECT COALESCE(jsonb_agg(to_jsonb(x)), '[]'::jsonb) FROM (
         SELECT n.id, n.user_id, n.kind, n.ref_id, n.title, n.body, n.created_at, n.expires_at, u.time_zone,
                COALESCE(CASE n.kind WHEN 'episodeReady' THEN p.episode_ready ELSE p.brief_ready END, true) AS enabled,
+               (n.kind = 'episodeReady' AND EXISTS (SELECT 1 FROM podcast_episodes e WHERE e.id = n.ref_id AND e.generation_type = 'first')) AS first,
                COALESCE((SELECT jsonb_agg(jsonb_build_object('token', d.token, 'environment', d.environment) ORDER BY d.last_seen_at DESC)
                            FROM devices d WHERE d.user_id = n.user_id), '[]'::jsonb) AS devices
           FROM notification_log n
@@ -228,6 +240,8 @@ $$;
 -- Takes the person's one push for p_day: true only for the first claim of that
 -- person and day, and only while that kind is still switched on (read in the
 -- same statement). The partial unique index is the rule; this is how it is asked.
+-- p_day NULL is the first episode (F361): it takes no day, so it is never refused
+-- for the day and never uses it up; the switch is still re-read.
 CREATE OR REPLACE FUNCTION push_claim(p_id UUID, p_day DATE)
 RETURNS BOOLEAN
 LANGUAGE plpgsql

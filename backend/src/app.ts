@@ -155,7 +155,7 @@ export interface AppDeps {
   corrections?: CorrectionStore;
   /** Push tokens (BE.devices): migration 030's functions; tests pass PGlite. */
   devices?: DeviceStore;
-  /** Notification switches (change 52): migration 043's functions; tests pass PGlite. */
+  /** Notification switches (change 52): migration 046's functions; tests pass PGlite. */
   notificationPreferences?: NotificationPreferenceStore;
   /** The You tab's reads from the shared database (BE5.source owners, BE5.ask content types); tests pass a fake. */
   you?: YouStore;

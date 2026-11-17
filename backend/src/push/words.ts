@@ -8,13 +8,25 @@ import type { PushKind } from './schedule.js';
 export interface Words { title: string; body: string }
 export const WORD_LIMITS = { title: 40, body: 110 } as const;
 
+const lengthOf = (minutes: number | null): string => {
+  const n = typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 1 ? Math.round(minutes) : null;
+  return n === null ? '' : n === 1 ? 'about a minute, ' : `about ${n} minutes, `;
+};
+
 /** The same plain line the brain answers with (brain src/notifications/teaser.ts `plainTeaser`). Names nothing. */
 export function plainWords(kind: PushKind, minutes: number | null): Words {
-  const n = typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 1 ? Math.round(minutes) : null;
   const what = kind === 'briefReady' ? 'brief' : 'episode';
   const about = kind === 'briefReady' ? 'your day' : 'your week';
-  const length = n === null ? '' : n === 1 ? 'about a minute, ' : `about ${n} minutes, `;
-  return { title: `your ${what} is ready`, body: `it's about ${about}. ${length}whenever you want it.` };
+  return { title: `your ${what} is ready`, body: `it's about ${about}. ${lengthOf(minutes)}whenever you want it.` };
+}
+
+/**
+ * The first episode's line (B94, F361). It is not about a week: it is made from what the person said in
+ * their first minutes. These are the only words a first-episode push carries: the brain is not asked, so
+ * nothing waits on a model and the two sides cannot disagree. Names nothing.
+ */
+export function firstEpisodeWords(minutes: number | null): Words {
+  return { title: 'your first episode is ready', body: `it's made from what you told us. ${lengthOf(minutes)}whenever you want it.` };
 }
 
 /** Words fit for a banner: two short single lines. Anything else is not sent. */

@@ -1,17 +1,17 @@
 /**
- * Change 52 (F157): the sender, against a real Postgres (PGlite, migration 043)
+ * Change 52 (F157): the sender, against a real Postgres (PGlite, migration 046)
  * with a fake Apple and a fake brain. Each test proves one promise:
  * one push per episode, at most one a day, never at night, off means off,
  * dead tokens go, a wrong key never deletes a token, nothing personal is logged.
  */
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
-import { asServiceRole, freshDatabase, insertUser, type PGlite } from './support/database.js';
+import { applyMigration, asServiceRole, freshDatabase, insertUser, type PGlite } from './support/database.js';
 import { createAgentBriefTables } from './support/agent-tables.js';
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { supabasePushStore, type PushStore } from '../src/push/store.js';
 import { createPushSender, type Teaser } from '../src/push/sender.js';
-import { plainWords, payloadFor } from '../src/push/words.js';
+import { firstEpisodeWords, plainWords, payloadFor, wordsFit } from '../src/push/words.js';
 import type { ApnsDevice, ApnsNote, ApnsResult } from '../src/push/apns.js';
 
 const LA = 'America/Los_Angeles';
@@ -46,10 +46,10 @@ async function person(zone: string | null = LA, devices = 1): Promise<{ id: stri
   }
   return { id, tokens };
 }
-async function episode(userId: string, readyAt: number, seconds = 720): Promise<string> {
+async function episode(userId: string, readyAt: number, seconds = 720, type: 'weekly' | 'first' = 'weekly'): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO podcast_episodes (user_id, title, script, status, duration_seconds, created_at) VALUES ($1, 'a private title', 'a private script', 'ready', $2, $3) RETURNING id`,
-    [userId, seconds, new Date(readyAt).toISOString()]);
+    `INSERT INTO podcast_episodes (user_id, title, script, status, duration_seconds, created_at, generation_type) VALUES ($1, 'a private title', 'a private script', 'ready', $2, $3, $4) RETURNING id`,
+    [userId, seconds, new Date(readyAt).toISOString(), type]);
   return rows[0]!.id;
 }
 async function brief(userId: string, readyAt: number): Promise<string> {
@@ -366,6 +366,150 @@ test('L5: a wrong key is reported once an hour, not once a minute', async () => 
   w.clock.now = DAY + 62 * 60_000;
   await w.tick();
   assert.equal(w.reported.length, 2);
+});
+
+/** How many pushes one person's phones got (the database is shared by the tests, so a later tick can also send another test's rows). */
+const sentTo = (w: World, p: { tokens: string[] }) => w.sent.filter((s) => p.tokens.includes(s.device.token)).length;
+
+// ---- F361 (founder, 16 Nov): "As soon as it's ready, it should be pushed. Don't overcomplicate it." ----
+
+test('F361: the first episode goes at once at 23:30, with the first-episode line, and the brain is not asked', async () => {
+  const p = await person();
+  const ep = await episode(p.id, NIGHT - 30_000, 180, 'first');
+  const w = world(NIGHT);
+  await w.tick();
+  assert.equal(w.sent.length, 1, 'sent in the tick that found it, in quiet hours');
+  const { note } = w.sent[0]!;
+  const payload = note.payload as { aps: { alert: unknown }; r: Record<string, unknown> };
+  assert.deepEqual(payload.aps.alert, { title: 'your first episode is ready', body: "it's made from what you told us. about 3 minutes, whenever you want it." });
+  assert.equal(payload.r.refId, ep);
+  assert.equal(payload.r.link, `retrospect://episode/${ep}`);
+  assert.equal(note.collapseId, 'episodeReady-first');
+  assert.equal(note.expiresAt, NIGHT - 30_000 + 48 * HOUR);
+  assert.deepEqual(w.teaserCalls, [], 'no wait on a model');
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.kind, r.status, r.words, r.local_day, r.title]), [['episodeReady', 'sent', 'plain', null, '']], 'sent, no day taken, words blanked');
+  await w.tick();
+  w.clock.now = MORNING;
+  await w.tick();
+  assert.equal(sentTo(w, p), 1, 'once: not again in the morning');
+});
+
+test('F361: the first episode ignores the daily cap both ways: it goes after today\'s push, and does not use up the day', async () => {
+  // Today's one push has already gone: the first episode still goes.
+  const after = await person();
+  await episode(after.id, DAY - 60_000);
+  const w = world(DAY);
+  await w.tick();
+  assert.equal(w.sent.length, 1);
+  await episode(after.id, DAY + 30 * 60_000, 180, 'first');
+  w.clock.now = DAY + 31 * 60_000;
+  await w.tick();
+  assert.equal(w.sent.length, 2, 'the day was taken and it went anyway');
+  assert.deepEqual((await logRows(after.id)).map((r) => [r.status, r.local_day]), [['sent', '2026-11-14'], ['sent', null]]);
+
+  // The first episode went first: the day's one push is still there for the brief.
+  const before = await person();
+  await episode(before.id, DAY - 60_000, 180, 'first');
+  const w2 = world(DAY);
+  await w2.tick();
+  assert.equal(w2.sent.length, 1);
+  await brief(before.id, DAY + 30 * 60_000);
+  w2.clock.now = DAY + 31 * 60_000;
+  await w2.tick();
+  assert.equal(w2.sent.length, 2, 'the brief still has today');
+  assert.deepEqual((await logRows(before.id)).map((r) => [r.kind, r.status, r.local_day]), [['episodeReady', 'sent', null], ['briefReady', 'sent', '2026-11-14']]);
+});
+
+test('F361: every other push keeps its rules in the same tick: a weekly episode at night still waits for 08:00', async () => {
+  const first = await person();
+  await episode(first.id, NIGHT - 60_000, 180, 'first');
+  const weekly = await person();
+  await episode(weekly.id, NIGHT - 60_000);
+  const both = await person();
+  await episode(both.id, NIGHT - 60_000, 180, 'first');
+  await episode(both.id, NIGHT - 50_000);
+  const w = world(NIGHT);
+  await w.tick();
+  assert.deepEqual(w.sent.map((s) => s.device.token).sort(), [first.tokens[0], both.tokens[0]].sort(), 'only the two first episodes');
+  assert.deepEqual((await logRows(weekly.id)).map((r) => r.status), ['queued']);
+  assert.deepEqual((await logRows(both.id)).map((r) => r.status), ['sent', 'queued']);
+  w.clock.now = MORNING;
+  await w.tick();
+  assert.deepEqual([sentTo(w, first), sentTo(w, weekly), sentTo(w, both)], [1, 1, 2], 'the weekly ones go at 08:00, the first ones are not repeated');
+  assert.deepEqual((await logRows(both.id)).map((r) => [r.status, r.local_day]), [['sent', null], ['sent', '2026-11-15']]);
+});
+
+test('F361: the first episode needs no zone, but off is still off, no phone is no row, and a stale one is never sent', async () => {
+  const noZone = await person(null);
+  await episode(noZone.id, NIGHT - 60_000, 180, 'first');
+  const off = await person();
+  await asServiceRole(db, () => db.query(`SELECT notification_preferences_set($1, NULL, false, NULL, NULL)`, [off.id]));
+  await episode(off.id, NIGHT - 60_000, 180, 'first');
+  const noPhone = await person(LA, 0);
+  await episode(noPhone.id, NIGHT - 60_000, 180, 'first');
+  const w = world(NIGHT);
+  await w.tick();
+  assert.deepEqual(w.sent.map((s) => s.device.token), [noZone.tokens[0]]);
+  assert.deepEqual((await logRows(off.id)).map((r) => [r.status, r.reason]), [['dropped', 'off']]);
+  assert.deepEqual(await logRows(noPhone.id), []);
+
+  // Apple says "later" for two days: it is dropped at 48 hours, not sent late.
+  const slow = await person();
+  await episode(slow.id, DAY - 60_000, 180, 'first');
+  const w2 = world(DAY);
+  w2.apns = () => ({ outcome: 'retry', status: 503, reason: 'ServiceUnavailable' });
+  await w2.tick();
+  assert.deepEqual((await logRows(slow.id)).map((r) => [r.status, r.reason]), [['queued', 'apns_retry']]);
+  w2.apns = () => ({ outcome: 'sent', status: 200, reason: null });
+  w2.clock.now = DAY + 49 * HOUR;
+  await w2.tick();
+  assert.equal(w2.sent.filter((s) => s.device.token === slow.tokens[0]).length, 1, 'only the refused try');
+  assert.deepEqual((await logRows(slow.id)).map((r) => [r.status, r.reason]), [['dropped', 'stale']]);
+});
+
+test('F361: after Apple says "later" at night the first episode is tried again 15 minutes on, still at night', async () => {
+  const p = await person();
+  await episode(p.id, NIGHT - 60_000, 180, 'first');
+  const w = world(NIGHT);
+  w.apns = () => ({ outcome: 'retry', status: 503, reason: 'ServiceUnavailable' });
+  await w.tick();
+  w.apns = () => ({ outcome: 'sent', status: 200, reason: null });
+  w.clock.now = NIGHT + 16 * 60_000;
+  await w.tick();
+  assert.equal(w.sent.length, 2);
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.status, r.local_day]), [['sent', null]]);
+});
+
+test('046 is safe to run again: rows and switches are kept, and the functions still answer anon with nothing', async () => {
+  const p = await person();
+  await episode(p.id, DAY - 60_000, 180, 'first');
+  const w = world(DAY);
+  await w.tick();
+  await asServiceRole(db, () => db.query(`SELECT notification_preferences_set($1, false, NULL, NULL, NULL)`, [p.id]));
+  await applyMigration(db, '046_push_send.sql');
+  await applyMigration(db, '046_push_send.sql');
+  assert.deepEqual((await logRows(p.id)).map((r) => [r.status, r.local_day]), [['sent', null]]);
+  const { rows } = await asServiceRole(db, () => db.query<{ j: { briefReady: boolean; episodeReady: boolean } }>(`SELECT notification_preferences_json($1) AS j`, [p.id]));
+  assert.deepEqual([rows[0]!.j.briefReady, rows[0]!.j.episodeReady], [false, true]);
+  await db.query(`SET ROLE anon`);
+  try {
+    await assert.rejects(db.query(`SELECT push_due(now(), 1)`), /permission denied/);
+    await assert.rejects(db.query(`SELECT push_claim(gen_random_uuid(), NULL)`), /permission denied/);
+  } finally {
+    await db.query(`RESET ROLE`);
+  }
+});
+
+test('B94: the first-episode line says it is the first and never "your week"; the weekly line is unchanged', () => {
+  for (const minutes of [null, 1, 3, 12]) {
+    const w = firstEpisodeWords(minutes);
+    assert.equal(w.title, 'your first episode is ready');
+    assert.ok(!/week/.test(w.body) && !/week/.test(w.title));
+    assert.ok(wordsFit(w), 'fits a banner');
+  }
+  assert.equal(firstEpisodeWords(1).body, "it's made from what you told us. about a minute, whenever you want it.");
+  assert.equal(firstEpisodeWords(null).body, "it's made from what you told us. whenever you want it.");
+  assert.deepEqual(plainWords('episodeReady', 12), { title: 'your episode is ready', body: "it's about your week. about 12 minutes, whenever you want it." });
 });
 
 test('the log lines are counts: no token, no id, no title, no words', async () => {

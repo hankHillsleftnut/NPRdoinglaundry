@@ -1,5 +1,5 @@
 /**
- * The sender's rows (migration 043's functions): one call each. Errors carry
+ * The sender's rows (migration 046's functions): one call each. Errors carry
  * the database code only: a message could carry a token or the person's words.
  */
 import type { AccessRpcClient } from '../access/store.js';
@@ -10,9 +10,9 @@ export type DropReason = 'off' | 'no_zone' | 'stale' | 'one_a_day' | 'no_device'
 export type RetryReason = 'apns_config' | 'apns_auth' | 'apns_retry';
 
 /** Something that became ready and has no row yet. */
-export interface Candidate { userId: string; kind: PushKind; refId: string; readyAt: number; minutes: number | null; timeZone: string | null; enabled: boolean }
+export interface Candidate { userId: string; kind: PushKind; refId: string; readyAt: number; minutes: number | null; timeZone: string | null; enabled: boolean; /** The person's first episode (F361): sent at once, outside quiet hours and the day's one push. */ first: boolean }
 /** A queued row whose time has come. */
-export interface DueRow { id: string; userId: string; kind: PushKind; refId: string; title: string; body: string; createdAt: number; expiresAt: number; timeZone: string | null; enabled: boolean; devices: ApnsDevice[] }
+export interface DueRow { id: string; userId: string; kind: PushKind; refId: string; title: string; body: string; createdAt: number; expiresAt: number; timeZone: string | null; enabled: boolean; /** The person's first episode (F361). */ first: boolean; devices: ApnsDevice[] }
 
 export interface PushStore {
   discover(sinceMs: number, limit: number): Promise<Candidate[]>;
@@ -22,8 +22,8 @@ export interface PushStore {
     | { status: 'dropped'; reason: DropReason }, nowMs: number): Promise<boolean>;
   due(nowMs: number, limit: number): Promise<DueRow[]>;
   dayTaken(userId: string, day: string): Promise<boolean>;
-  /** True only for the first claim of that person and day. */
-  claim(id: string, day: string): Promise<boolean>;
+  /** True only for the first claim of that person and day. A null day (the first episode, F361) takes no day and is not refused for one. */
+  claim(id: string, day: string | null): Promise<boolean>;
   /** `interrupted`: the outcome is not known; the row keeps its day. Any other failure frees it. */
   finish(id: string, status: 'sent' | 'failed', reason: DropReason | 'interrupted' | null): Promise<void>;
   release(id: string, reason: RetryReason, notBeforeMs: number): Promise<void>;
@@ -52,6 +52,7 @@ export function supabasePushStore(db: AccessRpcClient): PushStore {
         .map((r) => ({
           userId: String(r.user_id), kind: r.kind as PushKind, refId: String(r.ref_id), readyAt: ms(r.ready_at),
           minutes: typeof r.minutes === 'number' ? r.minutes : null, timeZone: typeof r.time_zone === 'string' ? r.time_zone : null, enabled: r.enabled !== false,
+          first: r.kind === 'episodeReady' && r.first === true,
         }));
     },
     async enqueue(c, row, nowMs) {
@@ -66,6 +67,7 @@ export function supabasePushStore(db: AccessRpcClient): PushStore {
         .map((r) => ({
           id: String(r.id), userId: String(r.user_id), kind: r.kind as PushKind, refId: String(r.ref_id), title: String(r.title), body: String(r.body),
           createdAt: ms(r.created_at), expiresAt: ms(r.expires_at), timeZone: typeof r.time_zone === 'string' ? r.time_zone : null, enabled: r.enabled !== false,
+          first: r.kind === 'episodeReady' && r.first === true,
           devices: (Array.isArray(r.devices) ? r.devices : []).flatMap((d: unknown) => {
             const x = d as { token?: unknown; environment?: unknown };
             return typeof x?.token === 'string' && (x.environment === 'sandbox' || x.environment === 'production') ? [{ token: x.token, environment: x.environment } as ApnsDevice] : [];

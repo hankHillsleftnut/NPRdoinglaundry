@@ -8,16 +8,23 @@
  *      (the episode before the brief), never a stale one, never for a kind
  *      the person turned off; a token Apple calls dead is removed.
  * The rules that must hold whatever this code does (one row per thing, one
- * claim per person and day) are the database's (migration 043).
+ * claim per person and day) are the database's (migration 046).
+ *
+ * One exception, the founder's (F361: "as soon as it's ready, it should be
+ * pushed"): a person's FIRST episode goes in the tick that finds it, at night
+ * too, whatever else went that day, and with a fixed line (no wait on the
+ * brain). It still goes once, never when the person switched episodes off,
+ * and never stale. It takes no day, so the day's one push is still there for
+ * everything else.
  *
  * Nothing personal is logged: the one line a tick writes is counts. A failed
  * tick is reported by its error's database code or name and tried again on the
  * next one; it never stops the server.
  */
 import type { ApnsClient, ApnsResult } from './apns.js';
-import { expiresAt, isQuiet, isRealZone, localDay, nextMorning, notBefore, pickForToday, type PushKind } from './schedule.js';
+import { EPISODE_KEEPS_MS, expiresAt, isQuiet, isRealZone, localDay, nextMorning, notBefore, pickForToday, type PushKind } from './schedule.js';
 import type { DueRow, PushStore, RetryReason } from './store.js';
-import { payloadFor, plainWords, wordsFit } from './words.js';
+import { firstEpisodeWords, payloadFor, plainWords, wordsFit } from './words.js';
 
 export const TICK_EVERY_MS = 60_000;
 /** Only what became ready this recently is picked up, so switching the sender on never announces old episodes. */
@@ -60,6 +67,15 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
     const now = deps.now();
     for (const cand of await deps.store.discover(now - DISCOVER_WINDOW_MS, DISCOVER_LIMIT)) {
       c.found++;
+      if (cand.first && cand.enabled) {
+        // F361: the first episode goes now. No zone is needed (no quiet hours to work out) and the brain is not asked.
+        const words = firstEpisodeWords(cand.minutes);
+        if (await deps.store.enqueue(cand, { status: 'queued', title: words.title, body: words.body, words: 'plain', notBefore: now, expiresAt: cand.readyAt + EPISODE_KEEPS_MS }, now)) {
+          c.queued++;
+          c.wordsPlain++;
+        }
+        continue;
+      }
       if (!cand.enabled || !isRealZone(cand.timeZone)) {
         // Decided before any words are written: nothing is asked of the brain and nothing is spent.
         if (await deps.store.enqueue(cand, { status: 'dropped', reason: cand.enabled ? 'no_zone' : 'off' }, now)) c.dropped++;
@@ -100,8 +116,8 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
   }
 
   /** Sends one claimed row to every phone. Answers a reason to stop the tick (our key or topic is wrong), or null. */
-  async function send(row: DueRow, day: string, now: number, c: Counts): Promise<RetryReason | null> {
-    const note = { payload: payloadFor(row, now), expiresAt: row.expiresAt, collapseId: `${row.kind}-${day}` };
+  async function send(row: DueRow, day: string | null, now: number, c: Counts): Promise<RetryReason | null> {
+    const note = { payload: payloadFor(row, now), expiresAt: row.expiresAt, collapseId: `${row.kind}-${day ?? 'first'}` };
     const results: ApnsResult[] = [];
     for (const device of row.devices) {
       const r = await deps.apns.send(device, note);
@@ -148,13 +164,21 @@ export function createPushSender(deps: PushSenderDeps): { tick(): Promise<void> 
       const now = deps.now();
       const zone = rows[0]!.timeZone;
       const live: DueRow[] = [];
+      const urgent: DueRow[] = [];
       for (const row of rows) {
-        const why = !row.enabled ? 'off' : !isRealZone(zone) ? 'no_zone' : row.expiresAt <= now ? 'stale' : row.devices.length === 0 ? 'no_device' : null;
-        if (why === null) live.push(row);
+        const why = !row.enabled ? 'off' : !row.first && !isRealZone(zone) ? 'no_zone' : row.expiresAt <= now ? 'stale' : row.devices.length === 0 ? 'no_device' : null;
+        if (why === null && row.first) urgent.push(row);
+        else if (why === null) live.push(row);
         else {
           await deps.store.drop(row.id, why);
           c.dropped++;
         }
+      }
+      // F361: the first episode goes now, at night too, and outside the day's one push (a claim with no day).
+      // The claim still re-reads the switch, and a refused or failed send is retried like any other.
+      for (const row of urgent) {
+        if (!(await deps.store.claim(row.id, null))) continue;
+        if (await send(row, null, now, c)) return;
       }
       if (!live.length || !isRealZone(zone)) continue;
       if (isQuiet(now, zone)) {
