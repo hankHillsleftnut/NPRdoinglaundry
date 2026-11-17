@@ -95,3 +95,30 @@ struct RInlineGlyph: View {
         }
     }
 }
+
+// MARK: - An icon beside a line of text (F364)
+
+/// Puts a fixed-size icon on a line of text: in a first-baseline row its middle sits on the middle of the
+/// line's capitals, so it reads level with the words and stays beside the first line when they wrap
+/// (F364, founder 16 Nov: the mark "is like not on the same horizontal line that the text is").
+private struct ROnFirstLine: ViewModifier {
+    let style: RTextStyle
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        let lift = style.scaledSize(at: dynamicTypeSize) * RInkMetrics.capMiddle
+        content.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + lift }
+    }
+}
+
+extension RInkMetrics {
+    /// The middle of the capitals above the baseline, as a share of the type size (Geist's capitals are 0.71 em).
+    static let capMiddle: CGFloat = 0.355
+}
+
+extension View {
+    /// For an icon in an `HStack(alignment: .firstTextBaseline)` beside text set in `style`.
+    func rOnFirstLine(of style: RTextStyle) -> some View {
+        modifier(ROnFirstLine(style: style))
+    }
+}

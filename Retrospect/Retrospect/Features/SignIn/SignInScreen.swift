@@ -93,7 +93,8 @@ struct SignInScreen: View {
     } // literal-ok: map scales
 
     /// Splash (Paper `1F4Q-0`): the map from the top of the safe area, the words leading and anchored
-    /// above the bottom zone. Welcome back (`1GXR-0`): map then centred words, from the top.
+    /// above the bottom zone. Welcome back (`1GXR-0`): map then the words, from the top, on the splash's
+    /// leading edge (F363, founder 16 Nov: "Everything should be left-aligned").
     /// The failure line floats above the button at normal sizes, so nothing glides when it comes and
     /// goes; at large type it takes its room (and the map shrinks) so it never sits on the words.
     @ViewBuilder private func page(height: CGFloat) -> some View {
@@ -104,7 +105,7 @@ struct SignInScreen: View {
             SplashComposition(height: height) {
                 RYouMapRest(scale: mapScale, labels: true)
                     .frame(maxWidth: .infinity)
-                words(alignment: .leading)
+                words
                     .padding(.horizontal, RDimension.spaceScreenMargin)
                     .padding(.bottom, RDimension.space8)
             }
@@ -131,7 +132,8 @@ struct SignInScreen: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 RYouMapRest(scale: mapScale)
-                words(alignment: .center)
+                words
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, RDimension.spaceScreenMargin)
             }
             .padding(.top, RDimension.space10)
@@ -147,24 +149,25 @@ struct SignInScreen: View {
         }
     }
 
-    private func words(alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: model.look == .splash ? RDimension.space3 : RDimension.space2) {
+    /// F363: both looks set their words leading, on the screen margin.
+    private var words: some View {
+        VStack(alignment: .leading, spacing: model.look == .splash ? RDimension.space3 : RDimension.space2) {
             Text(model.title)
                 .rText(.inkTitle)
                 .foregroundStyle(RColor.textPrimary)
-                .multilineTextAlignment(alignment == .leading ? .leading : .center)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .modifier(SplashBalance(on: model.look == .splash))
-            line(alignment: alignment)
+            line
                 .modifier(SplashBalance(on: model.look == .splash))
         }
     }
 
     /// The rest line and the wait share one slot sized for the taller of the two (both are laid
     /// out, hidden), so the title and the mark never move when one becomes the other.
-    private func line(alignment: HorizontalAlignment) -> some View {
-        ZStack(alignment: alignment == .leading ? .topLeading : .top) {
+    private var line: some View {
+        ZStack(alignment: .topLeading) {
             lineRow(model.restLine, waiting: false).hidden()
             lineRow(model.waitLine, waiting: true).hidden()
             lineRow(model.line, waiting: model.phase == .signingIn)
@@ -183,7 +186,7 @@ struct SignInScreen: View {
             Text(text)
                 .rText(.body)
                 .foregroundStyle(RColor.textSecondary)
-                .multilineTextAlignment(model.look == .splash ? .leading : .center)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -216,7 +219,8 @@ struct SignInScreen: View {
             Text(SignInModel.legal)
                 .rText(.metaLine) // Paper `1F53-0`: Geist 12, leading snug, no tracking
                 .foregroundStyle(RColor.textLabel)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .overlay(alignment: .top) {
             // The failure line floats above the button without taking layout space, so the words
@@ -287,14 +291,17 @@ struct SignInScreen: View {
     @ViewBuilder private var failureLine: some View {
         if let failure = model.failure {
             HStack(alignment: .firstTextBaseline, spacing: RDimension.space2) {
+                // F364: the mark sits on the middle of the first line's capitals, wrapped or not
                 RSymbol(name: "exclamationmark.circle", size: .small, tint: RColor.statusDanger)
+                    .rOnFirstLine(of: .textMd)
                 Text(failure)
                     .rText(.textMd)
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, RDimension.space2)
+            // F363: on the page's leading edge, like the words above it
+            .frame(maxWidth: .infinity, alignment: .leading)
             .rBlurReplace()
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("signin.failure")
