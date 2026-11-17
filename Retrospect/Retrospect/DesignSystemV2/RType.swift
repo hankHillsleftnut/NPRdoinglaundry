@@ -134,37 +134,42 @@ enum RTypeCache {
         let textSize: DynamicTypeSize
     }
 
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var lines: [Line: CGFloat] = [:]
-    nonisolated(unsafe) private static var scales: [Scale: CGFloat] = [:]
+    /// The tables, behind one lock.
+    private final class Store: @unchecked Sendable {
+        let lock = NSLock()
+        var lines: [Line: CGFloat] = [:]
+        var scales: [Scale: CGFloat] = [:]
+    }
+
+    private static let store = Store()
 
     static func lineHeight(_ key: Line, measure: () -> CGFloat) -> CGFloat {
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = lines[key] {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        if let cached = store.lines[key] {
             return cached
         }
         let measured = measure()
-        lines[key] = measured
+        store.lines[key] = measured
         return measured
     }
 
     static func scaled(_ key: Scale, measure: () -> CGFloat) -> CGFloat {
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = scales[key] {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        if let cached = store.scales[key] {
             return cached
         }
         let measured = measure()
-        scales[key] = measured
+        store.scales[key] = measured
         return measured
     }
 
     /// How many sizes have been worked out (tests).
     static var scaledCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return scales.count
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        return store.scales.count
     }
 }
 
