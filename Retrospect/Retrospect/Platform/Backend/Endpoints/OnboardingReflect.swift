@@ -11,19 +11,34 @@ extension Backend.Endpoints {
             let question: String
             /// The person's words.
             let answer: String
+            /// F371: also answer with the line's audio in Retro's voice (one round trip for the words and the voice).
+            /// Nil is left out of the body (a server from before F371 refuses the field).
+            let voice: Bool?
         }
 
         struct Reflected: Decodable, Sendable, Equatable {
             let reflection: String
             let placeholder: Bool?
+            /// Base64 MP3 of the line when `voice` was asked and the server could voice it.
+            let audio: String?
+
+            init(reflection: String, placeholder: Bool?, audio: String? = nil) {
+                self.reflection = reflection
+                self.placeholder = placeholder
+                self.audio = audio
+            }
+
+            var clip: Data? {
+                audio.flatMap { Data(base64Encoded: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+            }
         }
 
         typealias Response = Reflected
 
         let content: Body
 
-        init(question: String, answer: String) {
-            content = Body(question: question, answer: answer)
+        init(question: String, answer: String, voice: Bool = false) {
+            content = Body(question: question, answer: answer, voice: voice ? true : nil)
         }
 
         var method: Backend.Method {

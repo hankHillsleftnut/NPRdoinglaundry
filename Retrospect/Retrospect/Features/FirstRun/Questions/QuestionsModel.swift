@@ -82,6 +82,7 @@ final class QuestionsModel {
     @ObservationIgnored var announce: (String) -> Void = { _ in }
     @ObservationIgnored var said: [String] = []
     @ObservationIgnored var nudged = false
+    @ObservationIgnored var ahead = ReflectAhead()
     @ObservationIgnored var interrupted = false
     @ObservationIgnored var speaking: Task<Void, Never>?
     @ObservationIgnored var silence: Task<Void, Never>?
@@ -337,8 +338,7 @@ final class QuestionsModel {
     /// The page left the screen: the ear closes, and what was heard waits in the field.
     func disappear() {
         isOnScreen = false
-        stopVoice()
-        stopHearing()
+        leaveConversation()
     }
 
     /// Mic off (the composer's corner while listening or thinking): stop, the words heard so far
@@ -347,8 +347,7 @@ final class QuestionsModel {
         // only while listening: thinking, the answer is already on its way and decides what's next
         guard composer == .listening else { return }
         prefersTyping = true
-        stopVoice()
-        stopHearing()
+        leaveConversation()
         // the spoken turn is over (also when Retro was still asking: its bar must not go on saying it speaks)
         step(.typed)
     }

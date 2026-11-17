@@ -67,6 +67,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { providerReflectModel, type ReflectModel } from './onboarding/reflect.js';
 import { elevenLabsLineVoice, MemoryLineCache, type LineVoice } from './voice/lines.js';
+import { lineSpeaker, type VoiceDoorDeps } from './voice/doors.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -332,6 +333,14 @@ export function createApp(deps: AppDeps): express.Express {
       );
     });
   });
+  // F338: Retro's real voice. No key or no voice id in the environment: no voice, and the doors say so. One voice
+  // and one cache for the voice door and for the reflect door's own audio (F371).
+  const voiceDoor: VoiceDoorDeps = {
+    voice: deps.lineVoice !== undefined ? deps.lineVoice
+      : process.env.NODE_ENV === 'test' ? null : elevenLabsLineVoice({ apiKey: config.elevenlabs.apiKey, voiceId: config.voice.voiceId, model: config.voice.model }),
+    cache: new MemoryLineCache(),
+    warn: (line) => console.warn(line),
+  };
   const startTitle = deps.startTitle ?? (config.journal.titlesEnabled
     ? makeStartTitle({ agent: deps.agent, entries: deps.entries, log: (line) => console.warn(line) })
     : undefined);
@@ -387,16 +396,11 @@ export function createApp(deps: AppDeps): express.Express {
         });
       }),
       // F340: the reflection is one small Claude call (the journal topic check's model). Tests pass their own or none.
+      speakLine: lineSpeaker(voiceDoor),
       reflectModel: deps.reflectModel !== undefined ? deps.reflectModel
         : process.env.NODE_ENV === 'test' ? null : providerReflectModel(new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 0 })),
     },
-    // F338: Retro's real voice. No key or no voice id in the environment: no voice, and the door says so.
-    voice: {
-      voice: deps.lineVoice !== undefined ? deps.lineVoice
-        : process.env.NODE_ENV === 'test' ? null : elevenLabsLineVoice({ apiKey: config.elevenlabs.apiKey, voiceId: config.voice.voiceId, model: config.voice.model }),
-      cache: new MemoryLineCache(),
-      warn: (line) => console.warn(line),
-    },
+    voice: voiceDoor,
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },

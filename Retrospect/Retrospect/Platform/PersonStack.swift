@@ -80,6 +80,25 @@ extension Platform {
             let log: any Platform.LogSink
         }
 
+        /// F371: the reflection and its audio in one round trip; the audio is handed to the voice so the line starts
+        /// the moment it is said. A server from before F371 refuses the `voice` field: then the words alone are asked
+        /// for, as before, and the voice fetches the audio itself.
+        static func reflection(_ question: String, _ answer: String, client: Backend.Client, voice: Platform.Speech.ServerVoice) async -> String? {
+            typealias Door = Backend.Endpoints.OnboardingReflect
+            do {
+                let both = try await client.send(Door(question: question, answer: answer, voice: true))
+                if let clip = both.clip {
+                    await voice.hold(clip, for: both.reflection)
+                }
+                return both.reflection
+            } catch let failure as Backend.Failure where failure.kind == .invalidRequest {
+                // only the older server's refusal of the field is worth a second ask; a slow or failed one is not
+                return try? await client.send(Door(question: question, answer: answer)).reflection
+            } catch {
+                return nil
+            }
+        }
+
         /// The per-person stack on their store: the outbox (started, so what was left unsent goes out), the
         /// journal's live data on it, the first run (opened), the media source and the player.
         /// `sender` is the tests' seam for the outbox; the app sends through the client. `nowPlaying` is the tests' seam for
@@ -105,11 +124,10 @@ extension Platform {
                 threads: LiveThreads(client: client, ledger: ledger)
             )
             let ear = LiveListening(recognizer: Platform.Speech.Recognizer(conversation: true))
+            let voice = Platform.Speech.ServerVoice.live(client: client)
             let firstRun = LiveFirstRunData(
-                outbox: outbox, session: session, userID: userID, listening: ear, voice: Platform.Speech.ServerVoice.live(client: client),
-                reflect: { question, answer in
-                    try? await client.send(Backend.Endpoints.OnboardingReflect(question: question, answer: answer)).reflection
-                }
+                outbox: outbox, session: session, userID: userID, listening: ear, voice: voice,
+                reflect: { question, answer in await Self.reflection(question, answer, client: client, voice: voice) }
             )
             Task { await firstRun.open() }
             let source = Platform.Media.Source(

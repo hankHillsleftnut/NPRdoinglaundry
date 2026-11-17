@@ -29,15 +29,30 @@ export const REFLECT_TIMEOUT_MS = 3_000;
 export const MAX_MODEL_ANSWER_UNITS = 2_000;
 /** The small Claude model the journal's topic check already uses (threads/break-models.ts); priced there. */
 export const REFLECT_MODEL = 'claude-haiku-5-5';
+/**
+ * F371: this model thinks by default (adaptive, effort medium), and thinking is paid for out of `max_tokens`:
+ * at 60 tokens it could think the whole budget away and answer with no text at all, after taking longer to do
+ * it. One spoken line needs no thinking, so it is turned off, effort is low, and the budget has room for the
+ * line (16 words is about 25 tokens). An answer with no text, or one cut off at the budget, is still refused by
+ * `problemWith` ("empty", "unfinished") and the neutral line is said.
+ */
+export const REFLECT_MAX_TOKENS = 80;
 
 export const ReflectBody = z.object({
   question: z.string().trim().min(1).max(MAX_QUESTION_UNITS),
   answer: z.string().transform((s) => s.trim()).pipe(z.string().min(1).max(MAX_ANSWER_UNITS)),
+  /** F371: also send the line's audio in Retro's voice, in this same answer (one round trip, not two). */
+  voice: z.boolean().optional(),
 }).strict();
 export type ReflectBody = z.infer<typeof ReflectBody>;
 
 /** `placeholder: false` is a line written for this answer; `true` is one of the neutral lines. */
-export const ReflectResponse = z.object({ reflection: z.string(), placeholder: z.boolean() }).strict();
+export const ReflectResponse = z.object({
+  reflection: z.string(),
+  placeholder: z.boolean(),
+  /** Only when `voice: true` was asked: the line as base64 MP3, or null when it could not be voiced (the app then asks the voice door, or shows the words). */
+  audio: z.string().nullable().optional(),
+}).strict();
 export type ReflectResponse = z.infer<typeof ReflectResponse>;
 
 /** Said when there is no line written for the answer. Whole sentences, never built from the person's words. */
@@ -141,11 +156,14 @@ export function providerReflectModel(client: Pick<Anthropic, 'messages'>, model:
     async write({ question, answer }, { signal }) {
       const r = await client.messages.create({
         model,
-        max_tokens: 60,
+        max_tokens: REFLECT_MAX_TOKENS,
+        thinking: { type: 'disabled' },
+        output_config: { effort: 'low' },
         system: REFLECT_SYSTEM,
         messages: [{ role: 'user', content: reflectPrompt(question, answer) }],
       }, { signal });
-      const text = r.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+      // Text blocks only: a thinking block, should one ever come back, is never said.
+      const text = r.stop_reason === 'max_tokens' ? '' : r.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
       return { text, usd: priceOf(model, r.usage?.input_tokens ?? 0, r.usage?.output_tokens ?? 0) };
     },
   };

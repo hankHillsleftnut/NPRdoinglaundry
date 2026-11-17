@@ -167,6 +167,9 @@ extension Platform.Speech {
                       raw == AVAudioSession.InterruptionType.began.rawValue else { return }
                 Task { @MainActor in
                     guard let self, self.generation == current else { return }
+                    if self.conversation {
+                        Platform.Speech.ConversationAudio.interrupted()
+                    }
                     self.interrupted()
                 }
             }
@@ -198,7 +201,9 @@ extension Platform.Speech {
             task?.cancel()
             task = nil
             request = nil
-            if sessionActive {
+            // The conversation's session stays on between turns (review PR #414 M1): `ConversationAudio.end()`
+            // lets go of it once, when the conversation is over.
+            if sessionActive, !conversation {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
             sessionActive = false

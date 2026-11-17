@@ -35,6 +35,11 @@ export interface OnboardingDoorDeps {
   startIngest: (userId: string, rawContentId: string) => void;
   /** Writes the reflection (F340). Absent or null: every answer gets a neutral line, never a spliced one. */
   reflectModel?: ReflectModel | null;
+  /**
+   * F371: voices the reflection in the same answer when the app asks (`voice: true`), so a turn is one round trip.
+   * Answers the audio and what it cost, or null audio when it could not be voiced; never throws. Absent: no audio.
+   */
+  speakLine?: (line: string) => Promise<{ audio: Buffer | null; usd: number }>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -114,14 +119,20 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
   }));
 
   // The line Retro says back after a spoken answer, before the next question (F340). One small model call
-  // (expensive bucket: the per-person limit and the daily spend cap), its line checked by reflect.ts's rules;
+  // (the `voice` bucket, 30 a minute, with the daily spend cap: F365, the app asks ahead of the answer being
+  // accepted, up to three times a question, so it shares the voice's room and not the expensive doors' ten), its line checked by reflect.ts's rules;
   // a slow, failed or refused line is a neutral one. The log line carries the cost and counts, never a word:
   // `events` 1 when the line was written for this answer, `failures` 1 when a model call failed or was refused.
   router.post('/onboarding/reflect', door({
     name: 'onboarding.reflect',
-    bucket: 'expensive',
+    bucket: 'voice',
     request: ReflectBody,
-    call: async (_ctx, body) => reflect(body, { model: deps.reflectModel ?? null }),
+    call: async (_ctx, body) => {
+      const written = await reflect(body, { model: deps.reflectModel ?? null });
+      if (body.voice !== true) return written;
+      const spoken = deps.speakLine ? await deps.speakLine(written.body.reflection) : { audio: null, usd: 0 };
+      return { ...written, body: { ...written.body, audio: spoken.audio ? spoken.audio.toString('base64') : null }, usd: written.usd + spoken.usd };
+    },
     map: (r) => r.body,
     cost: (r) => r.usd,
     logCounts: (r) => ({ events: r.fellBack === 'none' ? 1 : 0, ...(r.fellBack === 'failed' || r.fellBack === 'refused' ? { failures: 1 } : {}) }),

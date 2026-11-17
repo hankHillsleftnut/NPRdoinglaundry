@@ -45,8 +45,10 @@ enum VoiceRules {
     static let micOffLine = "the mic is off for retrospect. turn it on in settings to talk."
     /// VoiceOver's cue before the page moves on by itself (A5).
     static let voiceOverCue = "got it."
+    /// F371: said at once, only when the reflection is slow, so the person is never left in silence.
+    static let acknowledgeLine = "mm."
     /// F338: every line Retro says on its own, fetched ahead with the questions so each starts at once.
-    static let spokenLines = [fallbackReflection, skipLine, nudgeLine, askedBackLine, tooLongLine]
+    static let spokenLines = [acknowledgeLine, fallbackReflection, skipLine, nudgeLine, askedBackLine, tooLongLine]
 
     // MARK: - Phrase lists (lowercase, without punctuation; curly apostrophes are straightened first)
 
@@ -245,7 +247,16 @@ enum VoiceRules {
         if endsOnHoldOn(spoken) {
             return VoiceTiming.graceAfterHoldOn
         }
-        return isUnfinished(words) ? VoiceTiming.graceAfterUnfinished : VoiceTiming.acceptAfterQuiet
+        if isUnfinished(words) {
+            return VoiceTiming.graceAfterUnfinished
+        }
+        return endsSentence(words) ? VoiceTiming.acceptAfterQuiet : VoiceTiming.acceptAfterOpen
+    }
+
+    /// The recogniser closed the sentence: the last word carries a full stop, a question mark or an exclamation mark.
+    static func endsSentence(_ words: [String]) -> Bool {
+        guard let last = raw(words).last?.trimmingCharacters(in: CharacterSet(charactersIn: "\"'\u{2019}\u{201D})")) else { return false }
+        return last.hasSuffix(".") || last.hasSuffix("?") || last.hasSuffix("!")
     }
 
     /// The words stop mid-thought: on a filler, a joining word, a correction, or a comma or dash.

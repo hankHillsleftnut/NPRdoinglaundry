@@ -11,7 +11,7 @@ import test from 'node:test';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness } from './support/harness.js';
 import {
-  DONT_KNOW_REFLECTION, MAX_MODEL_ANSWER_UNITS, MAX_QUOTED_WORDS, MAX_REFLECTION_WORDS, NEUTRAL_REFLECTIONS, REFLECT_SYSTEM, ReflectResponse,
+  DONT_KNOW_REFLECTION, MAX_MODEL_ANSWER_UNITS, REFLECT_MAX_TOKENS, MAX_QUOTED_WORDS, MAX_REFLECTION_WORDS, NEUTRAL_REFLECTIONS, REFLECT_SYSTEM, ReflectResponse,
   longestQuote, neutralReflection, problemWith, providerReflectModel, reflect, reflectPrompt, saidNothing, tidy, type ReflectModel,
 } from '../src/onboarding/reflect.js';
 import { MAX_ANSWER_UNITS } from '../src/onboarding/profile.js';
@@ -35,7 +35,7 @@ function fakeModel(reply: string | Error | 'hang', usd = 0.0002) {
 }
 
 doorSuite({
-  method: 'POST', path: '/v2/onboarding/reflect', bucket: 'expensive',
+  method: 'POST', path: '/v2/onboarding/reflect', bucket: 'voice',
   validBody: body,
   invalid: { body: { ...body, userId: USER } },
   stores: () => ({ reflectModel: fakeModel('london. a good place to start from.').model }),
@@ -159,8 +159,68 @@ test('the provider model: one small call, the system rules, the fenced words, pr
   const sent = calls[0] as { model: string; max_tokens: number; system: string; messages: { content: string }[] };
   assert.equal(sent.model, 'claude-haiku-5-5');
   assert.equal(sent.system, REFLECT_SYSTEM);
-  assert.ok(sent.max_tokens <= 80);
+  assert.ok(sent.max_tokens <= 100);
   assert.ok(sent.messages[0]!.content.includes('<answer>the bay area</answer>'));
+});
+
+test('F371: thinking is off, effort is low, and an answer with no text or cut off at the budget is never said', async () => {
+  const calls: Record<string, unknown>[] = [];
+  const reply = { content: [{ type: 'text', text: 'the bay area. noted.' }] as { type: string; text?: string; thinking?: string }[], stop_reason: 'end_turn', usage: { input_tokens: 400, output_tokens: 10 } };
+  const client = { messages: { create: async (params: Record<string, unknown>) => { calls.push(params); return reply; } } };
+  const model = providerReflectModel(client as never);
+  const ask = () => reflect({ question: 'first, where are you based?', answer: 'the bay area' }, { model });
+  assert.equal((await ask()).body.reflection, 'the bay area. noted.');
+  assert.deepEqual(calls[0]!.thinking, { type: 'disabled' }, 'this model thinks by default; a spoken line needs none');
+  assert.deepEqual(calls[0]!.output_config, { effort: 'low' });
+  assert.equal(calls[0]!.max_tokens, REFLECT_MAX_TOKENS);
+  // the whole budget spent with nothing to say (what thinking could do at 60 tokens): the neutral line
+  reply.content = [{ type: 'thinking', thinking: 'they said the bay area, so' }];
+  reply.stop_reason = 'max_tokens';
+  let r = await ask();
+  assert.equal(r.fellBack, 'refused');
+  assert.ok(NEUTRAL.includes(r.body.reflection));
+  // a line cut off at the budget is not said either
+  reply.content = [{ type: 'text', text: 'the bay area is a place where' }];
+  r = await ask();
+  assert.ok(NEUTRAL.includes(r.body.reflection));
+  // thinking that came back anyway is never spoken
+  reply.content = [{ type: 'thinking', thinking: 'secret reasoning' }, { type: 'text', text: 'the bay area. noted.' }];
+  reply.stop_reason = 'end_turn';
+  assert.equal((await ask()).body.reflection, 'the bay area. noted.');
+});
+
+test('F371: with voice: true the line\'s audio comes back in the same answer; a voice failure is null audio, never an error', async () => {
+  const said: string[] = [];
+  const voice = { tag: 't', async say(text: string) { said.push(text); if (text.includes('fail')) throw new Error('down'); return Buffer.from(`mp3:${text}`); } };
+  const h = await startHarness({ reflectModel: fakeModel('london. a good place to start from.', 0.0004).model, lineVoice: voice });
+  const failing = await startHarness({ reflectModel: fakeModel('this one will fail to be voiced.').model, lineVoice: voice });
+  const off = await startHarness({ reflectModel: fakeModel('london. a good place to start from.').model });
+  const realWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const auth = { Authorization: `Bearer ${h.asUser(USER)}` };
+    const both = await h.request('POST', '/v2/onboarding/reflect', { ...body, voice: true }, auth);
+    assert.deepEqual(ReflectResponse.parse((both.body as { data: unknown }).data), {
+      reflection: 'london. a good place to start from.', placeholder: false, audio: Buffer.from('mp3:london. a good place to start from.').toString('base64'),
+    });
+    const line = h.logLines.map((l) => JSON.parse(l) as Record<string, number>).find((l) => (l.door as unknown) === 'onboarding.reflect')!;
+    assert.ok(line.costUsd! > 0.0004, 'the model and the voice are both counted');
+    // without the flag: text only, no voice call, the old shape
+    const textOnly = await h.request('POST', '/v2/onboarding/reflect', body, auth);
+    assert.deepEqual((textOnly.body as { data: unknown }).data, { reflection: 'london. a good place to start from.', placeholder: false });
+    assert.equal(said.length, 1);
+    const failed = await failing.request('POST', '/v2/onboarding/reflect', { ...body, voice: true }, { Authorization: `Bearer ${failing.asUser(USER)}` });
+    assert.equal(failed.status, 200);
+    assert.equal((failed.body as { data: { audio: unknown } }).data.audio, null);
+    const none = await off.request('POST', '/v2/onboarding/reflect', { ...body, voice: true }, { Authorization: `Bearer ${off.asUser(USER)}` });
+    assert.equal((none.body as { data: { audio: unknown } }).data.audio, null, 'no voice configured: the text still comes');
+    assert.ok(!h.logLines.join('\n').includes('london'));
+  } finally {
+    console.warn = realWarn;
+    await h.close();
+    await failing.close();
+    await off.close();
+  }
 });
 
 test('the door: a written line with its cost in the log; no model is a neutral line; bad bodies are invalid_request; no words in the log', async () => {

@@ -22,9 +22,11 @@ extension Platform.Speech {
     /// slow) `speak` answers `.silent` and the page shows the words.
     ///
     /// - Fixed lines (`prepare`) are fetched in one request, kept in memory and on disk, so they start instantly.
-    /// - Any other line (a reflection) is fetched when asked for, waiting at most `VoiceTiming.voiceFetchTimeout`.
-    /// - After a failed fetch nothing is fetched for `VoiceTiming.voiceRetryAfter`: a door that is down costs one
-    ///   wait, not one per line.
+    /// - Any other line (a reflection) is fetched when asked for.
+    /// - Review PR #414 M2: a line waits at most `VoiceTiming.voiceWait` for its audio, then the words are shown
+    ///   and the audio keeps loading behind it. After a wait that ran out, or a failed fetch, no line waits again
+    ///   for `VoiceTiming.voiceRetryAfter` (or until audio lands): a cold server costs one wait, not one per line.
+    /// - Disk reads and writes happen off the main thread (review L2).
     /// Nothing said is logged, and a reflection's audio is never kept.
     @MainActor
     final class ServerVoice: Speaking {
@@ -39,9 +41,12 @@ extension Platform.Speech {
         private let now: () -> Date
         /// Fixed lines ready to play.
         private var clips: [String: Data] = [:]
-        /// Fixed lines being fetched now.
+        /// Fixed lines being read from disk or fetched now.
         private var pending: Set<String> = []
         private var waiters: [UUID: (line: String, continuation: CheckedContinuation<Data?, Never>)] = [:]
+        /// Lines warmed for one use (a reflection): forgotten once said, never written to disk.
+        private var once: Set<String> = []
+        /// When the door last failed or kept a line waiting too long; cleared when audio lands.
         private var failedAt: Date?
         /// Counts speaks and stops, so a line stopped while its audio was on the way is never played late.
         private var generation = 0
@@ -71,36 +76,81 @@ extension Platform.Speech {
         }
 
         func prepare(_ lines: [String]) {
-            var missing: [String] = []
-            for line in lines.map(Self.line) where !line.isEmpty && clips[line] == nil && !pending.contains(line) && !missing.contains(line) {
-                if let kept = keeper?.read(line) {
-                    clips[line] = kept
-                } else {
-                    missing.append(line)
-                }
+            var wanted: [String] = []
+            for line in lines.map(Self.line) where !line.isEmpty && clips[line] == nil && !pending.contains(line) && !wanted.contains(line) {
+                wanted.append(line)
             }
-            guard !missing.isEmpty, !isDown else { return }
-            pending.formUnion(missing)
-            Task { [fetch] in
+            guard !wanted.isEmpty else { return }
+            pending.formUnion(wanted)
+            let down = isDown
+            Task { [fetch, keeper] in
+                // the disk first, off the main thread
+                let kept = await Task.detached { wanted.map { keeper?.read($0) } }.value
+                var missing: [String] = []
+                for (line, clip) in zip(wanted, kept) {
+                    if let clip {
+                        self.landed(line, clip, keep: false)
+                    } else {
+                        missing.append(line)
+                    }
+                }
+                guard !missing.isEmpty else { return }
+                guard !down else {
+                    missing.forEach { self.landed($0, nil, keep: false) }
+                    return
+                }
                 let fetched = await fetch(missing, true)
-                self.prepared(missing, fetched)
+                let answered = fetched.count == missing.count && fetched.contains { $0 != nil }
+                self.failedAt = answered ? nil : self.now()
+                for (index, line) in missing.enumerated() {
+                    self.landed(line, answered ? fetched[index] : nil, keep: true)
+                }
             }
         }
 
-        private func prepared(_ lines: [String], _ fetched: [Data?]) {
-            let ok = fetched.count == lines.count && fetched.contains { $0 != nil }
-            failedAt = ok ? nil : now()
-            for (index, line) in lines.enumerated() {
-                pending.remove(line)
-                let clip = ok ? fetched[index] : nil
-                if let clip {
-                    clips[line] = clip
-                    keeper?.write(clip, for: line)
+        /// F371: the reflect door sent the line's audio with its text. Held for one use, never kept.
+        func hold(_ clip: Data, for text: String) {
+            let line = Self.line(text)
+            guard !line.isEmpty, !clip.isEmpty, clips[line] == nil else { return }
+            for old in once where !pending.contains(old) {
+                clips[old] = nil
+            }
+            once = once.filter { pending.contains($0) }
+            once.insert(line)
+            clips[line] = clip
+            failedAt = nil
+        }
+
+        /// F365: a reflection's audio is asked for as soon as its text is written, so it is here when it is said.
+        func warm(_ text: String) {
+            let line = Self.line(text)
+            guard !line.isEmpty, clips[line] == nil, !pending.contains(line), !isDown else { return }
+            // only the newest reflection is worth holding
+            for old in once where !pending.contains(old) {
+                clips[old] = nil
+            }
+            once = once.filter { pending.contains($0) }
+            once.insert(line)
+            pending.insert(line)
+            Task { [fetch] in
+                let clip = await fetch([line], false).first.flatMap(\.self)
+                self.failedAt = clip == nil ? self.now() : nil
+                self.landed(line, clip, keep: false)
+            }
+        }
+
+        /// A fixed line's audio arrived (or didn't): it is ready from now on, and whoever waited for it hears of it.
+        private func landed(_ line: String, _ clip: Data?, keep: Bool) {
+            pending.remove(line)
+            if let clip {
+                clips[line] = clip
+                if keep, let keeper {
+                    Task.detached { keeper.write(clip, for: line) }
                 }
-                for (id, waiter) in waiters where waiter.line == line {
-                    waiters[id] = nil
-                    waiter.continuation.resume(returning: clip)
-                }
+            }
+            for (id, waiter) in waiters where waiter.line == line {
+                waiters[id] = nil
+                waiter.continuation.resume(returning: clip)
             }
         }
 
@@ -109,9 +159,14 @@ extension Platform.Speech {
             guard !line.isEmpty else { return .silent }
             generation += 1
             let current = generation
+            let asked = ContinuousClock.now
             let clip = await audio(for: line)
+            if once.remove(line) != nil {
+                clips[line] = nil
+            }
             guard current == generation else { return .stopped }
             guard let clip else { return .silent }
+            TimingLog.note(.audio, from: asked)
             let played = await player.play(clip)
             if played {
                 return .heard
@@ -129,40 +184,52 @@ extension Platform.Speech {
             waiting.values.forEach { $0.continuation.resume(returning: nil) }
         }
 
+        func rest() {
+            stop()
+            ConversationAudio.end()
+        }
+
         private func audio(for line: String) async -> Data? {
             if let ready = clips[line] {
                 return ready
             }
-            if let kept = keeper?.read(line) {
-                clips[line] = kept
-                return kept
-            }
-            if pending.contains(line) {
-                return await waitForPrepared(line)
-            }
+            // the door is down or slow: the words are shown at once, and nothing new is asked of it
             guard !isDown else { return nil }
-            let fetched = await fetch([line], false)
-            let clip = fetched.first.flatMap(\.self)
-            failedAt = clip == nil ? now() : nil
-            return clip
+            let id = UUID()
+            if !pending.contains(line) {
+                // not a prepared line (a reflection): asked for now, said if it lands in time, never kept
+                Task { [fetch] in
+                    let clip = await fetch([line], false).first.flatMap(\.self)
+                    self.fetched(id, clip)
+                }
+            }
+            return await wait(id, for: line)
         }
 
-        /// A fixed line still on its way (the very first launch): wait for it, but never longer than a fetch may take.
-        private func waitForPrepared(_ line: String) async -> Data? {
-            let id = UUID()
+        /// A reflection's audio arrived, in time or late. Late, nobody is waiting: it only says the door works again.
+        private func fetched(_ id: UUID, _ clip: Data?) {
+            failedAt = clip == nil ? now() : nil
+            waiters.removeValue(forKey: id)?.continuation.resume(returning: clip)
+        }
+
+        /// Waits for the line's audio, but never longer than `VoiceTiming.voiceWait`: then the words are shown, the
+        /// audio keeps loading, and no later line waits until some lands (or `voiceRetryAfter` passes).
+        private func wait(_ id: UUID, for line: String) async -> Data? {
             let clock = clock
             let timeout = Task { [weak self] in
-                try? await clock.sleep(for: VoiceTiming.voiceFetchTimeout)
+                try? await clock.sleep(for: VoiceTiming.voiceWait)
                 guard !Task.isCancelled else { return }
-                self?.release(id)
+                self?.gaveUp(id)
             }
             let clip = await withCheckedContinuation { waiters[id] = (line, $0) }
             timeout.cancel()
             return clip
         }
 
-        private func release(_ id: UUID) {
-            waiters.removeValue(forKey: id)?.continuation.resume(returning: nil)
+        private func gaveUp(_ id: UUID) {
+            guard let waiter = waiters.removeValue(forKey: id) else { return }
+            failedAt = now()
+            waiter.continuation.resume(returning: nil)
         }
     }
 
@@ -171,6 +238,34 @@ extension Platform.Speech {
     final class AVClipPlayer: NSObject, ClipPlaying, AVAudioPlayerDelegate {
         private var player: AVAudioPlayer?
         private var waiting: CheckedContinuation<Bool, Never>?
+        private var interruption: NSObjectProtocol?
+
+        override init() {
+            super.init()
+            // Review PR #414 L1: a call or an alarm pauses the player without telling its delegate, so the line would
+            // never end. The clip is given up (the page shows the words), and the session is switched on again later.
+            interruption = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+            ) { [weak self] notification in
+                guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+                Task { @MainActor in self?.interrupted() }
+            }
+        }
+
+        deinit {
+            if let interruption {
+                NotificationCenter.default.removeObserver(interruption)
+            }
+        }
+
+        private func interrupted() {
+            guard player != nil else { return }
+            ConversationAudio.interrupted()
+            player?.stop()
+            player = nil
+            finish(false)
+        }
 
         func play(_ clip: Data) async -> Bool {
             stop()

@@ -61,8 +61,10 @@ struct VoiceRulesTests {
 
     @Test("the quiet each utterance earns before it is accepted", arguments: [
         ("i'm in london.", VoiceTiming.acceptAfterQuiet),
-        ("yes", VoiceTiming.acceptAfterQuiet),
-        ("i don't know", VoiceTiming.acceptAfterQuiet),
+        ("yes", VoiceTiming.acceptAfterOpen),
+        ("yes.", VoiceTiming.acceptAfterQuiet),
+        ("is it going well?", VoiceTiming.acceptAfterQuiet),
+        ("i don't know", VoiceTiming.acceptAfterOpen),
         // still thinking: filler, a joining word, a comma, a correction
         ("i'm in um", VoiceTiming.graceAfterUnfinished),
         ("i'm in london and", VoiceTiming.graceAfterUnfinished),
@@ -87,8 +89,13 @@ struct VoiceRulesTests {
         #expect(VoiceTiming.graceAfterUnfinished > VoiceTiming.acceptAfterQuiet)
         #expect(VoiceTiming.graceAfterHoldOn > VoiceTiming.graceAfterUnfinished)
         #expect(VoiceTiming.commandQuiet < VoiceTiming.acceptAfterQuiet)
-        #expect(VoiceTiming.acceptAfterQuiet == .seconds(5))
-        #expect(VoiceTiming.reflectTimeout == .seconds(6))
+        #expect(VoiceTiming.acceptAfterOpen > VoiceTiming.acceptAfterQuiet)
+        #expect(VoiceTiming.graceAfterUnfinished > VoiceTiming.acceptAfterOpen)
+        // F371: a short base window (0.6 to 1.2 s), shorter after a complete sentence; F47's 5 s is superseded
+        #expect(VoiceTiming.acceptAfterQuiet == .milliseconds(800))
+        #expect(VoiceTiming.acceptAfterOpen <= .milliseconds(1200))
+        #expect(VoiceTiming.acknowledgeAfter == .milliseconds(400), "the \"mm.\" only when slower than 0.4 s")
+        #expect(VoiceTiming.reflectTimeout == .seconds(4))
     }
 
     @Test("Retro's own voice at the start of what's heard is dropped; one shared word is kept")
