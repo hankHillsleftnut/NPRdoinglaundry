@@ -56,7 +56,7 @@ final class LiveJournalData: Flows.JournalData {
     /// 24b: the looks at the threads under way (cancelled on stop).
     @ObservationIgnored private var threadLooks: [Task<Void, Never>] = []
     /// How many times a reply that timed out is asked for again, and the wait between.
-    static let replyRetries = 2
+    static let replyRetries = 15 // B113: 15 waits of 20 s cover a reply that takes up to 300 s
     static let replyRetryWait: Duration = .seconds(20)
     @ObservationIgnored private var observing: Task<Void, Never>?
     @ObservationIgnored private var watchingReachability: Task<Void, Never>?
