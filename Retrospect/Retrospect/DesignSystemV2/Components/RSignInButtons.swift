@@ -57,6 +57,8 @@ struct RSignInButtons: View {
                         .rOnFirstLine(of: .metaLine)
                     Text(reason).rText(.metaLine).foregroundStyle(RColor.textLabel)
                 }
+                // F363: on the page's leading edge
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .rBlurReplace()
             }
         }

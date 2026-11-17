@@ -219,7 +219,8 @@ struct SignInScreen: View {
             Text(SignInModel.legal)
                 .rText(.metaLine) // Paper `1F53-0`: Geist 12, leading snug, no tracking
                 .foregroundStyle(RColor.textLabel)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .overlay(alignment: .top) {
             // The failure line floats above the button without taking layout space, so the words
