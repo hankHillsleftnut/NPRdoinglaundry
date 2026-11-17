@@ -28,7 +28,8 @@ enum VoiceTiming {
     static let stillTalkingLongest: Duration = .milliseconds(2400)
     /// Quiet after words before the turn counts as a thinking pause. F365: this is also when a finished-looking
     /// answer's reflection starts being written, ahead of the answer being accepted.
-    static let pauseNoticed: Duration = .milliseconds(350)
+    /// Longer than the gap between a calm talker's words (about 0.4 s), so a line is not written ahead per word.
+    static let pauseNoticed: Duration = .milliseconds(450)
     /// F365: at most this many reflections are written ahead for one question (each is a small model call).
     static let reflectionsAhead = 2
     /// F371 ("only when slow"): when the reflection is not ready this long after the answer is accepted, Retro says
