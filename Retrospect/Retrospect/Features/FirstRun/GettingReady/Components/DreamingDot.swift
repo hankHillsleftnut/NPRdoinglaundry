@@ -7,41 +7,9 @@
 //  Reduce Motion: the dot and the quill rest (no repeating motion).
 //  F369: how the quill moves is `FeatherMotion`. Option 0 (`tick`) is everything above, untouched; options 1 to 3
 //  draw the same quill and line from a pose for the moment, on the display's own clock.
-//  F374: the quill is one ink glyph (`RQuill`), filled once and never scaled; only the dot breathes.
+//  F374: the quill is the ink set's feather (`RGlyph.feather` through `RIcon`), never scaled; only the dot breathes.
 //
 import SwiftUI
-
-/// F374 (founder: "draw it in one, so it has no distortions ... more like the inky icons"): the dreaming feather as
-/// one ink glyph. It is drawn the way the ink set is (design-system icons.md, `RInkMetrics`): on the 24 grid inside
-/// the 20 live area, a 1.75 stroke with round ends and joins, and it is ONE closed outline, filled once, like every
-/// ink still. Nothing is stroked, layered or faded on screen, so nothing can thin, double or wash out as it turns.
-/// Three marks only, each big enough to hold at 24 pt: the spine down to the nib, the vane round it, one barb.
-struct RQuill: Shape {
-    /// The drawing's middle lines on the 24 grid, nib at the lower left (4, 20).
-    private static let drawing: Path = {
-        var path = Path()
-        // the spine, from the nib up through the vane
-        path.move(to: CGPoint(x: 4, y: 20))
-        path.addLine(to: CGPoint(x: 15.5, y: 8.5))
-        // the vane: one leaf from its foot on the spine up to the tip and back
-        path.move(to: CGPoint(x: 8, y: 16))
-        path.addCurve(to: CGPoint(x: 20.5, y: 3.5), control1: CGPoint(x: 6.5, y: 9.5), control2: CGPoint(x: 12, y: 3.5))
-        path.addCurve(to: CGPoint(x: 8, y: 16), control1: CGPoint(x: 20.5, y: 12), control2: CGPoint(x: 15, y: 17.5))
-        path.closeSubpath()
-        // one barb, from the spine out to the vane's edge
-        path.move(to: CGPoint(x: 11, y: 13))
-        path.addLine(to: CGPoint(x: 16.75, y: 13))
-        return path
-    }()
-
-    /// The glyph on the 24 grid: the drawing's outline at the ink set's stroke, as one shape to fill.
-    static let outline: Path = drawing.strokedPath(StrokeStyle(lineWidth: RInkMetrics.drawnStroke, lineCap: .round, lineJoin: .round))
-
-    func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width, rect.height) / RInkMetrics.grid
-        return Self.outline.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
-    }
-}
 
 struct DreamingDot: View {
     /// F369: which feather motion plays (the pick, or a DEBUG launch argument).
@@ -102,6 +70,14 @@ struct DreamingDot: View {
         .accessibilityHidden(true)
     }
 
+    /// F374 (founder: "make sure the feather icon has like the inky feel"): the feather is the ink set's own drawing
+    /// (`RGlyph.feather`, in the ink pack with the other 51), drawn by `RIcon` like every ink icon: the same outline
+    /// and joins, the stroke-by-size and Bold Text rules, and it inks itself in when the dot appears. The motion only
+    /// moves and turns the whole glyph about its nib; it never scales or fades it.
+    private var feather: some View {
+        RIcon(.feather, size: RDimension.space6, tint: RColor.glowPrimaryForeground, arrives: true)
+    }
+
     /// Option 0, as the prototype: the nib's tick and the ink line on their own repeating animations.
     @ViewBuilder private var tickingQuill: some View {
         // the line it writes: drawn out under the nib, then lifts away
@@ -110,9 +86,7 @@ struct DreamingDot: View {
             .frame(width: RDimension.space4 * stroke, height: RDimension.sizeBorderRing)
             .frame(width: RDimension.space4, alignment: .leading)
             .offset(x: -RDimension.space1, y: RDimension.space3 + RDimension.sizeBorderDefault)
-        RQuill()
-            .fill(RColor.glowPrimaryForeground)
-            .frame(width: RDimension.space6, height: RDimension.space6)
+        feather
             // the nib ticks as it writes: a small turn about the nib, with a step along the line
             .rotationEffect(.degrees(writing ? Look.nibTurnWriting : Look.nibTurnResting), anchor: Look.nibAnchor)
             .offset(x: writing ? RDimension.space1 : -RDimension.space1 / 2)
@@ -129,12 +103,10 @@ struct DreamingDot: View {
                 .frame(width: Look.posedLineLength * pose.ink, height: RDimension.sizeBorderRing)
                 .frame(width: Look.posedLineLength, alignment: motion.inkFromCentre ? .center : .leading)
                 .offset(Look.posedLine)
-            RQuill()
-                .fill(RColor.glowPrimaryForeground)
-                .frame(width: RDimension.space6, height: RDimension.space6)
+            feather
                 .rotationEffect(.degrees(pose.turn), anchor: motion.inkFromCentre ? .center : Look.nibAnchor)
+                // no fade on the feather: it arrives as ink does, written in by the ink renderer (`arrives`)
                 .offset(x: Look.posedQuill.width + pose.x, y: Look.posedQuill.height + pose.y)
-                .opacity(pose.opacity)
         }
     }
 }

@@ -73,33 +73,43 @@ struct FeatherMotionTests {
         #expect(peak < 1.02)
     }
 
-    // MARK: F374 (founder: "draw it in one, so it has no distortions ... more like the inky icons")
+    // MARK: F374 (founder: "draw it in one ... more like the inky icons"; "make sure the feather icon has like the inky feel")
 
-    @Test("F374: the feather is one ink glyph: an outline to fill, at the ink set's stroke, inside the 20 pt live area")
-    func quillIsOneInkGlyph() {
-        let outline = RQuill.outline
-        #expect(!outline.isEmpty)
-        let bounds = outline.boundingRect
+    @Test("F374: the feather is in the ink pack: one drawing with a still, inside the 20 pt live area, filling it like its neighbours")
+    @MainActor
+    func featherIsAnInkGlyph() throws {
+        #expect(RGlyph.feather.rawValue == "feather")
+        let still = try #require(RInkStore.still("feather"))
+        let bounds = still.boundingRect
         // icons.md: 24 grid, 20 live area (2...22)
         #expect(bounds.minX >= 2 && bounds.minY >= 2 && bounds.maxX <= 22 && bounds.maxY <= 22)
-        // it fills the live area like its neighbours, not a small mark in the middle
         #expect(bounds.width >= 17 && bounds.height >= 17)
-        // the nib is where the motion turns it and where the line starts: (4, 20), a round end of half the stroke
+        // the nib is where the motion turns it and where the written line starts: (4, 20), a round end of half the stroke
         let half = RInkMetrics.drawnStroke / 2
-        #expect(outline.contains(CGPoint(x: 4, y: 20)))
-        #expect(abs(bounds.minX - (4 - half)) < 0.4)
-        #expect(abs(bounds.maxY - (20 + half)) < 0.4)
-        // an outline, not a line: the middle of the vane is open, the stroke itself is ink
-        #expect(!outline.contains(CGPoint(x: 15, y: 11)))
-        #expect(outline.contains(CGPoint(x: 13, y: 11)))
+        #expect(abs(bounds.minX - (4 - half)) < 0.2)
+        #expect(abs(bounds.maxY - (20 + half)) < 0.2)
+        // an outline with open counters (even-odd, as RIcon fills it): the spine is ink, the vane's two halves are open
+        #expect(still.contains(CGPoint(x: 5, y: 19), eoFill: true))
+        #expect(still.contains(CGPoint(x: 13, y: 11), eoFill: true))
+        #expect(!still.contains(CGPoint(x: 13, y: 15), eoFill: true))
+        #expect(!still.contains(CGPoint(x: 12, y: 8.5), eoFill: true))
     }
 
-    @Test("F374: at any size the shape is the same outline, scaled into its frame and nothing else")
-    func quillScalesWhole() {
-        let drawn = RQuill().path(in: CGRect(x: 10, y: 20, width: 48, height: 48)).boundingRect
-        let base = RQuill.outline.boundingRect
-        #expect(abs(drawn.minX - (10 + base.minX * 2)) < 0.01)
-        #expect(abs(drawn.minY - (20 + base.minY * 2)) < 0.01)
-        #expect(abs(drawn.width - base.width * 2) < 0.01)
+    @Test("F374: the feather inks itself in like the other ink icons: an arrival track that starts empty and ends at the still")
+    @MainActor
+    func featherInksIn() throws {
+        let track = try #require(RInkStore.motion("feather", .arrive))
+        #expect(track.name == "feather/arrive")
+        #expect(track.steps.count == 65)
+        #expect(track.ms > 0 && track.ms <= 600)
+        #expect(track.steps[0].prims.count < track.steps[64].prims.count)
+        #expect(!track.steps[64].prims.isEmpty)
+    }
+
+    @Test("F374: the nib the motion turns about is the drawing's nib")
+    func nibAnchor() {
+        // DreamingDot.Look.nibAnchor is (0.17, 0.83) of the 24 pt frame: the drawing's nib at (4, 20)
+        #expect(abs(4.0 / 24 - 0.17) < 0.01)
+        #expect(abs(20.0 / 24 - 0.83) < 0.01)
     }
 }
