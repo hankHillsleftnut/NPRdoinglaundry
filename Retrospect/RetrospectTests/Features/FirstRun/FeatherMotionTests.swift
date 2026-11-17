@@ -10,9 +10,9 @@ import Testing
 struct FeatherMotionTests {
     private let posed: [FeatherMotion] = [.drift, .stroke, .settle]
 
-    @Test("the pick is one line, and today it is still the current motion (the founder has not picked)")
+    @Test("the pick is one line: the founder picked option 2, one calm line (F373)")
     func pick() {
-        #expect(FeatherMotion.picked == .tick)
+        #expect(FeatherMotion.picked == .stroke)
         #expect(FeatherMotion.allCases.map(\.rawValue) == [0, 1, 2, 3])
         #expect(FeatherMotion.tick.pose(at: 3) == .rest)
     }

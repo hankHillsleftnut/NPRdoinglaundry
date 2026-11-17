@@ -37,7 +37,7 @@ enum FeatherMotion: Int, CaseIterable {
     case settle = 3
 
     /// F369: the motion the app ships. The founder's pick is this one line.
-    static let picked: FeatherMotion = .tick
+    static let picked: FeatherMotion = .stroke // F373: founder picked "one that draws a line from left to right" (option 2)
 
     /// The motion on screen: `picked`, or in a DEBUG build the launch argument `-FeatherMotion 0|1|2|3`.
     static var current: FeatherMotion {
