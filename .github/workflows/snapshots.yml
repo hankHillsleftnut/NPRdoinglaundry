@@ -36,11 +36,11 @@ jobs:
     # scripts or app directly, and on every workflow_run and main push.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: node --test scripts/snapshots/*.test.mjs
@@ -57,7 +57,7 @@ jobs:
       pr: ${{ steps.changed.outputs.pr }}
       main: ${{ steps.changed.outputs.main }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
@@ -99,7 +99,7 @@ jobs:
       OUT: ${{ github.workspace }}/.snapshots
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.snapshots-changes.outputs.head }}
           fetch-depth: 0
@@ -128,7 +128,7 @@ jobs:
           [ -f "$OUT/report.md" ] && cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY" || echo "no report (the run did not get to compare)" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the PR's stills, diffs and report
         if: always() && needs.snapshots-changes.outputs.main != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: snapshots-pr-${{ needs.snapshots-changes.outputs.pr }}
           path: |
@@ -141,7 +141,7 @@ jobs:
           retention-days: 14
       - name: Upload the new baseline (push to main)
         if: needs.snapshots-changes.outputs.main == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: snapshots-main
           path: ${{ github.workspace }}/.snapshots/after
