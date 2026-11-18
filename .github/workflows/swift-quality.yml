@@ -23,7 +23,7 @@ jobs:
       SWIFTFORMAT_VERSION: 0.64.0
     steps:
       - uses: actions/checkout@v4
-      - name: Pinned tool versions (a hosted runner downloads them; a self-hosted one must have them)
+      - name: Pinned tool versions (the hosted runner downloads them)
         run: |
           mkdir -p tools
           # SwiftLint's Linux build links libxml2.so.2; newer runner images don't ship it.

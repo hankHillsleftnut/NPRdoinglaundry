@@ -13,12 +13,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# The light jobs (api, new-backend-only, changes, and lint/tokens/gitleaks/review in the other
-# workflows) always run on GitHub's ubuntu-latest: free while the repo is public, and they no
-# longer queue behind the iOS build on the Macs. Only the iOS job follows the repo variable
-# `CI_HOSTED` (Settings → Variables): `true` sends it to GitHub's macOS runner, unset or anything
-# else keeps it on the self-hosted Mac. Once the repo goes private, hosted minutes are billed:
-# revisit the light jobs' runners then.
+# Every job runs on GitHub-hosted runners (founder rule, 16 Nov: "never do on device CI unless i say
+# so always GH"). SEC0.ci-hosted-only (SEC-2) removed the self-hosted Mac fallback: a pull request from
+# a fork must never run on the founder's Mac. The light jobs use ubuntu-latest; the iOS job uses macos-26.
+# Once the repo goes private, hosted minutes are billed: revisit the runners then.
 
 jobs:
   api:
@@ -83,71 +81,12 @@ jobs:
   ios:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    # Self-hosted: any Mac runner labelled `retrospect`, with its own simulator named `ci`, its
-    # own persistent derived data, one iOS build at a time. Hosted: GitHub's macOS 26 image,
-    # which has Xcode 26 installed; it builds clean every run and makes its own `ci` simulator.
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'macos-26' || fromJSON('["self-hosted","macOS","retrospect"]') }}
-    env:
-      # Persistent on a self-hosted Mac ($RUNNER_TEMP is wiped per job); per-job on a hosted one.
-      DERIVED_DATA: ${{ vars.CI_HOSTED == 'true' && '$RUNNER_TEMP/dd' || '$HOME/actions-runner/dd-ci' }}
-      XCODE_VERSION: '26.3'
-    steps:
-      - uses: actions/checkout@v4
-      - name: Xcode ${{ env.XCODE_VERSION }} and a `ci` simulator (hosted runner only)
-        if: vars.CI_HOSTED == 'true'
-        run: |
-          if [ -d "/Applications/Xcode_${XCODE_VERSION}.app" ]; then
-            sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
-          else
-            echo "Xcode ${XCODE_VERSION} is not on this image; installed:"; ls /Applications | grep -i xcode; exit 1
-          fi
-          xcodebuild -version
-          xcrun simctl create ci "iPhone 17 Pro"
-      # Packages come from Package.resolved (pinned). On a fresh machine this fills the derived
-      # data's SourcePackages once; after that it's a no-op, and the test step never resolves.
-      - run: >-
-          xcodebuild -resolvePackageDependencies -project Retrospect/Retrospect.xcodeproj
-          -scheme Retrospect -derivedDataPath "${{ env.DERIVED_DATA }}"
-      # Builds the app and runs the Platform test plan (contract fixtures, Platform units) on
-      # the runner's own simulator, `ci` (the engineers keep agent-a and agent-b; CI on a
-      # self-hosted Mac never creates simulators). The `ci` simulator is found by name and
-      # addressed by id: a bare `name=` would also pin the newest installed iOS, and the device
-      # may run an older one.
-      - run: |
-          udid=$(xcrun simctl list devices available -j | jq -r '.devices[][] | select(.name=="ci") | .udid' | head -1)
-          test -n "$udid" || { echo "no simulator named ci on this runner (xcrun simctl create ci \"iPhone 17 Pro\")"; exit 1; }
-          xcodebuild test -project Retrospect/Retrospect.xcodeproj -scheme Retrospect \
-            -testPlan Platform -destination "platform=iOS Simulator,id=$udid" \
-            -configuration Debug -derivedDataPath "${{ env.DERIVED_DATA }}" -disableAutomaticPackageResolution \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
-      # ATT.1: the app also compiles as Release (build only, no tests, no signing, same derived data),
-      # so nothing behind `#if DEBUG` (samples, launcher, lab) can leak into the product unnoticed.
-      - name: Release compiles
-        run: |
-          xcodebuild build -project Retrospect/Retrospect.xcodeproj -scheme Retrospect \
-            -destination "generic/platform=iOS Simulator" \
-            -configuration Release -derivedDataPath "${{ env.DERIVED_DATA }}" -disableAutomaticPackageResolution \
-            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO
-
-  ios-hosted:
-    needs: changes
-    # A second, informational opinion: the same iOS build + Platform tests on GitHub's hosted
-    # macOS 26 image (clean build every run), next to the self-hosted `ios` gate. It never blocks
-    # a merge (continue-on-error, and it is not a required check). Switched on with the repo
-    # variable `CI_HOSTED_ALSO=true` (Settings → Variables; no PR needed), and skipped when
-    # `CI_HOSTED=true` already sends the gate itself to the hosted runner.
-    # Note: continue-on-error keeps the workflow green, but a failed run of this job still
-    # shows its own red X on the PR's checks list. Read it as "the hosted opinion disagrees",
-    # never as the merge gate; `ios` is the gate.
-    # Cost: hosted macOS minutes are free only while the repo is public. When it goes private
-    # they are billed (10x Linux rate), so set CI_HOSTED_ALSO back to false then.
-    if: needs.changes.outputs.app == 'true' && vars.CI_HOSTED_ALSO == 'true' && vars.CI_HOSTED != 'true'
-    continue-on-error: true
-    timeout-minutes: 60
+    # GitHub's macOS 26 image, which has Xcode 26 installed; it builds clean every run and makes
+    # its own `ci` simulator.
     runs-on: macos-26
     env:
       # Per-job: $RUNNER_TEMP is wiped between jobs on a hosted runner.
-      DERIVED_DATA: '$RUNNER_TEMP/dd-hosted'
+      DERIVED_DATA: '$RUNNER_TEMP/dd'
       XCODE_VERSION: '26.3'
     steps:
       - uses: actions/checkout@v4
@@ -160,9 +99,15 @@ jobs:
           fi
           xcodebuild -version
           xcrun simctl create ci "iPhone 17 Pro"
+      # Packages come from Package.resolved (pinned). This fills the derived data's SourcePackages,
+      # so the test step never resolves.
       - run: >-
           xcodebuild -resolvePackageDependencies -project Retrospect/Retrospect.xcodeproj
           -scheme Retrospect -derivedDataPath "${{ env.DERIVED_DATA }}"
+      # Builds the app and runs the Platform test plan (contract fixtures, Platform units) on
+      # the runner's own simulator, `ci`. The `ci` simulator is found by name and
+      # addressed by id: a bare `name=` would also pin the newest installed iOS, and the device
+      # may run an older one.
       - run: |
           udid=$(xcrun simctl list devices available -j | jq -r '.devices[][] | select(.name=="ci") | .udid' | head -1)
           test -n "$udid" || { echo "no simulator named ci on this runner"; exit 1; }
@@ -170,7 +115,8 @@ jobs:
             -testPlan Platform -destination "platform=iOS Simulator,id=$udid" \
             -configuration Debug -derivedDataPath "${{ env.DERIVED_DATA }}" -disableAutomaticPackageResolution \
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
-      # ATT.1: the same Release compile as the `ios` job (see there).
+      # ATT.1: the app also compiles as Release (build only, no tests, no signing, same derived data),
+      # so nothing behind `#if DEBUG` (samples, launcher, lab) can leak into the product unnoticed.
       - name: Release compiles
         run: |
           xcodebuild build -project Retrospect/Retrospect.xcodeproj -scheme Retrospect \

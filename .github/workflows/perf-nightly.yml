@@ -21,15 +21,26 @@ concurrency:
 
 jobs:
   perf:
-    if: vars.CI_HOSTED != 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'macos-26' || fromJSON('["self-hosted","macOS","retrospect"]') }}
+    # GitHub-hosted only (SEC0.ci-hosted-only, SEC-2). Hosted runners are shared machines, so the
+    # numbers are noisier than the old self-hosted Mac's; read an alarm with that in mind.
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
+      XCODE_VERSION: '26.3'
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Xcode ${{ env.XCODE_VERSION }} and a `ci` simulator
+        run: |
+          if [ -d "/Applications/Xcode_${XCODE_VERSION}.app" ]; then
+            sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          else
+            echo "Xcode ${XCODE_VERSION} is not on this image; installed:"; ls /Applications | grep -i xcode; exit 1
+          fi
+          xcodebuild -version
+          xcrun simctl create ci "iPhone 17 Pro"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
