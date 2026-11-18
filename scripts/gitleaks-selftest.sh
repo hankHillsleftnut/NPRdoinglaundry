@@ -7,6 +7,7 @@
 #   - openai-project-key in an Info.plist <string> (the shape the defaults missed from Feb to Aug) and an .xcconfig,
 #   - anthropic-key and elevenlabs-key in a Swift constant,
 #   - openai-legacy-key in a plist,
+#   - anthropic-key and openai-project-key still caught when the key contains -test_ / -fake- (anchored allowlist),
 # and that a plist with no key (a build-setting reference) is clean. Exit 0 when all hold.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,13 +23,17 @@ FAKE_PROJ="sk-""proj-""S2selftestNotARealKey0123456789abcdefXYZ"
 FAKE_ANT="sk-""ant-""S2selftestNotARealKey0123456789abcdefXYZ"
 FAKE_ELEVEN="sk""_""0123456789abcdef0123456789abcdef"
 FAKE_LEGACY="sk""-""S2selftestNotARealKey0123456789abcdefXYZ"
+# Real-shaped but made-up keys that contain -test_ / -fake- (the placeholder allowlist must not hide them).
+FAKE_ANT_TEST="sk-""ant-""S2selftestNotARealKey-test_0123456789abcdefXYZ"
+FAKE_PROJ_FAKE="sk-""proj-""S2selftestNotARealKey-fake-0123456789abcdefXYZ"
 
-fill() { sed -e "s|@FAKE_KEY@|$FAKE_PROJ|" -e "s|@FAKE_ANT@|$FAKE_ANT|" -e "s|@FAKE_ELEVEN@|$FAKE_ELEVEN|" -e "s|@FAKE_LEGACY@|$FAKE_LEGACY|" "$1" > "$2"; }
+fill() { sed -e "s|@FAKE_KEY@|$FAKE_PROJ|" -e "s|@FAKE_ANT@|$FAKE_ANT|" -e "s|@FAKE_ELEVEN@|$FAKE_ELEVEN|" -e "s|@FAKE_LEGACY@|$FAKE_LEGACY|" -e "s|@FAKE_ANT_TEST@|$FAKE_ANT_TEST|" -e "s|@FAKE_PROJ_FAKE@|$FAKE_PROJ_FAKE|" "$1" > "$2"; }
 mkdir -p "$WORK/leaky" "$WORK/clean"
 fill "$FIX/Info.plist.in" "$WORK/leaky/Info.plist"
 fill "$FIX/Secrets.xcconfig.in" "$WORK/leaky/Secrets.xcconfig"
 fill "$FIX/Keys.swift.in" "$WORK/leaky/Keys.swift"
 fill "$FIX/Legacy.plist.in" "$WORK/leaky/Legacy.plist"
+fill "$FIX/Spoof.swift.in" "$WORK/leaky/Spoof.swift"
 cp "$FIX/Clean.plist.in" "$WORK/clean/Info.plist"
 
 fail=0
@@ -53,6 +58,8 @@ openai-project-key Secrets.xcconfig
 anthropic-key Keys.swift
 elevenlabs-key Keys.swift
 openai-legacy-key Legacy.plist
+anthropic-key Spoof.swift
+openai-project-key Spoof.swift
 RULES
 if [ "$clean_rc" = 0 ]; then echo "✓ a plist with no key is clean"; else echo "✗ the clean plist was flagged (exit $clean_rc)"; fail=1; fi
 exit $fail
