@@ -123,7 +123,8 @@ struct RToast: View {
 
     /// The 28 well sits 8 in from the round end, so its curve is concentric with the toast's (22 − 8 = 14).
     private func well(_ symbol: String) -> some View {
-        RSymbol(name: symbol, size: .small, tint: RColor.iconDefault)
+        // the toast's mark arrives with it (the check is written as "sent" lands)
+        RSymbol(name: symbol, size: .small, tint: RColor.iconDefault, arrives: true)
             .frame(width: RDimension.sizeAvatarSmall, height: RDimension.sizeAvatarSmall)
             .rWash()
     }

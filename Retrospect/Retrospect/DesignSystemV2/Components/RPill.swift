@@ -27,9 +27,14 @@ struct RPill: View {
     /// The raised surface: today's (the default) or Paper's c:pill/raised box-shadows exactly (SH.composer).
     var look = RDepthLook.current
     let action: () -> Void
+    /// Taps, for the ink icon's tap motion (connect's plus blooms; icons without a filmed act stay still).
+    @State private var taps = 0
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            taps += 1
+            action()
+        } label: {
             HStack(spacing: size == .medium ? RDimension.space2 : RDimension.space1) {
                 if pending {
                     // a 12 ring in the 16 glyph slot, so the words don't move
@@ -37,7 +42,7 @@ struct RPill: View {
                         .frame(width: RDimension.sizeIconSmall, height: RDimension.sizeIconSmall)
                         .accessibilityHidden(true)
                 } else if let symbol, style != .action {
-                    RSymbol(name: symbol, size: .small)
+                    RSymbol(name: symbol, size: .small, act: taps)
                 }
                 ZStack {
                     if let widthFits {
