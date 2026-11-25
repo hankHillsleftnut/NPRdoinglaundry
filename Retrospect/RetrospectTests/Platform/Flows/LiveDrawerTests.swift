@@ -23,7 +23,7 @@ struct LiveDrawerTests {
         let now = now
         let client = Backend.Client(
             configuration: .resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false),
-            session: session, tokens: Tokens(), reachability: network, clock: TestClock(), log: log
+            session: session, tokens: Tokens(), reachability: network, clock: TestClock(), jitter: { _ in .zero }, log: log
         )
         self.database = database
         data = LiveJournalData(
@@ -132,6 +132,21 @@ struct LiveDrawerTests {
         #expect(Set(result.items.map(\.text)) == ["dentist again tomorrow", "dentist at 3 today, dreading it"])
         let later = await data.entries(cursor: "next", query: nil)
         #expect(later == .failure(Flows.Failure(.network)))
+    }
+
+    @Test("a server that doesn't answer gives the same kept list as offline, and never says offline (DS-001)")
+    func silentServerSearch() async throws {
+        defer { StubProtocol.clear(session) }
+        serve(["/v2/entries/today": (200, "02", "entries.today"), "/v2/entries": (200, "02", "entries.list")])
+        await data.load()
+        try phoneRow("00000000-0000-4000-8000-0000000000c3", text: "dentist again tomorrow")
+        StubProtocol.register(on: session) { _ in throw URLError(.timedOut) }
+
+        let result = try await page(data.entries(cursor: nil, query: "dentist"))
+
+        #expect(result.nextCursor == nil)
+        #expect(Set(result.items.map(\.text)) == ["dentist again tomorrow", "dentist at 3 today, dreading it"])
+        #expect(await data.entries(cursor: "next", query: nil) == .failure(.unreachable))
     }
 
     @Test("an invalid search or cursor is invalid, not a crash")

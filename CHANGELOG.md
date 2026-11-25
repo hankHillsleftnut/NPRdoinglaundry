@@ -2,6 +2,11 @@
 
 What changed, in plain words, newest first. Every merged PR that changes what the app, the backend or the team does gets a line here, in the same PR or the integrator's next one. Big changes get a short paragraph: what a person will notice, and what to watch. (Founder, 22 Oct: "always have a changelog for every massive change".)
 
+## 25 Nov 2026
+
+**Fixed**
+- **"Offline" now means the phone is offline.** On podcasts, goals, you, the account page, your invites and episode audio, a server that was slow, asleep or unreachable read as "you're offline"; it now says it couldn't load, with try again. What is already on screen stays. Still to fix: the invite ticket and the onboarding questions. [DS-001]
+
 ## 14 Nov 2026 · batch A
 
 **What you'll notice**
