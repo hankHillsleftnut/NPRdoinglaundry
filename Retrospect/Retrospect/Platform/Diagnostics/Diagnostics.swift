@@ -333,7 +333,8 @@ extension Flows.Failure.Kind {
     /// The failure as a report names it.
     var diagnosticsKind: Platform.Diagnostics.FailureKind {
         switch self {
-        case .network: .network
+        // the report's list has one word for both: no answer came back
+        case .network, .unreachable: .network
         case .server: .server
         case .notFound: .notFound
         case .rateLimited: .rateLimited

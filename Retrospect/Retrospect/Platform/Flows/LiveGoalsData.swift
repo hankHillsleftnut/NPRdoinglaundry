@@ -95,7 +95,7 @@ final class LiveGoalsData {
         } catch {
             guard !stopped, mine == generation else { return }
             let failure = (error as? Backend.Failure)?.flowFailure ?? .unknown
-            if failure.kind == .network {
+            if failure.isOffline {
                 state = .offline(state.read)
             } else if let kept = state.read {
                 state = .content(kept)
