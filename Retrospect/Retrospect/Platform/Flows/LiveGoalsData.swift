@@ -49,6 +49,8 @@ final class LiveGoalsData {
     }
 
     private(set) var state: State = .loading
+    /// The newest look got no answer from the server (`.unreachable`): what is shown may be old, so the look is still owed.
+    @ObservationIgnored private(set) var wentUnanswered = false
     @ObservationIgnored private let repository: any Platform.Repositories.GoalsReading
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var stopped = false
@@ -81,6 +83,7 @@ final class LiveGoalsData {
         stopped = true
         generation += 1
         state = .loading
+        wentUnanswered = false
         await repository.close()
     }
 
@@ -90,11 +93,13 @@ final class LiveGoalsData {
             let answer = try await repository.read()
             guard !stopped, mine == generation else { return }
             show(answer)
+            wentUnanswered = false
         } catch is CancellationError {
             return
         } catch {
             guard !stopped, mine == generation else { return }
             let failure = (error as? Backend.Failure)?.flowFailure ?? .unknown
+            wentUnanswered = failure.kind == .unreachable
             if failure.isOffline {
                 state = .offline(state.read)
             } else if let kept = state.read {

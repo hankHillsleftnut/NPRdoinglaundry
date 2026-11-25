@@ -48,7 +48,25 @@ extension LiveYouDataTests {
         let ref = Flows.NodeRef(kind: "answer", id: "fixture")
         func silence() { StubProtocol.register(on: session) { _ in throw URLError(code) } }
         silence()
-        #expect(await data.atRest() == .failed(.unreachable), "nothing kept: it couldn't load")
+        let nothing = await data.atRest()
+        #expect(nothing == .failed(.unreachable), "nothing kept: it couldn't load")
+        let portrait = try Fixtures.data("05", "portrait.empty")
+        let sources = try Fixtures.data("06", "sources.minimal")
+        func serveRest() {
+            StubProtocol.register(on: session) { request in
+                (HTTPURLResponse.stub(request), request.url?.path == "/v2/you/portrait" ? portrait : sources)
+            }
+        }
+        serveRest()
+        let rest = await data.atRest()
+        #expect(rest.value != nil && LiveYouRoot.settled(rest, from: data))
+        silence()
+        let kept = await data.atRest()
+        #expect(kept == rest, "what is shown stays, and nothing says offline")
+        #expect(!LiveYouRoot.settled(kept, from: data), "and the look is still owed")
+        serveRest()
+        #expect(await LiveYouRoot.settled(data.atRest(), from: data), "an answer settles it")
+        silence()
         #expect(await data.whatIKnow() == .failed(.unreachable))
         #expect(await data.node(ref) == .failed(.unreachable))
         #expect(await data.source(kind: "entry", id: "fixture") == .failed(.unreachable))
@@ -978,6 +996,24 @@ extension LiveYouDataTests {
             guard case let .failed(failure) = silent else { Issue.record("the belief came back: \(silent)"); return }
             #expect(failure.isSaidNotRight)
         }
+    }
+
+    /// A read begun after delivery is the server's own word: a timeout after it neither hides it nor lets a later error.
+    @Test func aFreshReadAfterDeliveryStandsThroughASilentServer() async throws {
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: ScriptedSender(), log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let ref = Flows.NodeRef(kind: "answer", id: "claim")
+        let node = try await opened(data)
+        await data.answer(.notRight, node: node.id)
+        await outbox.drain(reason: .manual)
+        #expect(outbox.deliveredVerdicts() == [Self.claimKey: .notRight])
+        let fresh = try await opened(data)
+        StubProtocol.register(on: session) { _ in throw URLError(.timedOut) }
+        #expect(await data.node(ref) == .content(fresh), "the server's newest word stands")
+        StubProtocol.register(on: session) { request in
+            (HTTPURLResponse.stub(request, status: 500), Data("unavailable".utf8))
+        }
+        #expect(await data.node(ref) == .content(fresh))
     }
 
     @Test func aRefusedVerdictIsNotAnUnsentWord() async throws {

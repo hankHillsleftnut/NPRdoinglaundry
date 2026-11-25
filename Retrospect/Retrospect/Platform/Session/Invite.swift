@@ -509,7 +509,7 @@ extension Session.InviteCenter {
         case .inviteUsed: (.refused(nil, .used), .used)
         case .inviteExpired: (.refused(nil, .expired), .expired)
         case .inviteInvalid: (.refused(nil, .invalid), .invalid)
-        case .offline, .timedOut, .transport: (.waiting(.offline), .offline)
+        case .offline: (.waiting(.offline), .offline)
         case let .rateLimited(retryAfter): (.waiting(.rateLimited(retryAfterSeconds: retryAfter.map { Int($0.components.seconds) })), .rateLimited)
         default: (.waiting(.failed), .failed)
         }
@@ -570,8 +570,10 @@ extension Session.InviteCenter {
             log.record(.inviteTorn(.refused))
             return .refused(.invalid)
         case .offline, .timedOut, .transport:
-            log.record(.inviteTorn(.offline))
-            return .offline
+            // no answer: the redeem may have landed, so the code and the key are kept; offline only when the phone is
+            let offline = failure.kind == .offline
+            log.record(.inviteTorn(offline ? .offline : .failed))
+            return offline ? .offline : .failed
         case let .rateLimited(retryAfter):
             log.record(.inviteTorn(.rateLimited))
             return .rateLimited(retryAfterSeconds: retryAfter.map { Int($0.components.seconds) })

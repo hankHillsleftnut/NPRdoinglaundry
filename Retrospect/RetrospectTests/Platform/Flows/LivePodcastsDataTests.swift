@@ -119,6 +119,11 @@ struct LivePodcastsDataTests {
         StubProtocol.register(on: session) { _ in throw URLError(code) }
         await data.refresh()
         #expect(data.state == .content(library), "what is shown stays, and nothing says offline")
+        #expect(data.wentUnanswered, "and the read is still owed")
+        try serve(["/v2/podcasts": (200, Fixtures.data("03", "podcasts.library"))])
+        await data.refresh()
+        #expect(!data.wentUnanswered, "an answer settles it")
+        StubProtocol.register(on: session) { _ in throw URLError(code) }
         #expect(await LivePodcastsData(repository: repository).library() == .content(library))
     }
 

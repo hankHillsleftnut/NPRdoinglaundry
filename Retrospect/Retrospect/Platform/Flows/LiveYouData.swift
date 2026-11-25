@@ -34,6 +34,9 @@ final class LiveYouData: YouData {
         stopped
     }
 
+    /// The newest look at rest got no answer from the server (`.unreachable`): what is shown may be old, so the look is still owed.
+    @ObservationIgnored private(set) var wentUnanswered = false
+
     var heldAtRest: Flows.YouAtRest? {
         stopped ? nil : restState.value
     }
@@ -98,11 +101,13 @@ final class LiveYouData: YouData {
             let value = try await repository.atRest()
             if newest(mine, "rest") {
                 restState = .content(value)
+                wentUnanswered = false
             }
         } catch is CancellationError {
             // Cancellation changes nothing.
         } catch {
             if newest(mine, "rest") {
+                wentUnanswered = (error as? Backend.Failure)?.flowFailure.kind == .unreachable
                 restState = Self.failed(error, keeping: restState)
             }
         }
@@ -205,10 +210,6 @@ final class LiveYouData: YouData {
         } catch {
             if newest(mine, key) {
                 nodes[ref] = Self.failed(error, keeping: nodes[ref] ?? .loading, resource: true)
-                if (error as? Backend.Failure)?.flowFailure.kind == .unreachable, nodes[ref]?.value != nil {
-                    // the copy that stays may be from before the person's word: a delivered word stands over it
-                    mayPredateVerdict.insert(ref)
-                }
             }
         }
         return merged(nodes[ref] ?? .loading, ref)

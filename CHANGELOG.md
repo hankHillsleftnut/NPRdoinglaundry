@@ -5,7 +5,7 @@ What changed, in plain words, newest first. Every merged PR that changes what th
 ## 25 Nov 2026
 
 **Fixed**
-- **"Offline" now means the phone is offline.** On podcasts, goals, you, the account page, your invites and episode audio, a server that was slow, asleep or unreachable read as "you're offline"; it now says it couldn't load, with try again. What is already on screen stays. Still to fix: the invite ticket and the onboarding questions. [DS-001]
+- **"Offline" now means the phone is offline.** On podcasts, goals, you, the account page, your invites, the invite ticket, onboarding answers and episode audio, a server that was slow, asleep or unreachable read as "you're offline"; it now says it couldn't load or didn't go through. What is already on screen stays, and the tab asks again the next time it is shown. One case is left: a connection that drops in the middle of sending something still reads as offline. [DS-001]
 
 ## 14 Nov 2026 · batch A
 

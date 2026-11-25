@@ -81,6 +81,13 @@ final class GettingReadyModel {
     private(set) var failures = 0
     /// The last answer handed over wasn't kept (until one is): the error haptic fires once per run.
     private(set) var isFailing = false
+    /// What VoiceOver hears about the answer that wasn't kept; nil while nothing failed.
+    var failureLine: String? {
+        isFailing ? (failedOffline ? QuestionsModel.offlineLine : QuestionsModel.refusedLine) : nil
+    }
+
+    @ObservationIgnored private var failedOffline = false
+
     /// The composer's words while typing.
     var draft = "" {
         didSet {
@@ -415,7 +422,8 @@ final class GettingReadyModel {
             kept = words
             isFailing = false
             onAnswered(.thisWeek, words)
-        case .failedKept:
+        case let .failedKept(failure):
+            failedOffline = failure.isOffline
             failures += 1
             isFailing = true
             draft = QuestionsModel.restored(failed: words, typed: draft)

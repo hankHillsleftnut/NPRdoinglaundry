@@ -173,7 +173,7 @@ struct ClientTests {
     }
 
     @Test("transport errors map to offline, timed out or transport", arguments: [
-        (URLError.Code.networkConnectionLost, Backend.Failure.Kind.offline),
+        (URLError.Code.networkConnectionLost, Backend.Failure.Kind.transport),
         (.dataNotAllowed, .offline),
         (.timedOut, .timedOut),
         (.cannotConnectToHost, .transport),
@@ -186,6 +186,23 @@ struct ClientTests {
         let thrown = await failure { _ = try await client().send(Backend.Endpoints.Meta()) }
 
         #expect(thrown?.kind == kind)
+    }
+
+    @Test("DS-001: a read whose connection drops is offline only when the phone is; the server dropping it is not")
+    func aDroppedReadIsOfflineOnlyWhenThePhoneIs() async {
+        defer { StubProtocol.clear(session) }
+        let reachability = ManualReachability()
+        let client = Backend.Client(
+            configuration: configuration, session: session, tokens: Tokens(), reachability: reachability, clock: TestClock(),
+            jitter: { _ in .zero }, log: recorder
+        )
+        StubProtocol.register(on: session) { _ in
+            reachability.set(online: false)
+            throw URLError(.networkConnectionLost)
+        }
+
+        #expect(await failure { _ = try await client.send(Backend.Endpoints.Meta()) }?.kind == .offline)
+        #expect(StubProtocol.requests(on: session).count == 1)
     }
 
     @Test("a token that can't be had fails as unauthenticated, before anything is sent")

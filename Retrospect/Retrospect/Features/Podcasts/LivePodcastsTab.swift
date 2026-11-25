@@ -72,10 +72,17 @@ struct LivePodcastsTab: View {
         guard looks.due(shown: shown, active: active, for: model) else { return }
         Task {
             await model.retry()
-            switch model.viewState {
-            case .content, .empty: break
-            case .loading, .offline, .failed: looks.failed()
+            if !Self.settled(model) {
+                looks.failed()
             }
+        }
+    }
+
+    /// The library the server gave (or its "nothing yet") is on the page; anything else is still owed a read.
+    static func settled(_ model: PodcastsModel) -> Bool {
+        switch model.viewState {
+        case .content, .empty: !model.wentUnanswered
+        case .loading, .offline, .failed: false
         }
     }
 

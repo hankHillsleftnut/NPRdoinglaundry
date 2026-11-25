@@ -305,7 +305,7 @@ extension Backend {
                 return .failed(Failure(.transport), ms: ms)
             case let .failure(error):
                 log.record(.requestSent(path: path, status: 0, ms: ms))
-                return .failed(Self.failure(for: error), ms: ms)
+                return await .failed(readFailure(for: error, method: request.httpMethod), ms: ms)
             }
         }
 
@@ -346,6 +346,15 @@ extension Backend {
             case 500...: .internal
             default: .unknown(code: "http_\(status)")
             }
+        }
+
+        /// A read's dropped connection is "offline" only when the phone is: a server that hangs up mid-answer drops it
+        /// too (DS-001). A write keeps `.offline`, which the outbox waits out without spending an attempt.
+        private func readFailure(for error: any Error, method: String?) async -> any Error {
+            guard method == Method.get.rawValue, (error as? URLError)?.code == .networkConnectionLost, await reachability.isOnline else {
+                return Self.failure(for: error)
+            }
+            return Failure(.transport)
         }
 
         /// What a thrown transport error means. Cancellation stays cancellation.
