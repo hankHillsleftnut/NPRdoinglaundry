@@ -178,7 +178,7 @@ final class LiveAccountData: Flows.AccountData {
     /// Offline keeps whatever is shown; a refusal only fails a page with nothing to show.
     private func show(_ failure: Flows.Failure) {
         let shown = state.account
-        if failure.isOffline {
+        if failure.kind == .network {
             state = .offline(shown)
         } else if let shown {
             state = .content(shown)

@@ -26,8 +26,7 @@ struct LivePodcastsDataTests {
     init() {
         let client = Backend.Client(
             configuration: .resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false),
-            session: session, tokens: Tokens(), reachability: network, clock: TestClock(), jitter: { _ in .zero },
-            log: Platform.Log.Recorder()
+            session: session, tokens: Tokens(), reachability: network, clock: TestClock(), log: Platform.Log.Recorder()
         )
         let now = now
         repository = Platform.Repositories.Podcasts(client: client)
@@ -108,29 +107,6 @@ struct LivePodcastsDataTests {
     @Test func offlineOnTheFirstLoadHasNothingToShow() async {
         network.set(online: false)
         #expect(await data.library() == .offline(nil))
-    }
-
-    /// DS-001: a slow or sleeping server, with the phone online, is never "offline".
-    @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost]) func aServerThatDoesNotAnswerIsNotOffline(_ code: URLError.Code) async throws {
-        StubProtocol.register(on: session) { _ in throw URLError(code) }
-        #expect(await data.library() == .failed(.unreachable), "nothing kept: it couldn't load")
-        try serve(["/v2/podcasts": (200, Fixtures.data("03", "podcasts.library"))])
-        let library = try #require(await data.library().library)
-        StubProtocol.register(on: session) { _ in throw URLError(code) }
-        await data.refresh()
-        #expect(data.state == .content(library), "what is shown stays, and nothing says offline")
-        #expect(await LivePodcastsData(repository: repository).library() == .content(library))
-    }
-
-    @Test func aKeptEpisodeIsHandedBackWhenTheServerDoesNotAnswer() async throws {
-        try serve(["/v2/episodes/\(heroID)": (200, Fixtures.data("03", "episode.v2"))])
-        let kept = try await data.episode(id: heroID).get()
-        StubProtocol.register(on: session) { _ in throw URLError(.timedOut) }
-        let expiresAt = try #require(kept.audio?.expiresAt)
-        let lasting = LivePodcastsData(repository: repository, now: { expiresAt.addingTimeInterval(-600) })
-        #expect(await lasting.episode(id: heroID) == .success(kept))
-        let ending = LivePodcastsData(repository: repository, now: { expiresAt.addingTimeInterval(-30) })
-        #expect(await ending.episode(id: heroID) == .failure(.unreachable))
     }
 
     @Test func aRefusalKeepsShownContentAndOnlyAnEmptyPageFails() async throws {

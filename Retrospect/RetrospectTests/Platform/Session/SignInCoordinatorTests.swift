@@ -137,7 +137,7 @@ struct SignInCoordinatorTests {
         // a dismissed sheet is quiet either way; a real failure is a failure either way
         for cancelled in [true, false] {
             #expect(Session.SignInCoordinator.phase(after: Session.SignInError.cancelled, callerCancelled: cancelled) == .idle)
-            #expect(Session.SignInCoordinator.phase(after: Backend.Failure(.timedOut), callerCancelled: cancelled) == .failed(Flows.Failure(.unreachable)))
+            #expect(Session.SignInCoordinator.phase(after: Backend.Failure(.timedOut), callerCancelled: cancelled) == .failed(Flows.Failure(.network)))
         }
     }
 

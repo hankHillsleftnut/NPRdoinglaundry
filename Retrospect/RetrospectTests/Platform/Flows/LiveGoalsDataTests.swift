@@ -123,7 +123,7 @@ struct LiveGoalsDataTests {
     init() {
         let client = Backend.Client(
             configuration: .resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false),
-            session: session, tokens: Tokens(), reachability: network, clock: TestClock(), jitter: { _ in .zero }, log: log
+            session: session, tokens: Tokens(), reachability: network, clock: TestClock(), log: log
         )
         repository = Platform.Repositories.Goals(client: client)
         data = LiveGoalsData(repository: repository)
@@ -193,22 +193,6 @@ struct LiveGoalsDataTests {
         await data.refresh()
         guard case let .content(kept) = content else { Issue.record("expected content"); return }
         #expect(data.state == .offline(kept))
-    }
-
-    /// DS-001: a slow or sleeping server, with the phone online, is never "offline".
-    @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost]) func aServerThatDoesNotAnswerIsNotOffline(_ code: URLError.Code) async throws {
-        StubProtocol.register(on: session) { _ in throw URLError(code) }
-        await data.load()
-        #expect(data.state == .failed(.unreachable), "nothing kept: it couldn't load")
-        try serve(Fixtures.data("04", "goals.read"))
-        await data.refresh()
-        let content = data.state
-        StubProtocol.register(on: session) { _ in throw URLError(code) }
-        await data.refresh()
-        #expect(content.read != nil && data.state == content, "what is shown stays, and nothing says offline")
-        let again = LiveGoalsData(repository: repository)
-        await again.load()
-        #expect(again.state == content)
     }
 
     @Test func unknownEvidenceKindAndMultipleLinesKeepTheirOrder() async throws {

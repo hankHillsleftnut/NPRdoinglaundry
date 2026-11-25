@@ -19,10 +19,8 @@ extension Flows {
     /// so `.failed(.network)` matches whatever the server said.
     struct Failure: Error, Hashable, Sendable {
         enum Kind: Hashable, Sendable {
-            /// The phone has no connection. Only this one may be called "offline".
+            /// No connection, or the request couldn't reach the server.
             case network
-            /// The phone is online and the server didn't answer: too slow, asleep, or the connection failed.
-            case unreachable
             /// The server or the brain failed (contract 00: internal, upstream_*).
             case server
             /// The thing doesn't exist, or isn't yours (contract 00: not_found).
@@ -69,24 +67,11 @@ extension Flows {
         /// Whether "try again" can help now (the screen offers it only then).
         var isRetryable: Bool {
             switch kind {
-            case .network, .unreachable, .server, .rateLimited, .unknown:
+            case .network, .server, .rateLimited, .unknown:
                 true
             case .notFound, .spendLimited, .updateRequired, .signedOut, .inviteRequired, .suspended, .invalid, .invalidCredentials,
                  .inviteInvalid, .inviteUsed, .inviteExpired, .tooLong:
                 false
-            }
-        }
-
-        /// The phone has no connection: the only failure a screen may call "offline".
-        var isOffline: Bool {
-            kind == .network
-        }
-
-        /// No answer came back at all, offline or not: what is kept on the phone may stand in.
-        var gotNoAnswer: Bool {
-            switch kind {
-            case .network, .unreachable: true
-            default: false
             }
         }
 
@@ -99,7 +84,6 @@ extension Flows {
         }
 
         static let network = Self(.network)
-        static let unreachable = Self(.unreachable)
         static let server = Self(.server)
         static let notFound = Self(.notFound)
         static let updateRequired = Self(.updateRequired)

@@ -78,7 +78,7 @@ final class LiveYouData: YouData {
         if resource, failure.kind == .notFound {
             return .failed(.gone)
         }
-        if failure.isOffline {
+        if failure.kind == .network {
             return .offline(state.value)
         }
         if let shown = state.value {
@@ -205,10 +205,6 @@ final class LiveYouData: YouData {
         } catch {
             if newest(mine, key) {
                 nodes[ref] = Self.failed(error, keeping: nodes[ref] ?? .loading, resource: true)
-                if (error as? Backend.Failure)?.flowFailure.kind == .unreachable, nodes[ref]?.value != nil {
-                    // the copy that stays may be from before the person's word: a delivered word stands over it
-                    mayPredateVerdict.insert(ref)
-                }
             }
         }
         return merged(nodes[ref] ?? .loading, ref)

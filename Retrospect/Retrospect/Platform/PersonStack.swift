@@ -244,8 +244,8 @@ extension Platform {
         /// An episode's file, kept under the episode's id. The item carries the link of the episode the sheet just
         /// fetched (P.load-audio): the download starts from it and the episode is not asked for a second time.
         /// Only when that link fails to give a file (it ran out, storage refused it), or the item has none (a failed
-        /// open, a retry), is the episode asked for. No audio is unavailable with its reason (a server
-        /// that didn't answer included), no connection is offline, and signed-out ends the load quietly.
+        /// open, a retry), is the episode asked for. No audio is unavailable with its reason, a network failure is
+        /// offline, and signed-out ends the load quietly.
         nonisolated private static func episodeFile(
             for item: Flows.PlaybackItem, rate: Double, podcasts: any Flows.PodcastsData, source: Platform.Media.Source
         ) async throws -> URL {
@@ -278,9 +278,11 @@ extension Platform {
                 if failure.kind != .signedOut, let kept = await source.keptFile(id: item.id) {
                     return kept
                 }
-                if failure.kind == .signedOut { throw CancellationError() }
-                if failure.isOffline { throw Platform.Media.Source.Failure.offline }
-                throw Platform.Media.Source.Failure.unavailable(handedTrouble ?? .notFetched)
+                switch failure.kind {
+                case .signedOut: throw CancellationError()
+                case .network: throw Platform.Media.Source.Failure.offline
+                default: throw Platform.Media.Source.Failure.unavailable(handedTrouble ?? .notFetched)
+                }
             }
             guard let audio = episode.audio else { throw Platform.Media.Source.Failure.unavailable(.noAudioLink) }
             return try await source.playableFile(

@@ -72,11 +72,10 @@ final class LivePodcastsData: Flows.PodcastsData {
         }
     }
 
-    /// A failed look: offline (the phone's, never a silent server's) keeps whatever is shown; any other failure keeps
-    /// shown content, and only an empty page fails.
+    /// A failed look: offline keeps whatever is shown; any other failure keeps shown content, and only an empty page fails.
     private func show(_ failure: Flows.Failure) {
         let shown = state.library
-        if failure.isOffline {
+        if failure.kind == .network {
             state = .offline(shown)
         } else if let shown {
             state = .content(shown)
@@ -111,7 +110,7 @@ final class LivePodcastsData: Flows.PodcastsData {
             guard !stopped else { return .failure(.signedOut) }
             // Only a phone that can't reach the server gets the kept copy; a refusal (gone, not yours) is the answer.
             let failure = Self.failure(error)
-            if failure.gotNoAnswer, let kept = await repository.lastEpisode(id: id), !stopped, linkLasts(kept) {
+            if failure.kind == .network, let kept = await repository.lastEpisode(id: id), !stopped, linkLasts(kept) {
                 return .success(kept)
             }
             return .failure(failure)

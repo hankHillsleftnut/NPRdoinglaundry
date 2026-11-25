@@ -31,7 +31,7 @@ struct LiveAccountDataTests {
     init() {
         client = Backend.Client(
             configuration: .resolve(.local, info: [:], isRelease: false), session: session, tokens: Tokens(),
-            reachability: network, clock: TestClock(), jitter: { _ in .zero }, log: log, diagnostics: diagnostics
+            reachability: network, clock: TestClock(), log: log, diagnostics: diagnostics
         )
         repository = Platform.Repositories.Account(client: client)
         data = LiveAccountData(repository: repository)
@@ -106,23 +106,6 @@ struct LiveAccountDataTests {
         let again = LiveAccountData(repository: repository)
         await again.load()
         #expect(again.state == .offline(kept))
-    }
-
-    /// DS-001: a slow or sleeping server, with the phone online, is never "offline".
-    @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost]) func aServerThatDoesNotAnswerIsNotOffline(_ code: URLError.Code) async throws {
-        StubProtocol.register(on: session) { _ in throw URLError(code) }
-        await data.load()
-        #expect(data.state == .failed(.unreachable), "nothing kept: it couldn't load")
-        #expect(DailyBriefV0Page.loadLine(for: data.state) != DailyBriefV0Page.offlineNotLoaded)
-        try serve(Fixtures.data("06", "account.apple"))
-        await data.load()
-        let kept = try #require(data.state.account)
-        StubProtocol.register(on: session) { _ in throw URLError(code) }
-        await data.refresh()
-        #expect(data.state == .content(kept), "what is shown stays, and nothing says offline")
-        let again = LiveAccountData(repository: repository)
-        await again.load()
-        #expect(again.state == .content(kept))
     }
 
     @Test func serverFailureKeepsContentAndFailsOnlyAnEmptyPage() async throws {
