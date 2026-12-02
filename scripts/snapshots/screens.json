@@ -205,6 +205,14 @@
     ]
   },
   {
+    "group": "app lock",
+    "id": "LOCK",
+    "states": [
+      "rest",
+      "error"
+    ]
+  },
+  {
     "group": "player",
     "id": "player",
     "states": [

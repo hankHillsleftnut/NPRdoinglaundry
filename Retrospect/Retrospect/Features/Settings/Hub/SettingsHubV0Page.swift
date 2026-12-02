@@ -15,12 +15,13 @@ struct SettingsHubV0Page: View {
 
     /// The page's parts. Sign out is not a part: it sits at the foot, under all of them.
     enum Part: Equatable {
-        case report, delete, appearance, pages, sounds
+        case report, delete, appearance, pages, sounds, lock
     }
 
     /// The page, top to bottom (F354).
     /// F382: "interface sounds" (the session cues) sits under the pages, over the report rows.
-    static let order: [Part] = [.appearance, .pages, .sounds, .report, .delete]
+    /// LOCK (2 Dec): the Face ID lock sits under the sounds.
+    static let order: [Part] = [.appearance, .pages, .sounds, .lock, .report, .delete]
 
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
@@ -44,6 +45,7 @@ struct SettingsHubV0Page: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
     @AppStorage(RSessionSound.settingKey) private var interfaceSounds = true
+    @AppStorage(AppLock.settingKey) private var faceIDLock = AppLock.defaultEnabled
     @State private var signingOut = false
 
     var body: some View {
@@ -90,7 +92,7 @@ struct SettingsHubV0Page: View {
             switch part {
             case .report: report
             case .delete: delete
-            case .appearance, .pages, .sounds: true
+            case .appearance, .pages, .sounds, .lock: true
             }
         }
     }
@@ -128,6 +130,8 @@ struct SettingsHubV0Page: View {
                 SettingsSwitchRow(title: "interface sounds", subline: "a soft cue when an episode opens and closes", isOn: $interfaceSounds)
                     .accessibilityIdentifier("settings.interfaceSounds")
             }
+        case .lock:
+            lockGroup
         case .pages:
             RSettingsGroup(inset: .afterIcon) {
                 ForEach(Self.rows, id: \.self) { page in
@@ -141,6 +145,14 @@ struct SettingsHubV0Page: View {
                         .accessibilityIdentifier("settings.row.invite")
                 }
             }
+        }
+    }
+
+    /// LOCK (2 Dec): the old app's Face ID setting, the one switch for the new root's lock.
+    private var lockGroup: some View {
+        RSettingsGroup {
+            SettingsSwitchRow(title: AppLock.settingTitle, subline: AppLock.settingSubline, isOn: $faceIDLock)
+                .accessibilityIdentifier("settings.faceIDLock")
         }
     }
 
