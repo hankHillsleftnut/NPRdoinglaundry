@@ -235,4 +235,45 @@ struct LockArrivalPaceTests {
         #expect(try #require(full.wordsReleaseAt) - 1 > 0.3)
         #expect(full.sample(at: 2.5).travel > 1.9)
     }
+
+    // MARK: - Every tab's arrival is the journal's
+
+    @Test("a piece of another tab is the journal's line: the same role, so the same spring, stagger and settle from depth")
+    func pieces() {
+        for order in [0, 1, 5, 40] {
+            #expect(LockArrivalRole.piece(order) == .line(fromNewest: order))
+            #expect(LockArrivalRole.piece(order).delay == LockArrivalRole.line(fromNewest: order).delay)
+        }
+        #expect(LockArrivalLook(.piece(0), progress: 0, reduceMotion: false).scale == 0.8)
+        // nothing goes back on the Z axis: a piece only ever grows to its size, and never past it
+        var last = 0.0
+        for step in 0 ... 20 {
+            let scale = LockArrivalLook(.piece(2), progress: Double(step) / 20, reduceMotion: false).scale
+            #expect(scale >= last && scale <= 1)
+            last = scale
+        }
+    }
+
+    @Test("podcasts: this week's card first, then earlier, then the squares a row at a time")
+    func podcastsOrder() {
+        #expect((0 ..< 6).map { PodcastsPage.arrivalOrder(square: $0, columns: 2, hasHero: true) } == [2, 2, 3, 3, 4, 4])
+        #expect((0 ..< 3).map { PodcastsPage.arrivalOrder(square: $0, columns: 1, hasHero: true) } == [2, 3, 4])
+        #expect((0 ..< 4).map { PodcastsPage.arrivalOrder(square: $0, columns: 2, hasHero: false) } == [1, 1, 2, 2])
+        #expect(PodcastsPage.arrivalOrder(square: 3, columns: 0, hasHero: false) == 4)
+    }
+
+    @Test("a tab stages its own arrival only when it is the page up with its content at rest")
+    func staging() {
+        #expect(YouPage.stagesLockArrival(shown: true, phase: .rest, showsResults: false, sheetOpen: false))
+        #expect(!YouPage.stagesLockArrival(shown: false, phase: .rest, showsResults: false, sheetOpen: false))
+        #expect(!YouPage.stagesLockArrival(shown: true, phase: .asking(previous: nil), showsResults: true, sheetOpen: false))
+        #expect(!YouPage.stagesLockArrival(shown: true, phase: .rest, showsResults: false, sheetOpen: true))
+        for state: PodcastsModel.ViewState in [.loading, .empty, .offline(nil)] {
+            #expect(!PodcastsPage.stagesLockArrival(shown: true, state: state))
+        }
+        let overview = GoalsOverview(guess: nil, goals: [], turnedOff: 0, merged: 0)
+        #expect(GoalsPage.stagesLockArrival(shown: true, overview: overview))
+        #expect(!GoalsPage.stagesLockArrival(shown: false, overview: overview))
+        #expect(!GoalsPage.stagesLockArrival(shown: true, overview: nil))
+    }
 }

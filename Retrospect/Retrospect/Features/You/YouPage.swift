@@ -34,6 +34,12 @@ struct YouPage: View {
     var loadsOnAppear = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.shellTab) private var shellTab
+
+    /// F614: the page as it arrives after the lock: up, at rest (the map and its rows), with no sheet over it.
+    static func stagesLockArrival(shown: Bool, phase: YouModel.Phase, showsResults: Bool, sheetOpen: Bool) -> Bool {
+        shown && phase == .rest && !showsResults && !sheetOpen
+    }
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -41,6 +47,8 @@ struct YouPage: View {
                 title: "you",
                 trailing: .content(!model.nodeRefs.isEmpty ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))])
             ))
+            // F614: after the lock the title develops in place, last
+            .rLockArrival(.title)
             // rows pass under the title on their way to the status bar's edge
             .zIndex(1)
             ScrollView {
@@ -53,6 +61,8 @@ struct YouPage: View {
                             // no listening for search is drawn: the mic opens the field and its dictation (YO-D6)
                             micFocusesField: true
                         )
+                        // F614: after the lock the field develops in place, as the journal's box does
+                        .rLockArrival(.box)
                     }
                     Group {
                         if case let .failed(failure, _) = model.phase {
@@ -86,6 +96,11 @@ struct YouPage: View {
             .rPageEdges()
         }
         .background(RColor.backgroundCanvas)
+        // F614: under the Face ID lock this page arrives part by part (the map, then its rows) when it is the page
+        // up and at rest; in any other state (and with a page pushed over it, `YouStack`) the root dissolves it whole
+        .preference(key: LockArrivalStagedKey.self, value: Self.stagesLockArrival(
+            shown: shellTab.isShown, phase: model.phase, showsResults: model.showsResults, sheetOpen: model.sheetOpen
+        ))
         // YO-4: a node's sheet over the page, at the full detent (a sibling, so it never nests another request)
         .background {
             Color.clear.rSheet(isPresented: $model.sheetOpen, detent: .full) {
@@ -215,11 +230,15 @@ struct YouPage: View {
     /// line goes under the rows, never between the map and them.
     private var rest: some View {
         VStack(alignment: .leading, spacing: RDimension.space6) {
-            if !model.nodeRefs.isEmpty {
-                YouMap(open: openOrb)
-            } else {
-                YouMap(open: openOrb, labels: false, areaLabels: model.mapLabels)
+            // F614: after the lock the map settles in from depth, out of the lock's own map, and the rows follow it
+            Group {
+                if !model.nodeRefs.isEmpty {
+                    YouMap(open: openOrb)
+                } else {
+                    YouMap(open: openOrb, labels: false, areaLabels: model.mapLabels)
+                }
             }
+            .rLockArrival(.piece(0))
             REvidenceGroup {
                 ForEach(Array(Self.restRows(in: model.restState).enumerated()), id: \.offset) { _, row in
                     switch row {
@@ -239,18 +258,23 @@ struct YouPage: View {
                 }
             }
             .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState)
-            switch model.restState {
-            case .loading, .content: EmptyView()
-            case .offline: REmptyLine(
-                    line: "you're offline. try again when you're connected.",
-                    action: .init(title: "try again") { Task { await model.load() } }
-                )
-            case let .failed(failure):
-                REmptyLine(
-                    line: "couldn't load this. try again.",
-                    action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
-                )
+            .rLockArrival(.piece(1))
+            // F614: the offline or failed line arrives after the rows, never ahead of them behind the lock's map
+            Group {
+                switch model.restState {
+                case .loading, .content: EmptyView()
+                case .offline: REmptyLine(
+                        line: "you're offline. try again when you're connected.",
+                        action: .init(title: "try again") { Task { await model.load() } }
+                    )
+                case let .failed(failure):
+                    REmptyLine(
+                        line: "couldn't load this. try again.",
+                        action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
+                    )
+                }
             }
+            .rLockArrival(.piece(2))
         }
     }
 

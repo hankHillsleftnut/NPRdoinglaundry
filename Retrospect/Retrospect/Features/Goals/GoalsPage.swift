@@ -23,11 +23,14 @@ struct GoalsPage: View {
     var canOpen: (GoalSummary) -> Bool = { _ in false }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.shellTab) private var shellTab
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
             // Paper's "+" (1G3K-0) opens an add sheet that isn't drawn: hidden (GL-D1)
             RTopBar(variant: .title(title: "goals", trailing: .none))
+                // F614: after the lock the title develops in place, last
+                .rLockArrival(.title)
                 // rows pass under the title on their way to the status bar's edge
                 .zIndex(1)
             ScrollView {
@@ -41,8 +44,16 @@ struct GoalsPage: View {
             .rPageEdges()
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
+        // F614: under the Face ID lock this page arrives card by card when it is the page up with its goals on it;
+        // in any other state (and with a goal pushed over it, `GoalsStack`) the root dissolves it in whole
+        .preference(key: LockArrivalStagedKey.self, value: Self.stagesLockArrival(shown: shellTab.isShown, overview: model.overview))
         .task { await model.load() }
         .accessibilityIdentifier("goals")
+    }
+
+    /// F614: the page as it arrives after the lock: up, with its goals read.
+    static func stagesLockArrival(shown: Bool, overview: GoalsOverview?) -> Bool {
+        shown && overview != nil
     }
 
     private func column(_ overview: GoalsOverview) -> some View {
@@ -52,13 +63,18 @@ struct GoalsPage: View {
                     Task { await answer(guess, accepted: accepted) }
                 }
                 .transition(.opacity)
+                .rLockArrival(.piece(0))
             }
-            ForEach(overview.goals) { goal in
+            // F614: after the lock the cards settle in from the top, one after another
+            let first = overview.guess == nil ? 0 : 1
+            ForEach(Array(overview.goals.enumerated()), id: \.element.id) { index, goal in
                 GoalRingCard(ring: GoalRing(goal), opens: canOpen(goal) ? openGoal.map { open in { open(goal) } } : nil)
                     .transition(.opacity)
+                    .rLockArrival(.piece(first + index))
             }
             if let ended = overview.endedLine {
                 GoalEndedRow(line: ended)
+                    .rLockArrival(.piece(first + overview.goals.count))
             }
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
