@@ -11,6 +11,9 @@ struct RInkFilmsTests {
     func catalogue() throws {
         #expect(RInkFilms.stillNames.count == 38)
         #expect(RInkFilms.filmNames.count == 22)
+        for name in RInkFilms.stillNames {
+            #expect(RGlyph(rawValue: name) != nil, "the still \(name) is no glyph")
+        }
         for name in RInkFilms.filmNames {
             let parts = name.split(separator: "/").map(String.init)
             let film = try #require(
