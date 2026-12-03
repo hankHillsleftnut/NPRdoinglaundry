@@ -18,7 +18,7 @@ struct RPageTopEdgeTests {
     @Test("it tints with the page's surface, never solid, or not at all for a wash")
     func tint() {
         let tinted = RProgressiveBlurStyle.pageTop()
-        #expect(tinted.tint?.endOpacity == RNumber.blurEdgePeak)
+        #expect(tinted.tint?.endOpacity == RNumber.blurEdgePeakBottom, "F553: as soft as the bottom")
         #expect(RNumber.blurEdgePeak == 0.92)
         #expect(tinted.tint?.startOpacity == 0)
         #expect(RProgressiveBlurStyle.pageTop(tint: nil).tint == nil)
