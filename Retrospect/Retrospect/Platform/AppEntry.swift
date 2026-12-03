@@ -19,6 +19,10 @@ enum AppEntry {
                 probe: { Session.SystemKeychain(service: Session.Store.service).probeUnlock() },
                 log: Platform.Log.SystemSink()
             )
+            // the ink icons' drawings and films open off the main thread now, not in the first icon's render
+            if DesignV2.inkIcons {
+                RInkFilms.prewarm()
+            }
             RetrospectApp.main()
         }
     }

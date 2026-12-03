@@ -141,23 +141,28 @@ struct RInkTests {
         #expect(changes > 150, "65 baked samples must interpolate; this is data stepping, not a phone frame-rate measurement")
     }
 
-    @Test("the requested listening loop starts after the mic pair ends, and stops off screen")
+    @Test("the requested listening loop starts after the mic change ends, and stops off screen")
     func pendingAmbientResumes() {
+        // mic and mic-off are new drawings with no film between them yet (tools/ink/films/pack.mjs): the change is the
+        // short cross-fade, and the listening loop is the mic's film
+        #expect(RInkFilms.covers("mic") && RInkFilms.covers("mic-off"))
+        #expect(RInkFilms.pair(from: "mic-off", to: "mic") == nil)
         let player = RInkPlayer()
         defer { player.stop() }
         player.appear(glyph: "mic-off", selected: false)
         player.change(from: "mic-off", to: "mic", reduceMotion: false)
         player.ambient("mic", on: true, reduceMotion: false, lowPower: false)
-        #expect(player.frame?.track.kind == .pair)
+        #expect(player.fade?.to == "mic", "the change runs first; the loop waits behind it")
+        #expect(player.film == nil)
         #expect(player.tick(CACurrentMediaTime() + 100), "a resumed loop keeps its clock registration")
-        #expect(player.frame?.track.kind == .ambient)
+        #expect(player.film?.film.kind == .ambient)
         player.stop()
         #expect(!player.tick(CACurrentMediaTime() + 100))
         player.settings(reduceMotion: false, lowPower: false)
-        #expect(player.frame == nil, "off-screen stop clears the pending ambient request")
+        #expect(player.film == nil && player.frame == nil, "off-screen stop clears the pending ambient request")
     }
 
-    @Test("a pending listening request switched off during the pair never starts a loop")
+    @Test("a pending listening request switched off during the change never starts a loop")
     func cancelledAmbientDoesNotResume() {
         let player = RInkPlayer()
         defer { player.stop() }
@@ -166,37 +171,37 @@ struct RInkTests {
         player.ambient("mic", on: true, reduceMotion: false, lowPower: false)
         player.ambient("mic", on: false, reduceMotion: false, lowPower: false)
         #expect(!player.tick(CACurrentMediaTime() + 100))
-        #expect(player.frame == nil)
+        #expect(player.film == nil && player.frame == nil)
     }
 
-    @Test("live Reduce Motion and Low Power stop the listening shader and resume only when permitted")
+    @Test("live Reduce Motion and Low Power stop the listening film and resume only when permitted")
     func liveMotionPolicy() {
         let player = RInkPlayer()
         defer { player.stop() }
         player.appear(glyph: "mic", selected: false)
         player.ambient("mic", on: true, reduceMotion: false, lowPower: false)
-        #expect(player.frame?.track.kind == .ambient)
+        #expect(player.film?.film.kind == .ambient)
         player.settings(reduceMotion: true, lowPower: false)
-        #expect(player.frame == nil)
+        #expect(player.film == nil)
         #expect(!player.tick(CACurrentMediaTime() + 100))
         player.settings(reduceMotion: false, lowPower: true)
-        #expect(player.frame == nil)
+        #expect(player.film == nil)
         player.settings(reduceMotion: false, lowPower: false)
-        #expect(player.frame?.track.kind == .ambient)
+        #expect(player.film?.film.kind == .ambient)
         player.settings(reduceMotion: false, lowPower: true)
-        #expect(player.frame == nil)
+        #expect(player.film == nil)
         #expect(!player.tick(CACurrentMediaTime() + 100))
     }
 
-    @Test("enabling Reduce Motion during a glyph pair replaces its track with the short still cross-fade")
+    @Test("enabling Reduce Motion during a glyph pair replaces its film with the short still cross-fade")
     func reduceMotionInterruptsPair() {
         let player = RInkPlayer()
         defer { player.stop() }
         player.appear(glyph: "play", selected: false)
         player.change(from: "play", to: "pause", reduceMotion: false)
-        #expect(player.frame?.track.kind == .pair)
+        #expect(player.film?.film.kind == .pair)
         player.settings(reduceMotion: true, lowPower: false)
-        #expect(player.frame == nil)
+        #expect(player.film == nil)
         #expect(player.fade?.from == "play")
         #expect(player.fade?.to == "pause")
         #expect(!player.tick(CACurrentMediaTime() + 100))
@@ -205,31 +210,31 @@ struct RInkTests {
 
     @Test("a second tap mid-turn restarts the act; a pair or a fade in flight is left alone")
     func actRestartsMidTurn() throws {
-        let track = try #require(RInkStore.track("skip-back-15/act"))
+        let film = try #require(RInkFilms.motion("skip-back-15", .act))
         let player = RInkPlayer()
         defer { player.stop() }
         player.appear(glyph: "skip-back-15", selected: false)
         player.act("skip-back-15", reduceMotion: false)
-        #expect(player.frame?.progress == 0)
-        #expect(player.tick(CACurrentMediaTime() + track.ms / 2000))
-        #expect((player.frame?.progress ?? 0) > 0.25, "the first turn is under way")
+        #expect(player.film?.progress == 0)
+        #expect(player.tick(CACurrentMediaTime() + film.ms / 2000))
+        #expect((player.film?.progress ?? 0) > 0.25, "the first turn is under way")
         player.act("skip-back-15", reduceMotion: false)
-        #expect(player.frame?.track.name == track.name)
-        #expect(player.frame?.progress == 0, "the second tap starts the turn again")
+        #expect(player.film?.film.name == film.name)
+        #expect(player.film?.progress == 0, "the second tap starts the turn again")
 
         let pair = RInkPlayer()
         defer { pair.stop() }
         pair.appear(glyph: "play", selected: false)
         pair.change(from: "play", to: "pause", reduceMotion: false)
         pair.act("skip-back-15", reduceMotion: false)
-        #expect(pair.frame?.track.kind == .pair)
+        #expect(pair.film?.film.kind == .pair)
 
         let fade = RInkPlayer()
         defer { fade.stop() }
         fade.appear(glyph: "mic-off", selected: false)
         fade.change(from: "mic-off", to: "send", reduceMotion: false)
         fade.act("skip-back-15", reduceMotion: false)
-        #expect(fade.frame == nil)
+        #expect(fade.film == nil)
         #expect(fade.fade?.to == "send")
     }
 
@@ -239,11 +244,12 @@ struct RInkTests {
         defer { player.stop() }
         player.appear(glyph: "journal", selected: true)
         player.select("journal", selected: true, reduceMotion: false, replay: true)
-        #expect(player.frame?.track.kind == .select)
+        #expect(player.film?.film.kind == .select)
+        #expect(player.film?.weight == 1, "already selected: the stroke stays at the selected weight")
         #expect(!player.tick(CACurrentMediaTime() + 100))
         #expect(player.restSelected == true)
         player.select("journal", selected: true, reduceMotion: false, replay: true)
-        #expect(player.frame?.track.kind == .select)
+        #expect(player.film?.film.kind == .select)
     }
 
     @Test("one contact has one trigger, and GestureState cancellation permits a fresh same-tab trigger")

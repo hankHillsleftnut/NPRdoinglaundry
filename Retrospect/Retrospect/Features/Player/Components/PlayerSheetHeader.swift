@@ -23,6 +23,8 @@ struct PlayerSheetHeader: View {
     let title: String
     let shareText: String
     let onCollapse: () -> Void
+    /// Taps on share, for the ink share icon's tap motion.
+    @State private var shareTaps = 0
 
     /// A 34 circle sits in a 44 hit frame: this much of the frame hangs past the circle on each side,
     /// taken back so the circles land where Paper puts them (8 apart, on the 28 inset, a 34 row).
@@ -41,8 +43,10 @@ struct PlayerSheetHeader: View {
             HStack(spacing: RDimension.space2 - 2 * Self.overhang) {
                 // share (26PK-0): the system share sheet
                 ShareLink(item: shareText) {
-                    RIconButton.face(symbol: "square.and.arrow.up", role: .sheetHeader)
+                    RIconButton.face(symbol: "square.and.arrow.up", role: .sheetHeader, act: shareTaps)
                 }
+                // the arrow lifts out of the tray as the share sheet rises
+                .simultaneousGesture(TapGesture().onEnded { shareTaps += 1 })
                 .rPress(small: true)
                 .accessibilityLabel("share")
                 .accessibilityIdentifier("player.share")
