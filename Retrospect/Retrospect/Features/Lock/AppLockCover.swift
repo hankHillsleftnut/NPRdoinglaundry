@@ -29,6 +29,11 @@ private struct AppLockCover: ViewModifier {
         AppLock.signedIn(platform.sessionState)
     }
 
+    /// Any touch on the app while its arrival is under way (F614).
+    private var hurry: some Gesture {
+        DragGesture(minimumDistance: RDimension.space0).onChanged { _ in model.touched() }
+    }
+
     func body(content: Content) -> some View {
         content
             // F570: under a lock the page sits at its start; at yes it arrives as the map goes through. A page
@@ -41,6 +46,9 @@ private struct AppLockCover: ViewModifier {
             // what shows through the lock page once its canvas has gone, before the page under it has arrived
             .background(RColor.backgroundCanvas.ignoresSafeArea())
             .accessibilityHidden(model.gate.covered)
+            // F614: a touch during the arrival finishes it. Only while one is under way: at any other time the
+            // root carries no gesture of the lock's
+            .simultaneousGesture(hurry, isEnabled: model.handoff.arriving)
             // fails closed: if the lock window can't open (no scene yet) the app under it still must not show. It is
             // drawn in the same pass as the root, so it is also what the app switcher's picture is taken from.
             .overlay {
@@ -65,12 +73,15 @@ private struct AppLockCover: ViewModifier {
                 case .background:
                     // from here a lock is a return, not a launch: the map is already in place when it shows
                     model.launching = false
+                    // what was asked for before the app left has been answered; the next return starts clean
+                    model.answeredAsks = LockArrivalAsks.shared.count
                     model.gate.background(at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
                 case .inactive:
                     // on the way out only (the app switcher opening); on the way back the shield is already up
                     guard old == .active else { return }
                     model.gate.inactive(enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
                 case .active:
+                    model.soundLive = AppLockModel.soundLive(playback: platform.playback?.state, capture: Platform.Capture.Controller.shared.phase)
                     model.gate.active(at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
                 @unknown default:
                     return
@@ -86,6 +97,19 @@ private struct AppLockCover: ViewModifier {
                 guard model.gate.locked else { return }
                 await model.unlock()
             }
+    }
+}
+
+/// F614: counts what the person asked the app for from outside it (a link, a widget, a Live Activity, a shortcut,
+/// a notification), so a lock that opens for one of them takes the quick path. The app's doors note it; the
+/// lock reads only that something was asked, never what.
+@MainActor
+final class LockArrivalAsks {
+    static let shared = LockArrivalAsks()
+    private(set) var count = 0
+
+    func note() {
+        count += 1
     }
 }
 
@@ -139,6 +163,15 @@ final class AppLockModel {
     @ObservationIgnored private var staged = false
     /// The page has just opened: its window leaves at once, with no fade (the map has already gone).
     @ObservationIgnored private var justOpened = false
+    /// F614: what is known about why the app is being opened (`LockArrivalCue`), told by the cover.
+    @ObservationIgnored var soundLive = false
+    /// The asks (`LockArrivalAsks`) already answered: one noted since then is why the app is being opened.
+    @ObservationIgnored var answeredAsks = 0
+
+    /// F614: something is playing (or about to) or a thought is being recorded as the app comes to the front.
+    nonisolated static func soundLive(playback: Flows.PlaybackState?, capture: Platform.Capture.Controller.Phase) -> Bool {
+        playback == .playing || playback == .buffering || capture != .idle
+    }
 
     /// The phone has a passcode (and so Face ID or the passcode can be asked for).
     static var deviceSecured: Bool {
@@ -268,10 +301,14 @@ final class AppLockModel {
         status = .opening
         opening = true
         openings += 1
-        launching = false
         // one step: the lock page's canvas goes and the app's own cover lifts, over a page that has been at its
         // start since the lock went up (`LockHandoff`)
-        handoff.yes(centre: mapCentre)
+        // F614: the whoosh, or the quick path when the person needs the app at once
+        let asks = LockArrivalAsks.shared.count
+        let cue = LockArrivalCue(asked: asks > answeredAsks, soundLive: soundLive, away: launching ? nil : gate.lastAway)
+        answeredAsks = asks
+        handoff.yes(centre: mapCentre, pace: .pace(for: cue))
+        launching = false
         gate.unlocked()
         let opened = openings
         Task { [weak self] in
@@ -284,6 +321,27 @@ final class AppLockModel {
     private func release(after delay: Double, _ count: Int) {
         guard opening, count == openings else { return }
         handoff.release(after: delay)
+        lands(count)
+    }
+
+    /// F614: a touch during the arrival: the page under the lock is there now.
+    func touched() {
+        let waiting = handoff.arrival.hidden
+        handoff.hurry()
+        if waiting, !handoff.arrival.hidden {
+            lands(openings)
+        }
+    }
+
+    /// The arrival's last part lands on its own clock (SwiftUI's springs): from then a touch is only a touch.
+    private func lands(_ count: Int) {
+        let arrival = handoff.arrival
+        let wait = arrival.hurried ? RNumber.motionDurationFast : arrival.pace.lands(after: arrival.delay)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard let self, count == openings else { return }
+            handoff.landed()
+        }
     }
 
     /// The map has gone through (or its time is up): the page goes, at once.
