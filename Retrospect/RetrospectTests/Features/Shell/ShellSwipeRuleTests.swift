@@ -153,9 +153,13 @@ struct ShellSwipeRuleTests {
         navigator.pop()
         let popped = try await reports([])
         #expect(popped, "back on the tab page")
-        navigator.push(.whatIKnow)
+        // a stack that starts with a page already pushed (no push racing the pop above), then goes away
+        let deep = YouNavigator(path: [.whatIKnow])
+        window.rootViewController = UIHostingController(
+            rootView: YouStackHost(mount: mount, navigator: deep).environment(\.shellSwipe, arbiter)
+        )
         let again = try await reports([.you])
-        #expect(again)
+        #expect(again, "a stack mounted with a page pushed reports it at once")
         mount.shown = false
         let gone = try await reports([])
         #expect(gone, "a stack that goes away takes its own flag with it")
