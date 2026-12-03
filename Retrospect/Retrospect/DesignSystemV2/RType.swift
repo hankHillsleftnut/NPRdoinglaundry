@@ -268,7 +268,7 @@ extension RTextStyle {
         family: .reading(opticalSize: RDimension.fontSizeBody),
         size: RDimension.fontSizeBody,
         weight: .regular,
-        tracking: -0.015, // literal-ok: F549 "a little bit tighter kerning" (was -0.005 em); no token between none and tight
+        tracking: -0.005, // literal-ok: F550 "make it natural": Hedvig as drawn, the stream prototype's -0.005 em
         leading: 25 / RDimension.fontSizeBody, // literal-ok: F543's 25 pt line at 17
         relativeTo: .body
     )
