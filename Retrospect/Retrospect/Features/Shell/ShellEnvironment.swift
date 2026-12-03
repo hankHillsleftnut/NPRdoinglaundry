@@ -28,19 +28,57 @@ extension EnvironmentValues {
     /// The screen's height, so a page that draws to the screen's edges can measure the room under it; 0 outside the shell.
     @Entry var shellScreenHeight: CGFloat = 0
     /// A page's word to the shell: show this tab (first home's learned card opens You). Outside the shell: nothing.
-    @Entry var shellSelectTab: (RTab) -> Void = { _ in }
+    @Entry var shellSelectTab = ShellWord<RTab>.quiet
     /// The journal says whether first home is up: its own episode row is then the one mini-player (F58), so the
     /// shell's floating one stays down while the journal tab is showing. Outside the shell: nothing.
-    @Entry var shellFirstHome: (Bool) -> Void = { _ in }
+    @Entry var shellFirstHome = ShellWord<Bool>.quiet
     /// F299: the shell's mini-player is the journal's now-playing surface (something is loaded, and first home isn't
     /// holding it back), so first home's "your first episode is ready" card steps out. False outside the shell.
     @Entry var shellJournalMiniPlayer = false
     /// F308: the journal says how much room its box takes above the bar; the mini-player rests above it. Outside the shell: nothing.
-    @Entry var shellJournalLift: (CGFloat) -> Void = { _ in }
+    @Entry var shellJournalLift = ShellWord<CGFloat>.quiet
     /// F300, F306: a swipe between pages is under way (until the pages land): the journal lies flat like the
     /// other pages, with no desk and no drawer corners. False outside the shell.
     @Entry var shellPaging = false
 }
+
+/// A page's word back to the shell, in a form the environment can compare (F568). These words were plain closures,
+/// and two closures never compare equal: every time anything in the environment above a page changed (a swipe
+/// starting or landing, the scroll lock), each view holding one was told its word had changed and ran its body
+/// again. The journal page and the drawer's turn both hold one, so the heaviest page in the app was rebuilt two or
+/// three times a swipe for nothing (`_printChanges`: "_reportLift changed", "_reportFoot changed"). A word is the
+/// same word while it has the same owner, which is what the readers need: the owner's closure is made once.
+struct ShellWord<Value>: Equatable {
+    private let owner: ObjectIdentifier?
+    private let say: (Value) -> Void
+
+    /// `owner` is the object the closure reports to (the shell's motion, a stack's own state): one word each.
+    init(owner: AnyObject, _ say: @escaping (Value) -> Void) {
+        self.owner = ObjectIdentifier(owner)
+        self.say = say
+    }
+
+    private init() {
+        owner = nil
+        say = { _ in }
+    }
+
+    /// Outside the shell: said to nobody.
+    static var quiet: ShellWord {
+        ShellWord()
+    }
+
+    func callAsFunction(_ value: Value) {
+        say(value)
+    }
+
+    static func == (lhs: ShellWord, rhs: ShellWord) -> Bool {
+        lhs.owner == rhs.owner
+    }
+}
+
+/// Something for a view's own word to belong to, when the word writes the view's state (kept in `@State`).
+final class ShellWordOwner {}
 
 extension View {
     /// Keeps this view clear of the shell's mini-player from inside a NavigationStack. The shell pads its
@@ -59,16 +97,26 @@ private struct ShellMiniPlayerRoom: ViewModifier {
     }
 }
 
-/// The pages' place in the strip (F315). The offset is the animated value, and whether a page draws follows it:
-/// a page sliding out after a tab tap stays drawn until it has left the screen, and one sliding in is drawn from
-/// the moment its edge enters, exactly as under a finger.
+/// The pages' place in the strip (F315, F568). A page rests one page-width from its neighbour (`place`: a layout
+/// offset that changes only when the tab up changes), and the finger's pull is added on top as a transform of the
+/// page's one layer that layout never sees (`ShellPull`). So a frame of a swipe moves a layer and nothing inside
+/// the page is laid out, measured or told it moved: no GeometryReader, scroll view or `onGeometryChange` in a page
+/// runs again 120 times a second, which they did while the pull was part of the layout offset. Whether a page
+/// draws follows the two together: a page sliding out stays drawn until it has left the screen, and one sliding in
+/// is drawn from the moment its edge enters, exactly as under a finger.
 struct ShellPagePlace: ViewModifier, Animatable {
-    var offset: CGFloat
+    /// Where the page rests in the strip, from the one up.
+    var place: CGFloat
+    /// The finger's pull (or what is left of a landing), and a still's held pull.
+    var pull: CGFloat
     var width: CGFloat
 
-    var animatableData: CGFloat {
-        get { offset }
-        set { offset = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(place, pull) }
+        set {
+            place = newValue.first
+            pull = newValue.second
+        }
     }
 
     /// Only what is on screen draws.
@@ -78,8 +126,23 @@ struct ShellPagePlace: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content
-            .offset(x: offset)
-            .opacity(Self.draws(offset: offset, width: width) ? 1 : 0)
+            .modifier(ShellPull(x: pull).ignoredByLayout())
+            .offset(x: place)
+            .opacity(Self.draws(offset: place + pull, width: width) ? 1 : 0)
+    }
+}
+
+/// The pull as a transform of the page's layer alone (F568): drawn, never laid out.
+struct ShellPull: GeometryEffect {
+    var x: CGFloat
+
+    var animatableData: CGFloat {
+        get { x }
+        set { x = newValue }
+    }
+
+    func effectValue(size _: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
     }
 }
 
@@ -96,10 +159,20 @@ final class ShellMotion {
     var pull: CGFloat = 0
     /// A finger has the strip.
     var paging = false
+    /// F300, F306: a swipe between pages is under way, until the pages have landed. F568: it lives here, not in the
+    /// shell's own state, so the first frame of a swipe and its lift run the few small views that read it and never
+    /// the shell's body (which builds every page's wrapper again: 40 ms of a debug frame on the simulator).
+    var turning = false
+    /// F568: the page a released strip is springing to: it takes the touches from the lift; the tab changes at rest.
+    var settlingTo: RTab?
     /// F259: where the journal's pages are during the drawer's turn (nil flat and closed).
     private(set) var drawerFoot: ShellDrawerFoot?
     /// F308: the room the journal's box takes above the bar (the mini-player rests above it on the journal).
     private(set) var journalLift: CGFloat = 0
+
+    /// F568: the landing the strip is springing to, until the tab changes at its rest. Read between frames only.
+    @ObservationIgnored var landing: ShellSwipeRule.Landing?
+    @ObservationIgnored var landingsAsked = 0
 
     /// The shell this belongs to, and its own turn of the strip to a tab (F315): set by the shell as it draws.
     @ObservationIgnored weak var model: ShellModel?
@@ -139,6 +212,10 @@ final class ShellMotion {
 /// them again: the page it holds is the same value on every frame.
 struct ShellPageSlot<Page: View>: View {
     let motion: ShellMotion
+    let tab: RTab
+    /// The page is the tab up (or a still holds the strip): what it is told at rest.
+    let isUp: Bool
+    let runsPrompts: Bool
     /// The page's place in the strip from the one up, before the pull.
     let place: CGFloat
     /// The still's held pull, in points.
@@ -147,7 +224,15 @@ struct ShellPageSlot<Page: View>: View {
     let page: Page
 
     var body: some View {
-        page.modifier(ShellPagePlace(offset: place + motion.pull + held, width: width))
+        shellPerfBody("ShellPageSlot")
+        // the page that takes touches: the one up, or from the lift the one the strip is landing on
+        let takes = motion.settlingTo.map { $0 == tab } ?? isUp
+        return page
+            // A18: a page out of sight stops its self-writing placeholder's clock; both run through a swipe
+            .environment(\.rTypingPromptsRun, runsPrompts || motion.turning)
+            .modifier(ShellPagePlace(place: place, pull: motion.pull + held, width: width))
+            .allowsHitTesting(takes)
+            .accessibilityHidden(!takes)
     }
 }
 
@@ -156,7 +241,8 @@ struct ShellPageWords: ViewModifier {
     let miniPlayerRoom: CGFloat
     let barRoom: CGFloat
     let journalMiniPlayer: Bool
-    let paging: Bool
+    /// A still holds the strip mid-swipe; a real swipe is read from the motion here, not passed in (F568).
+    let held: Bool
     let motion: ShellMotion
 
     func body(content: Content) -> some View {
@@ -164,11 +250,13 @@ struct ShellPageWords: ViewModifier {
             .environment(\.shellMiniPlayerRoom, miniPlayerRoom)
             .environment(\.shellBarRoom, barRoom)
             .environment(\.shellJournalMiniPlayer, journalMiniPlayer)
-            .environment(\.shellPaging, paging)
-            .environment(\.shellDrawerFoot, motion.reportDrawerFoot)
-            .environment(\.shellFirstHome, motion.reportFirstHome)
-            .environment(\.shellJournalLift, motion.reportJournalLift)
-            .environment(\.shellSelectTab, motion.selectTab)
+            .environment(\.shellPaging, held || motion.turning)
+            // a finger on the strip keeps the pages from scrolling under it
+            .scrollDisabled(motion.paging)
+            .environment(\.shellDrawerFoot, ShellWord(owner: motion, motion.reportDrawerFoot))
+            .environment(\.shellFirstHome, ShellWord(owner: motion, motion.reportFirstHome))
+            .environment(\.shellJournalLift, ShellWord(owner: motion, motion.reportJournalLift))
+            .environment(\.shellSelectTab, ShellWord(owner: motion, motion.selectTab))
     }
 }
 

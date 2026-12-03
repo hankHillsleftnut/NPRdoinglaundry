@@ -20,7 +20,8 @@ struct ShellBarSlot: View {
     let bottomInset: CGFloat
 
     var body: some View {
-        let foot = rides ? motion.drawerFoot : nil
+        shellPerfBody("ShellBarSlot")
+        let foot = rides && !motion.turning ? motion.drawerFoot : nil
         var turn = turn
         turn.pull += motion.pull
         // F300: the highlight is the page mostly on screen, through a swipe and its landing
@@ -40,7 +41,8 @@ private struct ShellBar: View {
     let bottomInset: CGFloat
 
     var body: some View {
-        RTabBar(
+        shellPerfBody("ShellBar")
+        return RTabBar(
             selection: Binding(get: { shown }, set: { select($0) }),
             available: model.available
         ) { tab in
@@ -64,6 +66,7 @@ struct ShellPlayerSlot<Player: View>: View {
     let centreAbove: CGFloat
 
     var body: some View {
+        shellPerfBody("ShellPlayerSlot")
         var turn = turn
         turn.pull += motion.pull
         // F308: how far above the bar's own gap the mini-player rests: the journal's box on the journal, nothing on
@@ -72,7 +75,7 @@ struct ShellPlayerSlot<Player: View>: View {
         return player
             // the page's edge runs under the player's room: it floats over the dissolving content
             .padding(.bottom, RDimension.space3 + lift)
-            .modifier(ShellDrawerRide(foot: rides ? motion.drawerFoot : nil, centreAbove: centreAbove))
+            .modifier(ShellDrawerRide(foot: rides && !motion.turning ? motion.drawerFoot : nil, centreAbove: centreAbove))
     }
 }
 
@@ -83,7 +86,7 @@ struct ShellFeetSlot: View {
     let bottomInset: CGFloat
 
     var body: some View {
-        if let foot = motion.drawerFoot {
+        if !motion.turning, let foot = motion.drawerFoot {
             Color.clear
                 .frame(height: barHeight)
                 .background(alignment: .top) {
@@ -104,7 +107,7 @@ struct ShellFootRowSlot: View {
     let barHeight: CGFloat
 
     var body: some View {
-        if let foot = motion.drawerFoot {
+        if !motion.turning, let foot = motion.drawerFoot {
             GeometryReader { proxy in
                 ShellDrawerFootRowLayer(row: row, foot: foot, screenWidth: proxy.size.width)
                     .frame(maxHeight: .infinity, alignment: .bottom)

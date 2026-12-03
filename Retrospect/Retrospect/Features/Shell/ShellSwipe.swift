@@ -67,6 +67,35 @@ enum ShellSwipeRule {
         return across
     }
 
+    /// F568: where a released strip goes and how fast it starts. The tab up does not change at the lift: the strip
+    /// springs on to `rest` (one page-width toward the landing page, or back to 0) and the tab changes once it is
+    /// there, so the work a new tab sets off (every page told who is shown, their loads) never lands on the
+    /// frames of the spring. `speed` is the finger's, toward the rest, as a share of the way still to go per second.
+    struct Release: Equatable {
+        var rest: CGFloat
+        var speed: Double
+    }
+
+    static func release(pull: CGFloat, from index: Int, to target: Int, width: CGFloat, velocity: CGFloat) -> Release {
+        let rest = -CGFloat(target - index) * width
+        // what is left of the way, as the strip would read with the landing page already up
+        let left = pull - rest
+        let toward = (left > 0 ? -1 : 1) * velocity
+        return Release(rest: rest, speed: DrawerTurn.releaseSpeed(velocity: toward, distance: -left))
+    }
+
+    /// F568: how long after the lift the strip counts as at rest: the sheet spring's response, by when it is within
+    /// a point or two of its landing (TARGETS 10: within 4 pt at 200 to 250 ms). The spring's own tail runs on after it.
+    static let landingTime: Double = RNumber.motionSpringSheetResponse
+
+    /// F568: a landing the strip is springing to; the tab changes when it gets there (or the moment anything else
+    /// needs the tab to be right: a new swipe, a tap on the bar).
+    struct Landing: Equatable {
+        var from: RTab
+        var to: RTab
+        var id: Int
+    }
+
     /// F308: what the journal lifts the mini-player by: its box, or nothing under a pushed entry (the entry page ends
     /// at the bar, with the player just above it).
     static func journalLift(box: CGFloat, entryPushed: Bool) -> CGFloat {
@@ -279,5 +308,36 @@ private struct ShellSwipeZone: ViewModifier {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { arbiter?.cards[id] = $0 }
             .onDisappear { arbiter?.cards[id] = nil }
+    }
+}
+
+/// Every contact on the shell, seen before a drag is recognised, including a new tap straight after a drag (F311).
+/// F568: the contact's id lives here and not in the shell's own state: it changes on every touch down and lift, and
+/// in the shell it ran the shell's whole body twice a touch (any tap, any scroll) and once at every swipe's lift.
+struct ShellTouches: ViewModifier {
+    let arbiter: ShellSwipeArbiter
+    /// The contact ended and the arbiter knows: the shell lets go of a drag the system took away.
+    let lifted: () -> Void
+    @GestureState private var touchID: Int?
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(
+                DragGesture(minimumDistance: RDimension.space0, coordinateSpace: .global)
+                    .updating($touchID) { _, id, _ in
+                        if id == nil {
+                            id = arbiter.beginTouch()
+                        }
+                    }
+            )
+            .onChange(of: touchID) { ended, current in
+                guard current == nil, let ended else { return }
+                // Let onEnded land normally first.
+                Task { @MainActor in
+                    guard touchID == nil, arbiter.touchID == ended else { return }
+                    arbiter.endTouch(ended)
+                    lifted()
+                }
+            }
     }
 }
