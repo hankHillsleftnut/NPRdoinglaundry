@@ -70,7 +70,9 @@ final class SampleGoals: GoalsData {
                 said: GoalMeasure(fraction: 0.8, label: "6 times"),
                 did: GoalMeasure(fraction: 0.6, label: "4 hours"),
                 line: "you work on it most on tuesdays.",
-                next: "the demo with priya"
+                next: "the demo with priya",
+                // steady: a few days most weeks, a little more this week (F536)
+                days: [1, 0, 1, 0, 2, 0, 1, 1, 0, 2, 0, 1, 0, 1, 1, 0, 2, 0, 1, 0, 2, 1, 0, 2, 0, 1, 0, 2]
             ),
             GoalSummary(
                 id: "goal.sleep",
@@ -78,7 +80,9 @@ final class SampleGoals: GoalsData {
                 said: GoalMeasure(fraction: 0.45, label: "3 times"),
                 did: GoalMeasure(fraction: 0.15, label: "1 night"),
                 line: "late nights cluster before demos.",
-                next: "lights out before the next demo"
+                next: "lights out before the next demo",
+                // cooling: most nights until this week
+                days: [2, 1, 2, 1, 2, 2, 1, 2, 2, 1, 2, 1, 2, 1, 1, 2, 1, 2, 1, 2, 1, 1, 0, 0, 1, 0, 0, 0]
             ),
             GoalSummary(
                 id: "goal.run",
@@ -86,7 +90,9 @@ final class SampleGoals: GoalsData {
                 said: GoalMeasure(fraction: 0.3, label: "2 times"),
                 did: nil,
                 line: "9 days in. i'll know more next week.",
-                next: "a second run this week"
+                next: "a second run this week",
+                // quiet: a run now and then, nothing lately
+                days: [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
             ),
         ],
         turnedOff: 2,
@@ -100,7 +106,9 @@ final class SampleGoals: GoalsData {
         said: GoalMeasure(fraction: 0.3, label: "3 times"),
         did: nil,
         line: "just started. i'll know more in two weeks.",
-        next: "a call home this sunday"
+        next: "a call home this sunday",
+        // just started: the days since it was named
+        days: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1]
     )
 
     /// GL-2's pattern guess id → the goal it sits on.
