@@ -65,8 +65,9 @@ struct RAlignmentPassTests {
 
     @Test("a sheet header's circle sits on the sheet's inset in a 34 row, on every sheet")
     func sheetHeaderCircles() throws {
-        #expect(RIconButton.Role.sheetHeader.overhang == (RDimension.sizeTouchTarget - RDimension.sizePlayerHeaderButton) / 2)
-        #expect(RIconButton.Role.overhang(visible: RDimension.sizeControlSmall) == (RDimension.sizeTouchTarget - RDimension.sizeControlSmall) / 2)
+        // the token the hit frame itself uses (RIconButton's face), so the test and the layout can't drift apart
+        #expect(RIconButton.Role.sheetHeader.overhang == (RDimension.sizeControlDefault - RDimension.sizePlayerHeaderButton) / 2)
+        #expect(RIconButton.Role.overhang(visible: RDimension.sizeControlSmall) == (RDimension.sizeControlDefault - RDimension.sizeControlSmall) / 2)
         #expect(RIconButton.Role.bubble.overhang == 0)
         for sheet in [
             "Features/Player/Components/PlayerSheetHeader.swift",

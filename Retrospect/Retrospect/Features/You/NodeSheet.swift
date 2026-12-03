@@ -78,6 +78,9 @@ struct NodeSheet: View {
         }
         .frame(minHeight: RDimension.sizePlayerHeaderButton)
         .padding(.top, RDimension.space1)
+        // the close's 44 hit frame hangs 5 below this 34 row, over the scroll view that follows: the header stays on
+        // top so the whole target takes taps (as SettingsPageFrame does for its bar)
+        .zIndex(1)
     }
 
     /// The belief (1GDU-0): the stated claim at text-2xl, balanced as Paper sets it (text-wrap: balance):

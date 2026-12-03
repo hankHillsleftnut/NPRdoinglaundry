@@ -21,6 +21,9 @@ struct WhyThisIsHerePage: View {
         VStack(spacing: RDimension.space0) {
             header
                 .padding(.top, RDimension.space1)
+                // back's and close's 44 hit frames hang 5 below the 34 row, over the scroll view: the header stays on
+                // top so the whole of each target takes taps
+                .zIndex(1)
             ScrollView {
                 columnContent
                     .padding(.top, RDimension.space6)
