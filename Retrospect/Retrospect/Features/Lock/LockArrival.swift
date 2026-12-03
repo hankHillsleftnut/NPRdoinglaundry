@@ -7,9 +7,13 @@
 //  newest first and 55 ms apart, then the box, the tabs and the title develop in place. These are ordinary SwiftUI
 //  springs, started once; no clock of ours runs for them.
 //
-//  A page that stages its own arrival says so with `LockArrivalStagedKey` (the journal, when it is the page up and
-//  has its thread). Any other page under the lock (another tab, a sheet, the first run) dissolves in whole.
+//  A page that stages its own arrival says so with `LockArrivalStagedKey`: the journal with its thread, and (F614)
+//  podcasts with its cards, goals with its cards and You with its map, each on the journal's own springs and
+//  stagger (`LockArrivalRole.piece`). Any other page under the lock (a sheet, a pushed page, the first run)
+//  dissolves in whole.
 //  Reduce Motion: no scale, no blur, no stagger. Everything dissolves in over 160 ms, 60 ms after yes.
+//  The quick path (F614, `LockArrivalPace`): when the person needs the app at once the same dissolve plays for
+//  everyone, and a touch during any arrival finishes it within 140 ms (`hurried`).
 //
 import SwiftUI
 
@@ -23,6 +27,10 @@ struct LockArrival: Equatable {
     var staged = false
     /// The map's centre in the window: the point the lines scale about.
     var centre = CGPoint.zero
+    /// The whoosh, or the quick path's dissolve (F614). Decided at yes.
+    var pace = LockArrivalPace.full
+    /// A touch landed during the arrival: what is left of it finishes now.
+    var hurried = false
 }
 
 extension EnvironmentValues {
@@ -39,10 +47,13 @@ struct LockHandoff: Equatable {
     private(set) var canvas = true
     /// What the page under the lock is told.
     private(set) var arrival = LockArrival()
+    /// From yes until the last part has landed (`landed()`): the time a touch can still hurry.
+    private(set) var arriving = false
 
     /// The lock goes up: the page under it goes to its start, at once.
     mutating func lock(staged: Bool, centre: CGPoint) {
         canvas = true
+        arriving = false
         arrival = LockArrival(hidden: true, delay: 0, staged: staged, centre: centre)
     }
 
@@ -54,24 +65,46 @@ struct LockHandoff: Equatable {
     }
 
     /// Yes: the lock page drops its canvas, and only over a page that is at its start. `centre` is the map's
-    /// centre in the window as it is now (the window may not have been up when the lock was decided).
-    mutating func yes(centre: CGPoint) {
+    /// centre in the window as it is now (the window may not have been up when the lock was decided). `pace` is
+    /// how the page will arrive (F614: the whoosh, or the quick path).
+    mutating func yes(centre: CGPoint, pace: LockArrivalPace = .full) {
         guard arrival.hidden else { return }
         arrival.centre = centre
+        arrival.pace = pace
         canvas = false
+        arriving = true
     }
 
-    /// The page under the lock is released: its words start `delay` seconds from now. Only after yes.
+    /// The page under the lock is released: its words start `delay` seconds from now. Only after yes. On the
+    /// quick path nothing waits for the map's ring: the dissolve starts as under Reduce Motion, 60 ms after yes.
     mutating func release(after delay: Double) {
         guard arrival.hidden, !canvas else { return }
         arrival.hidden = false
-        arrival.delay = max(0, delay)
+        arrival.delay = max(0, arrival.pace == .short ? min(delay, RMotion.Lock.reducedDelay) : delay)
+    }
+
+    /// A touch during the arrival (F614: it never gets in the way): a page still waiting for the map is released
+    /// now, and whatever is left of the arrival finishes at once. Only between yes and the last part landing.
+    mutating func hurry() {
+        guard arriving, !arrival.hurried else { return }
+        if arrival.hidden {
+            arrival.hidden = false
+            arrival.delay = 0
+        }
+        arrival.hurried = true
+    }
+
+    /// The last part has landed (the model's clock says so): a touch is only a touch again.
+    mutating func landed() {
+        guard !arrival.hidden else { return }
+        arriving = false
     }
 
     /// The lock is gone (opened, signed out, or handed to the plain cover): the page under it is simply there.
     mutating func end() {
         canvas = true
         guard arrival.hidden else { return }
+        arriving = false
         arrival.hidden = false
         arrival.delay = 0
     }
@@ -95,6 +128,12 @@ enum LockArrivalRole: Equatable {
     case title
     /// The whole root, for a page that does not stage its own arrival.
     case whole
+
+    /// F614: a piece of another tab's content (a podcast card, a goal card, the You map, a row), in the order it
+    /// arrives, first 0. It is the journal's line: the same spring, the same settle from depth, 55 ms apart.
+    static func piece(_ order: Int) -> LockArrivalRole {
+        .line(fromNewest: order)
+    }
 
     /// The delay after the words' release, and whether it moves (a line) or develops in place.
     var delay: Double {
@@ -132,6 +171,14 @@ struct LockArrivalLook: Equatable {
             x: frame.width > 0 ? (centre.x - frame.minX) / frame.width : UnitPoint.center.x,
             y: frame.height > 0 ? (centre.y - frame.minY) / frame.height : UnitPoint.center.y
         )
+    }
+
+    /// A touch's hurry (0 none, 1 done) closes what is left of a part's way, from wherever the part is: it never
+    /// jumps, never goes back, and is in its place when the hurry is done whatever its own spring is doing.
+    /// With no hurry the progress is passed on untouched, so an arrival nobody touches is the film's to the bit.
+    static func hurried(_ progress: Double, by hurry: Double) -> Double {
+        guard hurry > 0 else { return progress }
+        return 1 - (1 - progress) * (1 - min(hurry, 1))
     }
 
     init(_ role: LockArrivalRole, progress: Double, reduceMotion: Bool) {
@@ -176,24 +223,33 @@ private struct LockArrivalRootModifier: ViewModifier {
     func body(content: Content) -> some View {
         // the root stands in only for a page that does not stage itself
         let progress: Double = arrival.hidden && !arrival.staged ? 0 : 1
+        // the quick path is the Reduce Motion arrival: one dissolve for everything, at once
+        let plain = reduceMotion || arrival.pace == .short
         content
-            .modifier(LockArrivalDissolve(progress: progress, reduceMotion: reduceMotion))
-            .animation(arrival.hidden ? nil : RMotion.lockArrival(.whole, after: arrival.delay, reduceMotion: reduceMotion), value: progress)
+            .modifier(LockArrivalDissolve(progress: progress, hurry: arrival.hurried ? 1 : 0, reduceMotion: plain))
+            // nearest the page, so a touch that also releases it puts the whole arrival on the hurry
+            .animation(arrival.hidden ? nil : RMotion.lockArrivalHurry, value: arrival.hurried)
+            .animation(arrival.hidden ? nil : RMotion.lockArrival(.whole, after: arrival.delay, reduceMotion: plain), value: progress)
     }
 }
 
-/// The whole page's one animatable progress, as opacity.
+/// The whole page's animatable progress (and a touch's hurry), as opacity.
 private struct LockArrivalDissolve: ViewModifier, Animatable {
     var progress: Double
+    var hurry: Double
     let reduceMotion: Bool
 
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(progress, hurry) }
+        set {
+            progress = newValue.first
+            hurry = newValue.second
+        }
     }
 
     func body(content: Content) -> some View {
-        content.opacity(LockArrivalLook(.whole, progress: progress, reduceMotion: reduceMotion).opacity)
+        let shown = LockArrivalLook.hurried(progress, by: hurry)
+        content.opacity(LockArrivalLook(.whole, progress: shown, reduceMotion: reduceMotion).opacity)
     }
 }
 
@@ -205,27 +261,37 @@ private struct LockArrivalModifier: ViewModifier {
     func body(content: Content) -> some View {
         // a part arrives on its own only on a page that stages itself; otherwise the root dissolves the page whole
         let progress: Double = arrival.hidden && arrival.staged ? 0 : 1
+        // the quick path is the Reduce Motion arrival: one dissolve for everything, at once
+        let plain = reduceMotion || arrival.pace == .short
         content
-            .modifier(LockArrivalEffect(progress: progress, role: role, centre: arrival.centre, reduceMotion: reduceMotion))
+            .modifier(LockArrivalEffect(
+                progress: progress, hurry: arrival.hurried ? 1 : 0, role: role, centre: arrival.centre, reduceMotion: plain
+            ))
+            // nearest the part, so a touch that also releases it puts the whole arrival on the hurry
+            .animation(arrival.hidden ? nil : RMotion.lockArrivalHurry, value: arrival.hurried)
             // hiding is at once (the lock is over it); only the arrival is animated
-            .animation(arrival.hidden ? nil : RMotion.lockArrival(role, after: arrival.delay, reduceMotion: reduceMotion), value: progress)
+            .animation(arrival.hidden ? nil : RMotion.lockArrival(role, after: arrival.delay, reduceMotion: plain), value: progress)
     }
 }
 
-/// One animatable progress; the look is a pure function of it.
+/// One animatable progress, and a touch's hurry beside it; the look is a pure function of the two.
 private struct LockArrivalEffect: ViewModifier, Animatable {
     var progress: Double
+    var hurry: Double
     let role: LockArrivalRole
     let centre: CGPoint
     let reduceMotion: Bool
 
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(progress, hurry) }
+        set {
+            progress = newValue.first
+            hurry = newValue.second
+        }
     }
 
     func body(content: Content) -> some View {
-        let look = LockArrivalLook(role, progress: progress, reduceMotion: reduceMotion)
+        let look = LockArrivalLook(role, progress: LockArrivalLook.hurried(progress, by: hurry), reduceMotion: reduceMotion)
         content.visualEffect { [centre] view, proxy in
             // the frame is read only while the part is scaled (`LockArrivalLook.anchor`)
             let anchor = look.anchor(centre: centre) { proxy.frame(in: .global) }

@@ -139,4 +139,8 @@ extension RMotion {
             return .spring(response: Lock.furniture, dampingFraction: 1).delay(delay + role.delay)
         }
     }
+
+    /// F614: a touch during the arrival finishes what is left of it on the house's fast curve (140 ms), for every
+    /// part at once. Reduce Motion: the same; nothing travels under it anyway.
+    static let lockArrivalHurry: Animation = standard(RNumber.motionDurationFast)
 }
