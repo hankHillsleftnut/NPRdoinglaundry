@@ -9,7 +9,7 @@ const L=c=>{const s=c.map(v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055
 const cr=(fg,bg,d)=>{if(bg.startsWith("rgba"))bg="rgb("+over(bg,val("background.canvas",d)).map(Math.round).join(",")+")";const b=bg.startsWith("rgb(")?bg.match(/[\d.]+/g).map(Number):rgb(bg).slice(0,3),f=over(fg,bg);const a=L(f),c=L(b);return (Math.max(a,c)+0.05)/(Math.min(a,c)+0.05)};
 const pairs=[
 ["inference.border","inference.surface",3],["inference.marker","inference.surface",3],
-["message.mine","background.canvas",1],["text.primary","message.mine",4.5],
+["message.mine","background.canvas",1],["text.primary","message.mine",4.5],["text.label","message.mine",4.5],
 ["goal.said","background.raised",3],["goal.did","background.raised",3],
 ["source.connected","background.canvas",3],["source.problem","background.canvas",3],["source.syncing","background.canvas",3],
 ["status.dangerText","background.canvas",4.5],["map.nodeLabel","background.canvas",4.5],

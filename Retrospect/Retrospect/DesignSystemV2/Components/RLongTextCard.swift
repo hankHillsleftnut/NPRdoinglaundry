@@ -23,13 +23,24 @@ struct RLongTextCard: View {
     static let composerPill = RDimension.space10
     static let composerInset = RDimension.space2
     /// The box (RVoiceComposer) pads its words this far from its leading edge; the pill steps back out to `composerInset`.
-    static let composerBoxPadding = RDimension.space5
+    /// Read from the composer, so a change to its inset moves the pill with it.
+    static let composerBoxPadding = RVoiceComposer.leadingInset
     /// The rows inside keep a 44 touch; the pill is drawn this much shorter above and below (negative: 40 at rest).
     static let composerTrim = (composerPill - RDimension.sizeTouchTarget) / 2
 
     /// How wide the label may grow: the composer's pill hugs its words (nil), a sent note's bubble fills its width.
     static func labelMaxWidth(_ variant: Variant) -> CGFloat? {
         variant == .composer ? nil : .infinity
+    }
+
+    /// The count is quieter in the composer's pill (text.label on message.mine, 4.57:1), and full strength when
+    /// the person asks for more contrast.
+    private var countColor: Color {
+        Self.countIsQuiet(variant: variant, increasedContrast: contrast == .increased) ? RColor.textLabel : RColor.textPrimary
+    }
+
+    static func countIsQuiet(variant: Variant, increasedContrast: Bool) -> Bool {
+        variant == .composer && !increasedContrast
     }
 
     private var words: Int {
@@ -81,9 +92,10 @@ struct RLongTextCard: View {
                     .accessibilityHidden(true)
                 // the kind reads first; the count is quieter after it (F565)
                 (Text(kind).foregroundStyle(RColor.textPrimary)
-                    + Text(RLongText.count(words: words)).foregroundStyle(variant == .composer ? RColor.textLabel : RColor.textPrimary))
+                    + Text(RLongText.count(words: words)).foregroundStyle(countColor))
                     .rText(.label)
-                    .lineLimit(1)
+                    // at accessibility sizes the count may take a second line rather than be cut off
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
             }
             // the composer's pill hugs its words (F565); a sent note's bubble fills its width as before
             .frame(maxWidth: Self.labelMaxWidth(variant), minHeight: RDimension.sizeTouchTarget, alignment: .leading)

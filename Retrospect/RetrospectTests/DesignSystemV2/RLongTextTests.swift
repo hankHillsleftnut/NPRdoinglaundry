@@ -43,10 +43,24 @@ struct RLongTextTests {
             contentsOf: ReleaseRouteTableTests.appRoot.appendingPathComponent("DesignSystemV2/Components/RVoiceComposer.swift"),
             encoding: .utf8
         )
-        #expect(composer.contains(".padding(.leading, isWriting ? page?.margin ?? RDimension.space5 : RDimension.space5)"))
+        #expect(composer.contains(".padding(.leading, isWriting ? page?.margin ?? Self.leadingInset : Self.leadingInset)"))
+        #expect(RVoiceComposer.leadingInset == RDimension.space5)
         #expect(composer.contains("restHeight: RDimension.sizeControlSmall + 2 * RDimension.space3"))
         // only the composer's pill hugs; a sent note's bubble still fills its width
         #expect(RLongTextCard.labelMaxWidth(.composer) == nil)
         #expect(RLongTextCard.labelMaxWidth(.message) == .infinity)
+    }
+
+    @Test("the composer's count is quieter, and full strength with Increase Contrast")
+    func countContrast() {
+        #expect(RLongTextCard.countIsQuiet(variant: .composer, increasedContrast: false))
+        #expect(!RLongTextCard.countIsQuiet(variant: .composer, increasedContrast: true))
+        #expect(!RLongTextCard.countIsQuiet(variant: .message, increasedContrast: false))
+    }
+
+    @Test("the pill's inset follows the composer's own inset")
+    func pillFollowsComposerInset() {
+        #expect(RLongTextCard.composerBoxPadding == RVoiceComposer.leadingInset)
+        #expect(RLongTextCard.composerInset - RLongTextCard.composerBoxPadding == RDimension.space2 - RDimension.space5)
     }
 }
