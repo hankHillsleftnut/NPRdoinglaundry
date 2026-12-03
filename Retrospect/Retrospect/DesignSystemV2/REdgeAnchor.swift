@@ -20,8 +20,25 @@ struct REdgeAnchor: Equatable, Sendable {
     }
 
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
-    func height(_ edge: VerticalEdge, clear: CGFloat? = nil) -> CGFloat {
-        max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
+    /// `collapse` (0 rest, 1 small) is the journal title's progress (F541 V1): a top band shortens by
+    /// `collapseShorten` as the word moves to the bar's centre, so the thread shows sooner under it.
+    func height(_ edge: VerticalEdge, clear: CGFloat? = nil, collapse: CGFloat = 0) -> CGFloat {
+        let rest = max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
+        guard edge == .top else { return rest }
+        return rest - Self.collapseShorten * Self.progress(collapse)
+    }
+
+    /// F541 V1: how much shorter the top band is with the journal's title small (the prototype's 134 to 122).
+    static let collapseShorten = RDimension.space3
+    /// F541 V1: the near-solid part reaches this far above the bar's foot, just under the small word
+    /// (the prototype's y 90 under a bar ending at 103).
+    static let collapseSolidShy = RDimension.space3
+    /// F541 V1: the veil's strength under the small word; denser than `blur.edge.peak`, never solid (F241).
+    static let collapsedPeak: Double = 0.95 // literal-ok: F541 V1 prototype's collapsed veil (95%, never 100%); a proposal, not a token yet
+
+    /// The progress, held to 0...1 (a spring overshoots a little past either end).
+    static func progress(_ collapse: CGFloat) -> CGFloat {
+        min(1, max(0, collapse))
     }
 
     /// How far the band is pushed out from the view's own (safe) edge to reach the screen's.
@@ -31,13 +48,30 @@ struct REdgeAnchor: Equatable, Sendable {
 
     /// The style drawn in that band: the ramp over `blur.edge.ramp`, then held to the screen's edge.
     /// `clear` and `ramp` are the Edge Lab's (F276); nil and the token everywhere in the app.
-    func style(from style: RProgressiveBlurStyle, clear: CGFloat? = nil, ramp: CGFloat = RDimension.blurEdgeRamp) -> RProgressiveBlurStyle {
+    /// `collapse` follows the journal's title (F541 V1): the top band shortens and its near-solid part reaches
+    /// down to just under the bar, so the small word sits on the veil and the thread passes under it (F258).
+    func style(
+        from style: RProgressiveBlurStyle,
+        clear: CGFloat? = nil,
+        ramp: CGFloat = RDimension.blurEdgeRamp,
+        collapse: CGFloat = 0
+    ) -> RProgressiveBlurStyle {
         var anchored = style
-        let height = height(style.edge, clear: clear)
+        let height = height(style.edge, clear: clear, collapse: collapse)
         anchored.band = height
         anchored.bandCompact = nil
         anchored.tint?.from = .fraction(0)
-        anchored.tint?.solidFrom = .fromOuterEdge(max(0, height - ramp))
+        let restSolid = max(0, self.height(style.edge, clear: clear) - ramp)
+        let progress = style.edge == .top ? Self.progress(collapse) : 0
+        guard progress > 0 else {
+            anchored.tint?.solidFrom = .fromOuterEdge(restSolid)
+            return anchored
+        }
+        let smallSolid = min(height, max(restSolid, max(0, outside) - Self.collapseSolidShy))
+        anchored.tint?.solidFrom = .fromOuterEdge(restSolid + (smallSolid - restSolid) * progress)
+        if let peak = anchored.tint?.endOpacity {
+            anchored.tint?.endOpacity = peak + (max(peak, Self.collapsedPeak) - peak) * Double(progress)
+        }
         return anchored
     }
 
@@ -48,11 +82,18 @@ struct REdgeAnchor: Equatable, Sendable {
 }
 
 /// A page's edge, anchored to the screen's.
-struct REdgeAnchoredModifier: ViewModifier {
+struct REdgeAnchoredModifier: ViewModifier, Animatable {
     let style: RProgressiveBlurStyle
     let active: Bool
     /// Floating chrome the page measured itself (the journal's box), on top of its safe-area inset.
     let bottomInset: CGFloat?
+    /// F541 V1: the journal title's progress, 0 rest to 1 small; it moves on the title's own spring.
+    var collapse: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { collapse }
+        set { collapse = newValue }
+    }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.rForceBlurFallback) private var forceFallback
@@ -98,8 +139,8 @@ struct REdgeAnchoredModifier: ViewModifier {
             }
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 RBlurBand(
-                    style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp),
-                    band: anchor.height(edge, clear: clear),
+                    style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp, collapse: collapse),
+                    band: anchor.height(edge, clear: clear, collapse: collapse),
                     blur: Self.blurs(active: active, colourOnly: colourOnly, overflow: overflow),
                     colourOnly: colourOnly,
                     wake: 1
@@ -181,9 +222,10 @@ extension View {
     /// bar to the status bar and under its foot to the screen's bottom, softening, strongest at the
     /// screens' edges (`pageTop`, `pageBottom`). The page draws its top bar above the scroll view
     /// (`zIndex`), as podcasts does. `surface` is the page's colour; nil for a page on a wash.
-    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas) -> some View {
+    /// `collapse` (0...1) is the journal title's progress (F541 V1); every other page leaves it at rest.
+    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas, collapse: CGFloat = 0) -> some View {
         scrollClipDisabled()
-            .rProgressiveBlur(.pageTop(tint: surface), active: active)
+            .rProgressiveBlur(.pageTop(tint: surface), active: active, collapse: collapse)
             .rProgressiveBlur(.pageBottom(tint: surface ?? RColor.backgroundCanvas), active: active)
     }
 

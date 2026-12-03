@@ -271,8 +271,13 @@ extension View {
     /// the shell's tab edge) are anchored to the screen's own edges (REdgeAnchor.swift); a band at the
     /// view's own top edge (the journal's) wakes with the scroll inside, over `blur.steps.wake`.
     /// `bottomInset` reserves measured floating chrome: the fade ends above it and covers down to the tabs.
-    func rProgressiveBlur(_ style: RProgressiveBlurStyle, active: Bool = true, bottomInset: CGFloat? = nil) -> some View {
-        modifier(REdgeSwitch(style: style, active: active, bottomInset: bottomInset))
+    func rProgressiveBlur(
+        _ style: RProgressiveBlurStyle,
+        active: Bool = true,
+        bottomInset: CGFloat? = nil,
+        collapse: CGFloat = 0
+    ) -> some View {
+        modifier(REdgeSwitch(style: style, active: active, bottomInset: bottomInset, collapse: collapse))
     }
 
     /// Spelled out, for a surface without a preset.
@@ -318,13 +323,15 @@ private struct REdgeSwitch: ViewModifier {
     let style: RProgressiveBlurStyle
     let active: Bool
     let bottomInset: CGFloat?
+    /// F541 V1: the journal title's progress, for a screen-anchored top edge.
+    let collapse: CGFloat
 
     @Environment(\.rShellTabEdge) private var shellTabEdge
 
     func body(content: Content) -> some View {
         let resolved = style.inShell(shellTabEdge ?? (bottomInset == nil ? nil : .tabBarBlend))
         if resolved.anchorsToScreen {
-            content.modifier(REdgeAnchoredModifier(style: resolved, active: active, bottomInset: bottomInset))
+            content.modifier(REdgeAnchoredModifier(style: resolved, active: active, bottomInset: bottomInset, collapse: collapse))
         } else {
             content.modifier(RProgressiveBlurModifier(style: style, active: active, bottomInset: bottomInset))
         }

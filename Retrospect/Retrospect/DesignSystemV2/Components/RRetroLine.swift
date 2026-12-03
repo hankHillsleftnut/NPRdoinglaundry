@@ -1,11 +1,10 @@
 //
 //  RRetroLine.swift
 //  M14 C30.2: Retro's words in the thread (design-system/components/message.md "theirs";
-//  Paper c:message/theirs/rest 1FL9-0, arriving C53-0). No bubble, mark, avatar or name: SF 17,
-//  --tracking-card, leading normal, text.primary, straight on the page at the leading margin and
-//  the full column wide, wrapping where lines naturally fill (Text's own wrapping; SwiftUI has no
-//  line-break strategy to set). In v1 it's one canned
-//  acknowledgement, shown only after the entry is sent; it fades in once, over 200ms.
+//  Paper c:message/theirs/rest 1FL9-0, arriving C53-0). No bubble, mark, avatar or name: since F505 / F543 in
+//  Hedvig Letters Serif 17 / 25 at optical size 17 (the same size as the person's words, which stay sans), text.primary,
+//  straight on the page between the page margins and the full column wide, wrapping where lines naturally fill.
+//  New words land with a little ink bleed that dries over 560 ms (RInkBleed, F507); Reduce Motion: they just appear.
 //
 import SwiftUI
 
@@ -19,32 +18,61 @@ struct RRetroLine: View {
 
     /// What Retro says, a line at a time. v1 passes one acknowledgement.
     let lines: [Line]
-    /// True while Retro is still speaking (v2's streaming): each new line blurs in as it lands.
-    /// v1 always passes false.
+    /// True while Retro is still speaking (v2's streaming): each new line bleeds in as it lands.
     var arriving = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RDimension.space0) {
+        VStack(alignment: .leading, spacing: RDimension.space3) {
             ForEach(lines) { line in
-                Text(line.text)
-                    .rText(.bodyReading)
-                    .foregroundStyle(RColor.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                RRetroInk(text: line.text)
                     // one path: only the transition depends on `arriving`, so a line never
                     // changes identity when streaming ends
-                    .transition(arriving ? .rBlurReplace(reduceMotion: reduceMotion) : .identity)
+                    .transition(arriving ? .rInkBleed(reduceMotion: reduceMotion) : .identity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // in only when it's added to the thread (a turn landing), never on scrolling back to it
-        .transition(reduceMotion
-            ? AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast))
-            : AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationBase)))
+        .transition(.rInkBleed(reduceMotion: reduceMotion))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("retrospect: \(lines.map(\.text).joined(separator: " "))")
+    }
+}
+
+/// One line of Retro's words in Hedvig. When the text changes in place (more words streamed on, or the
+/// acknowledgement giving way to the reply) only what is new bleeds and dries; what was already there stays dry.
+struct RRetroInk: View {
+    let text: String
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.rInkArrival) private var arrival
+    /// The words already on the page before the last change, and how far the new ones have dried.
+    @State private var dry: String?
+    @State private var fresh: CGFloat = 1
+
+    /// What stays dry and what is new, when `old` becomes `new`: appended words are new; anything else is all new.
+    static func split(old: String, new: String) -> (dry: String, fresh: String) {
+        new.hasPrefix(old) ? (old, String(new.dropFirst(old.count))) : ("", new)
+    }
+
+    var body: some View {
+        let parts = Self.split(old: dry ?? text, new: text)
+        (Text(parts.dry) + Text(parts.fresh).customAttribute(RInkFresh()))
+            .rText(.retroReading)
+            .foregroundStyle(RColor.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textRenderer(RInkBleed(arrival: arrival, fresh: fresh))
+            .onChange(of: text) { old, new in
+                guard !reduceMotion else {
+                    dry = new
+                    return
+                }
+                dry = Self.split(old: old, new: new).dry
+                fresh = 0
+                withAnimation(.linear(duration: RInkBleed.duration)) { fresh = 1 }
+            }
     }
 }
 
@@ -80,7 +108,7 @@ struct RRetroLineGallery: View {
             VStack(alignment: .leading, spacing: RDimension.space6) {
                 caption("acknowledgement")
                 RRetroLine(lines: [.init(id: "rest", text: acknowledgements[0])])
-                caption("a long line fills the column (v2's replies)")
+                caption("a long line fills the page between the margins")
                 RRetroLine(lines: [.init(id: "long", text: "third monday like that. what's different about mondays?")])
                 caption("landing after a send")
                 VStack(alignment: .leading, spacing: RDimension.space2) {
