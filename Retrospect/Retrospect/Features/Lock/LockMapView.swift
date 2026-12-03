@@ -28,6 +28,8 @@ struct LockMapView: UIViewRepresentable {
     let moment: Moment
     /// A launch lands (the map fades in and drifts forward); a return finds the map already in place.
     var launch = false
+    /// Yes has reached the map: the journal's words are released this many seconds from now.
+    var opened: (Double) -> Void = { _ in }
     /// The last of the map has gone: the lock's window can go.
     var gone: () -> Void = {}
 
@@ -43,12 +45,14 @@ struct LockMapView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: LockMapLayerView, context _: Context) {
+        view.onOpened = opened
         view.onGone = gone
         view.show(moment)
     }
 }
 
 final class LockMapLayerView: UIView {
+    var onOpened: ((Double) -> Void)?
     var onGone: (() -> Void)?
 
     private var script: LockMapScript
@@ -136,6 +140,9 @@ final class LockMapLayerView: UIView {
         case .opening:
             script.yes(at: now)
             goneAt = script.goneAt
+            if let words = script.wordsReleaseAt {
+                onOpened?(words - now)
+            }
         }
         run()
     }
