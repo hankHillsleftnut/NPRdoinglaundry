@@ -167,7 +167,7 @@ private struct LitNeutral: ViewModifier {
 /// drop, ten ways, built so each is seen in the app. `current` picks the one in this build.
 enum RGoogleShadowLook: CaseIterable {
     case none, contact, today, softLong, ambient, stacked, hardKey, warmGlow, underLight, floating
-    static let current: RGoogleShadowLook = .today
+    static let current: RGoogleShadowLook = .stacked // F535: founder picked 6, stacked (2 Dec)
 }
 
 // literal-ok: F526 shadow trials, local until he picks (DSV-1)
