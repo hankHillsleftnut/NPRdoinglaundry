@@ -42,6 +42,58 @@ extension LiveYouDataTests {
 }
 
 extension LiveYouDataTests {
+    /// DS-001: a slow or sleeping server, with the phone online, is never "offline".
+    @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost]) func aServerThatDoesNotAnswerIsNotOffline(_ code: URLError.Code) async throws {
+        let data = live()
+        let ref = Flows.NodeRef(kind: "answer", id: "fixture")
+        func silence() { StubProtocol.register(on: session) { _ in throw URLError(code) } }
+        silence()
+        let nothing = await data.atRest()
+        #expect(nothing == .failed(.unreachable), "nothing kept: it couldn't load")
+        let portrait = try Fixtures.data("05", "portrait.empty")
+        let sources = try Fixtures.data("06", "sources.minimal")
+        func serveRest() {
+            StubProtocol.register(on: session) { request in
+                (HTTPURLResponse.stub(request), request.url?.path == "/v2/you/portrait" ? portrait : sources)
+            }
+        }
+        serveRest()
+        let rest = await data.atRest()
+        #expect(rest.value != nil && LiveYouRoot.settled(rest, from: data))
+        silence()
+        let kept = await data.atRest()
+        #expect(kept == rest, "what is shown stays, and nothing says offline")
+        #expect(!LiveYouRoot.settled(kept, from: data), "and the look is still owed")
+        serveRest()
+        #expect(await LiveYouRoot.settled(data.atRest(), from: data), "an answer settles it")
+        silence()
+        #expect(await data.whatIKnow() == .failed(.unreachable))
+        #expect(await data.node(ref) == .failed(.unreachable))
+        #expect(await data.source(kind: "entry", id: "fixture") == .failed(.unreachable))
+        try serve("understanding")
+        let known = try #require(await data.whatIKnow().value)
+        try serve("node.answer.guess")
+        let node = try #require(await data.node(ref).value)
+        try serve("source.record")
+        let source = try #require(await data.source(kind: "entry", id: "fixture").value)
+        silence()
+        #expect(await data.whatIKnow() == .content(known), "what is shown stays, and nothing says offline")
+        #expect(await data.node(ref) == .content(node))
+        #expect(await data.source(kind: "entry", id: "fixture") == .content(source))
+    }
+
+    @Test func aSearchTheServerDoesNotAnswerIsNotOffline() async {
+        let data = live()
+        for code in [URLError.Code.timedOut, .cannotConnectToHost] {
+            StubProtocol.register(on: session) { _ in throw URLError(code) }
+            guard case let .failure(failure) = await data.ask("fixture question") else { Issue.record("no answer was served"); continue }
+            #expect(failure.kind != .network)
+            #expect(failure.searchLine == "retro couldn't reach your bank. try again.")
+            #expect(failure.canRetrySearch)
+        }
+        #expect(Flows.Failure.offline.searchLine == "you're offline")
+    }
+
     @Test func serverFailureKeepsContentButFailsTheFirstLoad() async throws {
         let data = live()
         try serve("understanding")
@@ -273,7 +325,7 @@ struct LiveYouDataTests {
     private func client(log: Platform.Log.Recorder = .init()) -> Backend.Client {
         Backend.Client(
             configuration: .resolve(.local, info: [:], isRelease: false), session: session,
-            tokens: Tokens(), reachability: network, clock: TestClock(), log: log
+            tokens: Tokens(), reachability: network, clock: TestClock(), jitter: { _ in .zero }, log: log
         )
     }
 
@@ -926,6 +978,42 @@ extension LiveYouDataTests {
         // the same node read again (by the map's ref it was opened with), the server out of reach
         let offline = await data.node(Flows.NodeRef(kind: "answer", id: "claim"))
         #expect(offline.value?.confirmed == true, "the person's delivered word stays on the offline copy: \(offline)")
+    }
+
+    /// The server not answering must not bring back a belief the person called wrong, or lose a "still true".
+    @Test(arguments: [Flows.NodeAnswer.notRight, .stillTrue]) func aDeliveredWordStandsWhenTheServerDoesNotAnswer(_ word: Flows.NodeAnswer) async throws {
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: ScriptedSender(), log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let node = try await opened(data)
+        await data.answer(word, node: node.id)
+        await outbox.drain(reason: .manual)
+        #expect(outbox.queuedVerdicts().isEmpty, "the word is delivered")
+        StubProtocol.register(on: session) { _ in throw URLError(.timedOut) }
+        let silent = await data.node(Flows.NodeRef(kind: "answer", id: "claim"))
+        switch word {
+        case .stillTrue: #expect(silent.value?.confirmed == true, "\(silent)")
+        case .notRight:
+            guard case let .failed(failure) = silent else { Issue.record("the belief came back: \(silent)"); return }
+            #expect(failure.isSaidNotRight)
+        }
+    }
+
+    /// A read begun after delivery is the server's own word: a timeout after it neither hides it nor lets a later error.
+    @Test func aFreshReadAfterDeliveryStandsThroughASilentServer() async throws {
+        let outbox = try Store.Outbox(database: Store.LocalDatabase.inMemory(), sender: ScriptedSender(), log: Platform.Log.Recorder())
+        let data = LiveYouData(repository: Platform.Repositories.You(client: client()), outbox: outbox)
+        let ref = Flows.NodeRef(kind: "answer", id: "claim")
+        let node = try await opened(data)
+        await data.answer(.notRight, node: node.id)
+        await outbox.drain(reason: .manual)
+        #expect(outbox.deliveredVerdicts() == [Self.claimKey: .notRight])
+        let fresh = try await opened(data)
+        StubProtocol.register(on: session) { _ in throw URLError(.timedOut) }
+        #expect(await data.node(ref) == .content(fresh), "the server's newest word stands")
+        StubProtocol.register(on: session) { request in
+            (HTTPURLResponse.stub(request, status: 500), Data("unavailable".utf8))
+        }
+        #expect(await data.node(ref) == .content(fresh))
     }
 
     @Test func aRefusedVerdictIsNotAnUnsentWord() async throws {

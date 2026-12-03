@@ -14,7 +14,7 @@ struct LiveGoalsRoot: View {
                 .task(id: shellTab.isShown) {
                     guard shellTab.isShown, looks.begin(for: goals) else { return }
                     await goals.load()
-                    if !Self.settled(goals.state) || Task.isCancelled {
+                    if !Self.settled(goals) || Task.isCancelled {
                         looks.forget()
                     }
                 }
@@ -24,6 +24,10 @@ struct LiveGoalsRoot: View {
     }
 
     /// The read the server gave (or its "nothing yet") is on the page; anything else is looked for again at the next show.
+    static func settled(_ goals: LiveGoalsData) -> Bool {
+        !goals.wentUnanswered && settled(goals.state)
+    }
+
     static func settled(_ state: LiveGoalsData.State) -> Bool {
         switch state {
         case .content, .empty: true

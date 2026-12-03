@@ -45,6 +45,15 @@ extension Flows {
         func refresh() async
         /// One episode with its signed audio link (good for an hour).
         func episode(id: String) async -> Result<Podcasts.Episode, Failure>
+        /// The newest look got no answer from the server: what is shown may be old, so the look is still owed.
+        var wentUnanswered: Bool { get }
+    }
+}
+
+extension Flows.PodcastsData {
+    /// A seam with no server behind it (the samples, the tests) always answers.
+    var wentUnanswered: Bool {
+        false
     }
 }
 

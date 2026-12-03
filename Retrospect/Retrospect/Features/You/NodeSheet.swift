@@ -74,8 +74,13 @@ struct NodeSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             RIconButton(symbol: "chevron.down", label: "close", role: .sheetHeader, action: close)
+                .rSheetHeaderCircle(.trailing) // F563: on the 28 inset in a 34 row, as the player's collapse
         }
+        .frame(minHeight: RDimension.sizePlayerHeaderButton)
         .padding(.top, RDimension.space1)
+        // the close's 44 hit frame hangs 5 below this 34 row, over the scroll view that follows: the header stays on
+        // top so the whole target takes taps (as SettingsPageFrame does for its bar)
+        .zIndex(1)
     }
 
     /// The belief (1GDU-0): the stated claim at text-2xl, balanced as Paper sets it (text-wrap: balance):

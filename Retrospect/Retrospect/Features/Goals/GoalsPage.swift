@@ -23,11 +23,13 @@ struct GoalsPage: View {
     var canOpen: (GoalSummary) -> Bool = { _ in false }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
+    @State private var titleCollapse = RTitleProgress()
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
             // Paper's "+" (1G3K-0) opens an add sheet that isn't drawn: hidden (GL-D1)
-            RTopBar(variant: .title(title: "goals", trailing: .none))
+            RTopBar(variant: .title(title: "goals", trailing: .none, collapse: titleCollapse))
                 // rows pass under the title on their way to the status bar's edge
                 .zIndex(1)
             ScrollView {
@@ -36,11 +38,12 @@ struct GoalsPage: View {
                 }
             }
             .scrollIndicators(.hidden)
+            .rCollapsesTitle(titleCollapse)
             // cards run on under the title and the tabs, where the page's edges soften them
             // F241 page edges, the bottom anchored to the screen's foot, behind the tabs in or out of the shell
             .rPageEdges()
         }
-        .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         .task { await model.load() }
         .accessibilityIdentifier("goals")
     }
@@ -62,7 +65,7 @@ struct GoalsPage: View {
             }
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
-        .padding(.top, RDimension.space3)
+        .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
         .padding(.bottom, RDimension.space8)
         // an answer or a turn-off lands: the guess leaves, a goal joins or leaves, on the settle spring
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: overview)

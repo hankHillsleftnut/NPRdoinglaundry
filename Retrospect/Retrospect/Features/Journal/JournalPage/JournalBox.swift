@@ -62,6 +62,7 @@ struct JournalBox: View {
             Task { await model.send(text) }
         }
         .typingPrompts(prompts)
+        .reportsFocus { [model] in model.boxFocused = $0 } // F541: the title follows the box's own focus
         guard model.voice else { return box }
         // onboarding's listening, unchanged: the bars and the glow read the level live each frame
         return box.voiceAnswer { [model] in model.voiceLevel }

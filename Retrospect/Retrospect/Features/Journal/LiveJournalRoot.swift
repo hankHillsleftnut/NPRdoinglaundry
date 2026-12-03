@@ -258,12 +258,12 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
     @ViewBuilder let drawer: (_ onHomeIndicator: Bool) -> Drawer
     @ViewBuilder let journal: () -> Journal
     @ViewBuilder let entry: (_ id: String) -> Entry
-    /// B.tab-swipe: an entry pushed over the journal keeps every sideways swipe off the pages and the drawer.
-    @Environment(\.shellSwipe) private var arbiter
     /// F308: the journal's box takes this much above the bar; the shell rests its mini-player above it, but only
     /// while the journal itself is up (an entry pushed over it ends at the bar, with the player just above).
     @Environment(\.shellJournalLift) private var reportLift
     @State private var lift: CGFloat = 0
+    /// F568: the stack's own word is one word for its whole life, so the journal page never takes it for a new one.
+    @State private var liftWord = ShellWordOwner()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -271,7 +271,7 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
                 // f281: the box's shadow falls past the stack's foot into the bar's room, never cut square
                 .shellStackUnclipped()
                 // F308: no room is taken under the journal: its box stays at the bar and the mini-player rests above it
-                .environment(\.shellJournalLift) { lift = $0 }
+                .environment(\.shellJournalLift, ShellWord(owner: liftWord) { lift = $0 })
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: String.self) { id in
                     entry(id)
@@ -279,7 +279,8 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
                         .toolbar(.hidden, for: .navigationBar)
                 }
         }
-        .onChange(of: path.isEmpty, initial: true) { _, empty in arbiter?.entryPushed = !empty }
+        // B.tab-swipe: an entry pushed over the journal keeps every sideways swipe off the pages and the drawer
+        .shellReportsPushed(.journal, !path.isEmpty)
         .onChange(of: ShellSwipeRule.journalLift(box: lift, entryPushed: !path.isEmpty), initial: true) { _, lift in reportLift(lift) }
     }
 }

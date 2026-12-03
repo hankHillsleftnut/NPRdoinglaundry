@@ -52,3 +52,33 @@ struct SplashCompositionTests {
         #expect(SplashComposition.gapMax == RDimension.space4)
     }
 }
+
+/// F531: the anchored page. The words end on the buttons, the map is centred in the room above them, and the
+/// page grows (and scrolls) when the map and the words need more than the screen has.
+struct AnchoredCompositionTests {
+    @Test("with room to spare the map is centred: the same above it and between it and the words")
+    func centred() {
+        let split = AnchoredComposition.split(free: 120)
+        #expect(split == AnchoredComposition.Split(top: 60, gap: 60))
+    }
+
+    @Test("with little room the gap to the words keeps its minimum, and the top takes what is left")
+    func tight() {
+        let free = AnchoredComposition.topMin + AnchoredComposition.gapMin + 4
+        let split = AnchoredComposition.split(free: free)
+        #expect(split.gap == AnchoredComposition.gapMin)
+        #expect(split.top == AnchoredComposition.topMin + 4)
+        #expect(split.top + split.gap == free)
+    }
+
+    @Test("content that fits takes exactly the screen's height; taller content grows the page, so it scrolls")
+    func grows() {
+        #expect(AnchoredComposition.fitted(height: 600, content: 400) == 600)
+        let needed = 580 + AnchoredComposition.topMin + AnchoredComposition.gapMin
+        #expect(AnchoredComposition.fitted(height: 600, content: 580) == needed)
+        #expect(needed > 600, "an SE at xLarge with a two-line title: the words no longer spill under the buttons")
+        // at its own grown height the page has exactly its minimum room, never less
+        let split = AnchoredComposition.split(free: needed - 580)
+        #expect(split == AnchoredComposition.Split(top: AnchoredComposition.topMin, gap: AnchoredComposition.gapMin))
+    }
+}

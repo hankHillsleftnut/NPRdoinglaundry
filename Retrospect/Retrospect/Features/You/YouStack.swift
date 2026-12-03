@@ -78,13 +78,18 @@ struct YouStack<Root: View>: View {
         NavigationStack(path: $navigator.path) {
             root()
                 .rPushedPage()
+                // F554: shadows fall past the stack's edges, never cut square (the journal's f281, the goals' change 14)
+                .shellStackUnclipped()
                 .shellMiniPlayerRoom()
                 .navigationDestination(for: YouRoute.self) { route in
                     YouDestination(route: route, data: data, navigator: navigator, opensBeliefs: opensBeliefs)
                         .rPushedPage()
+                        .shellStackUnclipped()
                         .shellMiniPlayerRoom()
                 }
         }
+        // F554: "what I know" (or any page) pushed over you: a swipe right goes back to you, not to goals
+        .shellReportsPushed(.you, !navigator.path.isEmpty)
         // another group's page lands on this stack, so its back returns here (only where the host joins it)
         .transformEnvironment(\.appRouter) { router in
             router.push = joinsApp ? { navigator.push(.app($0)) } : nil

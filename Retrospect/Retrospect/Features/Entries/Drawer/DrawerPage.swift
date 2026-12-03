@@ -95,9 +95,20 @@ struct DrawerPage: View {
         case .loading:
             Color.clear
         case .empty:
-            REmptyLine(line: "your words, gathered by day.", subline: "write or say anything in your journal to keep it here.", symbol: "doc.text")
-                .frame(maxHeight: .infinity)
+            // a scroll, so the orb and its words can't run under the bar or the foot at accessibility sizes
+            ScrollView {
+                REmptyLine(
+                    line: "your words, gathered by day.",
+                    subline: "write or say anything in your journal to keep it here.",
+                    symbol: RTab.journal.symbol,
+                    look: .orb,
+                    surface: RColor.backgroundUnderlay
+                )
+                .rEmptyPage()
                 .accessibilityIdentifier("drawer.empty")
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
         case .noResults:
             REmptyLine(line: "nothing with that word yet", subline: "try another word you might have said", symbol: "magnifyingglass")
                 .frame(maxHeight: .infinity)

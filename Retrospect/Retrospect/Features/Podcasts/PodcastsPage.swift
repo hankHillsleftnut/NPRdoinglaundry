@@ -18,22 +18,46 @@ struct PodcastsPage: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appRouter) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var overflows = false
+    /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
+    @State private var titleCollapse = RTitleProgress()
     /// Set inside the shell, whose edge owns the bottom margin and inset.
     @Environment(\.rShellTabEdge) private var shellTabEdge
+    /// F568: the shell builds this page ahead of a swipe to it. The library is still read only once the page is the
+    /// one shown (A14), and once: outside the shell a page is always shown, so it reads at once as before.
+    @Environment(\.shellTab) private var shellTab
+    @State private var loadAsked = false
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RTopBar(variant: .title(title: "podcasts", trailing: .none))
+            RTopBar(variant: .title(title: "podcasts", trailing: .none, collapse: titleCollapse))
                 // rows pass under the title on their way to the status bar's edge
                 .zIndex(1)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.viewState)
-        .task { await model.load() }
+        // the failed page is the card alone: one buzz per error, and VoiceOver hears each attempt that fails
+        .rErrorHaptic(isFailing: model.viewState == .failed)
+        .rErrorAnnouncement(model.viewState == .failed ? Self.failedSpoken : nil, attempt: model.failedAttempts)
+        // F548: the title only goes small over the library's scroll; a state without one (loading, empty, failed)
+        // has nothing under the bar, so it is large again
+        .onChange(of: Self.releaseFallback(for: model.viewState) == nil) { _, scrolls in
+            if !scrolls {
+                titleCollapse.value = 0
+            }
+        }
+        .onChange(of: shellTab.isShown, initial: true) { _, shown in
+            guard Self.loadsNow(shown: shown, asked: loadAsked) else { return }
+            loadAsked = true
+            Task { await model.load() }
+        }
         .accessibilityIdentifier("podcasts")
+    }
+
+    /// The first read of the library: when the page is first the one shown, never again after it.
+    static func loadsNow(shown: Bool, asked: Bool) -> Bool {
+        shown && !asked
     }
 
     /// Paper draws the library only. The other states (loading, empty, error, offline) are not drawn:
@@ -84,6 +108,10 @@ struct PodcastsPage: View {
     static let emptyLine = "your episodes bring together what you've shared."
     static let emptySubline = "they appear here as you write or talk about your days."
     static let failedLine = "the podcasts didn't load."
+    /// D3's second line (F537): what is still safe.
+    static let failedDetail = "your episodes are safe. it's the connection to them."
+    /// What VoiceOver hears each time a load fails: both lines of the card.
+    static let failedSpoken = "\(failedLine) \(failedDetail)"
 
     static func releaseFallback(for state: PodcastsModel.ViewState) -> Fallback? {
         switch state {
@@ -98,13 +126,15 @@ struct PodcastsPage: View {
     @ViewBuilder private var releaseUndrawn: some View {
         switch Self.releaseFallback(for: model.viewState) {
         case .empty:
-            REmptyLine(line: Self.emptyLine, subline: Self.emptySubline, symbol: RTab.podcasts.symbol)
-                .padding(.horizontal, RDimension.spaceScreenMargin)
-                .frame(maxHeight: .infinity)
+            // J9: the same scroll and placement as goals, so both tabs' empty states share a centre line
+            REmptyPageScroll {
+                REmptyLine(line: Self.emptyLine, subline: Self.emptySubline, symbol: RTab.podcasts.symbol, look: .orb)
+            }
         case .failed:
-            RErrorState(message: Self.failedLine, retry: { Task { await model.retry() } })
+            RErrorCard(message: Self.failedLine, detail: Self.failedDetail, retry: { Task { await model.retry() } })
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .frame(maxHeight: .infinity)
+                .padding(.top, REdgeAnchor.firstRowRest) // F556: the card rests on the one line under every bar
+                .frame(maxHeight: .infinity, alignment: .top)
         case .offline:
             VStack(alignment: .leading, spacing: RDimension.space3) {
                 ROfflineLine(copy: .page)
@@ -132,7 +162,7 @@ struct PodcastsPage: View {
             ScrollView {
                 column
                     .padding(.horizontal, RDimension.spaceScreenMargin)
-                    .padding(.top, RDimension.space3)
+                    .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
                     .padding(.bottom, RDimension.space8)
             }
             .modifier(OwnBottomInset(length: inShell ? nil : proxy.safeAreaInsets.bottom))
@@ -141,14 +171,12 @@ struct PodcastsPage: View {
             // (A5: no mask over the scroll view. It only kept a shadow from spilling more than a margin past the
             // page's sides, and cost a full-screen offscreen pass on every scroll frame.)
             .scrollClipDisabled()
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height > geometry.containerSize.height
-            } action: { _, now in
-                overflows = now
-            }
+            .rCollapsesTitle(titleCollapse)
             // the cards soften as they pass under the title, strongest at the status bar
             // F241 page edges, the bottom anchored to the screen's foot behind the tabs, in or out of the shell
-            .rPageEdges(active: overflows)
+            // (one rule on all four tab pages: the edge is always on, and lays its material only while something
+            // is under it, REdgeAnchoredModifier.blurs; this page used to switch its whole edge off by its own test)
+            .rPageEdges()
             .ignoresSafeArea(.container, edges: inShell ? [] : .bottom)
         }
     }

@@ -34,6 +34,9 @@ extension RTextStyle {
 }
 
 struct RVoiceComposer: View {
+    /// How far the bar pads its words from its leading edge at rest (the long-note pill steps back out from it, F565).
+    static let leadingInset = RDimension.space5
+
     enum Mode: Equatable {
         /// Your turn: it hears you; your words land on the page, not in the bar.
         case listening
@@ -69,6 +72,15 @@ struct RVoiceComposer: View {
     /// A live read of the voice level, polled every frame while listening (the ear's meter). Nil rests the bars.
     /// (Declared after `onSend`, so the init's trailing closure is still the send.)
     var levelSource: (() -> Double?)?
+    /// Told when the bar's own field takes or loses focus (the journal's title follows it, F541): this field's
+    /// focus, never the keyboard's, which another field or a sheet can raise.
+    var onFocus: (Bool) -> Void = { _ in }
+    func reportsFocus(_ report: @escaping (Bool) -> Void) -> Self {
+        var composer = self
+        composer.onFocus = report
+        return composer
+    }
+
     /// F345: the bar writes these prompts to itself while it is empty and unfocused (the journal's first day).
     func typingPrompts(_ prompts: [String]) -> Self {
         var composer = self
@@ -199,7 +211,7 @@ struct RVoiceComposer: View {
             // the page runs down to its host's edge, which in the shell sits a little under the keyboard's top
             .padding(.bottom, isWriting ? RDimension.space5 : RDimension.space0)
         }
-        .padding(.leading, isWriting ? page?.margin ?? RDimension.space5 : RDimension.space5)
+        .padding(.leading, isWriting ? page?.margin ?? Self.leadingInset : Self.leadingInset)
         .padding(.trailing, isWriting ? page?.margin ?? RDimension.space3 : RDimension.space3)
         .frame(minHeight: Self.growth.restHeight, maxHeight: isWriting ? .infinity : nil)
         .background {
@@ -239,6 +251,7 @@ struct RVoiceComposer: View {
         }
         // the journal's page opens when the bar takes focus (a tap on "new journal")
         .onChange(of: focused) { _, now in
+            onFocus(now)
             if now, page != nil, let pageOpen, !pageOpen.wrappedValue {
                 pageOpen.wrappedValue = true
             }
@@ -275,7 +288,8 @@ struct RVoiceComposer: View {
         if mode == .muted {
             if page == nil, RLongText.isLong(text) {
                 RLongTextCard(variant: .composer, text: text, clear: { text = "" })
-                    .frame(minHeight: Self.growth.restHeight)
+                    // the pill fills the bar's height, so it stays centred when the corner column grows with text size
+                    .frame(minHeight: Self.growth.restHeight, maxHeight: .infinity)
                     .onAppear { focused = false }
             } else {
                 VStack(alignment: .leading, spacing: RDimension.space0) {

@@ -289,7 +289,7 @@ struct PerfP5LifecycleTests {
     private func showGoals(_ goals: LiveGoalsData, _ looks: LookThrottle) async {
         guard looks.begin(for: goals) else { return }
         await goals.load()
-        if !LiveGoalsRoot.settled(goals.state) {
+        if !LiveGoalsRoot.settled(goals) {
             looks.forget()
         }
     }
@@ -325,6 +325,31 @@ struct PerfP5LifecycleTests {
         #expect(LiveGoalsRoot.settled(goals.state))
         await showGoals(goals, looks)
         #expect(client.sent(Backend.Endpoints.GoalsRead.self).count == 2)
+        await goals.stop()
+    }
+
+    @Test("DS-001: a goals look the server didn't answer is asked for again at the next show, whatever is on the page", arguments: [true, false])
+    func anUnansweredGoalsLookIsStillOwed(_ hasContent: Bool) async {
+        let client = ScriptedBackend()
+        let first: Result<Backend.Goals.ReadOut, Backend.Failure> = hasContent ? goalsAnswer() : .success(.init(read: nil))
+        client.script(Backend.Endpoints.GoalsRead.self, [first, .failure(.init(.timedOut)), .failure(.init(.transport)), first])
+        let goals = LiveGoalsData(repository: Platform.Repositories.Goals(client: client))
+        var time = Date(timeIntervalSince1970: 1_792_591_200)
+        let looks = LookThrottle(now: { time })
+        await showGoals(goals, looks)
+        let shown = goals.state
+        #expect(LiveGoalsRoot.settled(goals))
+        time += 60
+        for sent in 2 ... 3 {
+            await showGoals(goals, looks)
+            #expect(client.sent(Backend.Endpoints.GoalsRead.self).count == sent)
+            #expect(goals.state == shown && !LiveGoalsRoot.settled(goals), "what is shown stays, and the look is still owed")
+        }
+        await showGoals(goals, looks)
+        #expect(client.sent(Backend.Endpoints.GoalsRead.self).count == 4)
+        #expect(LiveGoalsRoot.settled(goals), "an answer settles it")
+        await showGoals(goals, looks)
+        #expect(client.sent(Backend.Endpoints.GoalsRead.self).count == 4)
         await goals.stop()
     }
 

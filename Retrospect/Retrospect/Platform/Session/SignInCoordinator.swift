@@ -144,7 +144,7 @@ extension Session {
         nonisolated static func phase(after error: any Error, callerCancelled: Bool) -> Phase {
             switch error {
             case is CancellationError:
-                return callerCancelled ? .idle : .failed(Flows.Failure(.network))
+                return callerCancelled ? .idle : .failed(Flows.Failure(.unknown))
             case let signIn as SignInError:
                 if signIn == .cancelled {
                     return .idle

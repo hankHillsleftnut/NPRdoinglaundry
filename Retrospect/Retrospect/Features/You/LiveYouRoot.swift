@@ -18,6 +18,10 @@ struct LiveYouRoot: View {
     }
 
     /// What the server gave is on the page; anything else (offline, a failure) is looked for again at the next show.
+    static func settled(_ state: Flows.YouState<Flows.YouAtRest>, from data: LiveYouData) -> Bool {
+        !data.wentUnanswered && settled(state)
+    }
+
     static func settled(_ state: Flows.YouState<Flows.YouAtRest>) -> Bool {
         if case .content = state {
             return true
@@ -47,7 +51,7 @@ private struct LiveYouContent: View {
         .task(id: shellTab.isShown) {
             guard shellTab.isShown, looks.begin(for: data) else { return }
             await model.load()
-            if !LiveYouRoot.settled(model.restState) || Task.isCancelled {
+            if !LiveYouRoot.settled(model.restState, from: data) || Task.isCancelled {
                 looks.forget()
             }
         }

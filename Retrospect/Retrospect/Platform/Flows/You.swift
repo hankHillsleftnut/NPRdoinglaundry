@@ -158,7 +158,7 @@ extension Flows.Failure {
     }
 
     var canRetrySearch: Bool {
-        kind == .network || kind == .server
+        gotNoAnswer || kind == .server
     }
 
     static let gone = Self.notFound

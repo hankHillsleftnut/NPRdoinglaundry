@@ -2,11 +2,15 @@
 //  REmptyLine.swift
 //  M14 C39.2: the empty state (design-system/components/loading-and-empty.md, reference §C39;
 //  Paper G7O-0, the drawer's "nothing yet" and "no results", and M3's E4L-0). Never a blank
-//  screen and never an illustration: a 52 raised mark (rEmptyMark) with a 24 glyph in
-//  icon.muted, 12 above an SF 17 line in text.secondary (tracking.card) that says what will be
-//  here, and an SF 14 text.tertiary line under it (gap 4) that says how it fills; centred,
-//  padded 40 / 16, wrapping without a one-word last line. At most one action, as a text
-//  button. It arrives with the appear stagger (mark, line, subline) and then stays still.
+//  screen. Two looks. `.mark` (offline, no results, a failure's line): a 52 raised mark
+//  (rEmptyMark) with a 24 glyph in icon.muted, 12 above an SF 17 line in text.secondary
+//  (tracking.card) that says what will be here, and an SF 14 text.tertiary line under it
+//  (gap 4) that says how it fills. `.orb` (F537, a page that hasn't filled yet: journal,
+//  drawer, podcasts, goals, you): the paper orb (REmptyOrb) 32 above the line as an inky
+//  title, the plain line 8 under it. Both centred, padded 40 / 16, wrapping without a
+//  one-word last line, with at most one action as a text button. It arrives with the appear
+//  stagger (mark or orb, line, subline) and then stays still. A page whose empty state is
+//  all it shows hosts it in REmptyPageScroll, so every page centres it on the same line.
 //
 import SwiftUI
 
@@ -24,6 +28,16 @@ struct REmptyLine: View {
     /// The glyph in the raised mark (an SF Symbol name); nil shows no mark, only the words.
     var symbol: String?
     var action: Action?
+    /// F537 (founder, 2 Dec, on the A2 mock: "white with ring is good"): `.orb` draws the privacy orb's shape in
+    /// raised paper (REmptyOrb) with the line as an inky title, for a page that is empty because it hasn't filled
+    /// yet (journal, podcasts, goals, you). `.mark` is the small raised mark for everything else.
+    var look: Look = .mark
+    /// What the orb's ring sits on, so its lip matches the page (the drawer is a subtle surface).
+    var surface: Color = RColor.backgroundCanvas
+
+    enum Look {
+        case mark, orb
+    }
 
     /// What VoiceOver reads: the line, then the subline, as one sentence.
     static func spoken(line: String, subline: String?) -> String {
@@ -31,6 +45,53 @@ struct REmptyLine: View {
     }
 
     var body: some View {
+        switch look {
+        case .mark: markBody
+        case .orb: orbBody
+        }
+    }
+
+    /// F537: the paper orb, then the inky title and the plain line under it. It arrives with the appear stagger
+    /// and then stays still.
+    private var orbBody: some View {
+        VStack(spacing: RDimension.space0) {
+            if let symbol {
+                REmptyOrb(symbol: symbol, surface: surface)
+                    .padding(.bottom, RDimension.space8)
+                    .rAppear(index: 0)
+                    .accessibilityHidden(true)
+            }
+            Text(line)
+                .rText(.inkCard)
+                .foregroundStyle(RColor.textPrimary)
+                .rBalancedLines()
+                .rAppear(index: 1)
+            if let subline {
+                Text(subline)
+                    .rText(.body)
+                    .foregroundStyle(RColor.textSecondary)
+                    .rBalancedLines()
+                    .padding(.top, RDimension.space2)
+                    .rAppear(index: 2)
+            }
+            if let action {
+                RButton(title: action.title, variant: .text, action: action.perform)
+                    .padding(.top, RDimension.space3)
+                    .rAppear(index: 3)
+                    .accessibilityIdentifier("empty.action")
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: RDimension.layoutReadingWidth)
+        .padding(.vertical, RDimension.space10)
+        .padding(.horizontal, RDimension.space4)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Self.spoken(line: line, subline: subline))
+    }
+
+    private var markBody: some View {
         VStack(spacing: RDimension.space1) {
             if let symbol {
                 RSymbol(name: symbol, size: .large, tint: RColor.iconMuted)
@@ -64,6 +125,47 @@ struct REmptyLine: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Self.spoken(line: line, subline: subline))
+    }
+}
+
+/// F537 (founder, 2 Dec, "white with ring is good", picked from plans/empty-states-2dec A2): the privacy orb
+/// (PrivacyOrb: 128 ring, 76 disc) at 0.8, made of paper instead of light. A soft pool under it, a hairline ring
+/// with a lip cast below, and the raised paper disc holding the ink glyph in ink.default. Nothing is lit, so the
+/// page's blue stays for its real action. F356: no bright line at the top of either circle; the lit edge is the
+/// faint inner stroke all the way round, the same in light and dark.
+struct REmptyOrb: View {
+    let symbol: String
+    var surface: Color = RColor.backgroundCanvas
+
+    private static let pool: CGFloat = 141 // literal-ok: the privacy orb's 176 wash at 0.8
+    private static let ring: CGFloat = 102 // literal-ok: its 128 ring at 0.8
+    private static let disc: CGFloat = 61 // literal-ok: its 76 disc at 0.8
+    /// The lip under the ring. A2's CSS is `0 8 24 -8`; SwiftUI has no spread, so the radius and this strength
+    /// were matched by eye against the mock, not converted from it.
+    private static let lipOpacity = RNumber.opacityDimmed * 2
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [RColor.depthShadowAmbient, .clear], center: .center, startRadius: 0, endRadius: Self.pool / 2))
+                .frame(width: Self.pool, height: Self.pool)
+            Circle()
+                .fill(surface)
+                .shadow(color: RColor.depthShadowCast.opacity(Self.lipOpacity), radius: 8, y: 8) // literal-ok: the A2 lip, by eye
+                // one hairline: the ring is a line on the page, not a raised edge (the disc keeps the pair)
+                .overlay(Circle().strokeBorder(RColor.borderSubtle, lineWidth: RDimension.sizeBorderHairline))
+                .frame(width: Self.ring, height: Self.ring)
+            Circle()
+                .fill(RColor.backgroundRaised)
+                .overlay(Circle().strokeBorder(RColor.depthStrokeInner, lineWidth: RDimension.sizeBorderHairline))
+                .overlay(Circle().stroke(RColor.depthStrokeOuter, lineWidth: RDimension.sizeBorderHairline))
+                .shadow(color: RColor.depthShadowContact, radius: 1, y: 1)
+                .shadow(color: RColor.depthShadowCast, radius: 5, y: 8)
+                .frame(width: Self.disc, height: Self.disc)
+            RSymbol(name: symbol, size: .large, tint: RColor.inkDefault)
+        }
+        .frame(width: Self.ring, height: Self.ring)
+        .accessibilityHidden(true)
     }
 }
 
@@ -102,6 +204,36 @@ extension View {
     }
 }
 
+/// The padding a page puts above and below its column inside its scroll view: the same on every tab page, so
+/// `rEmptyPage(around:)` lands every empty state on one centre line (alignment pass J9: goals sat 53 above podcasts).
+/// The top is the one resting line under every bar (F556, `REdgeAnchor.firstRowRest`), so a page that is only an empty
+/// state starts where a page with content does.
+enum REmptyPageInsets {
+    static let top = REdgeAnchor.firstRowRest
+    static let bottom = RDimension.space8
+    static let around = top + bottom
+}
+
+/// A page whose empty state is all it shows (podcasts, the "you" placeholder): the page's scroll, margins and
+/// `rEmptyPage`, exactly as a page that also has content lays it out (GoalsReadPage), so both centre on the same
+/// line. Being a scroll, words taller than the page (accessibility sizes on a small phone) scroll instead of
+/// running under the bar or the tabs.
+struct REmptyPageScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            content()
+                .rEmptyPage(around: REmptyPageInsets.around)
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .padding(.top, REmptyPageInsets.top)
+                .padding(.bottom, REmptyPageInsets.bottom)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
 #if DEBUG
 /// Lab page "empty": the drawer's first day, search with no results, a one-line state, and one
 /// with an action. `-DesignLabAutoplay` re-inserts the first so the stagger can be recorded.
@@ -126,6 +258,13 @@ struct REmptyLineGallery: View {
                         shown = true
                     }
                 }
+                caption("a page not filled yet · the paper orb (F537, A2)")
+                REmptyLine(
+                    line: "your episodes bring together what you've shared.",
+                    subline: "they appear here as you write or talk about your days.",
+                    symbol: RTab.podcasts.symbol,
+                    look: .orb
+                )
                 caption("search · no results")
                 REmptyLine(line: "nothing with that word yet", subline: "try another word you might have said", symbol: "magnifyingglass")
                     .rWash(RDimension.radiusPanel)

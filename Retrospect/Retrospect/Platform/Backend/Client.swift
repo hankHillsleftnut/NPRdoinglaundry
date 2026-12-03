@@ -121,11 +121,28 @@ extension Backend {
                 do {
                     return try await sendOnce(endpoint, request: request, generation: generation)
                 } catch let failure as Failure {
-                    guard let delay = policy.retryDelay(after: failure, attempt: attempt, jitter: jitter) else { throw failure }
+                    guard let delay = policy.retryDelay(after: failure, attempt: attempt, jitter: jitter) else {
+                        throw await givenUp(failure)
+                    }
                     try await clock.sleep(for: delay)
                     guard await reachability.isOnline else { throw Failure(.offline) }
                     attempt += 1
                 }
+            }
+        }
+
+        /// The last word on a send that got no answer. The error can arrive before the path monitor has heard that the
+        /// connection dropped, so reachability is asked once more: a phone with no connection is offline, not a silent
+        /// server (DS-001). Earlier attempts get the same check after their backoff.
+        private func givenUp(_ failure: Failure) async -> Failure {
+            switch failure.kind {
+            case .transport, .timedOut:
+                if await reachability.isOnline {
+                    return failure
+                }
+                return Failure(.offline)
+            default:
+                return failure
             }
         }
 
@@ -305,7 +322,7 @@ extension Backend {
                 return .failed(Failure(.transport), ms: ms)
             case let .failure(error):
                 log.record(.requestSent(path: path, status: 0, ms: ms))
-                return .failed(Self.failure(for: error), ms: ms)
+                return await .failed(readFailure(for: error, method: request.httpMethod), ms: ms)
             }
         }
 
@@ -346,6 +363,15 @@ extension Backend {
             case 500...: .internal
             default: .unknown(code: "http_\(status)")
             }
+        }
+
+        /// A read's dropped connection is "offline" only when the phone is: a server that hangs up mid-answer drops it
+        /// too (DS-001). A write keeps `.offline`, which the outbox waits out without spending an attempt.
+        private func readFailure(for error: any Error, method: String?) async -> any Error {
+            guard method == Method.get.rawValue, (error as? URLError)?.code == .networkConnectionLost, await reachability.isOnline else {
+                return Self.failure(for: error)
+            }
+            return Failure(.transport)
         }
 
         /// What a thrown transport error means. Cancellation stays cancellation.

@@ -418,7 +418,7 @@ extension Platform.Media {
                 publish()
             case .failed:
                 log.record(.playbackTrouble(.itemFailed))
-                state = .failed(Flows.Failure(.network))
+                state = .failed(Flows.Failure(.unknown))
                 holdSession()
                 publish()
             }

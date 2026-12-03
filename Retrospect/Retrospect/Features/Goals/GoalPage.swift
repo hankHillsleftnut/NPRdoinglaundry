@@ -96,7 +96,7 @@ struct GoalPage: View {
             }
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
-        .padding(.top, RDimension.space4)
+        .padding(.top, REdgeAnchor.firstRowRest) // F563: the one resting line under every bar (REdgeAnchor.firstRowRest)
         .padding(.bottom, RDimension.space6)
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: detail)
     }

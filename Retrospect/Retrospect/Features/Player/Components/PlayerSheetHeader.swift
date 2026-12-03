@@ -26,7 +26,7 @@ struct PlayerSheetHeader: View {
 
     /// A 34 circle sits in a 44 hit frame: this much of the frame hangs past the circle on each side,
     /// taken back so the circles land where Paper puts them (8 apart, on the 28 inset, a 34 row).
-    private static let overhang = (RDimension.sizeTouchTarget - RDimension.sizePlayerHeaderButton) / 2
+    private static let overhang = RIconButton.Role.sheetHeader.overhang
 
     var body: some View {
         HStack(spacing: RDimension.space2) {
@@ -50,8 +50,7 @@ struct PlayerSheetHeader: View {
                     .accessibilityHint("closes the player")
                     .accessibilityIdentifier("player.collapse")
             }
-            .padding(.vertical, -Self.overhang)
-            .padding(.trailing, -Self.overhang)
+            .rSheetHeaderCircle(.trailing) // F563: the one recipe every sheet's header shares
         }
         .frame(minHeight: RDimension.sizePlayerHeaderButton)
     }
