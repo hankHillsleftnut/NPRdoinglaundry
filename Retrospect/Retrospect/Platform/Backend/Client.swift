@@ -121,11 +121,28 @@ extension Backend {
                 do {
                     return try await sendOnce(endpoint, request: request, generation: generation)
                 } catch let failure as Failure {
-                    guard let delay = policy.retryDelay(after: failure, attempt: attempt, jitter: jitter) else { throw failure }
+                    guard let delay = policy.retryDelay(after: failure, attempt: attempt, jitter: jitter) else {
+                        throw await givenUp(failure)
+                    }
                     try await clock.sleep(for: delay)
                     guard await reachability.isOnline else { throw Failure(.offline) }
                     attempt += 1
                 }
+            }
+        }
+
+        /// The last word on a send that got no answer. The error can arrive before the path monitor has heard that the
+        /// connection dropped, so reachability is asked once more: a phone with no connection is offline, not a silent
+        /// server (DS-001). Earlier attempts get the same check after their backoff.
+        private func givenUp(_ failure: Failure) async -> Failure {
+            switch failure.kind {
+            case .transport, .timedOut:
+                if await reachability.isOnline {
+                    return failure
+                }
+                return Failure(.offline)
+            default:
+                return failure
             }
         }
 

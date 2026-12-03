@@ -55,6 +55,7 @@ final class LiveYouData: YouData {
         searches = [:]
         generation = [:]
         restState = .loading
+        wentUnanswered = false
         understandingState = .loading
         understandingOut = false
         releaseUnderstandingWaiters()
@@ -76,8 +77,13 @@ final class LiveYouData: YouData {
         !stopped && !Task.isCancelled && generation[key] == request
     }
 
+    /// The one reading of a thrown error: the client's failure as the screens name it, or a seam's own.
+    private static func flowFailure(_ error: any Error) -> Flows.Failure {
+        (error as? Backend.Failure)?.flowFailure ?? (error as? Flows.Failure) ?? .unknown
+    }
+
     private static func failed<T>(_ error: any Error, keeping state: Flows.YouState<T>, resource: Bool = false) -> Flows.YouState<T> {
-        let failure = (error as? Backend.Failure)?.flowFailure ?? (error as? Flows.Failure) ?? .unknown
+        let failure = flowFailure(error)
         if resource, failure.kind == .notFound {
             return .failed(.gone)
         }
@@ -107,7 +113,7 @@ final class LiveYouData: YouData {
             // Cancellation changes nothing.
         } catch {
             if newest(mine, "rest") {
-                wentUnanswered = (error as? Backend.Failure)?.flowFailure.kind == .unreachable
+                wentUnanswered = Self.flowFailure(error).kind == .unreachable
                 restState = Self.failed(error, keeping: restState)
             }
         }

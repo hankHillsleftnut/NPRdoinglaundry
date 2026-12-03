@@ -56,6 +56,55 @@ struct ClientTests {
         }
     }
 
+    /// A read that is sent once: its only attempt is its last.
+    private struct ReadOnce: Backend.Endpoint {
+        typealias Response = Backend.Meta
+        var method: Backend.Method {
+            .get
+        }
+
+        var path: Backend.PathTemplate {
+            .meta
+        }
+
+        var body: Backend.NoBody? {
+            nil
+        }
+
+        var idempotencyKey: UUID? {
+            nil
+        }
+
+        var retry: Backend.RetryPolicy {
+            .never
+        }
+    }
+
+    /// The path monitor running behind the error: once told of the drop it still says online for a set number of asks,
+    /// then offline.
+    private final class LateReachability: Backend.Reachability, @unchecked Sendable {
+        private let lock = NSLock()
+        private var onlineAsksLeft: Int?
+
+        var isOnline: Bool {
+            get async {
+                lock.withLock { () -> Bool in
+                    guard let left = onlineAsksLeft else { return true }
+                    onlineAsksLeft = max(0, left - 1)
+                    return left > 0
+                }
+            }
+        }
+
+        func drop(afterOnlineAsks asks: Int) {
+            lock.withLock { onlineAsksLeft = asks }
+        }
+
+        func changes() -> AsyncStream<Bool> {
+            AsyncStream { $0.yield(true) }
+        }
+    }
+
     private let session = URLSession.stubbed()
     private let recorder = Platform.Log.Recorder()
     private let configuration = Backend.Configuration.resolve(.local, info: ["CFBundleShortVersionString": "1.0", "CFBundleVersion": "42"], isRelease: false)
@@ -203,6 +252,47 @@ struct ClientTests {
 
         #expect(await failure { _ = try await client.send(Backend.Endpoints.Meta()) }?.kind == .offline)
         #expect(StubProtocol.requests(on: session).count == 1)
+    }
+
+    @Test("DS-001: a write whose connection drops stays offline while the phone is online, so the outbox waits and spends no attempt")
+    func aDroppedWriteStaysOffline() async {
+        defer { StubProtocol.clear(session) }
+        StubProtocol.register(on: session) { _ in throw URLError(.networkConnectionLost) }
+
+        // `client()` uses a reachability that stays online; only a GET is read as the server's doing.
+        #expect(await failure { _ = try await client().send(Write(key: UUID())) }?.kind == .offline)
+    }
+
+    /// A dropped read asks reachability once as its error is read (still online: the monitor is behind), then again on
+    /// giving up. The other two kinds are only asked on giving up.
+    @Test("DS-001: on the last attempt, a drop the path monitor hears of just after the error is still offline", arguments: [
+        (URLError.Code.networkConnectionLost, 1), (.cannotConnectToHost, 0), (.timedOut, 0),
+    ])
+    func aDropHeardOfJustAfterTheLastAttemptIsOffline(_ code: URLError.Code, _ onlineAsks: Int) async {
+        defer { StubProtocol.clear(session) }
+        let reachability = LateReachability()
+        let client = Backend.Client(
+            configuration: configuration, session: session, tokens: Tokens(), reachability: reachability, clock: TestClock(),
+            jitter: { _ in .zero }, log: recorder
+        )
+        StubProtocol.register(on: session) { _ in
+            reachability.drop(afterOnlineAsks: onlineAsks)
+            throw URLError(code)
+        }
+
+        // One send only, so its attempt is the last: no backoff check comes between the error and giving up.
+        #expect(await failure { _ = try await client.send(ReadOnce()) }?.kind == .offline)
+        #expect(StubProtocol.requests(on: session).count == 1)
+    }
+
+    @Test("DS-001: giving up with the phone still online stays the server's silence", arguments: [
+        (URLError.Code.networkConnectionLost, Backend.Failure.Kind.transport), (.cannotConnectToHost, .transport), (.timedOut, .timedOut),
+    ])
+    func givingUpOnlineIsNotOffline(_ code: URLError.Code, _ kind: Backend.Failure.Kind) async {
+        defer { StubProtocol.clear(session) }
+        StubProtocol.register(on: session) { _ in throw URLError(code) }
+
+        #expect(await failure { _ = try await client().send(ReadOnce()) }?.kind == kind)
     }
 
     @Test("a token that can't be had fails as unauthenticated, before anything is sent")

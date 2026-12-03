@@ -426,6 +426,8 @@ struct InviteCenterTests {
         center.beginTear()
         #expect(await center.tear() == .failed)
         #expect(pending(h) == Self.code)
+        #expect(h.recorder.events.contains(.inviteTorn(.unanswered)), "the log tells it from a server failure, which drops the key")
+        #expect(!h.recorder.events.contains(.inviteTorn(.failed)))
 
         let redeemed = try fixture("00", "redeem.response")
         h.serve(["/v2/invites/redeem": { _, _ in (200, redeemed) }])
