@@ -13,7 +13,7 @@
 //  dissolves in whole.
 //  Reduce Motion: no scale, no blur, no stagger. Everything dissolves in over 160 ms, 60 ms after yes.
 //  The quick path (F614, `LockArrivalPace`): when the person needs the app at once the same dissolve plays for
-//  everyone, and a touch during any arrival finishes it within 140 ms (`hurried`).
+//  everyone, and a touch during any arrival finishes it (`hurried`: nine tenths there in about 70 ms).
 //
 import SwiftUI
 

@@ -336,7 +336,7 @@ final class AppLockModel {
     /// The arrival's last part lands on its own clock (SwiftUI's springs): from then a touch is only a touch.
     private func lands(_ count: Int) {
         let arrival = handoff.arrival
-        let wait = arrival.hurried ? RNumber.motionDurationFast : arrival.pace.lands(after: arrival.delay)
+        let wait = arrival.hurried ? RMotion.lockArrivalHurryDuration : arrival.pace.lands(after: arrival.delay)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard let self, count == openings else { return }

@@ -140,7 +140,10 @@ extension RMotion {
         }
     }
 
-    /// F614: a touch during the arrival finishes what is left of it on the house's fast curve (140 ms), for every
-    /// part at once. Reduce Motion: the same; nothing travels under it anyway.
-    static let lockArrivalHurry: Animation = standard(RNumber.motionDurationFast)
+    /// F614: a touch during the arrival finishes what is left of it on the house's standard curve, for every part
+    /// at once. `duration.slow` (280 ms): the curve is front-loaded, so the page is nine tenths there within about
+    /// 70 ms and the rest is a soft tail; at `duration.fast` the film showed it as a one-frame cut.
+    /// Reduce Motion: the same; nothing travels under it anyway.
+    static let lockArrivalHurry: Animation = standard(lockArrivalHurryDuration)
+    static let lockArrivalHurryDuration = RNumber.motionDurationSlow
 }
