@@ -116,8 +116,11 @@ private struct BriefRouteSheet: View {
             } skeleton: {
                 // F514: on the sheet's own surface, like the episode sheet (P.load-box). It used to paint
                 // background.canvas here, a darker box inside the sheet's margins that the bars ran into.
-                RSkeleton(bars: [RDimension.layoutControlsWidth - RDimension.space16, nil, nil, nil, RDimension.layoutControlsWidth - RDimension.space8], surface: .raised)
-                    .padding(.top, RDimension.space6)
+                RSkeleton(
+                    bars: [RDimension.layoutControlsWidth - RDimension.space16, nil, nil, nil, RDimension.layoutControlsWidth - RDimension.space8],
+                    surface: .raised
+                )
+                .padding(.top, RDimension.space6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .accessibilityIdentifier("brief.loading")
