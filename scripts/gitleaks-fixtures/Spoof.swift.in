@@ -1,0 +1,3 @@
+// Spoofed placeholders: real-shaped keys that merely contain -test_ or -fake-. The allowlist must not hide them.
+let a = "@FAKE_ANT_TEST@"
+let p = "@FAKE_PROJ_FAKE@"

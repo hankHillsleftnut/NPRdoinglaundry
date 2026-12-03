@@ -1,0 +1,30 @@
+# SEC0.actions-pin (SEC-23, SEC-24): weekly, grouped updates. Actions are pinned to commit SHAs with a
+# version comment; Dependabot bumps both. Security updates still open on their own when alerts are on.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+  # The pipeline canvas (a local dashboard that signs in) is the repo's other npm manifest.
+  - package-ecosystem: npm
+    directory: /pipeline-canvas
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+  # Swift packages are not listed: Dependabot's `swift` ecosystem needs a Package.swift, and this
+  # project only has the xcodeproj's Package.resolved.

@@ -1,0 +1,22 @@
+# SEC0.brain-gitleaks (SEC-50): the owner reviews changes to CI, the database, deploy config and sign-in.
+# GitHub enforces this only when the ruleset requires code-owner review (founder setting).
+
+/.github/                                      @hankHillsleftnut
+/supabase/                                     @hankHillsleftnut
+/backend/render*.yaml                          @hankHillsleftnut
+/.gitleaks.toml                                @hankHillsleftnut
+/scripts/gitleaks-selftest.sh                  @hankHillsleftnut
+/scripts/gitleaks-fixtures/                    @hankHillsleftnut
+
+# Sign-in, sessions and tokens
+/backend/src/routes/auth.ts                    @hankHillsleftnut
+/backend/src/middleware/                       @hankHillsleftnut
+/backend/src/sessions/                         @hankHillsleftnut
+/backend/src/services/apple-auth.ts            @hankHillsleftnut
+/backend/src/services/google-auth.ts           @hankHillsleftnut
+/backend/src/services/oauth-providers.ts       @hankHillsleftnut
+/backend/src/sources/oauth-state-store.ts      @hankHillsleftnut
+/Retrospect/Retrospect/Platform/Session/       @hankHillsleftnut
+/Retrospect/Retrospect/Platform/Flows/AccountSignIn.swift @hankHillsleftnut
+/Retrospect/Retrospect/Platform/Backend/TestSignInDoor.swift @hankHillsleftnut
+/Retrospect/Retrospect/Features/SignIn/        @hankHillsleftnut
