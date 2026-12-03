@@ -95,12 +95,33 @@ struct RGrowingField: View {
                 .tint(RColor.textPrimary)
                 .focused(focused)
                 .accessibilityLabel(label)
+                // F513: a vertical TextField emptied from outside (a send) can keep drawing its old words,
+                // most of all mid-dictation, under the placeholder. A new field on every outside clear
+                // shows exactly the binding; focus carries over so the keyboard stays up.
+                .id(clears)
         }
         .animation(RMotion.standard(RNumber.motionDurationInstant), value: text.isEmpty)
+        .onChange(of: text) { old, new in
+            guard Self.clearedFromOutside(old: old, new: new) else { return }
+            let keep = focused.wrappedValue
+            clears += 1
+            if keep {
+                Task { @MainActor in focused.wrappedValue = true }
+            }
+        }
         .padding(.vertical, growth.textInset)
         // the whole field focuses, not only the line of text
         .contentShape(Rectangle())
         .onTapGesture { focused.wrappedValue = true }
+    }
+
+    /// Bumped when the words are emptied from outside, giving the field a fresh identity (F513).
+    @State private var clears = 0
+
+    /// A send empties the whole draft at once; typing never removes more than one character
+    /// per change except a select-all delete, which redraws correctly either way.
+    static func clearedFromOutside(old: String, new: String) -> Bool {
+        new.isEmpty && old.count > 1
     }
 }
 

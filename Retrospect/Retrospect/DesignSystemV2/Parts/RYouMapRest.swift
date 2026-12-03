@@ -102,8 +102,7 @@ struct RYouMapRest: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            rings
-            edges
+            lines
             ForEach(Array(Self.far.enumerated()), id: \.offset) { _, orb in
                 frostedOrb(orb.1, diameter: 20, castRadius: 2, castY: 3) // literal-ok: Paper far orb 20, cast 0 3 7 -3
                     .blur(radius: 1.5) // literal-ok: Paper blur 1.5
@@ -177,6 +176,34 @@ struct RYouMapRest: View {
             .background(Circle().fill(RColor.glowPrimaryRing).frame(width: 74, height: 74)) // literal-ok: 1 glow ring past it
             .shadow(color: RColor.depthTintPrimary, radius: 7, y: 10) // literal-ok: Paper 0 10 22 -8
             .shadow(color: RColor.glowPrimaryBloom, radius: 24) // literal-ok: Paper bloom 48
+    }
+
+    /// F508: the rings and edges stop short of every orb, so no line shows through the frosted glass.
+    /// Each orb punches a hole a hair wider than itself (a 2 pt gap at the edge) out of the lines only.
+    private static let lineGap: CGFloat = 2 // literal-ok: F508 gap between a line's end and an orb's edge
+
+    private var lines: some View {
+        ZStack(alignment: .topLeading) {
+            rings
+            edges
+            ForEach(Array(Self.far.enumerated()), id: \.offset) { _, orb in
+                hole(diameter: 20, corner: orb.0) // literal-ok: Paper far orb 20
+            }
+            ForEach(Array(Self.frosted.enumerated()), id: \.offset) { _, orb in
+                hole(diameter: 44, corner: orb.0) // literal-ok: Paper orb 44
+            }
+            hole(diameter: 74, corner: CGPoint(x: 158, y: 143)) // literal-ok: self orb's 74 glow ring around (163, 148) + 32
+        }
+        .frame(width: Self.drawing.width, height: Self.drawing.height, alignment: .topLeading)
+        .compositingGroup()
+    }
+
+    /// A disc the size of an orb plus the gap, erasing the lines beneath it.
+    private func hole(diameter: CGFloat, corner: CGPoint) -> some View {
+        Circle()
+            .frame(width: diameter + Self.lineGap * 2, height: diameter + Self.lineGap * 2)
+            .offset(x: corner.x - Self.lineGap, y: corner.y - Self.lineGap)
+            .blendMode(.destinationOut)
     }
 
     private var rings: some View {
