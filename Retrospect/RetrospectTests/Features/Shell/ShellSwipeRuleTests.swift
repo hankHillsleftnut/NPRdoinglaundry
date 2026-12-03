@@ -74,4 +74,28 @@ struct ShellSwipeRuleTests {
         #expect(drag.pull == 50)
         #expect(drag.paging)
     }
+
+    @Test("F554: a page pushed over any tab keeps the sideways swipe for its own back")
+    func pushedOverAnyTab() {
+        for tab in RTab.allCases {
+            for across: CGFloat in [-40, 40] {
+                #expect(ShellSwipeRule.owner(.init(tab: tab, across: across, down: 0, entryPushed: true)) == .nobody)
+            }
+        }
+        #expect(ShellSwipeRule.owner(.init(tab: .you, across: 40, down: 0)) == .pages)
+    }
+
+    @Test("F554: each tab's stack reports its own push")
+    @MainActor
+    func arbiterPerTab() {
+        let arbiter = ShellSwipeArbiter()
+        arbiter.report(.you, pushed: true)
+        arbiter.tab = .you
+        #expect(arbiter.owner(start: .zero, translation: CGSize(width: 40, height: 0)) == .nobody)
+        arbiter.beginTouch()
+        arbiter.tab = .podcasts
+        #expect(arbiter.owner(start: .zero, translation: CGSize(width: 40, height: 0)) == .pages)
+        arbiter.entryPushed = true
+        #expect(arbiter.pushed == [.you, .journal])
+    }
 }

@@ -72,6 +72,8 @@ struct GoalsStack: View {
         .onChange(of: path.isEmpty, initial: true) { _, isEmpty in
             onDepthChange(!isEmpty)
         }
+        // F554: a goal pushed over the tab: a swipe goes back, not to the next tab
+        .shellReportsPushed(.goals, !path.isEmpty)
     }
 
     /// Back from `route`: removes it and anything pushed above it (a late "gone" never pops another page).
