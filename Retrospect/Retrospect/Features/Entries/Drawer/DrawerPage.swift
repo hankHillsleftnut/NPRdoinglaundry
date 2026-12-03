@@ -95,7 +95,7 @@ struct DrawerPage: View {
         case .loading:
             Color.clear
         case .empty:
-            REmptyLine(line: "your words, gathered by day.", subline: "write or say anything in your journal to keep it here.", symbol: "doc.text")
+            REmptyLine(line: "your words, gathered by day.", subline: "write or say anything in your journal to keep it here.", symbol: RTab.journal.symbol, look: .orb, surface: RColor.backgroundUnderlay)
                 .frame(maxHeight: .infinity)
                 .accessibilityIdentifier("drawer.empty")
         case .noResults:

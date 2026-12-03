@@ -64,7 +64,7 @@ struct LiveGoalsRootTests {
             #expect(page.contains(fragment), "missing state view: \(fragment)")
         }
         // a read with no goal line to name the card by is never a blank page: it says the empty line, centred
-        let fallback = try #require(page.range(of: "} else {\n            REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol)\n"
+        let fallback = try #require(page.range(of: "} else {\n            REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol, look: .orb)\n"
                 + "                .rEmptyPage(around: Self.around)"))
         #expect(try #require(page.range(of: "if let ring = GoalRing(read) {")).upperBound < fallback.lowerBound)
         // change 16 (board 4C): the compact ring card; a guessed line still says so when the card opens, and the raw

@@ -33,6 +33,49 @@ struct RErrorState: View {
     }
 }
 
+/// F537 (founder, 2 Dec, on plans/empty-states-2dec D3: "i like podcasts dont load with the card"): a whole page
+/// that didn't load keeps its shape. A raised card sits where the content would be: the ink alert glyph, the
+/// failure's message as an inky line, and try again as a text action under it. It arrives with the blur replace.
+struct RErrorCard: View {
+    /// The failure's plain message; never copy written in a view.
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RDimension.space1) {
+            HStack(alignment: .top, spacing: RDimension.space3) {
+                RSymbol(name: "exclamationmark.circle", size: .large, tint: RColor.iconDefault)
+                    .accessibilityHidden(true)
+                Text(message)
+                    .rText(.inkCard)
+                    .foregroundStyle(RColor.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(action: retry) {
+                HStack(spacing: RDimension.space2) {
+                    RSymbol(name: "arrow.clockwise", size: .small, tint: RColor.textLink)
+                        .accessibilityHidden(true)
+                    Text("try again")
+                        .rText(.bodyMedium)
+                        .foregroundStyle(RColor.textLink)
+                }
+                .frame(minHeight: RDimension.sizeTouchTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .rPress(small: true)
+            .padding(.leading, RDimension.sizeIconLarge + RDimension.space3)
+            .accessibilityIdentifier("error.tryAgain")
+        }
+        .padding(.top, RDimension.space5)
+        .padding(.horizontal, RDimension.space5)
+        .padding(.bottom, RDimension.space2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .rRaised()
+        .rBlurReplace()
+    }
+}
+
 extension View {
     /// The error haptic, once per error: it fires when `isFailing` turns true. The host keeps
     /// `isFailing` true through retries that fail again and sets it false only on success, so a

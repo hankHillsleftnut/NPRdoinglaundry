@@ -27,7 +27,7 @@ struct PodcastsUndrawnStates<Library: View>: View {
         case .loading:
             loading
         case .empty:
-            REmptyLine(line: Self.emptyLine, subline: PodcastsPage.emptySubline, symbol: RTab.podcasts.symbol)
+            REmptyLine(line: Self.emptyLine, subline: PodcastsPage.emptySubline, symbol: RTab.podcasts.symbol, look: .orb)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .frame(maxHeight: .infinity)
         case let .offline(content):
@@ -39,9 +39,10 @@ struct PodcastsUndrawnStates<Library: View>: View {
                 }
             }
         case .failed:
-            RErrorState(message: Self.errorLine, retry: retry)
+            RErrorCard(message: Self.errorLine, retry: retry)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .frame(maxHeight: .infinity)
+                .padding(.top, RDimension.space3)
+                .frame(maxHeight: .infinity, alignment: .top)
         case .content:
             EmptyView()
         }

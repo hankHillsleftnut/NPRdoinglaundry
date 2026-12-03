@@ -441,7 +441,7 @@ struct JournalPage: View {
                 }
             }
         } else if items.isEmpty {
-            REmptyLine(line: "nothing yet. write anything.", subline: "your journals show up here, by day", symbol: "doc.text")
+            REmptyLine(line: "nothing yet. write anything.", subline: "your journals show up here, by day", symbol: RTab.journal.symbol, look: .orb)
                 .accessibilityIdentifier("journal.empty")
         } else {
             threadItems(items)
