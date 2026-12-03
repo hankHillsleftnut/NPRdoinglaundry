@@ -13,7 +13,6 @@ struct JournalBox: View {
     let margin: CGFloat
     /// F345: what the empty, unfocused box types to itself (the first day).
     let prompts: [String]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -31,6 +30,8 @@ struct JournalBox: View {
         }
         .rAnimation(RMotion.sheet, value: model.isWriting)
         .rAnimation(RMotion.sheet, value: model.voiceNote)
+        // the ear opens on a tap and closes by itself (a quiet, a call): either way the box moves on the same spring
+        .rAnimation(RMotion.sheet, value: model.composerMode)
         // typing (or the heard words landing) answers the mic's note
         .onChange(of: model.draft) { model.voiceNote = nil }
     }
@@ -51,14 +52,12 @@ struct JournalBox: View {
         Binding(
             get: { model.composerMode },
             set: { mode in
-                withAnimation(reduceMotion ? nil : RMotion.sheet) {
-                    if mode == .listening {
-                        model.talk()
-                    } else if model.composerMode == .listening {
-                        model.stopTalking()
-                    } else {
-                        model.composerMode = mode
-                    }
+                if mode == .listening {
+                    model.talk()
+                } else if model.composerMode == .listening {
+                    model.stopTalking()
+                } else {
+                    model.composerMode = mode
                 }
             }
         )
