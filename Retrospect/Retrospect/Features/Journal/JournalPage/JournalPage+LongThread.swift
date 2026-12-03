@@ -17,20 +17,19 @@ extension JournalPage {
 }
 
 /// Opens a lazy thread on its last row once it has loaded: scrolling to the row by identity lays it out where it
-/// really is, then the thread rests on its end inside the insets. Only on opening: a send keeps its own motion.
+/// really is, with its foot at the foot of the room inside the insets. Keyed on loading alone, so a usual day that
+/// turns lazy through a send is not re-opened: a send keeps its own motion.
 struct LongThreadOpening: ViewModifier {
-    /// `JournalPage.lazyThreadEnd` once the thread has loaded, else nil.
+    /// The thread has finished loading.
+    let loaded: Bool
+    /// `JournalPage.lazyThreadEnd` of the thread as it is now; nil for a usual day.
     let end: String?
-    @Binding var position: ScrollPosition
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
-            content.task(id: end != nil) {
-                guard let end else { return }
+            content.task(id: loaded) {
+                guard loaded, let end else { return }
                 proxy.scrollTo(end, anchor: .bottom)
-                await Task.yield()
-                guard !Task.isCancelled else { return }
-                position.scrollTo(edge: .bottom)
             }
         }
     }

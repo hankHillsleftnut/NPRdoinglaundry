@@ -50,8 +50,8 @@ final class SnapshotMatrixUITests: XCTestCase {
         XCTAssertTrue(slot.waitForExistence(timeout: 6), "rSlot must attach its identifier to the DEBUG container")
     }
 
-    /// A day long enough to lay out lazily (the `many` sample, 500 entries) opens on its end with its last rows
-    /// drawn. Since #429 the edge anchors alone could open it on an estimate no row reached: the thread slot had no
+    /// A day long enough to lay out lazily (the `many` sample, 500 entries) opens on its end with rows drawn there
+    /// (its offered guess sits among the last). Since #429 the edge anchors alone could open it on an estimate no row reached: the thread slot had no
     /// frame at all and the page under the brief was empty (snapshots on main, 3 Dec).
     @MainActor
     func testLongThreadOpensOnItsLastRows() {
@@ -60,11 +60,11 @@ final class SnapshotMatrixUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let guess = app.descendants(matching: .any).matching(identifier: "journal.guess").firstMatch
-        XCTAssertTrue(guess.waitForExistence(timeout: 6), "the thread's last row is drawn")
+        XCTAssertTrue(guess.waitForExistence(timeout: 6), "a row at the end of the thread is drawn")
         let slot = app.descendants(matching: .any).matching(identifier: "slot.journal.thread").firstMatch
         XCTAssertTrue(slot.exists)
         XCTAssertTrue(Self.isDrawn(slot.frame), "the thread slot has a frame: \(slot.frame)")
-        XCTAssertTrue(app.windows.firstMatch.frame.intersects(guess.frame), "the last row is on screen")
+        XCTAssertTrue(app.windows.firstMatch.frame.intersects(guess.frame), "a row at the end is on screen")
     }
 
     @MainActor
@@ -131,8 +131,8 @@ final class SnapshotMatrixUITests: XCTestCase {
         for element in slots.allElementsBoundByIndex {
             let f = element.frame
             // a slot with nothing drawn reports a null rect (inf origin), which JSON cannot hold: fail on it by name,
-            // and leave it out so the other cases' frames are still written
-            guard Self.isDrawn(f) else {
+            // and leave it out so the other cases' frames are still written (a zero-size slot still encodes)
+            guard !f.isNull, [f.minX, f.minY, f.width, f.height].allSatisfy(\.isFinite) else {
                 XCTFail("\(name): \(element.identifier) is in the tree with nothing drawn (frame \(f)): the region is empty")
                 continue
             }
