@@ -27,6 +27,10 @@ struct GoalSummary: Identifiable, Equatable, Sendable {
     let line: String
     /// The next step the ring card names under the goal (board 4C, "next: …"); nil shows no line.
     var next: String?
+    /// How often it came up each day, the last one today (0 nothing … 3 three or more): the card's four weeks (F536).
+    var days: [Int] = []
+    /// Days since the goal was named, when that is inside the card's four weeks: nothing is drawn before it.
+    var namedDaysAgo: Int?
 }
 
 /// A guess Retro asks about: "a goal?" on GL-1, "a pattern" on GL-2.

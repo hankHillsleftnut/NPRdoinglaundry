@@ -13,6 +13,11 @@ enum GoalReadWords {
         "\(marked("next", isGuess: isGuess)): \(text)"
     }
 
+    /// The goal card's status line (where you are, F536): your words as they are, or "retro thinks: …" for a guess.
+    static func status(_ text: String, isGuess: Bool = false) -> String {
+        isGuess ? "\(guess.lowercased()): \(text)" : text
+    }
+
     /// A label with the guess marker after it when the line is Retro's guess: "where you are · retro thinks".
     static func marked(_ label: String, isGuess: Bool) -> String {
         isGuess ? "\(label) · \(guess.lowercased())" : label

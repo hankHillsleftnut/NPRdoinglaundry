@@ -71,9 +71,10 @@ struct LiveGoalsRootTests {
         // evidence quotes (speech filler, F105) are no longer printed on the page
         let card = try String(contentsOf: root.appendingPathComponent("GoalRingCard.swift"), encoding: .utf8)
         #expect(card.contains("Text(line.heading)"))
-        // the card marks a guessed title and next step at rest, as its open lines do
-        #expect(card.contains("if ring.titleIsGuess {\n                        Text(GoalReadWords.guess)"))
-        #expect(card.contains("if let next = ring.nextLine {"))
+        // the card marks a guessed title and status at rest, as its open lines do; the four weeks sit under them (F536)
+        #expect(card.contains("if ring.titleIsGuess {\n                    Text(GoalReadWords.guess)"))
+        #expect(card.contains("if let status = ring.statusLine {"))
+        #expect(card.contains("GoalWeeksGrid(weeks: ring.weeks)"))
         #expect(card.contains(".accessibilityLabel(ring.spoken(open: open))"))
         #expect(card.contains("GoalReadWords.guess"))
         #expect(!card.contains("evidence") && !page.contains("evidence"))
