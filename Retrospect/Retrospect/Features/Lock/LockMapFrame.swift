@@ -48,6 +48,11 @@ struct LockMapLayout: Equatable {
         /// The line's direction, its orb's distance, and where the line leaves "you".
         let direction: CGPoint
         let distance: Double
+        /// Where its line passes under ANOTHER orb (F508: nothing shows through the glass): the stretch along the
+        /// line, from the map's centre, that is left out, at rest. It grows with the scale of the ring that orb is
+        /// on (`gapOnOuter`). Nil: the line crosses no other orb.
+        var gap: ClosedRange<Double>?
+        var gapOnOuter = false
     }
 
     let size: CGSize
@@ -93,8 +98,32 @@ struct LockMapLayout: Equatable {
                 distance: distance
             )
         }
-        orbs = RYouMapRest.Geometry.inner.map { orb($0, diameter: RYouMapRest.Geometry.innerOrb, far: false) }
+        let placed = RYouMapRest.Geometry.inner.map { orb($0, diameter: RYouMapRest.Geometry.innerOrb, far: false) }
             + RYouMapRest.Geometry.far.map { orb($0, diameter: RYouMapRest.Geometry.farOrb, far: true) }
+        orbs = Self.cutUnderOtherOrbs(placed, clear: Self.clearance * unit)
+    }
+
+    /// Finds, for each orb's line, the stretch that would pass under another orb (its disc plus the 2 pt gap) and
+    /// marks it to be left out. Every orb sits on a ray from the centre and only moves along it, so what a line
+    /// crosses never changes with the camera: only how far along, which follows that orb's ring.
+    private static func cutUnderOtherOrbs(_ orbs: [Orb], clear: Double) -> [Orb] {
+        var cut = orbs
+        for index in orbs.indices {
+            let line = orbs[index]
+            for (other, orb) in orbs.enumerated() where other != index {
+                let along = Double(orb.offset.x * line.direction.x + orb.offset.y * line.direction.y)
+                let across = abs(Double(orb.offset.x * line.direction.y - orb.offset.y * line.direction.x))
+                let reach = orb.diameter / 2 + clear
+                guard across < reach, along > 0 else { continue }
+                let half = (reach * reach - across * across).squareRoot()
+                // one gap a line: if a line ever crossed two orbs, the gap runs from the first to the last
+                let low = min(cut[index].gap?.lowerBound ?? along - half, along - half)
+                let high = max(cut[index].gap?.upperBound ?? along + half, along + half)
+                cut[index].gap = low ... high
+                cut[index].gapOnOuter = orb.far
+            }
+        }
+        return cut
     }
 
     /// Perspective: how large a thing at `depth` is drawn after `travel`. 0 once the camera is at it (not drawn).
@@ -136,6 +165,10 @@ struct LockMapFrame: Equatable {
         var length = 0.0
         var width = 0.0
         var opacity = 0.0
+        /// The stretch left out where the line would pass under another orb, measured from `start`. Empty
+        /// (both 0) when it crosses none, or when the crossing is outside what is drawn.
+        var gapFrom = 0.0
+        var gapTo = 0.0
     }
 
     /// The inner ring, then the outer ring.
@@ -184,6 +217,11 @@ struct LockMapFrame: Equatable {
         static let lightDiameter = 104.0 // literal-ok: F570 B1 the light, in the map's points
     }
 
+    /// The light's diameter at rest, on this screen.
+    static func lightRest(_ layout: LockMapLayout) -> Double {
+        Look.lightDiameter * LockMapLayout.mapScale * layout.unit
+    }
+
     /// Lays the map out for one moment. Nothing is allocated: the arrays are written in place.
     mutating func update(_ sample: LockMapScript.Sample, layout: LockMapLayout) {
         self.sample = sample
@@ -218,7 +256,7 @@ struct LockMapFrame: Equatable {
         let fadeOut = own <= 0 ? 0 : 1 - LockMapLayout.smoothstep((own - Look.light.fadeFrom) / Look.light.fadeOver)
         // with no travel (Reduce Motion) "you" never grows, so the light is never lit
         light = Look.light.peak * LockMapLayout.smoothstep((own - Look.light.from) / Look.light.over) * fadeOut
-        lightDiameter = Look.lightDiameter * LockMapLayout.mapScale * layout.unit * own
+        lightDiameter = Self.lightRest(layout) * own
     }
 
     /// The orbs and the line from "you" to each.
@@ -246,11 +284,20 @@ struct LockMapFrame: Equatable {
             let from = layout.selfEdge * own
             let to = orb.distance * scale - (orb.diameter / 2 + LockMapLayout.clearance * layout.unit) * scale
             let strength = Look.lineAsleep + (1 - Look.lineAsleep) * sample.waking
+            // the stretch under another orb, which sits on its own ring and so grows with that ring
+            var gapFrom = 0.0
+            var gapTo = 0.0
+            let crossed = orb.gapOnOuter ? outer : inner
+            if let gap = orb.gap, crossed > 0, to > from {
+                gapFrom = min(max(gap.lowerBound * crossed - from, 0), to - from)
+                gapTo = min(max(gap.upperBound * crossed - from, 0), to - from)
+            }
             lines[index] = Line(
                 start: CGPoint(x: Double(layout.centre.x) + Double(orb.direction.x) * from, y: Double(layout.centre.y) + Double(orb.direction.y) * from),
                 length: max(to - from, 0),
                 width: Look.lineWidth * max(scale, 0).squareRoot(),
-                opacity: to <= from ? 0 : min(1, strength * (orb.far ? Look.farLine : 1) * boost) * fade
+                opacity: to <= from ? 0 : min(1, strength * (orb.far ? Look.farLine : 1) * boost) * fade,
+                gapFrom: gapFrom, gapTo: gapTo
             )
         }
     }

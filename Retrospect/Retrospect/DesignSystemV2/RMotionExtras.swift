@@ -114,3 +114,9 @@ extension RMotion {
         static let reducedDelay = 0.06
     }
 }
+
+extension RMotion {
+    /// F570: the miss's line and buttons arriving (100 ms after the miss, so the map sleeps first) and leaving.
+    static let lockMissIn: Animation = .spring(response: Lock.missIn, dampingFraction: 1).delay(Lock.missInDelay)
+    static let lockMissOut: Animation = .spring(response: Lock.missOut, dampingFraction: 1)
+}
