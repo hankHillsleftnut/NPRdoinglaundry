@@ -5,8 +5,10 @@
 //  part generators `p47_signin_returning.py` and the handoff, Paper Desktop being closed). The You map
 //  at rest (C38.1, RYouMapRest) sits behind the words, with Paper's orb names on the splash. Live Google appears only
 //  with client configuration; the launcher keeps its sample tap.
-//  Welcome back carries "new here? get started" top-right (AC-1 `1GY6-0`, placed by the founder 27 Oct),
-//  which opens the splash; both looks end with the legal line. No lit object: Apple's black button leads.
+//  Both looks are the same page (F529: no "new here?"; Continue with Apple or Google decides new or returning):
+//  the map centred in the room above, the words anchored on the buttons (F531), the legal line last. A page
+//  reached through one of the invite gate's doors keeps "have an invite code?" top-right, the way back to it.
+//  No lit object: the Continue with Apple button leads.
 //
 import SwiftUI
 
@@ -64,9 +66,9 @@ struct SignInScreen: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         .animation(RMotion.standard(reduceMotion ? RNumber.motionDurationFast : RNumber.motionDurationSlow), value: model.phase)
-        // "new here?" turns welcome back into the splash in place: the same crossfade as a phase change
+        // welcome back turning into the splash in place (the sample demo's fresh start): the same crossfade as a phase change
         .animation(RMotion.standard(reduceMotion ? RNumber.motionDurationFast : RNumber.motionDurationSlow), value: model.look)
-        // the focused link is gone and the page is new: VoiceOver starts again on the splash's title
+        // the page is new: VoiceOver starts again on the splash's title
         .onChange(of: model.look) { AccessibilityNotification.ScreenChanged().post() }
         .animation(RMotion.standard(reduceMotion ? RNumber.motionDurationFast : RNumber.motionDurationBase), value: model.isOnline)
         .sensoryFeedback(RHaptic.error, trigger: model.failures)
@@ -97,7 +99,29 @@ struct SignInScreen: View {
     /// leading edge (F363, founder 16 Nov: "Everything should be left-aligned").
     /// The failure line floats above the button at normal sizes, so nothing glides when it comes and
     /// goes; at large type it takes its room (and the map shrinks) so it never sits on the words.
-    @ViewBuilder private func page(height: CGFloat) -> some View {
+    private func page(height: CGFloat) -> some View {
+        looks(height: height)
+            // f191, change 39: reached through one of the gate's doors, every look and size keeps a way back to the code boxes
+            .overlay(alignment: .topTrailing) { backToCodeLink }
+    }
+
+    /// "have an invite code?", top-right under the status bar, only on a page opened from the invite gate.
+    @ViewBuilder private var backToCodeLink: some View {
+        if model.offersBackToCode {
+            Button(SignInModel.backToCode) { model.backToCode() }
+                .rText(.textMdMedium)
+                .foregroundStyle(RColor.textLink)
+                .frame(minHeight: RDimension.sizeTouchTarget)
+                .padding(.horizontal, RDimension.space3)
+                .contentShape(Rectangle())
+                .rPress(small: true)
+                // held while Apple's answer is being checked, as the model holds it
+                .disabled(model.phase == .signingIn)
+                .accessibilityIdentifier("signin.backToCode")
+        }
+    }
+
+    @ViewBuilder private func looks(height: CGFloat) -> some View {
         if !largeType {
             anchoredPage(height: height)
         } else if model.look == .splash {
@@ -110,19 +134,6 @@ struct SignInScreen: View {
                 words
                     .padding(.horizontal, RDimension.spaceScreenMargin)
                     .padding(.bottom, RDimension.space8)
-            }
-            // f191: reached through "join the waitlist", the splash keeps a way back to the code boxes
-            .overlay(alignment: .topTrailing) {
-                if model.offersBackToCode {
-                    Button(SignInModel.backToCode) { model.backToCode() }
-                        .rText(.textMdMedium)
-                        .foregroundStyle(RColor.textLink)
-                        .frame(minHeight: RDimension.sizeTouchTarget)
-                        .padding(.horizontal, RDimension.space3)
-                        .contentShape(Rectangle())
-                        .rPress(small: true)
-                        .accessibilityIdentifier("signin.backToCode")
-                }
             }
             .rAppear()
         } else {
@@ -341,24 +352,69 @@ struct SplashComposition: SwiftUI.Layout {
     }
 }
 
-
 extension SignInScreen {
     /// F531 (founder, 2 Dec, picked "2 · anchored" over today's): the words sit on the buttons and the map is
     /// centred in the room above them. Before, the map and the words stacked from the top and the slack fell
     /// between the words and the buttons, so the title floated away from the action it names ("too much space
     /// between the buttons and the image … really awkward"). Both looks; large type keeps its scrolling page.
     func anchoredPage(height: CGFloat) -> some View {
-        VStack(spacing: RDimension.space0) {
-            Spacer(minLength: RDimension.space4)
+        AnchoredComposition(height: height) {
             RYouMapRest(scale: mapScale, labels: model.look == .splash)
                 .frame(maxWidth: .infinity)
-            Spacer(minLength: RDimension.space6)
             words
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.bottom, RDimension.space8)
         }
-        .frame(height: height)
         .rAppear()
+    }
+}
+
+/// F531's anchored page as a layout: the map, then the words. The words end at the bottom (on the buttons) and
+/// the map is centred in the room above them. In a given height it fills exactly that; when the map and the
+/// words need more than the screen has (a short phone at Large or xLarge type, a two-line title) it grows to
+/// what they need, so the page scrolls instead of the words spilling under the buttons.
+struct AnchoredComposition: SwiftUI.Layout {
+    var height: CGFloat
+
+    /// The least room above the map, and between the map and the words.
+    static let topMin = RDimension.space4
+    static let gapMin = RDimension.space6
+
+    struct Split: Equatable {
+        var top: CGFloat
+        var gap: CGFloat
+    }
+
+    /// Shares the room the map and the words leave: half above the map and half under it, so the map is centred;
+    /// with little room the gap to the words keeps its minimum first, then the top its own.
+    static func split(free: CGFloat) -> Split {
+        let gap = max(gapMin, free / 2) // literal-ok: half each, above and below the map
+        return Split(top: max(topMin, free - gap), gap: gap)
+    }
+
+    /// The height the page takes: the screen's, or what the map and the words need with their minimum room.
+    static func fitted(height: CGFloat, content: CGFloat) -> CGFloat {
+        max(height, content + topMin + gapMin)
+    }
+
+    private func heights(_ subviews: LayoutSubviews, width: CGFloat?) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache _: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let content = heights(subviews, width: width).reduce(0, +)
+        return CGSize(width: width, height: Self.fitted(height: height, content: content))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: LayoutSubviews, cache _: inout ()) {
+        let sizes = heights(subviews, width: bounds.width)
+        let split = Self.split(free: bounds.height - sizes.reduce(0, +))
+        var y = bounds.minY + split.top
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: sizes[index]))
+            y += sizes[index] + split.gap
+        }
     }
 }

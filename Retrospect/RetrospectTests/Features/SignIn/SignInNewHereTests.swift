@@ -2,42 +2,45 @@ import AuthenticationServices
 @testable import Retrospect
 import Testing
 
-/// AC1.link: welcome back's "new here? get started" (Paper AC-1 `1GY6-0`, top-right by the founder's choice B)
-/// opens the splash (founder, 27 Oct). Both looks keep the legal line.
+/// F529: the sign-in page has no "new here? get started". Continue with Apple or Google decides new or returning.
+/// What is left at the top is the way back to the invite gate ("have an invite code?"), only on a page that was
+/// opened through one of the gate's doors (f191, change 39), on both looks.
 @MainActor
 struct SignInNewHereTests {
-    @Test("F529: welcome back has no 'new here' link; Continue with Apple or Google decides new or returning")
-    func noLinkOnEitherLook() {
-        #expect(SignInModel.sample(.returning).look == .returning)
+    @Test("F529: a phone that simply signed in before, or a first-time phone, has no link at the top on either look")
+    func noLinkWithoutTheGate() {
+        #expect(!SignInModel.sample(.returning).offersBackToCode)
+        #expect(!SignInModel.sample(.splash).offersBackToCode)
+        #expect(!SignInModel.sample(.restoreFailed).offersBackToCode)
     }
 
-    @Test("opened from the invite gate (change 39), the link hands back to the gate and the page stays welcome back; never while signing in")
-    func linkLeadsBackToTheGate() {
-        let model = SignInModel.sample(.returning)
-        var back = 0
-        model.onNewHere = { back += 1 }
-        model.startFresh()
-        #expect(back == 1)
-        #expect(model.look == .returning, "the root swaps the page; this one never turns into the splash")
-
-        let busy = SignInModel.sample(.restoring)
-        busy.onNewHere = { back += 1 }
-        busy.startFresh()
-        #expect(back == 1)
+    @Test("opened through one of the gate's doors, both looks keep a way back to the code boxes (f191, change 39)")
+    func gateDoorsLeadBack() {
+        for scenario in [SignInScenario.splash, .returning, .restoreFailed] {
+            let model = SignInModel.sample(scenario)
+            var back = 0
+            model.onBackToGate = { back += 1 }
+            #expect(model.offersBackToCode)
+            let look = model.look
+            model.backToCode()
+            #expect(back == 1)
+            #expect(model.look == look, "the root swaps the page; this one keeps its look")
+        }
     }
 
-    @Test("f191: the splash reached through 'join the waitlist' has a way back to the code boxes; a plain splash doesn't")
-    func waitlistSplashLeadsBack() {
-        let model = SignInModel.sample(.splash)
-        #expect(!model.offersBackToCode)
+    @Test("while Apple's answer is being checked the way back holds still")
+    func heldWhileSigningIn() {
+        let model = SignInModel.sample(.restoring)
         var back = 0
-        model.onNewHere = { back += 1 }
-        #expect(model.offersBackToCode)
+        model.onBackToGate = { back += 1 }
         model.backToCode()
-        #expect(back == 1)
+        #expect(back == 0)
+        #expect(model.phase == .signingIn)
     }
 
-    @Test("after a failed welcome-back try, the link opens a clean splash: the failure goes, the buttons rest")
+    // MARK: The sample demo's fresh start (no control on the page: `DemoModel`, edge T16)
+
+    @Test("after a failed welcome-back try, a fresh start opens a clean splash: the failure goes, the buttons rest")
     func failureClears() {
         let model = SignInModel.sample(.restoreFailed)
         #expect(model.failure != nil)
@@ -48,16 +51,15 @@ struct SignInNewHereTests {
         #expect(model.buttons == .rest)
     }
 
-    @Test("while Apple's answer is being checked the link holds still")
+    @Test("while Apple's answer is being checked a fresh start holds still")
     func heldWhileRestoring() {
         let model = SignInModel.sample(.restoring)
-        #expect(model.newHereEnabled == false)
         model.startFresh()
         #expect(model.look == .returning)
         #expect(model.phase == .signingIn)
     }
 
-    @Test("offline, the link still opens the splash, and the splash stays offline")
+    @Test("offline, a fresh start still opens the splash, and the splash stays offline")
     func offlineKept() {
         let model = SignInModel.sample(.returning)
         model.setOnline(false)
@@ -74,6 +76,40 @@ struct SignInNewHereTests {
         model.startFresh()
         await model.appleFinished(.failure(SampleTapError()))
         #expect(handed == ["sam"])
+    }
+}
+
+/// `RAppleButton`'s runner: one request at a time, and each answer handed on once.
+@MainActor
+struct RAppleSignInRunnerTests {
+    @Test("a second tap before Apple answers starts nothing: one request, one nonce, one sheet")
+    func oneRequestAtATime() {
+        var performed = 0
+        var requests = 0
+        let runner = RAppleSignInRunner(perform: { _ in performed += 1 })
+        runner.run(onRequest: { _ in requests += 1 }, onCompletion: { _ in })
+        runner.run(onRequest: { _ in requests += 1 }, onCompletion: { _ in })
+        #expect(requests == 1)
+        #expect(performed == 1)
+        #expect(runner.isRunning)
+    }
+
+    @Test("Apple's answer is handed on once, and the button can then run again")
+    func answerOnceThenAgain() {
+        var requests = 0
+        var answers = 0
+        let runner = RAppleSignInRunner(perform: { _ in })
+        let controller = ASAuthorizationController(authorizationRequests: [ASAuthorizationAppleIDProvider().createRequest()])
+        runner.run(onRequest: { _ in requests += 1 }, onCompletion: { _ in answers += 1 })
+        runner.authorizationController(controller: controller, didCompleteWithError: SampleTapError())
+        #expect(answers == 1)
+        #expect(!runner.isRunning)
+        // a late second answer for the same request has nobody to go to
+        runner.authorizationController(controller: controller, didCompleteWithError: SampleTapError())
+        #expect(answers == 1)
+        runner.run(onRequest: { _ in requests += 1 }, onCompletion: { _ in answers += 1 })
+        #expect(requests == 2)
+        #expect(runner.isRunning)
     }
 }
 
