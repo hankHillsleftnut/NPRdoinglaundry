@@ -4,12 +4,24 @@
 //  --tracking-*, --leading-*). Hand-built because type composites don't generate cleanly:
 //  every size, tracking and leading value comes from RDimension / the token table below.
 //
+import CoreText
 import SwiftUI
+import UIKit
 
 /// Font families, by their token names. PostScript names were read from the font files.
 enum RFamily {
     /// --font-display: Hedvig Letters Serif.
     static let display = "HedvigLettersSerif-24ptRegular"
+    /// Hedvig's one axis, optical size ('opsz', 12 to 24); the named instance above is 24.
+    static let opticalSizeAxis = 0x6F70_737A // literal-ok: the OpenType tag 'opsz'
+
+    /// Hedvig at an optical size of its own (F543: Retro's replies are cut for 17), at `size`. The axis changes
+    /// the letters' shapes and widths, never the vertical metrics, so the line box is the named instance's.
+    static func display(opticalSize: CGFloat, size: CGFloat) -> UIFont? {
+        guard let base = UIFont(name: display, size: size) else { return nil }
+        let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
+        return UIFont(descriptor: base.fontDescriptor.addingAttributes([variation: [opticalSizeAxis: opticalSize]]), size: size)
+    }
     /// --font-label: Geist.
     static func label(_ weight: Font.Weight) -> String {
         switch weight {
@@ -22,7 +34,8 @@ enum RFamily {
 
 /// One text role: family, size, tracking (em) and leading (multiple of size), as in Paper.
 struct RTextStyle {
-    enum Family { case inky(axis: Int), display, text, label, mono }
+    /// `reading`: Hedvig at its optical size for running text (F543), sized like the system families.
+    enum Family { case inky(axis: Int), display, reading(opticalSize: CGFloat), text, label, mono }
 
     let family: Family
     let size: CGFloat
@@ -44,6 +57,10 @@ struct RTextStyle {
             return .custom(ExposureFont.postScriptName(axis: axis, italic: false), size: size, relativeTo: relativeTo)
         case .display:
             return .custom(RFamily.display, size: size, relativeTo: relativeTo)
+        case let .reading(opticalSize):
+            // the size is already scaled: the cut stays at its reading size as the text grows
+            return RFamily.display(opticalSize: opticalSize, size: scaledSize).map { Font($0) }
+                ?? .custom(RFamily.display, fixedSize: scaledSize)
         case .label:
             return .custom(RFamily.label(weight), size: size, relativeTo: relativeTo)
         case .text:
@@ -58,7 +75,7 @@ struct RTextStyle {
     func naturalLineHeight(scaledSize: CGFloat) -> CGFloat {
         let name: String? = switch family {
         case let .inky(axis): ExposureFont.postScriptName(axis: axis, italic: false)
-        case .display: RFamily.display
+        case .display, .reading: RFamily.display
         case .label: RFamily.label(weight)
         case .text, .mono: nil
         }
@@ -243,6 +260,17 @@ extension RTextStyle {
         tracking: RNumber.fontTrackingTitle,
         leading: 1.1,
         relativeTo: .title
+    )
+
+    /// Retro's replies in the journal (F505, F543): Hedvig 17 / 25 at optical size 17, the same size as the
+    /// person's own words; a hair of tracking (the stream prototype's -0.005 em).
+    static let retroReading = RTextStyle(
+        family: .reading(opticalSize: RDimension.fontSizeBody),
+        size: RDimension.fontSizeBody,
+        weight: .regular,
+        tracking: -0.005, // literal-ok: F543 stream prototype (Hedvig 17/25, -0.005 em); no token between none and tight
+        leading: 25 / RDimension.fontSizeBody, // literal-ok: F543's 25 pt line at 17
+        relativeTo: .body
     )
 
     /// Reading text: messages, transcripts (--text-body, leading normal).
