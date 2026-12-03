@@ -418,7 +418,7 @@ struct JournalPage: View {
         // box and the tabs (the box floats over it with its whole shadow, change 7). rPageEdges, not `.tabEdge`:
         // the bottom is anchored to the screen's foot in the shell and out of it (JR-1 alone), so no band
         // stops short with a hard top line and no row shows sharp below the box (walkthrough 16 Nov)
-        .rPageEdges(collapse: headerCollapsed ? 1 : 0)
+        .rPageEdges()
         .accessibilityIdentifier("journal.thread")
     }
 
@@ -557,8 +557,8 @@ struct JournalPage: View {
             Task { await model.send(text) }
         }
         .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: rows))
-        // change 5 (F85): a message box, not a writing page: what you type is sent into the thread
-        // the overlay proposes the page height; the bar keeps its own until it is the page
+        .reportsFocus { model.boxFocused = $0 } // F541: the title follows the box's own focus
+        // change 5 (F85): a message box, what you type is sent; the bar keeps its own height until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)
         .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)
         .padding(.bottom, model.isWriting ? RDimension.space0 : Self.composerBottomPadding)

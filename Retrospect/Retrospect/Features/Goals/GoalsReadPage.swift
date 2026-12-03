@@ -3,12 +3,12 @@ import SwiftUI
 struct GoalsReadPage: View {
     let data: LiveGoalsData
     @Environment(\.shellTab) private var shellTab
-    /// F548: the title as drawn, small once the content has scrolled under the bar (RTitleCollapse)
-    @State private var titleCollapsed = false
+    /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
+    @State private var titleCollapse = RTitleProgress()
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RTopBar(variant: .title(title: GoalReadWords.title, trailing: .none, collapsed: titleCollapsed))
+            RTopBar(variant: .title(title: GoalReadWords.title, trailing: .none, collapse: titleCollapse))
                 // F244: rows pass under the title to the status bar, where the page's top edge softens them
                 .zIndex(1)
             ScrollView {
@@ -42,15 +42,15 @@ struct GoalsReadPage: View {
                     }
                 }
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .padding(.top, REdgeAnchor.firstRowRest) // F563: the one resting line under every bar (REdgeAnchor.firstRowRest)
+                .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
                 .padding(.bottom, RDimension.space8)
             }
             .scrollIndicators(.hidden)
-            .rCollapsesTitle($titleCollapsed)
-            .rPageEdges(collapse: titleCollapsed ? 1 : 0)
+            .rCollapsesTitle(titleCollapse)
+            .rPageEdges()
         }
-        // F563: the live goals tab too (F556 reached the sample page only): the shell's canvas in the shell, so the
-        // podcasts cards' shadows aren't cut square at this page's seam
+        // F556: the live goals tab is this page (the sample shell's is GoalsPage): the shell's canvas in the shell,
+        // so the podcasts cards' shadows aren't cut square at its seam
         .shellPageCanvas()
         .accessibilityIdentifier("goals.read")
     }

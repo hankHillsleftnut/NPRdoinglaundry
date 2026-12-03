@@ -5,7 +5,28 @@
 //
 import CoreGraphics
 @testable import Retrospect
+import SwiftUI
 import Testing
+import UIKit
+
+/// Whether the hosted stack is on screen (taken away to check its flag goes with it).
+@MainActor
+@Observable
+private final class StackMount {
+    var shown = true
+}
+
+/// The real You stack under a shell's arbiter, as `LiveYouRoot` mounts it.
+private struct YouStackHost: View {
+    let mount: StackMount
+    let navigator: YouNavigator
+
+    var body: some View {
+        if mount.shown {
+            YouStack(data: SampleYou(), navigator: navigator) { Text(verbatim: "you") }
+        }
+    }
+}
 
 struct ShellSwipeRuleTests {
     typealias Touch = ShellSwipeRule.Touch
@@ -95,7 +116,48 @@ struct ShellSwipeRuleTests {
         arbiter.beginTouch()
         arbiter.tab = .podcasts
         #expect(arbiter.owner(start: .zero, translation: CGSize(width: 40, height: 0)) == .pages)
-        arbiter.entryPushed = true
+        arbiter.report(.journal, pushed: true)
         #expect(arbiter.pushed == [.you, .journal])
+        arbiter.report(.you, pushed: false)
+        #expect(arbiter.pushed == [.journal])
+    }
+
+    @Test("F554: the you stack itself reports a page pushed over it, its pop, and its own going away")
+    @MainActor
+    func youStackReports() async throws {
+        let arbiter = ShellSwipeArbiter()
+        let navigator = YouNavigator()
+        let mount = StackMount()
+        // in the app's own scene where there is one, as the shell's layout tests host theirs: state changes need a live window
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(
+            rootView: YouStackHost(mount: mount, navigator: navigator).environment(\.shellSwipe, arbiter)
+        )
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        // Waits (up to two seconds) for the stack's report to reach the arbiter.
+        func reports(_ expected: Set<RTab>) async throws -> Bool {
+            for _ in 0 ..< 100 where arbiter.pushed != expected {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return arbiter.pushed == expected
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(arbiter.pushed.isEmpty, "the tab page alone: the swipe is the pager's")
+        navigator.push(.whatIKnow)
+        let pushed = try await reports([.you])
+        #expect(pushed, "the wiring: YouStack reports its push (without it a swipe on the page turns to goals)")
+        arbiter.tab = .you
+        #expect(arbiter.owner(start: .zero, translation: CGSize(width: 40, height: 0)) == .nobody)
+        navigator.pop()
+        let popped = try await reports([])
+        #expect(popped, "back on the tab page")
+        navigator.push(.whatIKnow)
+        let again = try await reports([.you])
+        #expect(again)
+        mount.shown = false
+        let gone = try await reports([])
+        #expect(gone, "a stack that goes away takes its own flag with it")
     }
 }

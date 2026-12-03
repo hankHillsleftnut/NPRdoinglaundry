@@ -67,6 +67,15 @@ struct RVoiceComposer: View {
     /// A live read of the voice level, polled every frame while listening (the ear's meter). Nil rests the bars.
     /// (Declared after `onSend`, so the init's trailing closure is still the send.)
     var levelSource: (() -> Double?)?
+    /// Told when the bar's own field takes or loses focus (the journal's title follows it, F541): this field's
+    /// focus, never the keyboard's, which another field or a sheet can raise.
+    var onFocus: (Bool) -> Void = { _ in }
+    func reportsFocus(_ report: @escaping (Bool) -> Void) -> Self {
+        var composer = self
+        composer.onFocus = report
+        return composer
+    }
+
     /// F345: the bar writes these prompts to itself while it is empty and unfocused (the journal's first day).
     func typingPrompts(_ prompts: [String]) -> Self {
         var composer = self
@@ -235,6 +244,7 @@ struct RVoiceComposer: View {
         }
         // the journal's page opens when the bar takes focus (a tap on "new journal")
         .onChange(of: focused) { _, now in
+            onFocus(now)
             if now, page != nil, let pageOpen, !pageOpen.wrappedValue {
                 pageOpen.wrappedValue = true
             }

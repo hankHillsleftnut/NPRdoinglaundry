@@ -67,6 +67,67 @@ enum ShellSwipeRule {
         return across
     }
 
+    /// F568: where a released strip goes and how fast it starts. The tab up does not change at the lift: the strip
+    /// springs on to `rest` (one page-width toward the landing page, or back to 0) and the tab changes once it is
+    /// there, so the work a new tab sets off (every page told who is shown, their loads) never lands on the
+    /// frames of the spring. `speed` is the finger's, toward the rest, as a share of the way still to go per second.
+    struct Release: Equatable {
+        var rest: CGFloat
+        var speed: Double
+    }
+
+    static func release(pull: CGFloat, from index: Int, to target: Int, width: CGFloat, velocity: CGFloat) -> Release {
+        let rest = -CGFloat(target - index) * width
+        // what is left of the way, as the strip would read with the landing page already up
+        let left = pull - rest
+        let toward = (left > 0 ? -1 : 1) * velocity
+        let cap = releaseCap(distance: left)
+        return Release(rest: rest, speed: max(-cap, min(RGesture.release(velocity: toward, distance: -left), cap)))
+    }
+
+    /// F571 (TARGETS 5, 6): how fast a release may start the pager's spring, as a share of the way left per second.
+    /// The drawer's cap (10) is for a page with a stop 28 pt past its end; held to it, a hard flick near its landing
+    /// lost two thirds of its speed in one frame (2,880 to 940 pt/s). The pager has no stop, only pages either
+    /// side, so its cap is the speed at which the sheet spring passes the landing by `releaseOvershoot` points:
+    /// the shorter the way left, the higher the share. `releaseOvershoots` is the sheet spring's own answer
+    /// (response 0.40, damping 0.86), start speed against the share of the way it then runs past; the tests solve
+    /// the spring again and hold every release to the limit.
+    static func releaseCap(distance: CGFloat) -> Double {
+        let allowed = abs(distance) >= 1 ? Double(releaseOvershoot / abs(distance)) : 1
+        let table = releaseOvershoots
+        guard allowed > table[0].past else { return table[0].speed }
+        for (low, high) in zip(table, table.dropFirst()) where allowed <= high.past {
+            return low.speed + (high.speed - low.speed) * (allowed - low.past) / (high.past - low.past)
+        }
+        return table[table.count - 1].speed
+    }
+
+    /// The furthest a released page may run past its landing before it comes back (TARGETS 6: under 8).
+    static let releaseOvershoot: CGFloat = 6 // literal-ok: points past the landing, under the target's 8
+    /// The sheet spring's overshoot (a share of the way) at each start speed (shares of the way per second).
+    static let releaseOvershoots: [(speed: Double, past: Double)] = [ // literal-ok: the sheet spring solved, see the tests
+        (10, 0.0077), (15, 0.0196), (20, 0.0578), (25, 0.1270), (30, 0.2172),
+    ]
+
+    /// F571 (TARGETS 4, 13): the finger's travel since the swipe was recognised. A drag is only recognised some
+    /// points in (the 8 pt threshold, and more on a fast finger: 19 to 36 pt), and following the raw travel made the
+    /// page jump that far on its first frame. The page now starts from where it is and follows 1:1 from there.
+    static func caught(_ across: CGFloat, slop: CGFloat) -> CGFloat {
+        across - slop
+    }
+
+    /// F568: how long after the lift the strip counts as at rest: the sheet spring's response, by when it is within
+    /// a point or two of its landing (TARGETS 10: within 4 pt at 200 to 250 ms). The spring's own tail runs on after it.
+    static let landingTime: Double = RNumber.motionSpringSheetResponse
+
+    /// F568: a landing the strip is springing to; the tab changes when it gets there (or the moment anything else
+    /// needs the tab to be right: a new swipe, a tap on the bar).
+    struct Landing: Equatable {
+        var from: RTab
+        var to: RTab
+        var id: Int
+    }
+
     /// F308: what the journal lifts the mini-player by: its box, or nothing under a pushed entry (the entry page ends
     /// at the bar, with the player just above it).
     static func journalLift(box: CGFloat, entryPushed: Bool) -> CGFloat {
@@ -135,13 +196,8 @@ final class ShellSwipeArbiter {
     var tab: RTab = .journal
     var keyboardUp = false
     var drawerOpen = false
-    /// F554: the tabs with a page pushed over them (each tab's stack reports its own).
-    var pushed: Set<RTab> = []
-    /// The journal's entry, kept for its stack.
-    var entryPushed: Bool {
-        get { pushed.contains(.journal) }
-        set { report(.journal, pushed: newValue) }
-    }
+    /// F554: the tabs with a page pushed over them (each tab's stack reports its own, `shellReportsPushed`).
+    private(set) var pushed: Set<RTab> = []
 
     func report(_ tab: RTab, pushed isPushed: Bool) {
         if isPushed {
@@ -252,7 +308,13 @@ private struct ShellReportsPushed: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: pushed, initial: true) { _, isPushed in arbiter?.report(tab, pushed: isPushed) }
-            .onDisappear { arbiter?.report(tab, pushed: false) }
+            // a stack that goes away takes back only what it reported: when one stack replaces another on the same
+            // tab, the new one can appear (and report its page) before the old one disappears
+            .onDisappear {
+                if pushed {
+                    arbiter?.report(tab, pushed: false)
+                }
+            }
     }
 }
 
@@ -278,5 +340,36 @@ private struct ShellSwipeZone: ViewModifier {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { arbiter?.cards[id] = $0 }
             .onDisappear { arbiter?.cards[id] = nil }
+    }
+}
+
+/// Every contact on the shell, seen before a drag is recognised, including a new tap straight after a drag (F311).
+/// F568: the contact's id lives here and not in the shell's own state: it changes on every touch down and lift, and
+/// in the shell it ran the shell's whole body twice a touch (any tap, any scroll) and once at every swipe's lift.
+struct ShellTouches: ViewModifier {
+    let arbiter: ShellSwipeArbiter
+    /// The contact ended and the arbiter knows: the shell lets go of a drag the system took away.
+    let lifted: () -> Void
+    @GestureState private var touchID: Int?
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(
+                DragGesture(minimumDistance: RDimension.space0, coordinateSpace: .global)
+                    .updating($touchID) { _, id, _ in
+                        if id == nil {
+                            id = arbiter.beginTouch()
+                        }
+                    }
+            )
+            .onChange(of: touchID) { ended, current in
+                guard current == nil, let ended else { return }
+                // Let onEnded land normally first.
+                Task { @MainActor in
+                    guard touchID == nil, arbiter.touchID == ended else { return }
+                    arbiter.endTouch(ended)
+                    lifted()
+                }
+            }
     }
 }

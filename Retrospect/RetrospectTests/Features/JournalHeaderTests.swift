@@ -9,26 +9,36 @@ import Testing
 struct JournalHeaderTests {
     @Test("at rest the title is large; focus makes it small")
     func focused() {
-        #expect(!JournalViewModel.titleCollapsed(composing: false, draft: ""))
-        #expect(JournalViewModel.titleCollapsed(composing: true, draft: ""))
-        #expect(JournalViewModel.titleCollapsed(composing: true, draft: "yes. remind me"))
+        #expect(!JournalViewModel.titleCollapsed(focused: false, draft: ""))
+        #expect(JournalViewModel.titleCollapsed(focused: true, draft: ""))
+        #expect(JournalViewModel.titleCollapsed(focused: true, draft: "yes. remind me"))
     }
 
-    @Test("the keyboard going down with a draft kept keeps it small (F503)")
+    @Test("focus lost with a draft kept keeps it small (F503)")
     func draftKept() {
-        #expect(JournalViewModel.titleCollapsed(composing: false, draft: "yes. remind me sunday"))
+        #expect(JournalViewModel.titleCollapsed(focused: false, draft: "yes. remind me sunday"))
     }
 
     @Test("sent or cleared, and unfocused, it is back to rest")
     func backToRest() {
         let model = JournalViewModel(data: SampleJournalData(scenario: .full), today: SampleJournalContent.today)
-        model.composing = true
+        model.boxFocused = true
         model.draft = "yes. remind me sunday"
         #expect(model.titleCollapsed)
-        model.composing = false
-        #expect(model.titleCollapsed, "keyboard down, the draft still there")
+        model.boxFocused = false
+        #expect(model.titleCollapsed, "unfocused, the draft still there")
         model.draft = ""
         #expect(!model.titleCollapsed)
+    }
+
+    @Test("a keyboard up for another field (the drawer's search, a sheet) never moves the title")
+    func anotherFieldsKeyboard() {
+        let model = JournalViewModel(data: SampleJournalData(scenario: .full), today: SampleJournalContent.today)
+        model.composing = true
+        #expect(!model.titleCollapsed, "the keyboard alone is not the box")
+        model.composing = false
+        model.boxFocused = true
+        #expect(model.titleCollapsed, "the box's focus is, keyboard on screen or not (a hardware keyboard)")
     }
 
     @Test("30 to 17, its centre on the bar's centre, the drawer's 68 untouched")
@@ -46,11 +56,9 @@ struct JournalHeaderTests {
         // 59 of status bar and the 44 bar above the thread
         let top = REdgeAnchor(outside: 103, inset: 0)
         #expect(top.height(.top) == 103 + RDimension.blurEdgeClearTop, "F556: clear where the first row rests")
-        #expect(top.height(.top, collapse: 1) == top.height(.top), "no shortening")
-        let rest = try #require(top.style(from: .pageTop(), collapse: 0).tint)
-        let small = try #require(top.style(from: .pageTop(), collapse: 1).tint)
+        // nothing about the band takes the title's state: there is one height and one style
+        let rest = try #require(top.style(from: .pageTop()).tint)
         #expect(rest.endOpacity == RNumber.blurEdgePeakBottom)
-        #expect(small == rest, "no hardening under the small word")
         #expect(rest.endOpacity < 1, "never solid (F241)")
     }
 }
