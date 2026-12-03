@@ -22,15 +22,9 @@ struct REdgeAnchor: Equatable, Sendable {
     }
 
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
-    /// `collapse` is kept for callers; since F553 the band is the same whether a title is large or small.
-    func height(_ edge: VerticalEdge, clear: CGFloat? = nil, collapse _: CGFloat = 0) -> CGFloat {
-        // F553: the band no longer shortens or hardens when a title collapses; it stays as soft as the bottom
+    /// F553: the same whether the page's title is large or small; the band never shortens or hardens under it.
+    func height(_ edge: VerticalEdge, clear: CGFloat? = nil) -> CGFloat {
         max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
-    }
-
-    /// The progress, held to 0...1 (a spring overshoots a little past either end).
-    static func progress(_ collapse: CGFloat) -> CGFloat {
-        min(1, max(0, collapse))
     }
 
     /// How far the band is pushed out from the view's own (safe) edge to reach the screen's.
@@ -40,15 +34,9 @@ struct REdgeAnchor: Equatable, Sendable {
 
     /// The style drawn in that band: the ramp over `blur.edge.ramp`, then held to the screen's edge.
     /// `clear` and `ramp` are the Edge Lab's (F276); nil and the token everywhere in the app.
-    /// `collapse` is kept for callers; since F553 a small title doesn't harden the band.
-    func style(
-        from style: RProgressiveBlurStyle,
-        clear: CGFloat? = nil,
-        ramp: CGFloat = RDimension.blurEdgeRamp,
-        collapse: CGFloat = 0
-    ) -> RProgressiveBlurStyle {
+    func style(from style: RProgressiveBlurStyle, clear: CGFloat? = nil, ramp: CGFloat = RDimension.blurEdgeRamp) -> RProgressiveBlurStyle {
         var anchored = style
-        let height = height(style.edge, clear: clear, collapse: collapse)
+        let height = height(style.edge, clear: clear)
         anchored.band = height
         anchored.bandCompact = nil
         anchored.tint?.from = .fraction(0)
@@ -63,18 +51,11 @@ struct REdgeAnchor: Equatable, Sendable {
 }
 
 /// A page's edge, anchored to the screen's.
-struct REdgeAnchoredModifier: ViewModifier, Animatable {
+struct REdgeAnchoredModifier: ViewModifier {
     let style: RProgressiveBlurStyle
     let active: Bool
     /// Floating chrome the page measured itself (the journal's box), on top of its safe-area inset.
     let bottomInset: CGFloat?
-    /// F541 V1: the journal title's progress, 0 rest to 1 small; it moves on the title's own spring.
-    var collapse: CGFloat = 0
-
-    var animatableData: CGFloat {
-        get { collapse }
-        set { collapse = newValue }
-    }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.rForceBlurFallback) private var forceFallback
@@ -120,8 +101,8 @@ struct REdgeAnchoredModifier: ViewModifier, Animatable {
             }
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 RBlurBand(
-                    style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp, collapse: collapse),
-                    band: anchor.height(edge, clear: clear, collapse: collapse),
+                    style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp),
+                    band: anchor.height(edge, clear: clear),
                     blur: Self.blurs(active: active, colourOnly: colourOnly, overflow: overflow),
                     colourOnly: colourOnly,
                     wake: 1
@@ -203,10 +184,9 @@ extension View {
     /// bar to the status bar and under its foot to the screen's bottom, softening, strongest at the
     /// screens' edges (`pageTop`, `pageBottom`). The page draws its top bar above the scroll view
     /// (`zIndex`), as podcasts does. `surface` is the page's colour; nil for a page on a wash.
-    /// `collapse` (0...1) is the journal title's progress (F541 V1); every other page leaves it at rest.
-    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas, collapse: CGFloat = 0) -> some View {
+    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas) -> some View {
         scrollClipDisabled()
-            .rProgressiveBlur(.pageTop(tint: surface), active: active, collapse: collapse)
+            .rProgressiveBlur(.pageTop(tint: surface), active: active)
             .rProgressiveBlur(.pageBottom(tint: surface ?? RColor.backgroundCanvas), active: active)
     }
 

@@ -235,35 +235,37 @@ struct RJournalTitle: View {
     static let smallScale = RDimension.fontSizeBody / RDimension.fontSize3xl
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The title's slot in the bar (unmoved by the transform) and the bar's width, for the slide.
-    @State private var slot = CGRect.zero
-    @State private var barWidth: CGFloat = 0
-    @State private var wordWidth: CGFloat = 0
 
     /// How far the word's centre slides to land on the bar's centre. Pure, so tests pin it.
-    static func slide(slotMinX: CGFloat, wordWidth: CGFloat, barWidth: CGFloat) -> CGFloat {
+    nonisolated static func slide(slotMinX: CGFloat, wordWidth: CGFloat, barWidth: CGFloat) -> CGFloat {
         barWidth / 2 - (slotMinX + wordWidth / 2)
     }
 
     var body: some View {
-        let dx = Self.slide(slotMinX: slot.minX, wordWidth: wordWidth, barWidth: barWidth)
         ZStack(alignment: .leading) {
             if reduceMotion {
                 word.opacity(collapsed ? 0 : 1)
-                word.scaleEffect(Self.smallScale).offset(x: dx)
+                placed(scale: Self.smallScale, travel: 1)
                     .opacity(collapsed ? 1 : 0)
                     .accessibilityHidden(true)
             } else {
-                word.scaleEffect(collapsed ? Self.smallScale : 1).offset(x: collapsed ? dx : 0)
+                placed(scale: collapsed ? Self.smallScale : 1, travel: collapsed ? 1 : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .named(Self.barSpace))
-        } action: { slot = $0 }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.bounds(of: .named(Self.barSpace))?.width ?? 0
-        } action: { barWidth = $0 }
+    }
+
+    /// The word scaled about its centre and slid `travel` (0 to 1) of the way to the bar's centre. Where it sits is
+    /// read from the layout as it is drawn, never from a measurement a pass behind: a title that appears already
+    /// small (the page coming back with a kept draft, a new title mid-write) is in place on its first frame.
+    private func placed(scale: CGFloat, travel: CGFloat) -> some View {
+        let bar = Self.barSpace
+        return word.visualEffect { content, proxy in
+            let barWidth = proxy.bounds(of: .named(bar))?.width ?? 0
+            let slot = proxy.frame(in: .named(bar))
+            let slide = barWidth > 0 ? Self.slide(slotMinX: slot.minX, wordWidth: slot.width, barWidth: barWidth) : 0
+            return content.scaleEffect(scale).offset(x: slide * travel)
+        }
     }
 
     private var word: some View {
@@ -272,7 +274,6 @@ struct RJournalTitle: View {
             .foregroundStyle(RColor.textPrimary)
             .lineLimit(2)
             .accessibilityAddTraits(.isHeader)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wordWidth = $0 }
     }
 }
 

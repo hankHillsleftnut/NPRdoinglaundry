@@ -1,9 +1,8 @@
 //
 //  JournalPage+Header.swift
 //  F541 V1 (founder's pick, 3 Dec): the journal's title steps small to the bar's centre when the box takes focus,
-//  stays small while a draft is kept, and comes back once the box is empty and unfocused. The top edge follows the
-//  same value (`rPageEdges(collapse:)`): a shorter band, near-solid to just under the bar, so the small word sits on
-//  the veil and the thread passes under it (F258).
+//  stays small while a draft is kept, and comes back once the box is empty and unfocused. The top edge is the same
+//  either way (F553): the thread passes under the title, softened, whether the word is large or small (F258).
 //
 import SwiftUI
 
