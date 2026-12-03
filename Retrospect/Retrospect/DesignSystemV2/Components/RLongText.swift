@@ -12,7 +12,12 @@ enum RLongText {
     }
 
     static func label(words: Int, kind: String = "long note") -> String {
+        kind + count(words: words)
+    }
+
+    /// The label after its kind (" · 4,200 words"), for the composer's pill, which draws it quieter (F565).
+    static func count(words: Int) -> String {
         let count = words.formatted(.number.locale(Locale(identifier: "en_US")))
-        return "\(kind) · \(count) \(words == 1 ? "word" : "words")"
+        return " · \(count) \(words == 1 ? "word" : "words")"
     }
 }
