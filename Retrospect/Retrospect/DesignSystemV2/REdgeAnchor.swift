@@ -222,7 +222,8 @@ extension View {
     /// bar to the status bar and under its foot to the screen's bottom, softening, strongest at the
     /// screens' edges (`pageTop`, `pageBottom`). The page draws its top bar above the scroll view
     /// (`zIndex`), as podcasts does. `surface` is the page's colour; nil for a page on a wash.
-    /// `collapse` (0...1) is the journal title's progress (F541 V1); every other page leaves it at rest.
+    /// `collapse` (0...1) is the page title's progress: the journal's on focus (F541 V1), the tab pages' on scroll
+    /// (F548, RTitleCollapse); a page without a collapsing title leaves it at rest.
     func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas, collapse: CGFloat = 0) -> some View {
         scrollClipDisabled()
             .rProgressiveBlur(.pageTop(tint: surface), active: active, collapse: collapse)

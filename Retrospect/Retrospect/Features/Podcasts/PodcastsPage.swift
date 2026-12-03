@@ -19,12 +19,14 @@ struct PodcastsPage: View {
     @Environment(\.appRouter) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overflows = false
+    /// F548: the title as drawn, small once the content has scrolled under the bar (RTitleCollapse)
+    @State private var titleCollapsed = false
     /// Set inside the shell, whose edge owns the bottom margin and inset.
     @Environment(\.rShellTabEdge) private var shellTabEdge
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RTopBar(variant: .title(title: "podcasts", trailing: .none))
+            RTopBar(variant: .title(title: "podcasts", trailing: .none, collapsed: titleCollapsed))
                 // rows pass under the title on their way to the status bar's edge
                 .zIndex(1)
             content
@@ -146,9 +148,10 @@ struct PodcastsPage: View {
             } action: { _, now in
                 overflows = now
             }
+            .rCollapsesTitle($titleCollapsed)
             // the cards soften as they pass under the title, strongest at the status bar
             // F241 page edges, the bottom anchored to the screen's foot behind the tabs, in or out of the shell
-            .rPageEdges(active: overflows)
+            .rPageEdges(active: overflows, collapse: titleCollapsed ? 1 : 0)
             .ignoresSafeArea(.container, edges: inShell ? [] : .bottom)
         }
     }
