@@ -204,4 +204,23 @@ struct LockArrivalPaceTests {
             }
         }
     }
+
+    @Test("podcasts: this week's card first, then earlier, then the squares a row at a time")
+    func podcastsOrder() {
+        #expect((0 ..< 6).map { PodcastsPage.arrivalOrder(square: $0, columns: 2, hasHero: true) } == [2, 2, 3, 3, 4, 4])
+        #expect((0 ..< 3).map { PodcastsPage.arrivalOrder(square: $0, columns: 1, hasHero: true) } == [2, 3, 4])
+        #expect((0 ..< 4).map { PodcastsPage.arrivalOrder(square: $0, columns: 2, hasHero: false) } == [1, 1, 2, 2])
+        #expect(PodcastsPage.arrivalOrder(square: 3, columns: 0, hasHero: false) == 4)
+    }
+
+    @Test("a tab stages its own arrival only when it is the page up with its content at rest")
+    func staging() {
+        #expect(YouPage.stagesLockArrival(shown: true, phase: .rest, showsResults: false, sheetOpen: false))
+        #expect(!YouPage.stagesLockArrival(shown: false, phase: .rest, showsResults: false, sheetOpen: false))
+        #expect(!YouPage.stagesLockArrival(shown: true, phase: .asking(previous: nil), showsResults: true, sheetOpen: false))
+        #expect(!YouPage.stagesLockArrival(shown: true, phase: .rest, showsResults: false, sheetOpen: true))
+        for state: PodcastsModel.ViewState in [.loading, .empty, .offline(nil)] {
+            #expect(!PodcastsPage.stagesLockArrival(shown: true, state: state))
+        }
+    }
 }

@@ -69,6 +69,8 @@ struct GoalsStack: View {
                     .shellMiniPlayerRoom()
                 }
         }
+        // F614: with a goal pushed, the page under the Face ID lock is not the goals page alone: it dissolves in whole
+        .transformPreference(LockArrivalStagedKey.self) { $0 = $0 && path.isEmpty }
         .onChange(of: path.isEmpty, initial: true) { _, isEmpty in
             onDepthChange(!isEmpty)
         }
