@@ -173,6 +173,8 @@ final class ShellMotion {
     /// F568: the landing the strip is springing to, until the tab changes at its rest. Read between frames only.
     @ObservationIgnored var landing: ShellSwipeRule.Landing?
     @ObservationIgnored var landingsAsked = 0
+    /// F571: how far the finger had gone when its swipe was recognised; the strip follows from there.
+    @ObservationIgnored var slop: CGFloat = 0
 
     /// The shell this belongs to, and its own turn of the strip to a tab (F315): set by the shell as it draws.
     @ObservationIgnored weak var model: ShellModel?

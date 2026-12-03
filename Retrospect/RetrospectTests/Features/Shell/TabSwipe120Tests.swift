@@ -46,6 +46,13 @@ struct TabSwipe120Tests {
         #expect(ShellSwipeRule.release(pull: 0, from: 1, to: 1, width: width, velocity: 900).speed == 0)
     }
 
+    @Test("F571: the strip starts from where it is when the swipe is recognised, then follows 1:1")
+    func caughtFromRest() {
+        #expect(ShellSwipeRule.caught(-26, slop: -26) == 0)
+        #expect(ShellSwipeRule.caught(-126, slop: -26) == -100)
+        #expect(ShellSwipeRule.caught(40, slop: 24) == 16)
+    }
+
     @Test("F568: the neighbours of the page up are built at rest, the next page first, and only those not built")
     func neighboursBuiltAtRest() {
         let strip: [RTab] = [.journal, .podcasts, .goals, .you]
