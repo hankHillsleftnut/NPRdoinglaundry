@@ -17,11 +17,16 @@ enum RFamily {
 
     /// Hedvig at an optical size of its own (F543: Retro's replies are cut for 17), at `size`. The axis changes
     /// the letters' shapes and widths, never the vertical metrics, so the line box is the named instance's.
+    /// Built once for each cut and size (`RTypeCache`): a landing line asks on every frame.
+    /// Bold Text: Hedvig has one weight, so text in this cut doesn't thicken with the setting (the sans around it does).
     static func display(opticalSize: CGFloat, size: CGFloat) -> UIFont? {
-        guard let base = UIFont(name: display, size: size) else { return nil }
-        let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
-        return UIFont(descriptor: base.fontDescriptor.addingAttributes([variation: [opticalSizeAxis: opticalSize]]), size: size)
+        RTypeCache.font(RTypeCache.Cut(opticalSize: opticalSize, size: size)) {
+            guard let base = UIFont(name: display, size: size) else { return nil }
+            let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
+            return UIFont(descriptor: base.fontDescriptor.addingAttributes([variation: [opticalSizeAxis: opticalSize]]), size: size)
+        }
     }
+
     /// --font-label: Geist.
     static func label(_ weight: Font.Weight) -> String {
         switch weight {
@@ -135,8 +140,8 @@ struct RTextStyle {
     }
 }
 
-/// Measured line heights and scaled sizes, keyed by plain values (thread-safe). Both are fixed for a key: a font's
-/// line height at a size, and what iOS scales a size to at a text size.
+/// Measured line heights, scaled sizes and cut fonts, keyed by plain values (thread-safe). Each is fixed for a key:
+/// a font's line height at a size, what iOS scales a size to at a text size, Hedvig at an optical size.
 enum RTypeCache {
     struct Line: Hashable {
         let name: String?
@@ -151,11 +156,18 @@ enum RTypeCache {
         let textSize: DynamicTypeSize
     }
 
+    /// Hedvig at an optical size and a point size.
+    struct Cut: Hashable {
+        let opticalSize: CGFloat
+        let size: CGFloat
+    }
+
     /// The tables, behind one lock.
     private final class Store: @unchecked Sendable {
         let lock = NSLock()
         var lines: [Line: CGFloat] = [:]
         var scales: [Scale: CGFloat] = [:]
+        var fonts: [Cut: UIFont] = [:]
     }
 
     private static let store = Store()
@@ -169,6 +181,18 @@ enum RTypeCache {
         let measured = measure()
         store.lines[key] = measured
         return measured
+    }
+
+    /// A font that is fixed for its key. A font that can't be made (the file isn't registered yet) is asked for again.
+    static func font(_ key: Cut, make: () -> UIFont?) -> UIFont? {
+        store.lock.lock()
+        defer { store.lock.unlock() }
+        if let cached = store.fonts[key] {
+            return cached
+        }
+        let made = make()
+        store.fonts[key] = made
+        return made
     }
 
     static func scaled(_ key: Scale, measure: () -> CGFloat) -> CGFloat {
