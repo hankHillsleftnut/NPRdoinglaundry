@@ -1,16 +1,12 @@
 //
 //  GoalRing.swift
-//  G.goal-rings (change 16, F95 F105 F109; Paper "4 · Goal cards", option C, the founder's pick): what one compact
-//  ring card shows for the goals read. The read is one person's goal said four ways (wants, shootingToward,
-//  whereTheyAre, couldAchieve); the card names the goal once, says the next step, and shows a ring for how far
-//  along it looks. Nothing here edits the read's words: each line is shown whole or not at all (your words are
-//  never edited), and the raw evidence quotes, full of speech filler (F105), stay off the card.
-//
-//  The ring is a rough guess, never a measurement (board 4C's own cost: "a percentage claims a precision we don't
-//  really have"), so the card shows no number. The read carries no progress figure, so the guess comes from the
-//  read itself: how far along the path from what you want to where you are Retro can follow in your own words.
-//  Each of those three lines, backed by your words (not a guess), is a third of the way; the ring never reads
-//  empty or finished, and moves in tenths.
+//  G.goal-rings (change 16, F95 F105 F109), redrawn for pace (F512, F517, F518, F536, founder pick U1): what one
+//  goal card shows. The read is one person's goal said four ways (wants, shootingToward, whereTheyAre,
+//  couldAchieve). The card names the goal, says where you are in one line, and draws the last four weeks: how much
+//  you have been putting in, day by day ("if a goal is hot or not, that is what is important"). It no longer guesses
+//  how close the goal is to done ("the concept that you can say when a goal is achieved is not really accurate").
+//  Nothing here edits the read's words: each line is shown whole or not at all, and the raw evidence quotes, full
+//  of speech filler (F105), stay off the card; only their dates are used, for the weeks.
 //
 import Foundation
 
@@ -31,94 +27,69 @@ struct GoalRing: Equatable {
     let title: String
     /// The title is Retro's guess, not your words: the card says so wherever it shows the title.
     let titleIsGuess: Bool
-    /// The next step: what you could achieve (nearly always Retro's guess), when the read has one.
-    let next: String?
-    /// The next step is Retro's guess: the card says so wherever it shows it.
-    let nextIsGuess: Bool
-    /// 0.1...0.9, in tenths: the rough guess the ring draws.
-    let progress: Double
-    /// Too early to tell (a demo goal with no "did" yet): the ring draws no arc, and VoiceOver says so.
-    let isEarly: Bool
+    /// Where you are, in one line under the goal; nil shows no line.
+    let status: String?
+    /// The status line is Retro's guess: the card says so.
+    let statusIsGuess: Bool
+    /// The last four weeks, shaded by how often the goal came up each day.
+    let weeks: GoalWeeks
     /// The lines the card doesn't show at rest, in the read's order.
     let details: [Detail]
 
-    /// The keys that are the path from wanting to being there; each backed line is a third of the ring.
-    static let pathKeys = ["wants", "shootingToward", "whereTheyAre"]
-    static let lowest = 0.1
-    static let highest = 0.9
-
     /// Nil when the read has neither a goal line nor a want to name the card by.
-    init?(_ read: Flows.GoalsRead) {
+    init?(_ read: Flows.GoalsRead, now: Date = .now, calendar: Calendar = .current) {
         let byKey = Dictionary(read.lines.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         // the first line with words in it: a blank goal line doesn't hide a usable want
         let named = ["shootingToward", "wants"].compactMap { byKey[$0] }.first { $0.text.contains { !$0.isWhitespace } }
         guard let titleLine = named else { return nil }
         title = titleLine.text
         titleIsGuess = titleLine.isGuess
-        let nextLine = byKey["couldAchieve"]
-        next = nextLine?.text
-        nextIsGuess = nextLine?.isGuess ?? false
-        progress = Self.guess(read)
-        isEarly = false
+        let statusLine = byKey["whereTheyAre"].flatMap { $0.text.contains { !$0.isWhitespace } ? $0 : nil }
+        status = statusLine?.text
+        statusIsGuess = statusLine?.isGuess ?? false
+        weeks = GoalWeeks(moments: Self.moments(read), now: now, calendar: calendar)
         details = read.lines
-            .filter { $0.key != titleLine.key && $0.key != nextLine?.key }
+            .filter { $0.key != titleLine.key && $0.key != statusLine?.key }
             .compactMap { line in
                 GoalReadWords.label(for: line.key).map { Detail(label: $0, text: line.text, isGuess: line.isGuess) }
             }
     }
 
-    /// A goal on GL-1 (the demo's sample goals, G.polish change 13): the same card as the live read. The ring is
-    /// how far its "did" reaches, in the same rough tenths (no "did" yet: too early to tell, `isEarly`); the line
-    /// under the goal is its next step, when it has one. It opens to GL-2, not in place, so no details.
-    init(_ goal: GoalSummary) {
+    /// A goal on GL-1 (the demo's sample goals, G.polish change 13): the same card as the live read, with Retro's
+    /// line under the goal. It opens to GL-2, not in place, so no details.
+    init(_ goal: GoalSummary, now: Date = .now, calendar: Calendar = .current) {
         title = goal.title
         titleIsGuess = false
-        next = goal.next
-        nextIsGuess = false
-        progress = Self.rough(goal.did?.fraction ?? 0)
-        isEarly = goal.did == nil
+        status = goal.line
+        statusIsGuess = false
+        weeks = GoalWeeks(recent: goal.days, now: now, calendar: calendar)
         details = []
     }
 
-    /// A share kept off 0 and 1, in tenths: never empty, never finished.
-    static func rough(_ share: Double) -> Double {
-        let tenths = (share * 10).rounded() / 10
-        return min(max(tenths, lowest), highest)
+    /// Every time the read's lines rest on something you wrote or did, once each (a moment two lines share counts once).
+    static func moments(_ read: Flows.GoalsRead) -> [Date] {
+        var seen = Set<String>()
+        return read.lines.flatMap(\.evidence).compactMap { evidence in
+            seen.insert("\(evidence.kind)|\(evidence.at.timeIntervalSince1970)|\(evidence.text)").inserted ? evidence.at : nil
+        }
     }
 
-    /// The rough guess: the share of the path lines the read backs with your own words, kept off 0 and 1, in tenths.
-    static func guess(_ read: Flows.GoalsRead) -> Double {
-        let backed = read.lines.filter { pathKeys.contains($0.key) && !$0.isGuess }.map(\.key)
-        return rough(Double(Set(backed).count) / Double(pathKeys.count))
-    }
-
-    /// The next step as the card prints it: "next: …", marked when it's Retro's guess.
-    var nextLine: String? {
-        next.map { GoalReadWords.next($0, isGuess: nextIsGuess) }
+    /// The status as the card prints it, marked when it's Retro's guess.
+    var statusLine: String? {
+        status.map { GoalReadWords.status($0, isGuess: statusIsGuess) }
     }
 
     /// What VoiceOver says for the card: every guess is said as one, as the card shows it.
     func spoken(open: Bool) -> String {
         var parts = titleIsGuess ? [GoalReadWords.guess] : []
-        parts += [title, spokenProgress]
-        if let nextLine {
-            parts.append(nextLine)
+        parts.append(title)
+        if let statusLine {
+            parts.append(statusLine)
         }
+        parts.append(weeks.spoken)
         if open {
             parts += details.map { "\($0.heading): \($0.text)" }
         }
         return parts.joined(separator: ". ")
-    }
-
-    /// What VoiceOver says for the ring: words, not a number (the ring is a guess).
-    var spokenProgress: String {
-        if isEarly {
-            return "too early to tell"
-        }
-        return switch progress {
-        case ..<0.3: "just starting"
-        case ..<0.6: "about halfway"
-        default: "well along"
-        }
     }
 }
