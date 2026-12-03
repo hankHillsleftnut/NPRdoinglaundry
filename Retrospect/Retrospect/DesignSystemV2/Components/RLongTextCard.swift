@@ -19,6 +19,10 @@ struct RLongTextCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
 
+    /// F565: the composer's pill, concentric in the 56 box (8 in on three sides).
+    static let composerPill = RDimension.space10
+    static let composerInset = RDimension.space2
+
     private var line: String {
         RLongText.label(words: RLongText.words(in: text), kind: kind)
     }
@@ -27,17 +31,27 @@ struct RLongTextCard: View {
         Group {
             switch variant {
             case .composer:
-                HStack(spacing: RDimension.space2) {
+                // F565 (founder's pick P2, 3 Dec): a pill only as wide as its words, hard left in the box and
+                // concentric with it (the box's 28 radius, 8 in: a 40 pill); the x belongs to the pill, so the
+                // box is empty between it and send
+                HStack(spacing: RDimension.space0) {
                     openButton
                     Button(action: clear) {
                         RSymbol(name: "xmark", tint: RColor.textLabel)
                             .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
+                            .contentShape(Rectangle())
                     }
                     .rPress(small: true)
                     .accessibilityLabel("clear \(kind)")
+                    // the x keeps its 44 touch; the pill stays 40 tall
+                    .padding(.vertical, (Self.composerPill - RDimension.sizeTouchTarget) / 2)
                 }
-                .padding(.horizontal, RDimension.space2)
-                .background(RColor.messageMine, in: RShape.rect(RDimension.radiusMessage))
+                .padding(.leading, RDimension.space4)
+                .frame(height: Self.composerPill)
+                .background(RColor.messageMine, in: RShape.pill)
+                // the box pads its words 20 from its edge; the pill sits 8 in, as far as it is from top and bottom
+                .padding(.leading, Self.composerInset - RDimension.space5)
+                .frame(maxWidth: .infinity, alignment: .leading)
             case .message:
                 message
             }
@@ -52,12 +66,14 @@ struct RLongTextCard: View {
             HStack(spacing: RDimension.space2) {
                 RSymbol(name: "doc.text", tint: RColor.textLabel)
                     .accessibilityHidden(true)
-                Text(line)
+                // the kind reads first; the count is quieter after it (F565)
+                (Text(kind).foregroundStyle(RColor.textPrimary)
+                    + Text(line.dropFirst(kind.count)).foregroundStyle(variant == .composer ? RColor.textLabel : RColor.textPrimary))
                     .rText(.label)
-                    .foregroundStyle(RColor.textPrimary)
                     .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: RDimension.sizeTouchTarget, alignment: .leading)
+            // the composer's pill hugs its words (F565); a sent note's bubble fills its width as before
+            .frame(maxWidth: variant == .composer ? nil : .infinity, minHeight: RDimension.sizeTouchTarget, alignment: .leading)
             .contentShape(Rectangle())
         }
         .rPress()
