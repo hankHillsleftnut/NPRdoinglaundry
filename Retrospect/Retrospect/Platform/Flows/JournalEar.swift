@@ -279,7 +279,7 @@ final class LiveJournalEar: Flows.JournalEar {
     }
 
     /// The system's route changes, only the ones that end listening.
-    static func systemRouteChanges() -> AsyncStream<Void> {
+    nonisolated static func systemRouteChanges() -> AsyncStream<Void> {
         let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
         let observer = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main

@@ -28,8 +28,11 @@ enum JournalVoice {
     static let failedLine = "didn't catch that. tap the mic to try again, or type."
 
     /// The mic is offered only when the host asks for it and its ear can listen: never a dead control.
+    /// On the main actor: the ear is, and so is everything that asks.
+    @MainActor
     static func offers(asked: Bool, ear: (any Flows.JournalEar)?) -> Bool {
-        asked && (ear?.canListen ?? false)
+        guard asked, let ear else { return false }
+        return ear.canListen
     }
 
     /// What was typed, then what was heard, as the one draft: a single space between them, none added at the ends.
