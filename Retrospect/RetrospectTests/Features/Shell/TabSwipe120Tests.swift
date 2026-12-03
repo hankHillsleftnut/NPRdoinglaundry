@@ -47,6 +47,68 @@ struct TabSwipe120Tests {
         #expect(ShellSwipeRule.release(pull: 0, from: 1, to: 1, width: width, velocity: 900).speed == 0)
     }
 
+    /// The sheet spring, solved: the furthest it runs past its landing, as a share of the way it had to go.
+    private func overshoot(speed: Double) -> Double {
+        let omega = 2 * Double.pi / RNumber.motionSpringSheetResponse
+        let damping = RNumber.motionSpringSheetDamping
+        let step = 1.0 / 64000
+        var x = -1.0
+        var v = speed
+        var past = 0.0
+        for _ in 0 ..< 128_000 {
+            v += (-omega * omega * x - 2 * damping * omega * v) * step
+            x += v * step
+            past = max(past, x)
+        }
+        return past
+    }
+
+    @Test("F571: the pager's cap table is the sheet spring's own overshoot at each start speed")
+    func capTableIsTheSpring() {
+        for row in ShellSwipeRule.releaseOvershoots {
+            // relative, so a stale table is caught on its small rows too if the sheet token ever changes
+            #expect(abs(overshoot(speed: row.speed) - row.past) < row.past * 0.03)
+        }
+    }
+
+    @Test(
+        "F571: on a phone's width, however hard the flick, a released page passes its landing by 6 points and no more",
+        arguments: [20.0, 60, 94, 150, 200, 252, 320, 402, 440]
+    )
+    func releaseNeverOvershoots(left: Double) {
+        let release = ShellSwipeRule.release(pull: -(width - CGFloat(left)), from: 1, to: 2, width: width, velocity: -9000)
+        #expect(release.speed == ShellSwipeRule.releaseCap(distance: CGFloat(left)))
+        #expect(overshoot(speed: release.speed) * left < 6.1)
+    }
+
+    @Test("F571: on an iPad's width the cap is the drawer's 10, as it was: the spring passes by 0.8% of the way", arguments: [1032.0, 1376])
+    func releaseOnAWidePageIsUnchanged(left: Double) {
+        #expect(ShellSwipeRule.releaseCap(distance: CGFloat(left)) == DrawerTurn.releaseCap)
+        // what the page did before this cap, and still does: over 8 pt on the widest pages, by the spring's own nature
+        let past = overshoot(speed: DrawerTurn.releaseCap) * left
+        #expect(past > 8 && past < 0.0082 * left)
+    }
+
+    @Test("F571: a flick away from the rest keeps the drawer's cap, so the last page is never thrown past its band")
+    func outwardFlickKeepsTheDrawersCap() {
+        // the last page pulled 40 pt into its rubber band, let go still moving out at 2,000 pt/s
+        let release = ShellSwipeRule.release(pull: -40, from: 3, to: 3, width: width, velocity: -2000)
+        #expect(release.rest == 0)
+        #expect(release.speed == -DrawerTurn.releaseCap)
+        // and toward the rest, the same pull keeps the forward allowance
+        #expect(ShellSwipeRule.release(pull: -40, from: 3, to: 3, width: width, velocity: 2000).speed > DrawerTurn.releaseCap)
+    }
+
+    @Test("F571: a flick near its landing keeps its speed (2,880 pt/s with 94 pt to go was cut to 940)")
+    func releaseKeepsTheFlick() {
+        let release = ShellSwipeRule.release(pull: -(width - 94), from: 1, to: 2, width: width, velocity: -2880)
+        #expect(release.speed * 94 > 1800)
+        // an ordinary release is under every cap: the finger's own speed
+        #expect(ShellSwipeRule.release(pull: -100, from: 1, to: 2, width: width, velocity: -900).speed == 900.0 / 302)
+        // and the cap never falls under the drawer's
+        #expect(ShellSwipeRule.releaseCap(distance: 5000) == DrawerTurn.releaseCap)
+    }
+
     @Test("F571: the strip starts from where it is when the swipe is recognised, then follows 1:1")
     func caughtFromRest() {
         #expect(ShellSwipeRule.caught(-26, slop: -26) == 0)

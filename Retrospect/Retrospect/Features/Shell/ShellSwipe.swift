@@ -81,8 +81,38 @@ enum ShellSwipeRule {
         // what is left of the way, as the strip would read with the landing page already up
         let left = pull - rest
         let toward = (left > 0 ? -1 : 1) * velocity
-        return Release(rest: rest, speed: DrawerTurn.releaseSpeed(velocity: toward, distance: -left))
+        let cap = releaseCap(distance: left)
+        // an outward flick (away from the rest: the last page pulled into its rubber band and let go still moving out)
+        // keeps the drawer's cap. The forward cap is about passing the landing; outward, it would throw the strip on
+        let speed = RGesture.release(velocity: toward, distance: -left)
+        return Release(rest: rest, speed: max(-DrawerTurn.releaseCap, min(speed, cap)))
     }
+
+    /// F571 (TARGETS 5, 6): how fast a release may start the pager's spring, as a share of the way left per second.
+    /// The drawer's cap (10) is for a page with a stop 28 pt past its end; held to it, a hard flick near its landing
+    /// lost two thirds of its speed in one frame (2,880 to 940 pt/s). The pager has no stop, only pages either
+    /// side, so its cap is the speed at which the sheet spring passes the landing by `releaseOvershoot` points:
+    /// the shorter the way left, the higher the share. `releaseOvershoots` is the sheet spring's own answer
+    /// (response 0.40, damping 0.86, closed form), start speed against the share of the way it then runs past; the
+    /// tests solve the spring again and hold every release to the limit. The cap is never under the drawer's 10, as
+    /// before: on a page wider than about 750 pt (an iPad) the spring at 10 already passes by more than 6 pt (0.8%
+    /// of the way), which is what it did before this cap existed. The 6 pt holds on a phone's width.
+    static func releaseCap(distance: CGFloat) -> Double {
+        let allowed = abs(distance) >= 1 ? Double(releaseOvershoot / abs(distance)) : 1
+        let table = releaseOvershoots
+        guard allowed > table[0].past else { return table[0].speed }
+        for (low, high) in zip(table, table.dropFirst()) where allowed <= high.past {
+            return low.speed + (high.speed - low.speed) * (allowed - low.past) / (high.past - low.past)
+        }
+        return table[table.count - 1].speed
+    }
+
+    /// The furthest a released page may run past its landing before it comes back (TARGETS 6: under 8).
+    static let releaseOvershoot: CGFloat = 6 // literal-ok: points past the landing, under the target's 8
+    /// The sheet spring's overshoot (a share of the way) at each start speed (shares of the way per second).
+    static let releaseOvershoots: [(speed: Double, past: Double)] = [ // literal-ok: the sheet spring solved, see the tests
+        (10, 0.00798), (15, 0.02033), (20, 0.05941), (25, 0.12959), (30, 0.22084),
+    ]
 
     /// F571 (TARGETS 4, 13): the finger's travel since the swipe was recognised. A drag is only recognised some
     /// points in (the 8 pt threshold, and more on a fast finger: 19 to 36 pt), and following the raw travel made the
