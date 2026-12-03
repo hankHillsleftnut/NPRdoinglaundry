@@ -35,41 +35,41 @@ struct RErrorState: View {
 
 /// F537 (founder, 2 Dec, on plans/empty-states-2dec D3: "i like podcasts dont load with the card"): a whole page
 /// that didn't load keeps its shape. A raised card sits where the content would be: the ink alert glyph, the
-/// failure's message as an inky line, and try again as a text action under it. It arrives with the blur replace.
+/// failure's message as an inky line, what is still safe as a plain line under it, and the raised "try again"
+/// pill (RErrorState's own: a control looks pressable, COMPONENT-TREATMENTS rule 2). It arrives with the blur
+/// replace. The host owns the feedback, as for RErrorState.
 struct RErrorCard: View {
     /// The failure's plain message; never copy written in a view.
     let message: String
+    /// D3's second line ("your episodes are safe. it's the connection to them."); nil for a one-line card.
+    var detail: String?
     let retry: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RDimension.space1) {
-            HStack(alignment: .top, spacing: RDimension.space3) {
-                RSymbol(name: "exclamationmark.circle", size: .large, tint: RColor.iconDefault)
-                    .accessibilityHidden(true)
+        HStack(alignment: .top, spacing: RDimension.space3) {
+            RSymbol(name: "exclamationmark.circle", size: .large, tint: RColor.iconDefault)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: RDimension.space0) {
                 Text(message)
                     .rText(.inkCard)
                     .foregroundStyle(RColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            Button(action: retry) {
-                HStack(spacing: RDimension.space2) {
-                    RSymbol(name: "arrow.clockwise", size: .small, tint: RColor.textLink)
-                        .accessibilityHidden(true)
-                    Text("try again")
-                        .rText(.bodyMedium)
-                        .foregroundStyle(RColor.textLink)
+                if let detail {
+                    Text(detail)
+                        .rText(.body)
+                        .foregroundStyle(RColor.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, RDimension.space1)
                 }
-                .frame(minHeight: RDimension.sizeTouchTarget)
-                .contentShape(Rectangle())
+                RPill(title: RTryAgainPill.title, symbol: "arrow.clockwise", style: .raised, action: retry)
+                    .padding(.top, RDimension.space2)
+                    .accessibilityIdentifier("error.tryAgain")
             }
-            .buttonStyle(.plain)
-            .rPress(small: true)
-            .padding(.leading, RDimension.sizeIconLarge + RDimension.space3)
-            .accessibilityIdentifier("error.tryAgain")
         }
         .padding(.top, RDimension.space5)
         .padding(.horizontal, RDimension.space5)
-        .padding(.bottom, RDimension.space2)
+        // the pill's 44 hit area already adds 6 under its 32 body
+        .padding(.bottom, RDimension.space3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .rRaised()
         .rBlurReplace()
@@ -120,6 +120,8 @@ struct RErrorStateGallery: View {
                 RErrorState(message: "something went wrong. try again.") {}
                     .padding(RDimension.space4)
                     .rRaised()
+                caption("a whole page that didn't load · the card (F537, D3)")
+                RErrorCard(message: "the podcasts didn't load.", detail: "your episodes are safe. it's the connection to them.") {}
                 caption("coming in · retries fail again, one buzz")
                 VStack(alignment: .leading) {
                     if failing, !retrying {

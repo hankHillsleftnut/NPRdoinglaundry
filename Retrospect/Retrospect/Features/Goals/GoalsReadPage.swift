@@ -43,7 +43,7 @@ struct GoalsReadPage: View {
                 }
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
-                .padding(.bottom, RDimension.space8)
+                .padding(.bottom, REmptyPageInsets.bottom)
             }
             .scrollIndicators(.hidden)
             .rCollapsesTitle(titleCollapse)
@@ -55,8 +55,9 @@ struct GoalsReadPage: View {
         .accessibilityIdentifier("goals.read")
     }
 
-    /// The padding the page puts around its column inside the scroll view (top and bottom).
-    static let around = REdgeAnchor.firstRowRest + RDimension.space8
+    /// The padding the page puts around its column inside the scroll view (top and bottom): the tab pages' own,
+    /// so an empty goals page and an empty podcasts page centre on one line (J9). Its top is the resting line (F556).
+    static let around = REmptyPageInsets.around
 
     /// A read with no goal or want to name the card by (GoalRing is nil) is the empty page, never a blank one.
     @ViewBuilder

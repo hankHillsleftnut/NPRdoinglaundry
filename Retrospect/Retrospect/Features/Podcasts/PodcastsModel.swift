@@ -103,14 +103,26 @@ final class PodcastsModel {
         Self.viewState(data.state, words: words)
     }
 
+    /// Loads that ended on the failed page (the first load and every retry that fails again), so the page can
+    /// tell VoiceOver each time: a retry that fails leaves `viewState` unchanged, and nothing else would say so.
+    private(set) var failedAttempts = 0
+
     func load() async {
         rewordForToday()
         await data.library()
+        countFailure()
     }
 
     func retry() async {
         rewordForToday()
         await data.refresh()
+        countFailure()
+    }
+
+    private func countFailure() {
+        if viewState == .failed {
+            failedAttempts += 1
+        }
     }
 
     /// The day turned since the words were made (the app stayed open overnight, or came back the next
