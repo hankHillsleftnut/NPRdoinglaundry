@@ -33,7 +33,7 @@ struct ShellDrawerFoot: Equatable {
 
 extension EnvironmentValues {
     /// The drawer's word to the shell while its pages turn; nil when they are flat and closed. Outside the shell: nothing.
-    @Entry var shellDrawerFoot: (ShellDrawerFoot?) -> Void = { _ in }
+    @Entry var shellDrawerFoot = ShellWord<ShellDrawerFoot?>.quiet
 }
 
 /// The two pages' feet in the bar's room, beneath the pages and the bar (the bar rides the conversation page's

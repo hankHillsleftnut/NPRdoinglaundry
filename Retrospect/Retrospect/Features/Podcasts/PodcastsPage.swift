@@ -22,6 +22,10 @@ struct PodcastsPage: View {
     @State private var titleCollapse = RTitleProgress()
     /// Set inside the shell, whose edge owns the bottom margin and inset.
     @Environment(\.rShellTabEdge) private var shellTabEdge
+    /// F568: the shell builds this page ahead of a swipe to it. The library is still read only once the page is the
+    /// one shown (A14), and once: outside the shell a page is always shown, so it reads at once as before.
+    @Environment(\.shellTab) private var shellTab
+    @State private var loadAsked = false
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -40,8 +44,17 @@ struct PodcastsPage: View {
                 titleCollapse.value = 0
             }
         }
-        .task { await model.load() }
+        .onChange(of: shellTab.isShown, initial: true) { _, shown in
+            guard Self.loadsNow(shown: shown, asked: loadAsked) else { return }
+            loadAsked = true
+            Task { await model.load() }
+        }
         .accessibilityIdentifier("podcasts")
+    }
+
+    /// The first read of the library: when the page is first the one shown, never again after it.
+    static func loadsNow(shown: Bool, asked: Bool) -> Bool {
+        shown && !asked
     }
 
     /// Paper draws the library only. The other states (loading, empty, error, offline) are not drawn:
