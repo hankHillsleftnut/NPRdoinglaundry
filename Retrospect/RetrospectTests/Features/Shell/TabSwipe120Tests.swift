@@ -9,6 +9,7 @@ import CoreGraphics
 @testable import Retrospect
 import SwiftUI
 import Testing
+import UIKit
 
 @MainActor
 struct TabSwipe120Tests {
@@ -53,6 +54,22 @@ struct TabSwipe120Tests {
         #expect(ShellSwipeRule.caught(40, slop: 24) == 16)
     }
 
+    @Test("F571: where a release lands is judged on the caught travel, the frame the person sees")
+    func landingReadsTheCaughtFrame() {
+        // a third of 402 is 134. The finger's raw projection passes it; what the strip followed (26 less) does not
+        let raw: CGFloat = -150
+        #expect(ShellSwipeRule.landing(from: 1, projected: raw, width: width, count: 4) == 2)
+        #expect(ShellSwipeRule.landing(from: 1, projected: ShellSwipeRule.caught(raw, slop: -26), width: width, count: 4) == 1)
+        // further on, both agree
+        #expect(ShellSwipeRule.landing(from: 1, projected: ShellSwipeRule.caught(-170, slop: -26), width: width, count: 4) == 2)
+        // the drawer the same way: 328 of travel, a third is 109
+        let travel: CGFloat = 328
+        #expect(DrawerHost<EmptyView, EmptyView>.opensAfterRelease(isOpen: false, projected: 130, travel: travel))
+        #expect(!DrawerHost<EmptyView, EmptyView>.opensAfterRelease(
+            isOpen: false, projected: ShellSwipeRule.caught(130, slop: 36), travel: travel
+        ))
+    }
+
     @Test("F568: the neighbours of the page up are built at rest, the next page first, and only those not built")
     func neighboursBuiltAtRest() {
         let strip: [RTab] = [.journal, .podcasts, .goals, .you]
@@ -62,27 +79,65 @@ struct TabSwipe120Tests {
         #expect(ShellNeighbours.unbuilt(selection: .goals, strip: [.journal], visited: []).isEmpty)
     }
 
-    @Test("F568: a landing is finished by whoever needs the tab first, once")
-    func landingIsOneValue() {
+    @Test("F568: a landing is finished once, by whoever needs the tab first (the spring's end, a new swipe, a tap)")
+    func landingFinishedOnce() {
         let motion = ShellMotion()
-        let landing = ShellSwipeRule.Landing(from: .podcasts, to: .goals, id: 1)
-        motion.landing = landing
-        #expect(motion.landing == landing)
-        // a later swipe's landing is a different one: the first spring's end leaves it alone
-        #expect(ShellSwipeRule.Landing(from: .podcasts, to: .goals, id: 2) != landing)
+        motion.pull = -150
+        let landing = motion.land(from: .podcasts, to: .goals)
+        // from the lift the landing page takes the touches; the tab has not changed
+        #expect(motion.settlingTo == .goals && motion.landing == landing)
+        motion.pull = -402
+        // a new swipe catches it: the tab is asked for once, and the pull is given up with it
+        #expect(motion.commitLanding(selection: .podcasts) == ShellMotion.Landed(select: .goals))
+        #expect(motion.pull == 0 && motion.settlingTo == nil && motion.landing == nil)
+        // the spring's own end, later: nothing left to finish, so no second tab change and no second tick
+        #expect(motion.commitLanding(selection: .goals) == nil)
     }
 
-    @Test("F568: a frame of a swipe changes nothing a page reads (the pull is the only thing that moves)")
-    func pagesDoNotDependOnThePull() {
-        let model = ShellModel(selection: .podcasts)
-        let before = RTab.allCases.map { model.context(for: $0) }
+    @Test("F568: a landing overtaken by a later one is not finished by its own late timer")
+    func staleLandingIsNotCommitted() {
         let motion = ShellMotion()
-        motion.model = model
-        motion.paging = true
-        motion.pull = -200
-        motion.landing = ShellSwipeRule.Landing(from: .podcasts, to: .goals, id: 1)
-        // through the drag and the whole landing, every page is told what it was told at rest
-        #expect(RTab.allCases.map { model.context(for: $0) } == before)
-        #expect(model.selection == .podcasts)
+        let first = motion.land(from: .podcasts, to: .goals)
+        _ = motion.commitLanding(selection: .podcasts)
+        let second = motion.land(from: .goals, to: .you)
+        // the first spring's timer checks it is still the landing on its way: it is not
+        #expect(motion.landing != first && motion.landing == second)
+        #expect(first != second, "the same pages again would still be a different landing")
+    }
+
+    @Test("F568: a tab change from outside mid-landing rests the strip on that tab, the landing's own or another")
+    func outsideSelectDropsTheLanding() {
+        let motion = ShellMotion()
+        // another tab (a link opens the journal while the strip lands on goals)
+        _ = motion.land(from: .podcasts, to: .goals)
+        motion.pull = -300
+        motion.dropLanding()
+        #expect(motion.pull == 0 && motion.settlingTo == nil && motion.landing == nil)
+        #expect(motion.commitLanding(selection: .journal) == nil, "the late timer finds nothing to finish")
+        // the landing's own tab, chosen by something else first: finishing it changes no tab, and the pull still goes
+        _ = motion.land(from: .podcasts, to: .goals)
+        motion.pull = -300
+        #expect(motion.commitLanding(selection: .goals) == ShellMotion.Landed(select: nil))
+        #expect(motion.pull == 0 && motion.settlingTo == nil)
+        // nothing on its way: dropping is nothing
+        motion.pull = -40
+        motion.dropLanding()
+        #expect(motion.pull == -40)
+    }
+
+    @Test("F568: a neighbour is built only when no finger is down and nothing is scrolling or coasting")
+    func neighboursWaitForQuiet() {
+        #expect(ShellNeighbours.isQuiet(touching: false, mode: RunLoop.Mode.default))
+        #expect(ShellNeighbours.isQuiet(touching: false, mode: nil))
+        #expect(!ShellNeighbours.isQuiet(touching: true, mode: RunLoop.Mode.default))
+        // a flick still slowing down after the lift, or a scroll the system took from the shell's gesture
+        #expect(!ShellNeighbours.isQuiet(touching: false, mode: RunLoop.Mode.tracking))
+    }
+
+    @Test("F568: a podcasts page built ahead reads its library when it is first shown, and once")
+    func podcastsReadWhenShown() {
+        #expect(!PodcastsPage.loadsNow(shown: false, asked: false))
+        #expect(PodcastsPage.loadsNow(shown: true, asked: false))
+        #expect(!PodcastsPage.loadsNow(shown: true, asked: true))
     }
 }

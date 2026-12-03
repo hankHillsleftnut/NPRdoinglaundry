@@ -86,7 +86,9 @@ enum ShellSwipeRule {
 
     /// F571 (TARGETS 4, 13): the finger's travel since the swipe was recognised. A drag is only recognised some
     /// points in (the 8 pt threshold, and more on a fast finger: 19 to 36 pt), and following the raw travel made the
-    /// page jump that far on its first frame. The page now starts from where it is and follows 1:1 from there.
+    /// page jump that far on its first frame. A page at rest now starts from its rest and follows 1:1 from there, and
+    /// where a release lands is judged on the same caught travel, so the decision matches what is on screen. A swipe
+    /// that catches a landing still in flight is as it was: the landing is finished first, then the strip follows.
     static func caught(_ across: CGFloat, slop: CGFloat) -> CGFloat {
         across - slop
     }

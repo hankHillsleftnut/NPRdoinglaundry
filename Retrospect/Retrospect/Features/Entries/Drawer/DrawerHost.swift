@@ -340,10 +340,12 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
                 withTransaction(still) { drag = ShellSwipeRule.caught(value.translation.width, slop: slop) }
             }
             .onEnded { value in
-                grip.slop = nil
                 guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
                 let from = Host.position(isOpen: shownOpen, drag: drag, travel: travel)
-                let opens = Host.opensAfterRelease(isOpen: shownOpen, projected: value.predictedEndTranslation.width, travel: travel)
+                // judged on the frame the person sees: the projected travel, less what the drawer never followed (the
+                // grip is let go when the contact lifts, after this)
+                let projected = ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: grip.slop ?? 0)
+                let opens = Host.opensAfterRelease(isOpen: shownOpen, projected: projected, travel: travel)
                 // the finger's speed toward where the drawer will rest, capped so it settles inside the stop (F204)
                 let target = opens ? travel : 0
                 let toGo = DrawerTurn.releaseSpeed(velocity: (target >= from ? 1 : -1) * value.velocity.width, distance: target - from)
