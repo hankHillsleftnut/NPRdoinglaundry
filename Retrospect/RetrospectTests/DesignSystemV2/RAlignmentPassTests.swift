@@ -24,8 +24,10 @@ struct RAlignmentPassTests {
         "Features/Journal/JournalPage/JournalPage.swift",
     ]
 
+    /// A file's code alone: comments and string contents blanked, so a line that is only described in a comment
+    /// (or commented out) never passes for the real one.
     private static func code(_ path: String) throws -> String {
-        try String(contentsOf: ReleaseRouteTableTests.appRoot.appendingPathComponent(path), encoding: .utf8)
+        try ReleaseRouteTableTests.stripped(String(contentsOf: ReleaseRouteTableTests.appRoot.appendingPathComponent(path), encoding: .utf8))
     }
 
     @Test("every page under a bar rests its first row on the one line where the top edge turns clear")
@@ -40,8 +42,12 @@ struct RAlignmentPassTests {
 
     @Test("every tab page that lies over a neighbour leaves its canvas to the shell, the live goals tab too (F556)")
     func tabPagesShareTheShellCanvas() throws {
-        for path in ["Features/Goals/GoalsPage.swift", "Features/Goals/GoalsReadPage.swift", "Features/Podcasts/PodcastsPage.swift",
-                     "Features/You/YouPage.swift"] {
+        for path in [
+            "Features/Goals/GoalsPage.swift",
+            "Features/Goals/GoalsReadPage.swift",
+            "Features/Podcasts/PodcastsPage.swift",
+            "Features/You/YouPage.swift",
+        ] {
             let code = try Self.code(path)
             #expect(code.contains(".shellPageCanvas()"), "\(path) paints a canvas of its own over its neighbour's shadows")
         }
