@@ -254,8 +254,6 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
     @ViewBuilder let drawer: (_ onHomeIndicator: Bool) -> Drawer
     @ViewBuilder let journal: () -> Journal
     @ViewBuilder let entry: (_ id: String) -> Entry
-    /// B.tab-swipe: an entry pushed over the journal keeps every sideways swipe off the pages and the drawer.
-    @Environment(\.shellSwipe) private var arbiter
     /// F308: the journal's box takes this much above the bar; the shell rests its mini-player above it, but only
     /// while the journal itself is up (an entry pushed over it ends at the bar, with the player just above).
     @Environment(\.shellJournalLift) private var reportLift
@@ -275,7 +273,8 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
                         .toolbar(.hidden, for: .navigationBar)
                 }
         }
-        .onChange(of: path.isEmpty, initial: true) { _, empty in arbiter?.entryPushed = !empty }
+        // B.tab-swipe: an entry pushed over the journal keeps every sideways swipe off the pages and the drawer
+        .shellReportsPushed(.journal, !path.isEmpty)
         .onChange(of: ShellSwipeRule.journalLift(box: lift, entryPushed: !path.isEmpty), initial: true) { _, lift in reportLift(lift) }
     }
 }
