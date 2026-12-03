@@ -33,8 +33,14 @@ extension RVoiceComposer {
         mode == .listening && (heat?.glow ?? true)
     }
 
-    /// The most lines of heard words the box shows; older words leave at the top.
+    /// The most lines of heard words the box shows; older lines leave at the top.
     static let heardLines = 4
+
+    /// The tallest the heard words are drawn: `heardLines` lines. Taller text is clipped from the top, so the
+    /// newest lines stay in view (a truncation mode would only shorten the last line that fits).
+    static func heardHeight(lineHeight: CGFloat) -> CGFloat {
+        lineHeight * CGFloat(heardLines)
+    }
 
     /// What VoiceOver reads for the listening box: the state, then the words so far.
     static func heardLabel(words: String) -> String {
@@ -46,12 +52,14 @@ extension RVoiceComposer {
 /// there are words they land above it and the box grows to hold them.
 struct RVoiceHeatContent: View {
     let heat: RVoiceComposer.Heat
-    /// The live level, 0…1, read once a frame by the row; nil rests it.
+    /// The live level, 0…1, read once a frame by the row; without one the row is paused and empty.
     let level: (() -> Double?)?
     /// The field's own top inset, so the words start where typed words do.
     let textInset: CGFloat
     /// The bar's height at rest: the row's storey, so the squares sit on the mic's centre line.
     let restHeight: CGFloat
+    /// One line of the words at this Dynamic Type size.
+    let lineHeight: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -60,15 +68,17 @@ struct RVoiceHeatContent: View {
                 Text(heat.words)
                     .rText(.composerText)
                     .foregroundStyle(RColor.textPrimary)
-                    .lineLimit(RVoiceComposer.heardLines)
-                    .truncationMode(.head)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // the newest four lines: the text keeps its whole height and is clipped from the top
+                    .frame(maxHeight: RVoiceComposer.heardHeight(lineHeight: lineHeight), alignment: .bottom)
+                    .clipped()
                     .padding(.top, textInset)
                     // the row's storey is as tall as the bar at rest: this brings the words close over the squares
                     .padding(.bottom, -RDimension.space3)
                     .rBlurReplace()
             }
-            RVoiceHeatRow(level: level ?? { nil }, palette: heat.palette)
+            RVoiceHeatRow(level: level, palette: heat.palette)
                 .frame(minHeight: restHeight)
         }
         .animation(reduceMotion ? nil : RMotion.snappy, value: heat.words)

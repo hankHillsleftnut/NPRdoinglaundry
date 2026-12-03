@@ -9,7 +9,10 @@ struct RVoiceHeatTests {
     @Test("the palette is the listening glow's ramp, coolest first: blue to amber, seven bands")
     func paletteIsTheHeatMap() {
         let palette = RVoiceHeatPalette.heatMap
-        #expect(palette.bands == RListeningGlowStyle.dark.stops.map(\.hex))
+        #expect(palette.bands == RListeningGlowStyle.light.stops.map(\.hex))
+        // the glow's two picks share one ramp; if they ever part, the row has to choose
+        #expect(RListeningGlowStyle.light.stops == RListeningGlowStyle.dark.stops)
+        #expect(RVoiceHeat.curve == RListeningGlowStyle.dark.heatCurve)
         #expect(palette.bands.count == 7)
         #expect(palette.bands.first == "1C6FA6")
         #expect(palette.bands.last == "E7A51E")
@@ -115,6 +118,8 @@ struct RVoiceHeatTests {
         }
         let slots = RVoiceHeat.slots(track: track, width: 120, cell: 8, gap: 4)
         #expect(slots.count < RVoiceHeatTrack.capacity)
+        // the widest box (a 13-inch iPad) still ends in the fade, never at the oldest kept cell
+        #expect(RVoiceHeat.slots(track: track, width: 1032, cell: 8, gap: 4).count < RVoiceHeatTrack.capacity)
         #expect(slots.allSatisfy { $0.x > -4 && $0.x <= 116 })
         #expect(slots.allSatisfy { $0.presence >= 0 && $0.presence <= 1 })
         let leading = slots.filter { $0.x < 36 }
@@ -154,5 +159,8 @@ struct RVoiceHeatTests {
         // the app was away for a minute: one cell's worth, not six hundred
         let away = meter.frame(level: nil, at: start.addingTimeInterval(60))
         #expect(away.cells.count <= 3)
+        // Reduce Motion's meter steps with the cells, so it is drawn once a cell, not 120 times a second
+        #expect(RVoiceHeatRow.interval(still: true) == RVoiceHeatTrack.step)
+        #expect(RVoiceHeatRow.interval(still: false) == RVoiceHeatRow.frameInterval)
     }
 }

@@ -88,9 +88,13 @@ struct RVoiceComposerTests {
         let glowing = RVoiceComposer.Heat(words: "", glow: true)
         #expect(RVoiceComposer.glows(mode: .listening, heat: glowing))
         #expect(RVoiceComposer.glows(mode: .muted, heat: glowing) == false)
-        // its mic is an invitation at rest, never slashed; the other hosts keep theirs
+        // its mic is an invitation at rest, never slashed; while it listens the corner is as everywhere else
         #expect(RVoiceComposer.micSymbol(mode: .muted, ink: true, invites: true) == "mic")
-        #expect(RVoiceComposer.micSymbol(mode: .listening, ink: false, invites: true) == "mic")
+        #expect(RVoiceComposer.micSymbol(mode: .muted, ink: false, invites: true) == "mic")
+        #expect(RVoiceComposer.micSymbol(mode: .listening, ink: false, invites: true) == "mic.slash")
+        #expect(RVoiceComposer.micSymbol(mode: .listening, ink: true, invites: true) == "mic")
+        // long dictation: four lines' room, the rest clipped from the top
+        #expect(RVoiceComposer.heardHeight(lineHeight: 22) == 88)
         #expect(RVoiceComposer.micSymbol(mode: .muted, ink: true) == "mic.slash")
         #expect(RVoiceComposer.micSymbol(mode: .listening, ink: true) == "mic")
         // VoiceOver hears the state and the words so far
