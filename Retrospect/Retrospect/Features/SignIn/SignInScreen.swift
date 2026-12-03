@@ -98,7 +98,9 @@ struct SignInScreen: View {
     /// The failure line floats above the button at normal sizes, so nothing glides when it comes and
     /// goes; at large type it takes its room (and the map shrinks) so it never sits on the words.
     @ViewBuilder private func page(height: CGFloat) -> some View {
-        if model.look == .splash {
+        if !largeType {
+            anchoredPage(height: height)
+        } else if model.look == .splash {
             // Change 57 (F193): the map and the words are one group. The map clears the status bar /
             // Dynamic Island by its own room (founder's safe-area rule, 26 Oct), the gap to the headline
             // is capped, and what's left sits under the words, above the buttons.
@@ -125,26 +127,12 @@ struct SignInScreen: View {
             .rAppear()
         } else {
             VStack(spacing: RDimension.space4) {
-                if largeType, let newHereAction {
-                    // at large type the link wraps and would sit on the map: it takes its own row
-                    newHereLink(newHereAction)
-                        .padding(.trailing, RDimension.space3)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
                 RYouMapRest(scale: mapScale)
                 words
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, RDimension.spaceScreenMargin)
             }
             .padding(.top, RDimension.space10)
-            // "new here? get started" top-right under the status bar (founder 27 Oct, option B), in the
-            // 40 above the map (at large type it takes its own row above the map instead)
-            .overlay(alignment: .topTrailing) {
-                if !largeType, let newHereAction {
-                    newHereLink(newHereAction)
-                        .padding(.trailing, RDimension.space3)
-                }
-            }
             .rAppear()
         }
     }
@@ -233,31 +221,6 @@ struct SignInScreen: View {
         // Paper `1F52-0`: the zone ends 40 from the screen's edge (34 home indicator + 6 on a 17 Pro);
         // SE, short and with no indicator, keeps 16
         .padding(.bottom, compact ? RDimension.space4 : max(RDimension.space10 - bottomInset, RDimension.space1))
-    }
-
-    /// AC-1 `1GY6-0`'s look (text-md medium, text-link, a 44pt row), placed top-right under the status
-    /// bar by the founder (27 Oct, option B; Paper draws it at the bottom). The text sits 24 from the
-    /// edge (12 padding inside the 12 inset). It opens the splash; held while Apple's answer is checked.
-    private func newHereLink(_ action: @escaping () -> Void) -> some View {
-        Button(SignInModel.newHere, action: action)
-            .rText(.textMdMedium)
-            .foregroundStyle(RColor.textLink)
-            .multilineTextAlignment(.center)
-            .frame(minHeight: RDimension.sizeTouchTarget)
-            .padding(.horizontal, RDimension.space3)
-            .contentShape(Rectangle())
-            .rPress(small: true)
-            .disabled(!model.newHereEnabled)
-            .accessibilityRemoveTraits(.isButton)
-            .accessibilityAddTraits(.isLink)
-            .accessibilityHint("shows the first-time sign-in")
-            .accessibilityIdentifier("signin.newHere")
-    }
-
-    /// What "new here? get started" does, or nil on the splash (which is where it leads).
-    var newHereAction: (() -> Void)? {
-        guard model.offersNewHere else { return nil }
-        return { [model] in model.startFresh() }
     }
 
     /// The launcher keeps its sample Google tap without needing live configuration.
@@ -375,5 +338,27 @@ struct SplashComposition: SwiftUI.Layout {
             subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: sizes[index]))
             y += sizes[index] + split.gap
         }
+    }
+}
+
+
+extension SignInScreen {
+    /// F531 (founder, 2 Dec, picked "2 · anchored" over today's): the words sit on the buttons and the map is
+    /// centred in the room above them. Before, the map and the words stacked from the top and the slack fell
+    /// between the words and the buttons, so the title floated away from the action it names ("too much space
+    /// between the buttons and the image … really awkward"). Both looks; large type keeps its scrolling page.
+    func anchoredPage(height: CGFloat) -> some View {
+        VStack(spacing: RDimension.space0) {
+            Spacer(minLength: RDimension.space4)
+            RYouMapRest(scale: mapScale, labels: model.look == .splash)
+                .frame(maxWidth: .infinity)
+            Spacer(minLength: RDimension.space6)
+            words
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .padding(.bottom, RDimension.space8)
+        }
+        .frame(height: height)
+        .rAppear()
     }
 }

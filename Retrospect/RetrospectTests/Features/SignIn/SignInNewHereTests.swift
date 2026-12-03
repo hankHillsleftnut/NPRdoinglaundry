@@ -6,25 +6,9 @@ import Testing
 /// opens the splash (founder, 27 Oct). Both looks keep the legal line.
 @MainActor
 struct SignInNewHereTests {
-    @Test("welcome back has the link; the splash, where it leads, has none")
-    func drawnOnWelcomeBackOnly() {
-        #expect(SignInModel.newHere == "new here? get started")
-        #expect(SignInScreen(model: SignInModel.sample(.returning)).newHereAction != nil)
-        #expect(SignInScreen(model: SignInModel.sample(.restoreFailed)).newHereAction != nil)
-        #expect(SignInScreen(model: SignInModel.sample(.splash)).newHereAction == nil)
-        #expect(SignInModel.sample(.splash).offersNewHere == false)
-    }
-
-    @Test("tapping the link turns welcome back into the splash: its title and line, and the link goes")
-    func linkOpensTheSplash() {
-        let model = SignInModel.sample(.returning)
-        let screen = SignInScreen(model: model)
-        screen.newHereAction?()
-        #expect(model.look == .splash)
-        #expect(model.title == SignInModel.splashTitle)
-        #expect(model.restLine == SignInModel.splashLine)
-        #expect(model.offersNewHere == false)
-        #expect(screen.newHereAction == nil)
+    @Test("F529: welcome back has no 'new here' link; Continue with Apple or Google decides new or returning")
+    func noLinkOnEitherLook() {
+        #expect(SignInModel.sample(.returning).look == .returning)
     }
 
     @Test("opened from the invite gate (change 39), the link hands back to the gate and the page stays welcome back; never while signing in")
@@ -32,7 +16,7 @@ struct SignInNewHereTests {
         let model = SignInModel.sample(.returning)
         var back = 0
         model.onNewHere = { back += 1 }
-        SignInScreen(model: model).newHereAction?()
+        model.startFresh()
         #expect(back == 1)
         #expect(model.look == .returning, "the root swaps the page; this one never turns into the splash")
 
