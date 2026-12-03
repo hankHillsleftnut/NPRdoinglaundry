@@ -148,6 +148,40 @@ extension View {
     func rLockArrival(_ role: LockArrivalRole) -> some View {
         modifier(LockArrivalModifier(role: role))
     }
+
+    /// The root under the lock: a page that does not stage its own parts dissolves in whole. Opacity alone, so
+    /// outside a lock the root carries nothing but an opacity of 1.
+    func rLockArrivalRoot() -> some View {
+        modifier(LockArrivalRootModifier())
+    }
+}
+
+private struct LockArrivalRootModifier: ViewModifier {
+    @Environment(\.lockArrival) private var arrival
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        // the root stands in only for a page that does not stage itself
+        let progress: Double = arrival.hidden && !arrival.staged ? 0 : 1
+        content
+            .modifier(LockArrivalDissolve(progress: progress, reduceMotion: reduceMotion))
+            .animation(arrival.hidden ? nil : RMotion.lockArrival(.whole, after: arrival.delay, reduceMotion: reduceMotion), value: progress)
+    }
+}
+
+/// The whole page's one animatable progress, as opacity.
+private struct LockArrivalDissolve: ViewModifier, Animatable {
+    var progress: Double
+    let reduceMotion: Bool
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(LockArrivalLook(.whole, progress: progress, reduceMotion: reduceMotion).opacity)
+    }
 }
 
 private struct LockArrivalModifier: ViewModifier {
@@ -156,9 +190,8 @@ private struct LockArrivalModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        // the whole root stands in only for a page that does not stage itself, and a staged part only on one that does
-        let takesPart = (role == .whole) != arrival.staged
-        let progress: Double = arrival.hidden && takesPart ? 0 : 1
+        // a part arrives on its own only on a page that stages itself; otherwise the root dissolves the page whole
+        let progress: Double = arrival.hidden && arrival.staged ? 0 : 1
         content
             .modifier(LockArrivalEffect(progress: progress, role: role, centre: arrival.centre, reduceMotion: reduceMotion))
             // hiding is at once (the lock is over it); only the arrival is animated

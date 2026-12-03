@@ -33,7 +33,7 @@ private struct AppLockCover: ViewModifier {
         content
             // F570: under a lock the page sits at its start; at yes it arrives as the map goes through. A page
             // that stages its own parts (the journal) says so; any other dissolves in whole
-            .rLockArrival(.whole)
+            .rLockArrivalRoot()
             .environment(\.lockArrival, model.handoff.arrival)
             .onPreferenceChange(LockArrivalStagedKey.self) { staged in
                 Task { @MainActor in model.pageStages(staged) }
