@@ -104,16 +104,16 @@ struct RYouMapRest: View {
         ZStack(alignment: .topLeading) {
             lines
             ForEach(Array(Self.far.enumerated()), id: \.offset) { _, orb in
-                frostedOrb(orb.1, diameter: 20, castRadius: 2, castY: 3) // literal-ok: Paper far orb 20, cast 0 3 7 -3
-                    .blur(radius: 1.5) // literal-ok: Paper blur 1.5
+                frostedOrb(orb.1, diameter: Self.farDiameter, castRadius: 2, castY: 3) // literal-ok: Paper far orb cast 0 3 7 -3
+                    .blur(radius: Self.farBlur)
                     .opacity(RNumber.opacityPressed)
                     .offset(x: orb.0.x, y: orb.0.y)
             }
             ForEach(Array(Self.frosted.enumerated()), id: \.offset) { _, orb in
-                frostedOrb(orb.1, diameter: 44, castRadius: 5, castY: 7) // literal-ok: Paper orb 44, cast 0 7 15 -5
+                frostedOrb(orb.1, diameter: Self.orbDiameter, castRadius: 5, castY: 7) // literal-ok: Paper orb cast 0 7 15 -5
                     .offset(x: orb.0.x, y: orb.0.y)
             }
-            selfOrb.offset(x: 163, y: 148) // literal-ok: Paper self orb
+            selfOrb.offset(x: Self.selfCorner.x, y: Self.selfCorner.y)
             if labels {
                 ForEach(Self.names, id: \.0) { name, corner in
                     Text(name)
@@ -170,39 +170,59 @@ struct RYouMapRest: View {
                 ],
                 center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: 62 // literal-ok: farthest corner from 34% 28% of 64
             ))
-            .frame(width: 64, height: 64) // literal-ok: Paper self orb 64
+            .frame(width: Self.selfDiameter, height: Self.selfDiameter)
             .overlay(Circle().stroke(RColor.glowPrimaryRim, lineWidth: 1).offset(y: 1).mask(Circle())) // literal-ok: Paper rim 0 1 0 inset
             .background(Circle().fill(RColor.backgroundCanvas).frame(width: 72, height: 72)) // literal-ok: 4 canvas ring
-            .background(Circle().fill(RColor.glowPrimaryRing).frame(width: 74, height: 74)) // literal-ok: 1 glow ring past it
+            .background(Circle().fill(RColor.glowPrimaryRing).frame(width: Self.selfGlow, height: Self.selfGlow))
             .shadow(color: RColor.depthTintPrimary, radius: 7, y: 10) // literal-ok: Paper 0 10 22 -8
             .shadow(color: RColor.glowPrimaryBloom, radius: 24) // literal-ok: Paper bloom 48
     }
 
     /// F508: the rings and edges stop short of every orb, so no line shows through the frosted glass.
-    /// Each orb punches a hole a hair wider than itself (a 2 pt gap at the edge) out of the lines only.
+    /// Each orb punches a hole a hair wider than what it draws (a 2 pt gap at the edge) out of the lines only.
     private static let lineGap: CGFloat = 2 // literal-ok: F508 gap between a line's end and an orb's edge
+
+    /// The orbs' sizes and the self orb's place, read by the orbs and by their holes, so the two never drift apart.
+    private static let orbDiameter: CGFloat = 44 // literal-ok: Paper orb 44
+    private static let farDiameter: CGFloat = 20 // literal-ok: Paper far orb 20
+    private static let farBlur: CGFloat = 1.5 // literal-ok: Paper blur 1.5
+    private static let selfCorner = CGPoint(x: 163, y: 148) // literal-ok: Paper self orb
+    private static let selfDiameter: CGFloat = 64 // literal-ok: Paper self orb 64
+    private static let selfGlow: CGFloat = 74 // literal-ok: the 1 glow ring past the 4 canvas ring
+
+    /// How far across each kind of orb really draws: a far orb's blur carries its soft edge past its disc
+    /// (so the gap is measured from there), and the self orb ends at its glow ring.
+    static let farReach = farDiameter + farBlur * 2 // literal-ok: the blur on both sides
+    static let selfReach = selfGlow
 
     private var lines: some View {
         ZStack(alignment: .topLeading) {
             rings
             edges
             ForEach(Array(Self.far.enumerated()), id: \.offset) { _, orb in
-                hole(diameter: 20, corner: orb.0) // literal-ok: Paper far orb 20
+                hole(Self.hole(reach: Self.farReach, orb: Self.farDiameter, corner: orb.0))
             }
             ForEach(Array(Self.frosted.enumerated()), id: \.offset) { _, orb in
-                hole(diameter: 44, corner: orb.0) // literal-ok: Paper orb 44
+                hole(Self.hole(reach: Self.orbDiameter, orb: Self.orbDiameter, corner: orb.0))
             }
-            hole(diameter: 74, corner: CGPoint(x: 158, y: 143)) // literal-ok: self orb's 74 glow ring around (163, 148) + 32
+            hole(Self.hole(reach: Self.selfReach, orb: Self.selfDiameter, corner: Self.selfCorner))
         }
         .frame(width: Self.drawing.width, height: Self.drawing.height, alignment: .topLeading)
         .compositingGroup()
     }
 
-    /// A disc the size of an orb plus the gap, erasing the lines beneath it.
-    private func hole(diameter: CGFloat, corner: CGPoint) -> some View {
+    /// The square a hole fills: centred on an orb drawn `orb` wide at `corner`, as wide as the orb's reach plus the gap each side.
+    static func hole(reach: CGFloat, orb: CGFloat, corner: CGPoint) -> CGRect {
+        let size = reach + lineGap * 2 // literal-ok: the gap on both sides
+        let inset = (size - orb) / 2 // literal-ok: half the extra, each side
+        return CGRect(x: corner.x - inset, y: corner.y - inset, width: size, height: size)
+    }
+
+    /// A disc erasing the lines beneath it.
+    private func hole(_ rect: CGRect) -> some View {
         Circle()
-            .frame(width: diameter + Self.lineGap * 2, height: diameter + Self.lineGap * 2)
-            .offset(x: corner.x - Self.lineGap, y: corner.y - Self.lineGap)
+            .frame(width: rect.width, height: rect.height)
+            .offset(x: rect.minX, y: rect.minY)
             .blendMode(.destinationOut)
     }
 
