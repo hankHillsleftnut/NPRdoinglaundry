@@ -89,8 +89,8 @@ jobs:
   snapshots:
     needs: snapshots-changes
     if: needs.snapshots-changes.outputs.app == 'true'
-    # GitHub's hosted macOS 26 image, like quality.yml's `ios` job. Hosted minutes are billed once the repo
-    # goes private: revisit then.
+    # GitHub's hosted macOS 26 image, like quality.yml's `ios` job. Hosted macOS minutes are free only while
+    # the repo is public; see the note at the top of quality.yml.
     runs-on: macos-26
     timeout-minutes: 45
     env:

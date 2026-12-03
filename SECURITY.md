@@ -1,6 +1,6 @@
 # Security policy
 
-This repository is Retrospect (iOS app and backend). It is public, so please do not report security problems in public issues, pull requests or discussions.
+This repository is Retrospect (iOS app and backend). Please do not report security problems in public issues, pull requests or discussions.
 
 ## Reporting a vulnerability
 

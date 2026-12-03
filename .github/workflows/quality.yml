@@ -16,7 +16,10 @@ concurrency:
 # Every job runs on GitHub-hosted runners (founder rule, 16 Nov: "never do on device CI unless i say
 # so always GH"). SEC0.ci-hosted-only (SEC-2) removed the self-hosted Mac fallback: a pull request from
 # a fork must never run on the founder's Mac. The light jobs use ubuntu-latest; the iOS job uses macos-26.
-# Once the repo goes private, hosted minutes are billed: revisit the runners then.
+# Hosted minutes are free only while the repo is public. When it was briefly private in November, jobs
+# stopped starting once the minutes ran out. If it goes private again, the Linux jobs stay cheap; macOS
+# (`ios` here, `snapshots`, `perf`) is where the minutes go, so cut those first (the 3-hourly schedule
+# above builds iOS every time).
 
 # Least privilege (SEC0.actions-pin, SEC-24): read-only token; a job that needs more asks for it itself.
 permissions:
@@ -93,6 +96,9 @@ jobs:
     # GitHub's macOS 26 image, which has Xcode 26 installed; it builds clean every run and makes
     # its own `ci` simulator.
     runs-on: macos-26
+    # A hung simulator or package resolve must not run to GitHub's 6-hour default on a macOS runner;
+    # a normal run takes 25 to 30 minutes.
+    timeout-minutes: 60
     env:
       # Per-job: $RUNNER_TEMP is wiped between jobs on a hosted runner.
       DERIVED_DATA: '$RUNNER_TEMP/dd'
