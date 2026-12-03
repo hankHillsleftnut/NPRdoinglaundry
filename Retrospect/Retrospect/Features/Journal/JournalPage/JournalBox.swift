@@ -13,6 +13,7 @@ struct JournalBox: View {
     let margin: CGFloat
     /// F345: what the empty, unfocused box types to itself (the first day).
     let prompts: [String]
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -34,6 +35,24 @@ struct JournalBox: View {
         .rAnimation(RMotion.sheet, value: model.composerMode)
         // typing (or the heard words landing) answers the mic's note
         .onChange(of: model.draft) { model.voiceNote = nil }
+        // the brief's sheet covering the page, or anything starting to play, closes the mic: the ear and the
+        // player never share the audio session, and Retro's voice is never taken for the person's words
+        .onChange(of: model.playerShown) { _, shown in
+            if shown {
+                model.closeVoice()
+            }
+        }
+        .onChange(of: model.playback?.state) { _, state in
+            if state == .playing || state == .buffering {
+                model.closeVoice()
+            }
+        }
+        // back in the app: the mic may have been allowed in Settings, or the speech model finished downloading
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                model.rereadVoice()
+            }
+        }
     }
 
     /// With an ear its mic listens: the words land in the box over the heat row.

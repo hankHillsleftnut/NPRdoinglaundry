@@ -44,9 +44,11 @@ struct LiveJournalEarTests {
         #expect(condition())
     }
 
-    private func ear(_ recognizer: ScriptedRecognizer, clock: TestClock = TestClock(), routes: Routes? = nil) -> LiveJournalEar {
+    private func ear(
+        _ recognizer: ScriptedRecognizer, clock: TestClock = TestClock(), routes: Routes? = nil, restricted: Bool = false
+    ) -> LiveJournalEar {
         let routes = routes ?? Routes()
-        return LiveJournalEar(recognizer: recognizer, clock: clock) { routes.stream() }
+        return LiveJournalEar(recognizer: recognizer, clock: clock, isRestricted: { restricted }, routeChanges: { routes.stream() })
     }
 
     @Test("the mic is offered when the phone can listen, and when it could if it were allowed; never when it can't")
@@ -60,6 +62,105 @@ struct LiveJournalEarTests {
         recognizer.isDenied = true
         #expect(ear.canListen)
         #expect(ear.level == nil)
+    }
+
+    @Test("restricted (Screen Time, a profile): no mic is offered, and no way to settings the person can't use")
+    func restricted() async {
+        let recognizer = ScriptedRecognizer()
+        recognizer.availability = .unavailable
+        recognizer.isDenied = true
+        let ear = ear(recognizer, restricted: true)
+        #expect(!ear.canListen)
+        let heard = Heard()
+        await heard.collect(ear.listen())
+        #expect(heard.events == [.closed(.unavailable)])
+        #expect(recognizer.requests == 0)
+    }
+
+    @Test("the mic again: no more sound is taken, the last words still arrive, and the ear closes on the final result")
+    func finishWaitsForTheLastWords() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = ear(recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["slept"], final: false))
+        await settle { heard.events.count == 1 }
+        ear.finish()
+        #expect(recognizer.finishes == 1)
+        #expect(recognizer.stops == 0)
+        // asked twice, finished once
+        ear.finish()
+        #expect(recognizer.finishes == 1)
+        recognizer.say(.partial(words: ["slept", "badly."], final: true))
+        await task.value
+        #expect(heard.events == [.words(["slept"]), .words(["slept", "badly."]), .closed(.quiet)])
+        #expect(recognizer.stops == 1)
+        await settle { clock.heldSleeps == 0 }
+    }
+
+    @Test("the mic again with no final result: the ear gives up after a moment and closes, keeping what it has")
+    func finishGivesUp() async {
+        let recognizer = ScriptedRecognizer()
+        let clock = TestClock()
+        let ear = ear(recognizer, clock: clock)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["slept"], final: false))
+        await settle { heard.events.count == 1 }
+        ear.finish()
+        // the quiet watch is gone: only the short wait for the final result is left
+        await settle { clock.pendingSleeps == 1 }
+        clock.advance(by: VoiceTiming.finalResultWait)
+        await task.value
+        #expect(heard.events == [.words(["slept"]), .closed(.quiet)])
+    }
+
+    @Test("the mic again before a word, or with the recogniser ending: quiet, never 'didn't catch that'")
+    func finishWithoutWords() async {
+        let recognizer = ScriptedRecognizer()
+        let ear = ear(recognizer)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        ear.finish()
+        recognizer.say(.ended)
+        await task.value
+        #expect(heard.events == [.closed(.quiet)])
+    }
+
+    @Test("the recogniser starting over after a pause adds to the turn; a revision still replaces")
+    func restartAfterAPause() async {
+        #expect(Flows.JournalTranscript.restarted(from: ["slept", "badly", "again"], to: ["long"]))
+        #expect(!Flows.JournalTranscript.restarted(from: ["slept", "badly", "again"], to: ["slept"]))
+        #expect(!Flows.JournalTranscript.restarted(from: ["i", "scream"], to: ["icecream"]))
+        #expect(!Flows.JournalTranscript.restarted(from: ["slept", "badly", "again"], to: ["slipped", "badly", "again"]))
+        #expect(!Flows.JournalTranscript.restarted(from: ["slept", "badly", "again"], to: []))
+        #expect(!Flows.JournalTranscript.restarted(from: [], to: ["long"]))
+        let recognizer = ScriptedRecognizer()
+        let ear = ear(recognizer)
+        let heard = Heard()
+        let stream = ear.listen()
+        let task = Task { await heard.collect(stream) }
+        await settle { recognizer.starts == 1 }
+        recognizer.say(.partial(words: ["slept", "badly", "again"], final: false))
+        recognizer.say(.partial(words: ["slipped", "badly", "again"], final: false))
+        recognizer.say(.partial(words: ["long"], final: false))
+        recognizer.say(.partial(words: ["long", "day"], final: false))
+        await settle { heard.events.count == 4 }
+        ear.stop()
+        await task.value
+        #expect(heard.events == [
+            .words(["slept", "badly", "again"]),
+            .words(["slipped", "badly", "again"]),
+            .words(["slipped", "badly", "again", "long"]),
+            .words(["slipped", "badly", "again", "long", "day"]),
+        ])
     }
 
     @Test("words arrive as they are heard; a quiet after them closes the ear and nothing is sent")

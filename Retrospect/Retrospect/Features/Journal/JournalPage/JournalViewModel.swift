@@ -407,6 +407,7 @@ final class JournalViewModel {
     /// The composer offers the mic (F576): only when the host asks for it and there is an ear that can listen
     /// (`JournalVoice.offers`). Off everywhere else, so the corner button is only the send (no dead controls).
     var voice = false
+    @ObservationIgnored var voiceAsked = false
     /// The journal's ear (JournalViewModel+Voice.swift); nil on the sample page.
     @ObservationIgnored var ear: (any Flows.JournalEar)?
     @ObservationIgnored var hearing: Task<Void, Never>?

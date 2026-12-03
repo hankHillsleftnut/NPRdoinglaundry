@@ -10,6 +10,7 @@
 //
 import AVFoundation
 import Foundation
+import Speech
 
 extension Flows {
     /// What the journal's ear tells the box.
@@ -34,15 +35,29 @@ extension Flows {
     /// The journal's ear. `listen()` streams until it closes (always ending with `.closed`) or the box stops it.
     @MainActor
     protocol JournalEar: AnyObject {
-        /// The mic is worth offering: this phone can recognise speech by itself, or could if it were allowed.
+        /// The mic is worth offering: this phone can recognise speech by itself, or could if the person allowed it
+        /// (never when Screen Time or a profile restricts it: that is not theirs to change).
         var canListen: Bool { get }
         /// The live voice level, 0...1, while the mic is open; nil otherwise.
         var level: Double? { get }
         /// iOS is asking for the mic or speech recognition right now (its prompt makes the app inactive).
         var isAskingAccess: Bool { get }
         func listen() -> AsyncStream<JournalHeard>
-        /// Closes the ear without a `.closed`: the box already knows.
+        /// The person is done (the mic again): no more sound is taken, the words still on their way are waited
+        /// for (briefly), then the ear closes as `.quiet`.
+        func finish()
+        /// Closes the ear now, without a `.closed`: the box already knows. Words still on their way are lost.
         func stop()
+    }
+
+    /// The recogniser's words, read as one turn.
+    enum JournalTranscript {
+        /// On-device recognition can start its transcription over after a pause: the next partial holds only the
+        /// new phrase. That is told from a revision (which keeps most of its words) by a phrase of three words or
+        /// more shrinking to half or less with a new first word. The old words are then kept, not replaced.
+        static func restarted(from old: [String], to new: [String]) -> Bool {
+            old.count >= 3 && !new.isEmpty && new.count * 2 <= old.count && new.first != old.first
+        }
     }
 
     /// When the journal's ear closes by itself.
@@ -72,23 +87,32 @@ final class LiveJournalEar: Flows.JournalEar {
     private var reading: Task<Void, Never>?
     private var quiet: Task<Void, Never>?
     private var route: Task<Void, Never>?
+    private var drain: Task<Void, Never>?
     private var generation = 0
     private var started = false
+    private var finishing = false
+    /// Earlier phrases of this turn the recogniser has let go of (a final result, or a restart after a pause).
+    private var committed: [String] = []
+    /// The phrase the recogniser is on now.
     private var words: [String] = []
     private(set) var isAskingAccess = false
+    /// Speech recognition is restricted (Screen Time, a profile): the person can't turn it on (the tests' seam).
+    private let isRestricted: @MainActor () -> Bool
 
     init(
         recognizer: any Platform.Speech.Recognizing,
         clock: any Clock<Duration> = ContinuousClock(),
+        isRestricted: @escaping @MainActor () -> Bool = { SFSpeechRecognizer.authorizationStatus() == .restricted },
         routeChanges: @escaping @MainActor () -> AsyncStream<Void> = LiveJournalEar.systemRouteChanges
     ) {
         self.recognizer = recognizer
         self.clock = clock
+        self.isRestricted = isRestricted
         self.routeChanges = routeChanges
     }
 
     var canListen: Bool {
-        recognizer.availability == .available || recognizer.isDenied
+        recognizer.availability == .available || (recognizer.isDenied && !isRestricted())
     }
 
     var level: Double? {
@@ -106,21 +130,24 @@ final class LiveJournalEar: Flows.JournalEar {
         return stream
     }
 
-    private func run(_ current: Int) async {
+    /// Asks for the mic and speech recognition if it has to. Returns why the ear can't open, or nil when it can.
+    private func refusal() async -> Flows.JournalEarClosed? {
         if recognizer.isDenied {
-            close(.refused, current)
-            return
+            // restricted is not the person's to change: no way to Settings is offered for it
+            return isRestricted() ? .unavailable : .refused
         }
-        guard recognizer.availability == .available else {
-            close(.unavailable, current)
-            return
-        }
+        guard recognizer.availability == .available else { return .unavailable }
         isAskingAccess = true
         let access = await recognizer.requestAccess()
-        guard generation == current, !Task.isCancelled else { return }
         isAskingAccess = false
-        guard access == .allowed, recognizer.availability == .available else {
-            close(.refused, current)
+        return access == .allowed && recognizer.availability == .available ? nil : .refused
+    }
+
+    private func run(_ current: Int) async {
+        let refused = await refusal()
+        guard generation == current, !Task.isCancelled else { return }
+        if let refused {
+            close(refused, current)
             return
         }
         started = true
@@ -129,20 +156,63 @@ final class LiveJournalEar: Flows.JournalEar {
         for await transcript in recognizer.transcribe() {
             guard generation == current, !Task.isCancelled else { return }
             switch transcript {
-            case let .partial(heard, _):
-                // the same words again (a recogniser re-reading a hum) never hold the ear open
-                guard heard != words else { continue }
-                words = heard
-                continuation?.yield(.words(heard))
-                watchQuiet(current, for: Flows.JournalVoiceTiming.quietAfterWords)
+            case let .partial(heard, final):
+                if take(heard, final: final), !finishing {
+                    watchQuiet(current, for: Flows.JournalVoiceTiming.quietAfterWords)
+                }
+                if finishing, final {
+                    close(.quiet, current)
+                    return
+                }
             case .ended:
-                close(.interrupted, current)
+                close(finishing ? .quiet : .interrupted, current)
                 return
             }
         }
         // the recogniser's stream ended by itself: the engine is gone, so the ear is too
         guard generation == current, !Task.isCancelled else { return }
-        close(.interrupted, current)
+        close(finishing ? .quiet : .interrupted, current)
+    }
+
+    /// Takes one partial result into the turn and tells the box. Returns whether the words changed: the same
+    /// words again (a recogniser re-reading a hum) never hold the ear open.
+    private func take(_ heard: [String], final: Bool) -> Bool {
+        if Flows.JournalTranscript.restarted(from: words, to: heard) {
+            committed += words
+            words = []
+        }
+        let changed = heard != words
+        words = heard
+        if changed {
+            continuation?.yield(.words(committed + heard))
+        }
+        if final {
+            // the recogniser has let go of this phrase: whatever it says next is new words
+            committed += heard
+            words = []
+        }
+        return changed
+    }
+
+    func finish() {
+        guard continuation != nil, !finishing else { return }
+        let current = generation
+        guard started else {
+            close(.quiet, current)
+            return
+        }
+        finishing = true
+        quiet?.cancel()
+        quiet = nil
+        recognizer.finish()
+        let clock = clock
+        drain = Task { [weak self] in
+            do {
+                try await clock.sleep(for: VoiceTiming.finalResultWait)
+            } catch { return }
+            guard let self, generation == current, !Task.isCancelled else { return }
+            close(.quiet, current)
+        }
     }
 
     /// Closes after `grace` of quiet, unless a voice is still at the mic (sound not yet turned into words).
@@ -190,6 +260,8 @@ final class LiveJournalEar: Flows.JournalEar {
         generation += 1
         quiet?.cancel()
         quiet = nil
+        drain?.cancel()
+        drain = nil
         route?.cancel()
         route = nil
         reading?.cancel()
@@ -198,7 +270,9 @@ final class LiveJournalEar: Flows.JournalEar {
             recognizer.stop()
         }
         started = false
+        finishing = false
         isAskingAccess = false
+        committed = []
         words = []
         continuation?.finish()
         continuation = nil

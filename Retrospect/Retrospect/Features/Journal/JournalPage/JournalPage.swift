@@ -70,7 +70,9 @@ extension JournalPageContainer {
         model.openBrief = openBrief
         model.openEntry = openEntry
         model.ear = ear
-        model.voice = JournalVoice.offers(asked: voice, ear: ear)
+        model.voiceAsked = voice
+        model.rereadVoice()
+        model.closeVoiceOnHandOff()
         model.playback = playback
         model.drafts = drafts
         // 24b: on the person's live journal, Retro's words and the topic breaks come from the server's threads
@@ -236,7 +238,7 @@ struct JournalPage: View {
             if shown {
                 activationToken += 1
             } else {
-                model.stopTalking() // another tab: the mic never stays open behind it
+                model.closeVoice() // another tab: the mic never stays open behind it
             }
         }
         // A9: the player's position is read in a view of its own, so its four ticks a second never run this body
