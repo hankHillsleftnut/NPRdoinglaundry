@@ -8,7 +8,7 @@ import SwiftUI
 
 struct SignInHost: View {
     let returning: Bool
-    /// Set when the person came here from the invite gate (change 39): "new here? get started" goes back to it.
+    /// Set when the person came here from the invite gate (change 39): "have an invite code?" goes back to it.
     var backToGate: (() -> Void)?
     @Environment(Platform.AppEnvironment.self) private var platform
     @State private var model: SignInModel?
@@ -27,7 +27,7 @@ struct SignInHost: View {
             platform.signIn.warm()
             if model == nil {
                 let made = SignInModel(look: returning ? .returning : .splash, coordinator: LiveSignIn(platform.signIn))
-                made.onNewHere = backToGate
+                made.onBackToGate = backToGate
                 model = made
             }
         }
