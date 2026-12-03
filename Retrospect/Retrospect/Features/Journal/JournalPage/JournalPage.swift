@@ -377,9 +377,8 @@ struct JournalPage: View {
         } action: { _, room in
             threadRoom = Swift.max(0, room)
         }
-        .onChange(of: threadHeight < threadRoom, initial: true) { _, fits in
-            model.threadFits = fits
-        }
+        .onChange(of: threadHeight < threadRoom, initial: true) { _, fits in model.threadFits = fits }
+        .modifier(LongThreadOpening(end: model.isLoading ? nil : Self.lazyThreadEnd(items), position: $threadPosition))
         // not for alignment: that would pin a short thread to the bottom, past the rest margin
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
