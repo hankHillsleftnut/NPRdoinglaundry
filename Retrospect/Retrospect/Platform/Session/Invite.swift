@@ -509,7 +509,7 @@ extension Session.InviteCenter {
         case .inviteUsed: (.refused(nil, .used), .used)
         case .inviteExpired: (.refused(nil, .expired), .expired)
         case .inviteInvalid: (.refused(nil, .invalid), .invalid)
-        case .offline, .timedOut, .transport: (.waiting(.offline), .offline)
+        case .offline: (.waiting(.offline), .offline)
         case let .rateLimited(retryAfter): (.waiting(.rateLimited(retryAfterSeconds: retryAfter.map { Int($0.components.seconds) })), .rateLimited)
         default: (.waiting(.failed), .failed)
         }
@@ -570,8 +570,9 @@ extension Session.InviteCenter {
             log.record(.inviteTorn(.refused))
             return .refused(.invalid)
         case .offline, .timedOut, .transport:
-            log.record(.inviteTorn(.offline))
-            return .offline
+            // no answer: the redeem may have landed, so the code and the key are kept; offline only when the phone is
+            log.record(.inviteTorn(failure.kind == .offline ? .offline : .unanswered))
+            return failure.kind == .offline ? .offline : .failed
         case let .rateLimited(retryAfter):
             log.record(.inviteTorn(.rateLimited))
             return .rateLimited(retryAfterSeconds: retryAfter.map { Int($0.components.seconds) })
@@ -591,8 +592,9 @@ extension Session {
         case usable, yours, alreadyIn, used, expired, invalid, offline, rateLimited, failed, unreadable
     }
 
-    /// What a tear came to, for the log.
+    /// What a tear came to, for the log. `unanswered`: no answer with the phone online, so the redeem may have landed
+    /// and the code keeps its key. `failed`: the server refused or broke; the code is kept and the next tear makes a new key.
     enum InviteTearOutcome: Sendable, Equatable {
-        case yours, used, refused, offline, rateLimited, failed
+        case yours, used, refused, offline, rateLimited, unanswered, failed
     }
 }

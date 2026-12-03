@@ -107,6 +107,11 @@ final class PodcastsModel {
     /// tell VoiceOver each time: a retry that fails leaves `viewState` unchanged, and nothing else would say so.
     private(set) var failedAttempts = 0
 
+    /// The newest look got no answer: what is shown may be old.
+    var wentUnanswered: Bool {
+        data.wentUnanswered
+    }
+
     func load() async {
         rewordForToday()
         await data.library()

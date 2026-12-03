@@ -96,7 +96,9 @@ extension Backend {
         /// refresh (PL1.5) has already failed, so it reads as signed out.
         var flowFailure: Flows.Failure {
             switch kind {
-            case .offline, .timedOut, .transport: .network
+            // "offline" is the phone's own state: a server that is slow, asleep or unreachable is not it (DS-001)
+            case .offline: .network
+            case .timedOut, .transport: .unreachable
             case .upstreamTimeout, .upstreamUnavailable, .internal, .decoding: Flows.Failure(.server, message: message)
             case .notFound: Flows.Failure(.notFound, message: message)
             case let .rateLimited(retryAfter): Flows.Failure(.rateLimited(retryAfterSeconds: retryAfter?.wholeSeconds), message: message)

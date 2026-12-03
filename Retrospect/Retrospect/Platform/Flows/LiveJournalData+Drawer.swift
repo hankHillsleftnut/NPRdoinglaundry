@@ -56,7 +56,7 @@ extension LiveJournalData {
         } catch let failure as Backend.Failure {
             // a list that fails while the session is torn down is a sign-out, not an offline page of the old person's rows
             guard !stopped else { return .failure(.signedOut) }
-            guard cursor == nil, failure.flowFailure.kind == .network else { return .failure(failure.flowFailure) }
+            guard cursor == nil, failure.flowFailure.gotNoAnswer else { return .failure(failure.flowFailure) }
             let today = await repository.cachedToday(day: repository.localDay()) ?? []
             guard !stopped else { return .failure(.signedOut) }
             let kept = withoutDeleted(today).reversed().compactMap { Self.matching($0, search) }

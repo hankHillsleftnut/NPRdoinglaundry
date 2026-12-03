@@ -59,7 +59,7 @@ enum InviteListState: Equatable {
 
     static func from(_ error: any Error) -> InviteListState {
         let failure = (error as? Backend.Failure)?.flowFailure
-        return failure?.kind == .network ? .offline : .failed(failure?.message)
+        return failure?.isOffline == true ? .offline : .failed(failure?.message)
     }
 }
 

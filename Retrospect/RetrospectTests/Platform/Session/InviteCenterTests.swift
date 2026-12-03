@@ -401,6 +401,41 @@ struct InviteCenterTests {
         #expect(h.requests(to: "/v2/invites/redeem").first?.value(forHTTPHeaderField: "Idempotency-Key") == Self.key.uuidString.lowercased(), "the same key")
     }
 
+    @Test("DS-001: a check the server doesn't answer waits, and is not called offline; the code is kept", arguments: [
+        URLError.Code.timedOut, .cannotConnectToHost,
+    ])
+    func aSilentServerAtCheckIsNotOffline(_ code: URLError.Code) async throws {
+        let (h, center) = try harness()
+        h.serve(["/v2/invites/check": { _, _ in throw URLError(code) }])
+        await center.afterSignIn()
+        #expect(center.ticket == .waiting(.failed))
+        #expect(pending(h) == Self.code)
+
+        let usable = try fixture("01", "invite.check.usable")
+        h.serve(["/v2/invites/check": { _, _ in (200, usable) }])
+        await center.retryIfWaiting()
+        #expect(center.ticket == .printing(face))
+    }
+
+    @Test("DS-001: a tear the server doesn't answer is not called offline, and keeps the code and the key", arguments: [
+        URLError.Code.timedOut, .cannotConnectToHost,
+    ])
+    func aSilentServerAtTheTearIsNotOffline(_ code: URLError.Code) async throws {
+        let (h, center) = try harness()
+        h.serve(["/v2/invites/redeem": { _, _ in throw URLError(code) }])
+        center.beginTear()
+        #expect(await center.tear() == .failed)
+        #expect(pending(h) == Self.code)
+        #expect(h.recorder.events.contains(.inviteTorn(.unanswered)), "the log tells it from a server failure, which drops the key")
+        #expect(!h.recorder.events.contains(.inviteTorn(.failed)))
+
+        let redeemed = try fixture("00", "redeem.response")
+        h.serve(["/v2/invites/redeem": { _, _ in (200, redeemed) }])
+        _ = await center.tear()
+        let keys = h.requests(to: "/v2/invites/redeem").map { $0.value(forHTTPHeaderField: "Idempotency-Key") }
+        #expect(keys.last == Self.key.uuidString.lowercased() && Set(keys).count == 1, "the first redeem may have landed: the same key")
+    }
+
     @Test("a used code at the tear clears the code; a rate limit keeps it; a server failure keeps it")
     func tearFailures() async throws {
         let (h, center) = try harness()

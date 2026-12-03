@@ -135,6 +135,8 @@ struct DiagnosticsRecordTests {
         let mapped = kinds.map(\.diagnosticsKind)
         #expect(Set(mapped).count == kinds.count, "two flow kinds share a diagnostic id")
         #expect(Set(mapped) == Set(Diagnostics.FailureKind.allCases))
+        // the one kind that shares an id, on purpose: the report's list has one word for "no answer came back"
+        #expect(Flows.Failure.Kind.unreachable.diagnosticsKind == .network)
     }
 
     @Test("a backend failure maps to its contract code; a phone-side or unknown failure maps to none")

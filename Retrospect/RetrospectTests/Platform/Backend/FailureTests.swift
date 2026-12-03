@@ -104,8 +104,8 @@ struct FailureTests {
 
     @Test("screens get the flow failure for each kind", arguments: [
         (Backend.Failure.Kind.offline, Flows.Failure.Kind.network),
-        (.timedOut, .network),
-        (.transport, .network),
+        (.timedOut, .unreachable),
+        (.transport, .unreachable),
         (.internal, .server),
         (.upstreamTimeout, .server),
         (.upstreamUnavailable, .server),
