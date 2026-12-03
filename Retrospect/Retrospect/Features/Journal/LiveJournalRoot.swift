@@ -54,6 +54,8 @@ struct LiveJournalRoot: View {
         .environment(\.briefShapes, platform.person?.briefShapes)
         // the unfinished journal, in this person's own store (J3): never another person's
         .environment(\.journalDrafts, platform.person?.personFlags)
+        // F576: the journal's ear, the phone's own recogniser; closed with the person's stack
+        .environment(\.journalEar, platform.person?.journalEar)
         // the person's player (C26.1): built with their journal, unloaded and dropped on sign-out
         .environment(\.playback, platform.playback)
         .fullScreenCover(isPresented: $account.isShown) {
@@ -222,6 +224,8 @@ private struct LiveJournalMount: View {
                     JournalPageContainer(
                         today: today,
                         openDrawer: { [model] in model.openDrawer() },
+                        // F576: the person's own journal listens (the mic shows only when the phone's ear can)
+                        voice: true,
                         openEntry: { [model] in model.open(id: $0.id) }
                     )
                 }

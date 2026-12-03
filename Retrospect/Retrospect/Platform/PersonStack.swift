@@ -178,6 +178,7 @@ extension Platform {
             stack.register(You.open(client: client, outbox: outbox))
             stack.register(Goals.open(client: client))
             stack.register(Connect.open(client: client, reachability: reachability, outbox: outbox))
+            stack.register(JournalHearing.open())
             return stack
         }
 

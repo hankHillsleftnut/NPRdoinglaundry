@@ -405,9 +405,19 @@ final class JournalViewModel {
     /// Opens the entry (JR-4, P12); the page's host wires it. Nil until JR-4 exists: the menu
     /// then offers copy only (no dead controls).
     var openEntry: ((Journal.Entry) -> Void)?
-    /// The composer offers the mic. Off on the live page until voice capture exists, so the
-    /// corner button is only the send (no dead controls).
+    /// The composer offers the mic (F576): only when the host asks for it and there is an ear that can listen
+    /// (`JournalVoice.offers`). Off everywhere else, so the corner button is only the send (no dead controls).
     var voice = false
+    @ObservationIgnored var voiceAsked = false
+    /// The journal's ear (JournalViewModel+Voice.swift); nil on the sample page.
+    @ObservationIgnored var ear: (any Flows.JournalEar)?
+    @ObservationIgnored var hearing: Task<Void, Never>?
+    /// One number for each time the ear opens, so a late word from a closed turn is dropped.
+    @ObservationIgnored var voiceTurn = 0
+    /// The words heard in this turn so far; they join the draft when listening stops.
+    var heard: [String] = []
+    /// Why the mic can't be used, said in one line over the box until the next try.
+    var voiceNote: JournalVoice.Note?
     /// Opens the drawer (JR-3, P11); the page's host wires it.
     var openDrawer: (() -> Void)? = {}
     /// ON-13 first home: the welcome, the setup recap and the ready first episode (nil on every other day).
