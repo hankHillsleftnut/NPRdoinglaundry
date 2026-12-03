@@ -32,7 +32,7 @@ struct PodcastsPage: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.viewState)
         .task { await model.load() }
         .accessibilityIdentifier("podcasts")

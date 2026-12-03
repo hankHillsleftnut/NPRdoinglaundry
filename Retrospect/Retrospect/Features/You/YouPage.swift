@@ -89,7 +89,7 @@ struct YouPage: View {
             // it (YO-2 under the launcher's bar showed rows sharp under the tab labels, walkthrough 16 Nov)
             .rPageEdges(collapse: titleCollapsed ? 1 : 0)
         }
-        .background(RColor.backgroundCanvas)
+        .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         // YO-4: a node's sheet over the page, at the full detent (a sibling, so it never nests another request)
         .background {
             Color.clear.rSheet(isPresented: $model.sheetOpen, detent: .full) {

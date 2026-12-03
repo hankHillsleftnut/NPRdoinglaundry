@@ -43,7 +43,7 @@ struct GoalsPage: View {
             // F241 page edges, the bottom anchored to the screen's foot, behind the tabs in or out of the shell
             .rPageEdges(collapse: titleCollapsed ? 1 : 0)
         }
-        .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         .task { await model.load() }
         .accessibilityIdentifier("goals")
     }
