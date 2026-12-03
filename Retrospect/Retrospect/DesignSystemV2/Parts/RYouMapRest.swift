@@ -95,6 +95,28 @@ struct RYouMapRest: View {
         ("the river", CGPoint(x: 303, y: 218)), ("work", CGPoint(x: 110, y: 266)),
     ] // literal-ok: Paper label positions
 
+    /// The map's measurements, for a second drawing of the same map (F570: the Face ID lock draws it layer by layer).
+    /// Offsets are from the map's centre, in the drawing's own points.
+    enum Geometry {
+        static let innerRing: CGFloat = 92 // literal-ok: Paper 1F5K-0 r92
+        static let outerRing: CGFloat = 158 // literal-ok: Paper 1F5K-0 r158
+        static let innerOrb: CGFloat = 44 // literal-ok: Paper orb 44
+        static let farOrb: CGFloat = 20 // literal-ok: Paper far orb 20
+        static let selfOrb: CGFloat = 64 // literal-ok: Paper self orb 64
+        /// The self orb out to its glow ring (the 4 canvas ring, then the 1 glow ring).
+        static let selfRings: CGFloat = 74 // literal-ok: Paper self orb 64 + 2 x (4 + 1)
+        /// The self orb with its canvas ring: where an edge leaves it.
+        static let selfEdge: CGFloat = 39 // literal-ok: Paper self orb 64 / 2, the 4 ring, the 1 glow ring, 2 clear
+        /// The four frosted orbs' centres (maya, running, the river, work).
+        static let inner: [CGPoint] = RYouMapRest.frosted.map { offset(of: $0.0, diameter: innerOrb) }
+        /// The five far orbs' centres.
+        static let far: [CGPoint] = RYouMapRest.far.map { offset(of: $0.0, diameter: farOrb) }
+
+        private static func offset(of corner: CGPoint, diameter: CGFloat) -> CGPoint {
+            CGPoint(x: corner.x + diameter / 2 - RYouMapRest.centre.x, y: corner.y + diameter / 2 - RYouMapRest.centre.y)
+        }
+    }
+
     /// Scale for small phones (build notes: 0.78 at SE).
     var scale: CGFloat = 1
     /// Paper's sample names beside the orbs: on for the splash, off for welcome back.
@@ -104,13 +126,13 @@ struct RYouMapRest: View {
         ZStack(alignment: .topLeading) {
             lines
             ForEach(Array(Self.far.enumerated()), id: \.offset) { _, orb in
-                frostedOrb(orb.1, diameter: Self.farDiameter, castRadius: 2, castY: 3) // literal-ok: Paper far orb cast 0 3 7 -3
+                frostedOrb(orb.1, far: true)
                     .blur(radius: Self.farBlur)
                     .opacity(RNumber.opacityPressed)
                     .offset(x: orb.0.x, y: orb.0.y)
             }
             ForEach(Array(Self.frosted.enumerated()), id: \.offset) { _, orb in
-                frostedOrb(orb.1, diameter: Self.orbDiameter, castRadius: 5, castY: 7) // literal-ok: Paper orb cast 0 7 15 -5
+                frostedOrb(orb.1, far: false)
                     .offset(x: orb.0.x, y: orb.0.y)
             }
             selfOrb.offset(x: Self.selfCorner.x, y: Self.selfCorner.y)
@@ -137,45 +159,135 @@ struct RYouMapRest: View {
     }
 
     private func color(_ tone: Tone) -> Color {
+        Self.color(tone, scheme)
+    }
+
+    private static func color(_ tone: Tone, _ scheme: ColorScheme) -> Color {
         scheme == .dark ? tone.dark : tone.light
     }
 
+    /// The layers of a frosted orb. The map draws them all; the Face ID lock (F570) draws each alone, so an orb
+    /// can sit colourless (no washes) and take its colour on as it wakes.
+    struct OrbParts: OptionSet {
+        let rawValue: Int
+        /// The faint white disc and its cast.
+        static let base = OrbParts(rawValue: 1)
+        /// The two washes of colour, and the cast they add.
+        static let washes = OrbParts(rawValue: 2)
+        /// The top rim and the hairline.
+        static let rim = OrbParts(rawValue: 4)
+        static let all: OrbParts = [.base, .washes, .rim]
+    }
+
     /// Paper's frosted orb: white 12% base, two washes clipped to the disc, a top rim, a hairline, a cast.
-    private func frostedOrb(_ washes: [Wash], diameter: CGFloat, castRadius: CGFloat, castY: CGFloat) -> some View {
-        ZStack {
-            Circle().fill(Color.white.opacity(0.12)) // literal-ok: palette.alpha.white12
-            ForEach(Array(washes.enumerated()), id: \.offset) { _, wash in
-                Ellipse()
-                    .fill(EllipticalGradient(colors: [color(wash.tone), color(wash.tone).opacity(0)], center: .center, endRadiusFraction: 0.5))
-                    .frame(width: diameter * wash.size.width * 2, height: diameter * wash.size.height * 2) // literal-ok: radii to diameters
-                    .position(x: diameter * wash.at.x, y: diameter * wash.at.y)
+    /// A far orb is 20 with a 0 3 7 -3 cast; a near one 44 with 0 7 15 -5.
+    private func frostedOrb(_ washes: [Wash], far: Bool) -> some View {
+        Self.frostedOrb(washes, far: far, scheme: scheme, parts: .all)
+    }
+
+    private static func frostedOrb(_ washes: [Wash], far: Bool, scheme: ColorScheme, parts: OrbParts) -> some View {
+        let diameter = far ? Geometry.farOrb : Geometry.innerOrb
+        let castRadius: CGFloat = far ? 2 : 5 // literal-ok: Paper cast 0 3 7 -3, 0 7 15 -5
+        let castY: CGFloat = far ? 3 : 7 // literal-ok: Paper cast 0 3 7 -3, 0 7 15 -5
+        return ZStack {
+            if parts.contains(.base) {
+                Circle().fill(Color.white.opacity(0.12)) // literal-ok: palette.alpha.white12
+            }
+            if parts.contains(.washes) {
+                ForEach(Array(washes.enumerated()), id: \.offset) { _, wash in
+                    Ellipse()
+                        .fill(EllipticalGradient(
+                            colors: [color(wash.tone, scheme), color(wash.tone, scheme).opacity(0)],
+                            center: .center,
+                            endRadiusFraction: 0.5
+                        ))
+                        .frame(width: diameter * wash.size.width * 2, height: diameter * wash.size.height * 2) // literal-ok: radii to diameters
+                        .position(x: diameter * wash.at.x, y: diameter * wash.at.y)
+                }
             }
         }
         .frame(width: diameter, height: diameter)
         .clipShape(Circle())
-        .overlay(Circle().stroke(RColor.glowPrimaryRim, lineWidth: 1).offset(y: 1).mask(Circle())) // literal-ok: Paper rim 0 1 0 inset
-        .overlay(Circle().strokeBorder(RColor.depthStrokeOuter, lineWidth: 0.5)) // literal-ok: Paper hairline 0.5
-        .shadow(color: RColor.depthShadowCast, radius: castRadius, y: castY)
+        .overlay {
+            if parts.contains(.rim) {
+                Circle().stroke(RColor.glowPrimaryRim, lineWidth: 1).offset(y: 1).mask(Circle()) // literal-ok: Paper rim 0 1 0 inset
+            }
+        }
+        .overlay {
+            if parts.contains(.rim) {
+                Circle().strokeBorder(RColor.depthStrokeOuter, lineWidth: 0.5) // literal-ok: Paper hairline 0.5
+            }
+        }
+        // the rim alone casts nothing: its cast is the disc's
+        .shadow(color: parts == .rim ? .clear : RColor.depthShadowCast, radius: castRadius, y: castY)
     }
 
-    /// The person: a lit sphere (sky.300 at the highlight, the self colour, sky.800 at the far edge),
-    /// a 4 canvas ring then a 1 glow ring, a cool tint below and a bloom around.
-    private var selfOrb: some View {
+    /// The lit sphere itself (sky.300 at the highlight, the self colour, sky.800 at the far edge) with its top rim.
+    private static func selfSphere(_ scheme: ColorScheme) -> some View {
         Circle()
             .fill(RadialGradient(
                 stops: [
-                    .init(color: color(Self.sky300), location: 0),
+                    .init(color: color(sky300, scheme), location: 0),
                     .init(color: RColor.mapNodeSelf, location: 0.55),
-                    .init(color: color(Self.sky800), location: 1),
+                    .init(color: color(sky800, scheme), location: 1),
                 ],
                 center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: 62 // literal-ok: farthest corner from 34% 28% of 64
             ))
-            .frame(width: Self.selfDiameter, height: Self.selfDiameter)
+            .frame(width: Geometry.selfOrb, height: Geometry.selfOrb)
             .overlay(Circle().stroke(RColor.glowPrimaryRim, lineWidth: 1).offset(y: 1).mask(Circle())) // literal-ok: Paper rim 0 1 0 inset
+    }
+
+    /// The person: a lit sphere, a 4 canvas ring then a 1 glow ring, a cool tint below and a bloom around.
+    private var selfOrb: some View {
+        Self.selfSphere(scheme)
             .background(Circle().fill(RColor.backgroundCanvas).frame(width: 72, height: 72)) // literal-ok: 4 canvas ring
             .background(Circle().fill(RColor.glowPrimaryRing).frame(width: Self.selfGlow, height: Self.selfGlow))
             .shadow(color: RColor.depthTintPrimary, radius: 7, y: 10) // literal-ok: Paper 0 10 22 -8
-            .shadow(color: RColor.glowPrimaryBloom, radius: 24) // literal-ok: Paper bloom 48
+            .shadow(color: RColor.glowPrimaryBloom, radius: Self.bloom)
+    }
+
+    /// The bloom around "you" (Paper: 48 wide).
+    static let bloom: CGFloat = 24 // literal-ok: Paper bloom 48
+
+    /// One piece of the map drawn alone, in the map's own points and with the map's own recipes (F570: the Face ID
+    /// lock renders each piece once into a bitmap and moves the bitmaps, so it is the same map as sign-in).
+    struct Piece: View {
+        enum Kind: Equatable {
+            /// A frosted orb (0...3) or a far orb (0...4), in the map's order: all of it, or some of its layers.
+            case inner(Int, OrbParts)
+            case far(Int, OrbParts)
+            /// "You": the lit sphere with its cool tint below.
+            case selfSphere
+            /// The 4 canvas ring and the 1 glow ring around "you", as rings (nothing inside them).
+            case selfRings
+            /// The bloom around "you", this soft.
+            case selfBloom(CGFloat)
+        }
+
+        let kind: Kind
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            switch kind {
+            case let .inner(index, parts):
+                RYouMapRest.frostedOrb(RYouMapRest.frosted[index].1, far: false, scheme: scheme, parts: parts)
+            case let .far(index, parts):
+                RYouMapRest.frostedOrb(RYouMapRest.far[index].1, far: true, scheme: scheme, parts: parts)
+            case .selfSphere:
+                RYouMapRest.selfSphere(scheme)
+                    .shadow(color: RColor.depthTintPrimary, radius: 7, y: 10) // literal-ok: Paper 0 10 22 -8
+            case .selfRings:
+                ZStack {
+                    Circle().strokeBorder(RColor.glowPrimaryRing, lineWidth: 1) // literal-ok: 1 glow ring
+                        .frame(width: Geometry.selfRings, height: Geometry.selfRings)
+                    Circle().strokeBorder(RColor.backgroundCanvas, lineWidth: 4).frame(width: 72, height: 72) // literal-ok: 4 canvas ring
+                }
+            case let .selfBloom(radius):
+                Circle().fill(RColor.glowPrimaryBloom)
+                    .frame(width: Geometry.selfOrb, height: Geometry.selfOrb)
+                    .blur(radius: radius)
+            }
+        }
     }
 
     /// F508: the rings and edges stop short of every orb, so no line shows through the frosted glass.
@@ -183,12 +295,13 @@ struct RYouMapRest: View {
     private static let lineGap: CGFloat = 2 // literal-ok: F508 gap between a line's end and an orb's edge
 
     /// The orbs' sizes and the self orb's place, read by the orbs and by their holes, so the two never drift apart.
-    private static let orbDiameter: CGFloat = 44 // literal-ok: Paper orb 44
-    private static let farDiameter: CGFloat = 20 // literal-ok: Paper far orb 20
+    /// The sizes are `Geometry`'s (F570), so the orbs, their holes and the Face ID lock's map all read one number.
+    private static let orbDiameter = Geometry.innerOrb
+    private static let farDiameter = Geometry.farOrb
     private static let farBlur: CGFloat = 1.5 // literal-ok: Paper blur 1.5
     private static let selfCorner = CGPoint(x: 163, y: 148) // literal-ok: Paper self orb
-    private static let selfDiameter: CGFloat = 64 // literal-ok: Paper self orb 64
-    private static let selfGlow: CGFloat = 74 // literal-ok: the 1 glow ring past the 4 canvas ring
+    private static let selfDiameter = Geometry.selfOrb
+    private static let selfGlow = Geometry.selfRings
 
     /// How far across each kind of orb really draws: a far orb's blur carries its soft edge past its disc
     /// (so the gap is measured from there), and the self orb ends at its glow ring.

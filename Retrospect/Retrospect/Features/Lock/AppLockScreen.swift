@@ -1,67 +1,203 @@
 //
 //  AppLockScreen.swift
-//  LOCK: the page over a locked app. A purpose page built from design-system parts, as PX is: the canvas, the
-//  mark, the title, one line, and the lit "unlock" as the one lit object. The system's own Face ID prompt opens
-//  over it by itself; the button is for after a cancel or a miss. Shown in its own window (`AppLockWindow`), so
-//  nothing the app has presented (a sheet, a cover) can sit above it.
+//  LOCK, as picked (F570, B1 · glide): the page over a locked app is the You map, asleep. The same map as sign-in
+//  (`RYouMapRest`'s geometry and orbs), colourless and with no names, "you" lit with a lock in it. Face ID starts by
+//  itself and the map stirs; at yes the shackle lifts and the camera goes through the map. Nothing to press at rest.
+//  After a miss "you" goes unlit and one lit button rises, "try again", with a quieter "use passcode" under it.
+//  Shown in its own window (`AppLockWindow`), so nothing the app has presented (a sheet, a cover) can sit above it.
+//
+//  VoiceOver: the map is one element ("retrospect is locked", "Opening with Face ID"); after a miss the two
+//  buttons, with the line as the first one's hint. Reduce Motion: the map does not travel (`LockMapScript`) and the
+//  buttons only fade.
 //
 import SwiftUI
 
 struct AppLockScreen: View {
     enum Status: Equatable {
-        /// Waiting, or the system prompt is up.
-        case rest
-        /// Face ID and the passcode were not passed: the button stays and says so under it.
-        case failed
+        /// Locked, and nothing has been asked yet (the app is not in front).
+        case idle
+        /// Face ID, or the passcode page, is up.
+        case scanning
+        /// Yes: the map is opening.
+        case opening
+        /// Not passed. `line` says so over the button; without it the person put the prompt away themselves.
+        case missed(line: Bool)
+
+        /// What an answer from the phone makes of the page. Nil: the page stays as it is and asks again when
+        /// the app is in front.
+        static func after(_ outcome: AppLock.Outcome) -> Status? {
+            switch outcome {
+            case .unlock: .opening
+            case .askWhenActive: nil
+            case .rest: .missed(line: false)
+            case .failed: .missed(line: true)
+            }
+        }
+
+        /// What the map does for it. A phone that asks with the passcode has the system's page over the map, so
+        /// nothing creeps under it.
+        func moment(_ method: AppLock.Method) -> LockMapView.Moment {
+            switch self {
+            case .idle: .asleep
+            case .scanning: .looking(creeps: method != .passcode)
+            case .opening: .opening
+            case .missed: .missed
+            }
+        }
     }
 
     let method: AppLock.Method
-    var status: Status = .rest
-    let unlock: () -> Void
+    var status: Status = .idle
+    /// The app has just started: the map lands. Otherwise it is already in place.
+    var launch = false
+    /// The page's own canvas. Dropped at yes, so the app shows under the map as it goes through (`LockHandoff`).
+    var canvas = true
+    let retry: () -> Void
+    let usePasscode: () -> Void
+    /// Yes has reached the map: the page under the lock should start its words this many seconds from now.
+    var opened: (Double) -> Void = { _ in }
+    /// The last of the map has gone after yes.
+    var gone: () -> Void = {}
     @Environment(\.rCompactHeight) private var compact
-
-    private var margin: CGFloat {
-        compact ? RDimension.space5 : RDimension.spaceScreenMargin
-    }
 
     var body: some View {
         ZStack {
-            RColor.backgroundCanvas.ignoresSafeArea()
-            GeometryReader { proxy in
-                ScrollView {
-                    page
-                        .frame(maxWidth: .infinity, minHeight: proxy.size.height) // min, so tall text at AX sizes scrolls
-                }
-                .scrollBounceBehavior(.basedOnSize)
+            if canvas {
+                RColor.backgroundCanvas.ignoresSafeArea()
             }
+            LockMapView(moment: status.moment(method), launch: launch, opened: opened, gone: gone)
+                .ignoresSafeArea()
+                .accessibilityElement()
+                .accessibilityLabel(AppLock.title)
+                .accessibilityValue(AppLock.spokenStatus(method))
+                .accessibilityAddTraits(.isHeader)
         }
         .safeAreaInset(edge: .bottom, spacing: RDimension.space0) {
-            RButton(title: AppLock.button, status: status == .failed ? .error(AppLock.failedLine) : .rest, action: unlock)
-                .accessibilityIdentifier("applock.unlock")
-                .padding(.horizontal, margin)
-                .padding(.bottom, compact ? RDimension.space4 : RDimension.space6)
+            LockMissControls(method: method, status: status, retry: retry, usePasscode: usePasscode)
+                .padding(.horizontal, compact ? RDimension.space5 : RDimension.spaceScreenMargin)
+                .padding(.bottom, compact ? RDimension.space3 : RDimension.space5)
         }
+        // once, as the shackle lifts; a miss has none (the phone gives its own)
+        .sensoryFeedback(RHaptic.reveal, trigger: status == .opening) { _, opening in opening }
         .accessibilityIdentifier("screen.LOCK")
     }
+}
 
-    private var page: some View {
-        VStack(spacing: compact ? RDimension.space5 : RDimension.space6) {
-            RMark(style: .glyphDisc)
-            VStack(spacing: RDimension.space3) {
-                Text(AppLock.title)
-                    .rText(.inkTitle)
-                    .foregroundStyle(RColor.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(AppLock.line(method))
-                    .rText(.body)
-                    .foregroundStyle(RColor.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+/// After a miss: one line, the lit "try again", and "use passcode" under it. They rise in once (100 ms after the
+/// miss, so the map goes to sleep first) and, on "try again", fade where they are: they never travel back down
+/// (STABILITY 11).
+private struct LockMissControls: View {
+    let method: AppLock.Method
+    let status: AppLockScreen.Status
+    let retry: () -> Void
+    let usePasscode: () -> Void
+    /// Opacity and blur (0 gone, 1 there), and the rise (0 below its place, 1 in it).
+    @State private var shown = 0.0
+    @State private var risen = 0.0
+    @AccessibilityFocusState private var retryFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // The film's rises: the line 6, the button 10, the passcode 8.
+    private static let lineRise: CGFloat = 6 // literal-ok: F570 B1 miss rise
+    private static let buttonRise: CGFloat = 10 // literal-ok: F570 B1 miss rise
+    private static let passcodeRise: CGFloat = 8 // literal-ok: F570 B1 miss rise
+
+    private var missed: Bool {
+        if case .missed = status {
+            true
+        } else {
+            false
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: RDimension.space0) {
+            Text(AppLock.missedLine(method))
+                .rText(.label)
+                .foregroundStyle(RColor.textLabel)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                // only when the phone said no; the button still reads it, as its hint
+                .opacity(status == .missed(line: true) ? 1 : 0)
+                .accessibilityHidden(true)
+                .modifier(effect(rise: Self.lineRise))
+                .padding(.bottom, RDimension.space4)
+            RButton(title: AppLock.retry, action: retry)
+                .accessibilityHint(status == .missed(line: true) ? AppLock.missedLine(method) : "")
+                .accessibilityFocused($retryFocused)
+                .accessibilityIdentifier("applock.retry")
+                .modifier(effect(rise: Self.buttonRise))
+            RButton(title: AppLock.usePasscode, variant: .text, action: usePasscode)
+                .accessibilityIdentifier("applock.passcode")
+                .modifier(effect(rise: Self.passcodeRise))
+                .padding(.top, RDimension.space2)
+        }
+        .allowsHitTesting(missed)
+        .accessibilityHidden(!missed)
+        .onChange(of: missed, initial: true) { was, missed in
+            guard was != missed else {
+                // as the page is first drawn (the launcher's still of a miss): in place, nothing plays
+                shown = missed ? 1 : 0
+                risen = missed ? 1 : 0
+                return
+            }
+            if missed {
+                withAnimation(RMotion.lockMissIn) {
+                    shown = 1
+                    risen = 1
+                }
+                retryFocused = true
+            } else {
+                withAnimation(RMotion.lockMissOut) {
+                    shown = 0
+                } completion: {
+                    // faded out where they were; ready to rise again if there is another miss
+                    if shown == 0 {
+                        risen = 0
+                    }
+                }
             }
         }
-        .padding(.horizontal, margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func effect(rise: CGFloat) -> LockMissEffect {
+        LockMissEffect(shown: shown, risen: risen, rise: reduceMotion ? 0 : rise, blurs: !reduceMotion)
+    }
+}
+
+/// The miss's arrival: opacity and a 5 pt blur clearing on one smoothstep, and a short rise.
+private struct LockMissEffect: ViewModifier, Animatable {
+    var shown: Double
+    var risen: Double
+    let rise: CGFloat
+    let blurs: Bool
+
+    private static let blur = 5.0 // literal-ok: F570 B1 miss blur
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(shown, risen) }
+        set {
+            shown = newValue.first
+            risen = newValue.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let seen = LockMapLayout.smoothstep(shown)
+        content
+            .opacity(seen)
+            .blur(radius: blurs ? Self.blur * (1 - seen) : 0)
+            .offset(y: rise * (1 - risen))
+    }
+}
+
+/// The cover while the app is only out of sight (the app switcher, Control Center, the background inside the grace
+/// period): the canvas and nothing else. It is not the lock page, so the app never says "locked" when it isn't,
+/// and nothing lit flashes on the way back in.
+struct AppLockShield: View {
+    var body: some View {
+        RColor.backgroundCanvas
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 }

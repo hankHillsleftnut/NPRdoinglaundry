@@ -1,0 +1,90 @@
+//
+//  LockPageTests.swift
+//  F570: the lock page's states and words, and the mixing of an orb's baked softness levels. All pure.
+//
+import Foundation
+@testable import Retrospect
+import Testing
+
+struct LockPageTests {
+    @Test("each answer from the phone is one state of the page: yes opens, a no says so, a cancel does not")
+    func statusAfterAnAnswer() {
+        #expect(AppLockScreen.Status.after(.unlock) == .opening)
+        #expect(AppLockScreen.Status.after(.failed) == .missed(line: true))
+        #expect(AppLockScreen.Status.after(.rest) == .missed(line: false))
+        // not in front yet: the page stays as it is and asks again
+        #expect(AppLockScreen.Status.after(.askWhenActive) == nil)
+    }
+
+    @Test("the map follows the page: asleep, looking (no creep under the passcode page), missed, opening")
+    func momentForAStatus() {
+        #expect(AppLockScreen.Status.idle.moment(.faceID) == .asleep)
+        #expect(AppLockScreen.Status.scanning.moment(.faceID) == .looking(creeps: true))
+        #expect(AppLockScreen.Status.scanning.moment(.touchID) == .looking(creeps: true))
+        #expect(AppLockScreen.Status.scanning.moment(.passcode) == .looking(creeps: false))
+        #expect(AppLockScreen.Status.missed(line: true).moment(.faceID) == .missed)
+        #expect(AppLockScreen.Status.missed(line: false).moment(.faceID) == .missed)
+        #expect(AppLockScreen.Status.opening.moment(.passcode) == .opening)
+    }
+
+    @Test("the miss's words, in Apple's capitals, and what VoiceOver says the page is doing")
+    func words() {
+        #expect(AppLock.missedLine(.faceID) == "Face ID didn't open it this time.")
+        #expect(AppLock.missedLine(.touchID) == "Touch ID didn't open it this time.")
+        #expect(AppLock.missedLine(.passcode) == "that didn't open it this time.")
+        #expect(AppLock.retry == "try again")
+        #expect(AppLock.usePasscode == "use passcode")
+        #expect(AppLock.spokenStatus(.faceID) == "Opening with Face ID")
+        #expect(AppLock.spokenStatus(.passcode) == "Enter your passcode")
+        // the page goes soon after the map has (0.61 s), whatever happens to the map
+        #expect(AppLock.openingLimit > 1 && AppLock.openingLimit <= 3)
+    }
+
+    // MARK: - Baked softness
+
+    /// The blur a mix of levels looks like: the root of the weighted mean of their squares.
+    private static func blur(of mix: LockMapSprites.Softness, sharp: Double, mid: Double, soft: Double) -> Double {
+        let total = mix.sharp + mix.mid + mix.soft
+        return ((mix.sharp * sharp * sharp + mix.mid * mid * mid + mix.soft * soft * soft) / total).squareRoot()
+    }
+
+    @Test("a mix of two baked levels is the blur that was asked for, anywhere between the sharpest and the softest")
+    func mixIsTheBlurAskedFor() {
+        for (sharp, mid, soft) in [(0.0, 6.0, 12.0), (1.5, 6.0, 11.5), (0.0, 3.2, 7.1)] {
+            for step in 0 ... 100 {
+                let wanted = sharp + (soft - sharp) * Double(step) / 100
+                let mix = LockMapSprites.mix(wanted: wanted, sharp: sharp, mid: mid, soft: soft, softReady: true)
+                #expect(abs(Self.blur(of: mix, sharp: sharp, mid: mid, soft: soft) - wanted) < 1e-9)
+                // never more than two levels at once, and none past full
+                #expect([mix.sharp, mix.mid, mix.soft].filter { $0 > 0 }.count <= 2)
+                #expect(max(mix.sharp, mix.mid, mix.soft) <= 1)
+            }
+        }
+    }
+
+    @Test("at rest an orb is its sharp bitmap alone; past the softest it is the soft one alone")
+    func mixAtTheEnds() {
+        #expect(LockMapSprites.mix(wanted: 0, sharp: 0, mid: 6, soft: 12, softReady: true) == .init(sharp: 1, mid: 0, soft: 0))
+        // a far orb at rest: Paper's 1.5 is baked into its sharp level
+        #expect(LockMapSprites.mix(wanted: 1.5, sharp: 1.5, mid: 6, soft: 12, softReady: true) == .init(sharp: 1, mid: 0, soft: 0))
+        #expect(LockMapSprites.mix(wanted: 20, sharp: 0, mid: 6, soft: 12, softReady: true) == .init(sharp: 0, mid: 0, soft: 1))
+        #expect(LockMapSprites.mix(wanted: 6, sharp: 0, mid: 6, soft: 12, softReady: true) == .init(sharp: 0, mid: 1, soft: 0))
+    }
+
+    @Test("a cross-fade keeps the orb's weight: the pair is lifted mid-fade, by an eighth at most, and never steps")
+    func mixKeepsWeight() {
+        var last = LockMapSprites.mix(wanted: 0, sharp: 0, mid: 6, soft: 12, softReady: true)
+        for step in 1 ... 1200 {
+            let mix = LockMapSprites.mix(wanted: Double(step) / 100, sharp: 0, mid: 6, soft: 12, softReady: true)
+            let total = mix.sharp + mix.mid + mix.soft
+            #expect(total >= 1 - 1e-12 && total <= 1 / (1 - LockMapSprites.crossFadeDip / 4) + 1e-12)
+            #expect(abs(mix.sharp - last.sharp) < 0.02 && abs(mix.mid - last.mid) < 0.02 && abs(mix.soft - last.soft) < 0.02)
+            last = mix
+        }
+    }
+
+    @Test("until the soft bitmaps have been rendered, the sharp one stands in")
+    func mixBeforeTheSoftLevels() {
+        #expect(LockMapSprites.mix(wanted: 9, sharp: 0, mid: 6, soft: 12, softReady: false) == .init(sharp: 1, mid: 0, soft: 0))
+    }
+}

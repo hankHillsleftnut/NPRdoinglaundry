@@ -1,0 +1,262 @@
+//
+//  LockMapFrame.swift
+//  F570 (the Face ID lock, B1 · glide): where everything in the map is at one moment. `LockMapLayout` is the map
+//  for one screen (the same map as sign-in: `RYouMapRest.Geometry`, at scale 0.9, centred at 43.7% of the height);
+//  `LockMapFrame.update` turns one `LockMapScript.Sample` into the position, scale, opacity and blur of every ring,
+//  orb, line and of "you". Pure, and it writes into the arrays it already has, so a frame allocates nothing.
+//
+//  The camera's travel drives it all (BUILD-SPEC §4). Each ring sits at a depth; its scale is depth / (depth −
+//  travel), true perspective, so the nearer ring grows and passes sooner. Fades run on travel, not on size
+//  (STABILITY 1: near-even in time, with a flat tail), and each orb has its own fade end, a hair before the travel
+//  at which it would touch a side of this screen (STABILITY 2).
+//
+import CoreGraphics
+import Foundation
+
+struct LockMapLayout: Equatable {
+    /// Depths, in camera-travel units: the outer ring is nearest.
+    static let outerDepth = 1.0 // literal-ok: F570 B1 depth
+    static let innerDepth = 1.5 // literal-ok: F570 B1 depth
+    static let selfDepth = 2.2 // literal-ok: F570 B1 depth
+    /// `RYouMapRest`'s own scale knob, so the outer ring has room at the sides.
+    static let mapScale = 0.9 // literal-ok: F570 B1 (STABILITY 2)
+    /// The film's screen: every point scales with the width from here.
+    static let designWidth = 393.0 // literal-ok: F570 B1 film width
+    /// The map's centre: 372 of 852 down the screen.
+    static let centreHeight = 372.0 / 852.0 // literal-ok: F570 B1 centre, 43.7%
+    /// A ring is no longer drawn once the camera is this close to it (4% of its depth).
+    static let nearCut = 0.04 // literal-ok: F570 B1 near plane
+    /// An orb is gone this much travel before it would touch a side, and never later than its ring's cap.
+    static let edgeMargin = 0.012 // literal-ok: F570 B1 (STABILITY 2)
+    static let outerFadeCap = 0.5 // literal-ok: F570 B1 (STABILITY 2)
+    static let innerFadeCap = 0.9 // literal-ok: F570 B1 (STABILITY 2)
+    /// The inner ring's orbs start to fade once the creep is behind them; the outer ring's fade with the creep.
+    static let innerFadeStart = 0.07 // literal-ok: F570 B1 (STABILITY 13)
+    /// A line stops this far short of its orb, and a ring's arc this far short of each orb on it (F508).
+    static let clearance = 2.0 // literal-ok: F508 2 pt clear of the glass
+
+    /// One orb of the map and the line from "you" to it.
+    struct Orb: Equatable {
+        /// From the map's centre, at rest.
+        let offset: CGPoint
+        let diameter: Double
+        let far: Bool
+        let depth: Double
+        /// The travel over which it fades.
+        let fadeStart: Double
+        let fadeEnd: Double
+        /// The line's direction, its orb's distance, and where the line leaves "you".
+        let direction: CGPoint
+        let distance: Double
+    }
+
+    let size: CGSize
+    /// Points on this screen for one point of the film.
+    let unit: Double
+    let centre: CGPoint
+    /// The four inner orbs, then the five outer ones, in `RYouMapRest`'s order.
+    let orbs: [Orb]
+    let innerRadius: Double
+    let outerRadius: Double
+    /// Where a line leaves "you", at rest.
+    let selfEdge: Double
+    let selfDiameter: Double
+    /// Increase Contrast: rings and lines are 1.6 times as strong and the asleep orbs sit at 0.8.
+    let contrast: Bool
+
+    init(size: CGSize, contrast: Bool = false) {
+        self.size = size
+        self.contrast = contrast
+        let unit = Double(size.width) / Self.designWidth
+        let scale = Self.mapScale * unit
+        let centre = CGPoint(x: size.width / 2, y: size.height * Self.centreHeight)
+        self.unit = unit
+        self.centre = centre
+        innerRadius = Double(RYouMapRest.Geometry.innerRing) * scale
+        outerRadius = Double(RYouMapRest.Geometry.outerRing) * scale
+        selfEdge = Double(RYouMapRest.Geometry.selfEdge) * scale
+        selfDiameter = Double(RYouMapRest.Geometry.selfOrb) * scale
+        func orb(_ at: CGPoint, diameter: CGFloat, far: Bool) -> Orb {
+            let offset = CGPoint(x: at.x * scale, y: at.y * scale)
+            let radius = Double(diameter) * scale / 2
+            let depth = far ? Self.outerDepth : Self.innerDepth
+            // the scale at which it would touch a side, the top or the bottom of this screen
+            let side = Double(centre.x) / (abs(Double(offset.x)) + radius)
+            let room = offset.y < 0 ? Double(centre.y) : Double(size.height - centre.y)
+            let edgeScale = min(side, room / (abs(Double(offset.y)) + radius))
+            let distance = hypot(Double(offset.x), Double(offset.y))
+            return Orb(
+                offset: offset, diameter: radius * 2, far: far, depth: depth,
+                fadeStart: far ? 0 : Self.innerFadeStart,
+                fadeEnd: min(far ? Self.outerFadeCap : Self.innerFadeCap, depth * (1 - 1 / edgeScale) - Self.edgeMargin),
+                direction: CGPoint(x: Double(offset.x) / distance, y: Double(offset.y) / distance),
+                distance: distance
+            )
+        }
+        orbs = RYouMapRest.Geometry.inner.map { orb($0, diameter: RYouMapRest.Geometry.innerOrb, far: false) }
+            + RYouMapRest.Geometry.far.map { orb($0, diameter: RYouMapRest.Geometry.farOrb, far: true) }
+    }
+
+    /// Perspective: how large a thing at `depth` is drawn after `travel`. 0 once the camera is at it (not drawn).
+    static func scale(depth: Double, travel: Double) -> Double {
+        depth - travel > depth * nearCut ? depth / (depth - travel) : 0
+    }
+
+    /// x²(3 − 2x), clamped to 0…1.
+    static func smoothstep(_ value: Double) -> Double {
+        let x = min(max(value, 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+
+    /// A fade over a stretch of travel, squared: a long flat tail, so the last frame before nothing is already nothing.
+    static func gone(_ travel: Double, from start: Double, to end: Double) -> Double {
+        let left = 1 - smoothstep((travel - start) / (end - start))
+        return left * left
+    }
+}
+
+struct LockMapFrame: Equatable {
+    struct Ring: Equatable {
+        var scale = 1.0
+        var opacity = 0.0
+        /// On screen, in points.
+        var lineWidth = 0.0
+    }
+
+    struct Orb: Equatable {
+        var centre = CGPoint.zero
+        var scale = 1.0
+        var opacity = 0.0
+        /// On screen, in points.
+        var blur = 0.0
+    }
+
+    struct Line: Equatable {
+        var start = CGPoint.zero
+        var length = 0.0
+        var width = 0.0
+        var opacity = 0.0
+    }
+
+    /// The inner ring, then the outer ring.
+    private(set) var rings = [Ring(), Ring()]
+    /// In `LockMapLayout.orbs`' order, with the line to each.
+    private(set) var orbs: [Orb]
+    private(set) var lines: [Line]
+    /// "You": the lit orb.
+    private(set) var selfScale = 1.0
+    private(set) var body = 0.0
+    private(set) var bodyBlur = 0.0
+    /// The canvas ring and glow ring around "you", and the lock in it: gone in the first third of the travel.
+    private(set) var rim = 0.0
+    private(set) var glyph = 0.0
+    /// The soft light "you" opens into, and its diameter on screen.
+    private(set) var light = 0.0
+    private(set) var lightDiameter = 0.0
+    private(set) var sample = LockMapScript.Sample()
+
+    init(layout: LockMapLayout) {
+        orbs = Array(repeating: Orb(), count: layout.orbs.count)
+        lines = Array(repeating: Line(), count: layout.orbs.count)
+    }
+
+    /// The film's numbers (scene-b1.js `model`), each from the stability pass.
+    private enum Look {
+        static let innerRing = 0.5 // literal-ok: Paper 1F5K-0 r92 at 50%
+        static let outerRing = 0.35 // literal-ok: Paper 1F5K-0 r158 at 35%
+        static let innerRingFade = (0.20, 0.70) // literal-ok: F570 B1 travel
+        static let outerRingFade = (0.07, 0.24) // literal-ok: F570 B1 travel
+        static let ringWidth = 0.5 // literal-ok: Paper hairline 0.5
+        static let lineWidth = 0.75 // literal-ok: Paper edge 0.75
+        static let innerAsleep = 0.55 // literal-ok: F570 B1 asleep orb
+        static let innerAsleepContrast = 0.8 // literal-ok: F570 BUILD-SPEC 9, Increase Contrast
+        static let farAsleep = 0.22 // literal-ok: F570 B1 asleep far orb
+        static let farAwake = 0.5 // literal-ok: Paper far orb, opacity.pressed
+        static let lineAsleep = 0.3 // literal-ok: F570 B1 (STABILITY 3)
+        static let farLine = 0.6 // literal-ok: F570 B1 outer lines
+        static let contrast = 1.6 // literal-ok: F570 BUILD-SPEC 9, Increase Contrast
+        static let farBlur = (rest: 1.5, more: 10.0, from: 1.10, over: 1.0) // literal-ok: F570 B1 depth of field (STABILITY 8, 17)
+        static let innerBlur = (more: 12.0, from: 1.12, over: 1.6) // literal-ok: F570 B1 depth of field (STABILITY 8, 17)
+        static let bodyFade = (from: 1.4, over: 3.0) // literal-ok: F570 B1 "you" by scale
+        static let bodyBlur = (more: 20.0, from: 1.15, over: 4.2) // literal-ok: F570 B1 "you" depth of field
+        static let rimFade = (0.06, 0.74) // literal-ok: F570 B1 travel (STABILITY 7, 9)
+        static let light = (peak: 0.85, from: 1.3, over: 1.6, fadeFrom: 2.9, fadeOver: 3.7) // literal-ok: F570 B1 the light
+        static let lightDiameter = 104.0 // literal-ok: F570 B1 the light, in the map's points
+    }
+
+    /// The light's diameter at rest, on this screen.
+    static func lightRest(_ layout: LockMapLayout) -> Double {
+        Look.lightDiameter * LockMapLayout.mapScale * layout.unit
+    }
+
+    /// Lays the map out for one moment. Nothing is allocated: the arrays are written in place.
+    mutating func update(_ sample: LockMapScript.Sample, layout: LockMapLayout) {
+        self.sample = sample
+        let travel = sample.travel
+        let presence = sample.presence
+        let boost = layout.contrast ? Look.contrast : 1
+        let inner = LockMapLayout.scale(depth: LockMapLayout.innerDepth, travel: travel)
+        let outer = LockMapLayout.scale(depth: LockMapLayout.outerDepth, travel: travel)
+        let own = LockMapLayout.scale(depth: LockMapLayout.selfDepth, travel: travel)
+        selfScale = own
+
+        rings[0] = Ring(
+            scale: inner,
+            opacity: inner <= 0 ? 0 : min(1, Look.innerRing * boost) * LockMapLayout
+                .gone(travel, from: Look.innerRingFade.0, to: Look.innerRingFade.1) * presence,
+            lineWidth: Look.ringWidth * max(inner, 0).squareRoot()
+        )
+        rings[1] = Ring(
+            scale: outer,
+            opacity: outer <= 0 ? 0 : min(1, Look.outerRing * boost) * LockMapLayout
+                .gone(travel, from: Look.outerRingFade.0, to: Look.outerRingFade.1) * presence,
+            lineWidth: Look.ringWidth * max(outer, 0).squareRoot()
+        )
+
+        updateOrbs(sample, layout: layout, inner: inner, outer: outer, own: own)
+
+        let rimFade = LockMapLayout.gone(travel, from: Look.rimFade.0, to: Look.rimFade.1)
+        body = own <= 0 ? 0 : (1 - LockMapLayout.smoothstep((own - Look.bodyFade.from) / Look.bodyFade.over)) * presence
+        bodyBlur = Look.bodyBlur.more * LockMapLayout.smoothstep((own - Look.bodyBlur.from) / Look.bodyBlur.over)
+        rim = rimFade
+        glyph = rimFade * presence
+        let fadeOut = own <= 0 ? 0 : 1 - LockMapLayout.smoothstep((own - Look.light.fadeFrom) / Look.light.fadeOver)
+        // with no travel (Reduce Motion) "you" never grows, so the light is never lit
+        light = Look.light.peak * LockMapLayout.smoothstep((own - Look.light.from) / Look.light.over) * fadeOut
+        lightDiameter = Self.lightRest(layout) * own
+    }
+
+    /// The orbs and the line from "you" to each.
+    private mutating func updateOrbs(_ sample: LockMapScript.Sample, layout: LockMapLayout, inner: Double, outer: Double, own: Double) {
+        let travel = sample.travel
+        let presence = sample.presence
+        let boost = layout.contrast ? Look.contrast : 1
+        let innerAsleep = layout.contrast ? Look.innerAsleepContrast : Look.innerAsleep
+        for index in layout.orbs.indices {
+            let orb = layout.orbs[index]
+            let scale = orb.far ? outer : inner
+            let fade = scale <= 0 ? 0 : LockMapLayout.gone(travel, from: orb.fadeStart, to: orb.fadeEnd) * presence
+            let base = orb.far
+                ? Look.farAsleep + (Look.farAwake - Look.farAsleep) * sample.waking
+                : innerAsleep + (1 - innerAsleep) * sample.waking
+            // depth of field: closer is softer, starting past the creep's reach
+            let blur = orb.far
+                ? Look.farBlur.rest + Look.farBlur.more * LockMapLayout.smoothstep((scale - Look.farBlur.from) / Look.farBlur.over)
+                : Look.innerBlur.more * LockMapLayout.smoothstep((scale - Look.innerBlur.from) / Look.innerBlur.over)
+            orbs[index] = Orb(
+                centre: CGPoint(x: Double(layout.centre.x) + Double(orb.offset.x) * scale, y: Double(layout.centre.y) + Double(orb.offset.y) * scale),
+                scale: scale, opacity: base * fade, blur: blur
+            )
+            // the line from "you" out to 2 pt short of the orb: always there, faint while asleep
+            let from = layout.selfEdge * own
+            let to = orb.distance * scale - (orb.diameter / 2 + LockMapLayout.clearance * layout.unit) * scale
+            let strength = Look.lineAsleep + (1 - Look.lineAsleep) * sample.waking
+            lines[index] = Line(
+                start: CGPoint(x: Double(layout.centre.x) + Double(orb.direction.x) * from, y: Double(layout.centre.y) + Double(orb.direction.y) * from),
+                length: max(to - from, 0),
+                width: Look.lineWidth * max(scale, 0).squareRoot(),
+                opacity: to <= from ? 0 : min(1, strength * (orb.far ? Look.farLine : 1) * boost) * fade
+            )
+        }
+    }
+}

@@ -148,12 +148,39 @@ struct SettingsHubV0Page: View {
         }
     }
 
-    /// LOCK (2 Dec): the old app's Face ID setting, the one switch for the new root's lock.
+    /// LOCK (2 Dec): the old app's Face ID setting, the one switch for the new root's lock. Its words follow how
+    /// this phone asks (Face ID, Touch ID, the passcode); with no passcode set the lock can't work, and the row
+    /// says so.
     private var lockGroup: some View {
-        RSettingsGroup {
-            SettingsSwitchRow(title: AppLock.settingTitle, subline: AppLock.settingSubline, isOn: $faceIDLock)
-                .accessibilityIdentifier("settings.faceIDLock")
+        let method = AppLockModel.method
+        let secured = AppLockModel.deviceSecured
+        return RSettingsGroup {
+            SettingsSwitchRow(
+                title: AppLock.settingTitle(method),
+                subline: AppLock.settingSubline(method, deviceSecured: secured),
+                isOn: lockSwitch(deviceSecured: secured)
+            )
+            .accessibilityIdentifier("settings.faceIDLock")
         }
+    }
+
+    /// Turning the lock on is immediate. Turning it off asks for Face ID or the passcode first, and the switch
+    /// stays on unless that passes: someone holding the open app can't quietly take the lock away.
+    private func lockSwitch(deviceSecured: Bool) -> Binding<Bool> {
+        Binding(
+            get: { faceIDLock },
+            set: { on in
+                guard AppLock.asksBeforeSetting(on, deviceSecured: deviceSecured) else {
+                    faceIDLock = on
+                    return
+                }
+                Task {
+                    if await AppLockModel.confirm(AppLock.turnOffReason) {
+                        faceIDLock = false
+                    }
+                }
+            }
+        )
     }
 
     /// Paper 6 · frame 1: the reassurance over a full-width ink pill, inside the margin, at the foot of the page.
