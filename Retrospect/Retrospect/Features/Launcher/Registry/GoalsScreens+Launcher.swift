@@ -51,12 +51,12 @@ enum GoalsReadScenario: String, CaseIterable {
         .init(key: "couldAchieve", text: "You could find the right investment partner.", guess: true, basedOn: []),
     ]))
 
-    /// F536: the entries the goal rests on over the last four weeks (days back from today, one moment each), so the
+    /// F536: your own words the goal rests on over the last four weeks (days back from today, one moment each), so the
     /// card's calendar has a hot goal's shape: building, and busiest this week.
     private static let recentEntries: [Backend.Goals.Evidence] = [
         0, 0, 0, 1, 1, 2, 2, 2, 3, 4, 4, 5, 6, 6, 8, 9, 9, 11, 12, 13, 13, 15, 17, 20, 22, 25,
     ].enumerated().map { index, back in
-        .init(kind: "entry", at: Calendar.current.date(byAdding: .day, value: -back, to: .now) ?? .now, text: "entry \(index)")
+        .init(kind: GoalRing.ownWords, at: Calendar.current.date(byAdding: .day, value: -back, to: .now) ?? .now, text: "entry \(index)")
     }
 }
 
