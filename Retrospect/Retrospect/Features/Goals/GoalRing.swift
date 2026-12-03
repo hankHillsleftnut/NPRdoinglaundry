@@ -6,7 +6,7 @@
 //  you have been putting in, day by day ("if a goal is hot or not, that is what is important"). It no longer guesses
 //  how close the goal is to done ("the concept that you can say when a goal is achieved is not really accurate").
 //  Nothing here edits the read's words: each line is shown whole or not at all, and the raw evidence quotes, full
-//  of speech filler (F105), stay off the card; only their dates are used, for the weeks.
+//  of speech filler (F105), stay off the card; only the dates of your own words are used, for the weeks.
 //
 import Foundation
 
@@ -47,7 +47,7 @@ struct GoalRing: Equatable {
         let statusLine = byKey["whereTheyAre"].flatMap { $0.text.contains { !$0.isWhitespace } ? $0 : nil }
         status = statusLine?.text
         statusIsGuess = statusLine?.isGuess ?? false
-        weeks = GoalWeeks(moments: Self.moments(read), now: now, calendar: calendar)
+        weeks = GoalWeeks(moments: Self.moments(read), since: Self.named(read), now: now, calendar: calendar)
         details = read.lines
             .filter { $0.key != titleLine.key && $0.key != statusLine?.key }
             .compactMap { line in
@@ -62,16 +62,28 @@ struct GoalRing: Equatable {
         titleIsGuess = false
         status = goal.line
         statusIsGuess = false
-        weeks = GoalWeeks(recent: goal.days, now: now, calendar: calendar)
+        weeks = GoalWeeks(recent: goal.days, namedDaysAgo: goal.namedDaysAgo, now: now, calendar: calendar)
         details = []
     }
 
-    /// Every time the read's lines rest on something you wrote or did, once each (a moment two lines share counts once).
+    /// The evidence kind that is your own words (the door's `excerpt`, contract 04 "what `at` means to the app").
+    static let ownWords = "excerpt"
+    /// The evidence kind that is the goal itself: its `at` is when you named it.
+    static let goalNamed = "goal_title"
+
+    /// Every time the read's lines rest on something you said or wrote, once each (a moment two lines share counts
+    /// once). Only your own words count: a stored fact, an onboarding answer that moved, a guess you answered and
+    /// the goal's own row are dated by when Retro handled them, not by when you worked on the goal.
     static func moments(_ read: Flows.GoalsRead) -> [Date] {
         var seen = Set<String>()
-        return read.lines.flatMap(\.evidence).compactMap { evidence in
-            seen.insert("\(evidence.kind)|\(evidence.at.timeIntervalSince1970)|\(evidence.text)").inserted ? evidence.at : nil
+        return read.lines.flatMap(\.evidence).filter { $0.kind == ownWords }.compactMap { evidence in
+            seen.insert("\(evidence.at.timeIntervalSince1970)|\(evidence.text)").inserted ? evidence.at : nil
         }
+    }
+
+    /// When the goal was named, when the read cites the goal itself: the calendar draws nothing before it.
+    static func named(_ read: Flows.GoalsRead) -> Date? {
+        read.lines.flatMap(\.evidence).filter { $0.kind == goalNamed }.map(\.at).min()
     }
 
     /// The status as the card prints it, marked when it's Retro's guess.

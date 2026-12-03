@@ -108,7 +108,8 @@ final class SampleGoals: GoalsData {
         line: "just started. i'll know more in two weeks.",
         next: "a call home this sunday",
         // just started: the days since it was named
-        days: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1]
+        days: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1],
+        namedDaysAgo: 3
     )
 
     /// GL-2's pattern guess id → the goal it sits on.

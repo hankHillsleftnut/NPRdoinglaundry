@@ -476,8 +476,8 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `size.composer.well` | The mic well inside the compact composer: lifted, round, 4pt inside the 48 field (concentric corner 20 + 4 = 24). | 40pt |  | Paper c:composer/compact (everything · latest, EX-1 share sheet; dark file), 21 Oct |
 | `size.goal.ring` | The progress ring on a goal. | 44pt |  | to set: app need |
 | `size.goal.ringStroke` | The progress ring's thickness. | 4pt |  | to set: app need |
-| `size.goal.cardRing` | The progress ring on a goal card, as board 4C draws it. | 52pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
-| `size.goal.cardRingStroke` | The thickness of the progress ring on a goal card. | 5pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
+| `size.goal.cardRing` | Frozen, no users: the progress ring a goal card had on board 4C. The card draws four weeks instead (F536). | 52pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
+| `size.goal.cardRingStroke` | Frozen, no users: the thickness of the progress ring a goal card had (F536). | 5pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
 | `size.goal.track` | The said and did bars' track on a goal card. | 4pt |  | Paper part 48 ITY-0 / GL-1 1G2T-0 (V2.goals, 26 Oct) |
 | `size.goal.label` | The said / did words' slot before the bar. | 28pt |  | Paper part 48 ITY-0 / GL-1 1G2T-0 (V2.goals, 26 Oct) |
 | `size.goal.count` | The count's slot after the bar. | 64pt |  | Paper part 48 ITY-0 / GL-1 1G2T-0 (V2.goals, 26 Oct) |

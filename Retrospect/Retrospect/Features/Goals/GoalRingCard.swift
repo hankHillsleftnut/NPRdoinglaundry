@@ -55,7 +55,8 @@ struct GoalRingCard: View {
             if let opens {
                 opens()
             } else {
-                withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle) { open.toggle() }
+                // the sheet spring: the card grows to its size and stops, it never overshoots and shrinks back
+                withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.sheet) { open.toggle() }
             }
         } label: {
             card
@@ -72,7 +73,7 @@ struct GoalRingCard: View {
             guard ProcessInfo.processInfo.arguments.contains("-GoalRingAutoplay") else { return }
             for _ in 0 ..< 2 {
                 do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-                withAnimation(RMotion.settle) { open.toggle() }
+                withAnimation(RMotion.sheet) { open.toggle() }
             }
         }
         #endif
@@ -148,12 +149,18 @@ struct GoalRingCard: View {
 
 /// The four weeks (F536, U1): seven columns the width of the card, the day letters over them, one gap
 /// (size.goal.dayGap) across and down. A day is the track when nothing happened, else the goal's colour at three
-/// strengths (opacity.goalDayLight, opacity.goalDayMid, full). The colour is goal.did while this week keeps pace,
-/// text.secondary once it cools. Today is ringed in ink; days after today keep their place and draw nothing.
+/// strengths (opacity.goalDayLight, opacity.goalDayMid, full). The colour is goal.did; this week's row alone turns
+/// text.secondary once the week cools, so the weeks before keep their record. Today is ringed in ink; days after
+/// today, and days before the goal was named, keep their place and draw nothing.
 struct GoalWeeksGrid: View {
     let weeks: GoalWeeks
+    @Environment(\.colorSchemeContrast) private var contrast
 
     static let letters = ["M", "T", "W", "T", "F", "S", "S"]
+    /// How far today's ring stands off its day: the ring's gap, then the ring's own line.
+    static let todayRingInset = RDimension.sizeBorderRing + RDimension.sizeBorderDefault
+    /// Today's ring is concentric with its day: the day's corner plus how far out the ring's outer edge sits.
+    static let todayRingRadius = RDimension.radiusSmall + todayRingInset
 
     var body: some View {
         Grid(horizontalSpacing: RDimension.sizeGoalDayGap, verticalSpacing: RDimension.sizeGoalDayGap) {
@@ -165,10 +172,12 @@ struct GoalWeeksGrid: View {
                         .frame(maxWidth: .infinity)
                 }
             }
+            // the pace is worked out once for the grid, not once a day
+            let cooled = weeks.cooled
             ForEach(0 ..< GoalWeeks.weekCount, id: \.self) { row in
                 GridRow {
                     ForEach(0 ..< 7, id: \.self) { column in
-                        day(row * 7 + column)
+                        day(row * 7 + column, cooled: cooled.contains(row * 7 + column))
                     }
                 }
             }
@@ -176,29 +185,37 @@ struct GoalWeeksGrid: View {
         .accessibilityHidden(true)
     }
 
-    private func day(_ index: Int) -> some View {
+    /// How strongly a day is filled with its colour; nil is the empty track. With Increase Contrast on, the shades
+    /// step up one so a once-day stands off the track.
+    static func strength(level: Int, increasedContrast: Bool) -> Double? {
+        switch level {
+        case ..<1: nil
+        case 1: increasedContrast ? RNumber.opacityGoalDayMid : RNumber.opacityGoalDayLight
+        case 2: increasedContrast ? 1 : RNumber.opacityGoalDayMid
+        default: 1
+        }
+    }
+
+    private func day(_ index: Int, cooled: Bool) -> some View {
         RShape.rect(RDimension.radiusSmall)
-            .fill(fill(weeks.days[index]))
+            .fill(fill(weeks.days[index], cooled: cooled))
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay {
                 if index == weeks.today {
                     // today: a thin ink ring standing just off the day, inside the gap
-                    RShape.rect(RDimension.radiusSmall + RDimension.sizeBorderRing)
+                    RShape.rect(Self.todayRingRadius)
                         .strokeBorder(RColor.textPrimary, lineWidth: RDimension.sizeBorderDefault)
-                        .padding(-RDimension.sizeBorderRing - RDimension.sizeBorderDefault)
+                        .padding(-Self.todayRingInset)
                 }
             }
     }
 
-    private func fill(_ day: GoalWeeks.Day) -> Color {
+    private func fill(_ day: GoalWeeks.Day, cooled: Bool) -> Color {
         guard case let .level(level) = day else { return .clear }
-        let colour = weeks.isWarm ? RColor.goalDid : RColor.textSecondary
-        return switch level {
-        case ..<1: RColor.surfaceTrack
-        case 1: colour.opacity(RNumber.opacityGoalDayLight)
-        case 2: colour.opacity(RNumber.opacityGoalDayMid)
-        default: colour
+        guard let strength = Self.strength(level: level, increasedContrast: contrast == .increased) else {
+            return RColor.surfaceTrack
         }
+        return (cooled ? RColor.textSecondary : RColor.goalDid).opacity(strength)
     }
 }
