@@ -43,11 +43,11 @@ struct JournalHeaderTests {
 
     @Test("30 to 17, its centre on the bar's centre, the drawer's 68 untouched")
     func travel() {
-        #expect(abs(RJournalTitle.smallScale - 17.0 / 30.0) < 0.0001)
+        #expect(abs(RPageTitle.smallScale - 17.0 / 30.0) < 0.0001)
         // a 402 bar: the word starts at 16 + 44 + 8 = 68
         let slotMinX = RDimension.space4 + RDimension.sizeTouchTarget + RDimension.space2
         #expect(slotMinX == 68)
-        let slide = RJournalTitle.slide(slotMinX: slotMinX, wordWidth: 100, barWidth: 402)
+        let slide = RPageTitle.slide(slotMinX: slotMinX, wordWidth: 100, barWidth: 402)
         #expect(slotMinX + 100 / 2 + slide == 201)
     }
 

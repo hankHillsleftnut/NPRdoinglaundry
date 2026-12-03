@@ -34,12 +34,15 @@ struct YouPage: View {
     var loadsOnAppear = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
+    @State private var titleCollapse = RTitleProgress()
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(
                 title: "you",
-                trailing: .content(!model.nodeRefs.isEmpty ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))])
+                trailing: .content(!model.nodeRefs.isEmpty ? Self.trailing.map(\.view) : [AnyView(YouPicture(opensSettings: false))]),
+                collapse: titleCollapse
             ))
             // rows pass under the title on their way to the status bar's edge
             .zIndex(1)
@@ -80,6 +83,7 @@ struct YouPage: View {
             // F256: a page that fits the screen doesn't move under a pull (it rubber-banded down 120 pt
             // and sprang back on the phone, read as the page jumping); it scrolls once it is taller
             .scrollBounceBehavior(.basedOnSize)
+            .rCollapsesTitle(titleCollapse)
             // rows run on under the title and the tabs, where the page's edges soften them
             // F241 page edges: the bottom runs behind the tab bar to the screen's foot, in the shell and out of
             // it (YO-2 under the launcher's bar showed rows sharp under the tab labels, walkthrough 16 Nov)

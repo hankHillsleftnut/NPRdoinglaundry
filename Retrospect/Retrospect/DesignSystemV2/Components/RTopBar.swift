@@ -4,7 +4,8 @@
 //  JR-4 1FRR-0, ST-1 1GJ1-0; collapsed B5B-0; editing G8L-0). A 44 bar under the status bar,
 //  16 in from the sides, 8 between parts, no background of its own (the page draws its edge).
 //  The journal's large inky title steps to the bar's centre at 17 while the person writes (F541 V1): the same
-//  glyphs, one transform, on the page's `sheet` spring; it stays large as the thread scrolls.
+//  glyphs, one transform, on the page's `sheet` spring; it stays large as the thread scrolls. F548: the tab pages'
+//  titles (podcasts, goals, you) make the same move with the scroll, point for point (RTitleCollapse).
 //
 //  V2 lane 0 · components gap #2: `.title`, the tab pages' bar (c:top-bar/title/rest on PC-1 FZM-0,
 //  GL-1 1G3J-0, YO-1 1G7X-0, the 02 · components variant H0D-0): no leading button, the inky title from
@@ -53,7 +54,9 @@ struct RTopBar: View {
         /// JR-4 (and other single-item pages): back and a trailing action; never a title.
         case entry(Entry)
         /// Tab pages (podcasts, goals, you): the inky title with no leading button, and a trailing part.
-        case title(title: String, trailing: TitleTrailing)
+        /// `collapse` moves the title toward small at the bar's centre as the page scrolls (F548; the page's scroll
+        /// view writes it, `rCollapsesTitle`); nil keeps it large. The trailing part never moves.
+        case title(title: String, trailing: TitleTrailing, collapse: RTitleProgress? = nil)
     }
 
     /// What sits at a tab page's trailing edge (Paper draws three).
@@ -90,14 +93,14 @@ struct RTopBar: View {
                 drawerButton(openDrawer)
                 // B.drawer-b3 (F194): a new title blurs in after the old one has gone, never over it
                 ZStack(alignment: .leading) {
-                    RJournalTitle(title: title, collapsed: collapsed)
+                    RPageTitle(title: title, progress: collapsed ? 1 : 0)
                         .id(title)
                         .transition(.rTitleSwap(reduceMotion: reduceMotion))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, RDimension.space4)
-            .coordinateSpace(.named(RJournalTitle.barSpace))
+            .coordinateSpace(.named(RPageTitle.barSpace))
         case let .label(title, openDrawer):
             HStack(spacing: RDimension.space2) {
                 drawerButton(openDrawer)
@@ -147,18 +150,15 @@ struct RTopBar: View {
             }
             .padding(.horizontal, RDimension.space6)
             .rBlurReplace()
-        case let .title(title, trailing):
+        case let .title(title, trailing, collapse):
             HStack(spacing: RDimension.space2) {
-                Text(title)
-                    .rText(.inkTitle)
-                    .foregroundStyle(RColor.textPrimary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
+                // F548: the journal's title (F541 V1), following the scroll; the trailing part never moves
+                RScrolledTitle(title: title, collapse: collapse)
                 titleTrailing(trailing)
             }
             .padding(.leading, RDimension.spaceScreenMargin)
             .padding(.trailing, Self.trailingInset(trailing))
+            .coordinateSpace(.named(RPageTitle.barSpace))
         }
     }
 
@@ -222,19 +222,37 @@ struct RTopBar: View {
     }
 }
 
-/// F541 V1: the journal's inky title, large at the leading edge at rest, 17 on the bar's centre while the person
-/// writes. One transform (uniform scale about the word's centre plus a slide), so the same glyphs travel: nothing
-/// swaps, nothing fades. The caller's transaction carries the spring. Reduce Motion: no travel, the two states
-/// cross-fade.
-struct RJournalTitle: View {
+/// A tab page's title, following its scroll. A view of its own so only it reads the progress: the bar and the page
+/// around it don't run again as the page scrolls.
+private struct RScrolledTitle: View {
     let title: String
-    let collapsed: Bool
+    let collapse: RTitleProgress?
 
-    static let barSpace = "RTopBar.journal"
+    var body: some View {
+        RPageTitle(title: title, progress: collapse?.value ?? 0)
+    }
+}
+
+/// F541 V1: the journal's inky title, large at the leading edge at rest, 17 on the bar's centre while the person
+/// writes; F548: the tab pages' titles, going small as their content scrolls under the bar.
+/// One transform (uniform scale about the word's centre plus a slide), so the same glyphs travel: nothing
+/// swaps, nothing fades. `progress` is 0 large to 1 small: the journal's caller flips it inside its spring's
+/// transaction; a tab page writes it from the scroll, with no animation. Reduce Motion: no travel, the two ends
+/// cross-fade.
+struct RPageTitle: View {
+    let title: String
+    let progress: CGFloat
+
+    static let barSpace = "RTopBar.title"
     /// 30 to 17: the ink title's size to the body size (Exposure 17 in the prototype).
     static let smallScale = RDimension.fontSizeBody / RDimension.fontSize3xl
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The word's scale part-way: 1 large, `smallScale` small, straight in between (a spring may pass either end).
+    static func scale(at progress: CGFloat) -> CGFloat {
+        1 - (1 - smallScale) * progress
+    }
 
     /// How far the word's centre slides to land on the bar's centre. Pure, so tests pin it.
     nonisolated static func slide(slotMinX: CGFloat, wordWidth: CGFloat, barWidth: CGFloat) -> CGFloat {
@@ -244,12 +262,12 @@ struct RJournalTitle: View {
     var body: some View {
         ZStack(alignment: .leading) {
             if reduceMotion {
-                word.opacity(collapsed ? 0 : 1)
+                word.opacity(1 - progress)
                 placed(scale: Self.smallScale, travel: 1)
-                    .opacity(collapsed ? 1 : 0)
+                    .opacity(progress)
                     .accessibilityHidden(true)
             } else {
-                placed(scale: collapsed ? Self.smallScale : 1, travel: collapsed ? 1 : 0)
+                placed(scale: Self.scale(at: progress), travel: progress)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
