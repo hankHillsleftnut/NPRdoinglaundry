@@ -103,6 +103,8 @@ extension RMotion {
         /// The journal's lines settling in, newest first, and the box, tabs and title developing in place.
         static let line = 0.57
         static let lineStagger = 0.055
+        /// Lines past the eighth share its delay: they are above the screen, and none should wait for seconds.
+        static let lineStaggerCap = 8
         static let furniture = 0.55
         static let boxDelay = 0.22
         static let tabsDelay = 0.27
@@ -119,4 +121,22 @@ extension RMotion {
     /// F570: the miss's line and buttons arriving (100 ms after the miss, so the map sleeps first) and leaving.
     static let lockMissIn: Animation = .spring(response: Lock.missIn, dampingFraction: 1).delay(Lock.missInDelay)
     static let lockMissOut: Animation = .spring(response: Lock.missOut, dampingFraction: 1)
+}
+
+extension RMotion {
+    /// F570: a part of the page under the lock arriving, `delay` after its release (the time the map's inner ring
+    /// takes to pass the camera). Lines settle on one spring, staggered; the box, tabs and title develop on
+    /// another. No overshoot on either (motion standard: none for scale). Reduce Motion: one 160 ms dissolve for
+    /// everything at once; the look applies the smoothstep, so the ramp itself is straight.
+    static func lockArrival(_ role: LockArrivalRole, after delay: Double, reduceMotion: Bool) -> Animation {
+        if reduceMotion {
+            return .linear(duration: Lock.reducedFade).delay(delay)
+        }
+        switch role {
+        case .line:
+            return .spring(response: Lock.line, dampingFraction: 1).delay(delay + role.delay)
+        case .box, .tabs, .title, .whole:
+            return .spring(response: Lock.furniture, dampingFraction: 1).delay(delay + role.delay)
+        }
+    }
 }

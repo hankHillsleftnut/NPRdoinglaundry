@@ -275,6 +275,9 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
                         .toolbar(.hidden, for: .navigationBar)
                 }
         }
+        // F570: with the drawer open or an entry pushed, the page under the Face ID lock is not the journal alone:
+        // it dissolves in whole instead of line by line
+        .transformPreference(LockArrivalStagedKey.self) { $0 = $0 && !isOpen && path.isEmpty }
         .onChange(of: path.isEmpty, initial: true) { _, empty in arbiter?.entryPushed = !empty }
         .onChange(of: ShellSwipeRule.journalLift(box: lift, entryPushed: !path.isEmpty), initial: true) { _, lift in reportLift(lift) }
     }

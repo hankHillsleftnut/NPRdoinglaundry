@@ -50,16 +50,22 @@ struct AppLockScreen: View {
     var status: Status = .idle
     /// The app has just started: the map lands. Otherwise it is already in place.
     var launch = false
+    /// The page's own canvas. Dropped at yes, so the app shows under the map as it goes through (`LockHandoff`).
+    var canvas = true
     let retry: () -> Void
     let usePasscode: () -> Void
+    /// Yes has reached the map: the page under the lock should start its words this many seconds from now.
+    var opened: (Double) -> Void = { _ in }
     /// The last of the map has gone after yes.
     var gone: () -> Void = {}
     @Environment(\.rCompactHeight) private var compact
 
     var body: some View {
         ZStack {
-            RColor.backgroundCanvas.ignoresSafeArea()
-            LockMapView(moment: status.moment(method), launch: launch, gone: gone)
+            if canvas {
+                RColor.backgroundCanvas.ignoresSafeArea()
+            }
+            LockMapView(moment: status.moment(method), launch: launch, opened: opened, gone: gone)
                 .ignoresSafeArea()
                 .accessibilityElement()
                 .accessibilityLabel(AppLock.title)

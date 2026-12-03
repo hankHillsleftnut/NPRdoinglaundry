@@ -31,6 +31,15 @@ private struct AppLockCover: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // F570: under a lock the page sits at its start; at yes it arrives as the map goes through. A page
+            // that stages its own parts (the journal) says so; any other dissolves in whole
+            .rLockArrivalRoot()
+            .environment(\.lockArrival, model.handoff.arrival)
+            .onPreferenceChange(LockArrivalStagedKey.self) { staged in
+                Task { @MainActor in model.pageStages(staged) }
+            }
+            // what shows through the lock page once its canvas has gone, before the page under it has arrived
+            .background(RColor.backgroundCanvas.ignoresSafeArea())
             .accessibilityHidden(model.gate.covered)
             // fails closed: if the lock window can't open (no scene yet) the app under it still must not show. It is
             // drawn in the same pass as the root, so it is also what the app switcher's picture is taken from.
@@ -124,6 +133,12 @@ final class AppLockModel {
     @ObservationIgnored private var openings = 0
     /// The app has not been away yet: the first lock is the launch's, and its map lands.
     @ObservationIgnored var launching = true
+    /// The hand-off to the page under the lock: its canvas, and what that page is told (read by the cover).
+    private(set) var handoff = LockHandoff()
+    /// The page under the lock stages its own arrival (the journal, up, with its thread).
+    @ObservationIgnored private var staged = false
+    /// The page has just opened: its window leaves at once, with no fade (the map has already gone).
+    @ObservationIgnored private var justOpened = false
 
     /// The phone has a passcode (and so Face ID or the passcode can be asked for).
     static var deviceSecured: Bool {
@@ -158,6 +173,18 @@ final class AppLockModel {
         sync()
     }
 
+    /// The page under the lock says whether it stages its own arrival.
+    func pageStages(_ staged: Bool) {
+        self.staged = staged
+        handoff.stage(staged)
+    }
+
+    /// The map's centre in the window (the point the journal's lines scale about).
+    private var mapCentre: CGPoint {
+        guard let size = window.scene?.coordinateSpace.bounds.size else { return .zero }
+        return LockMapLayout(size: size).centre
+    }
+
     /// Shows or hides the window to match the gate: the lock page while locked (and while it opens), the plain
     /// shield while the app is only out of sight.
     func sync() {
@@ -166,14 +193,24 @@ final class AppLockModel {
             opening = false
             status = .idle
         }
+        if gate.locked, !handoff.arrival.hidden {
+            // the lock goes up: the page under it goes to its start now, long before any yes
+            handoff.lock(staged: staged, centre: mapCentre)
+        } else if !gate.locked, !opening {
+            handoff.end()
+        }
         if gate.locked || opening {
             let ask: () -> Void = { [weak self] in
                 Task { await self?.unlock() }
             }
             let page = AppLockScreen(
-                method: Self.method, status: status, launch: launching,
+                method: Self.method, status: status, launch: launching, canvas: handoff.canvas,
                 // "use passcode" asks the same way: the phone offers the passcode after Face ID (BUILD-SPEC 7)
                 retry: ask, usePasscode: ask,
+                opened: { [weak self, openings] delay in
+                    // told from inside the lock page's own update: the release is the next turn's
+                    Task { @MainActor in self?.release(after: delay, openings) }
+                },
                 gone: { [weak self, openings] in self?.mapGone(openings) }
             )
             window.show(AnyView(page.rReadsScreenHeight()), takesKey: !opening)
@@ -189,7 +226,8 @@ final class AppLockModel {
             }
         } else {
             status = .idle
-            window.hide()
+            window.hide(fades: !justOpened)
+            justOpened = false
         }
     }
 
@@ -231,6 +269,9 @@ final class AppLockModel {
         opening = true
         openings += 1
         launching = false
+        // one step: the lock page's canvas goes and the app's own cover lifts, over a page that has been at its
+        // start since the lock went up (`LockHandoff`)
+        handoff.yes(centre: mapCentre)
         gate.unlocked()
         let opened = openings
         Task { [weak self] in
@@ -239,10 +280,17 @@ final class AppLockModel {
         }
     }
 
-    /// The map has gone through (or its time is up): the page goes.
-    private func mapGone(_ opened: Int) {
-        guard opening, opened == openings else { return }
+    /// The map has said when its inner ring passes the camera: the page under the lock is released for then.
+    private func release(after delay: Double, _ count: Int) {
+        guard opening, count == openings else { return }
+        handoff.release(after: delay)
+    }
+
+    /// The map has gone through (or its time is up): the page goes, at once.
+    private func mapGone(_ count: Int) {
+        guard opening, count == openings else { return }
         opening = false
+        justOpened = true
         status = .idle
         sync()
     }
@@ -279,6 +327,9 @@ final class AppLockWindow {
             // the app's own appearance (light, dark or auto), as AppearancePreference sets on the app's windows
             window.overrideUserInterfaceStyle = AppearancePreference.saved().style
             let host = UIHostingController(rootView: root)
+            // see-through where the page is: at yes the lock page drops its canvas and the app shows under the map
+            host.view.backgroundColor = .clear
+            window.backgroundColor = .clear
             window.rootViewController = host
             // no fade in: the app must not show for a frame
             window.isHidden = false
@@ -304,7 +355,9 @@ final class AppLockWindow {
         window?.isUserInteractionEnabled = !passes
     }
 
-    func hide() {
+    /// Takes the window away. After an opening it goes at once (the map has gone and the app is already showing
+    /// through); the plain cover lifting fades, as before.
+    func hide(fades: Bool = true) {
         guard let window else { return }
         self.window = nil
         host = nil
@@ -314,7 +367,7 @@ final class AppLockWindow {
             self?.returnKey()
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
-        if UIAccessibility.isReduceMotionEnabled {
+        if !fades || UIAccessibility.isReduceMotionEnabled {
             remove()
         } else {
             UIView.animate(withDuration: RNumber.motionDurationFast, animations: { window.alpha = 0 }, completion: { _ in remove() })

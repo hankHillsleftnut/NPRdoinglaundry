@@ -1,0 +1,238 @@
+//
+//  LockArrival.swift
+//  F570 (the Face ID lock, B1 · glide): the journal's side of the hand-off. While the app is locked every part of
+//  the page under the lock sits at its start (invisible), so nothing of the journal is ever drawn behind the lock
+//  and the lock's canvas can be dropped at yes with no flash. As the map's inner ring passes the camera (about
+//  0.41 s after yes) the parts are released: the journal's lines settle in from depth along the camera's axis,
+//  newest first and 55 ms apart, then the box, the tabs and the title develop in place. These are ordinary SwiftUI
+//  springs, started once; no clock of ours runs for them.
+//
+//  A page that stages its own arrival says so with `LockArrivalStagedKey` (the journal, when it is the page up and
+//  has its thread). Any other page under the lock (another tab, a sheet, the first run) dissolves in whole.
+//  Reduce Motion: no scale, no blur, no stagger. Everything dissolves in over 160 ms, 60 ms after yes.
+//
+import SwiftUI
+
+/// What the page under the lock is told.
+struct LockArrival: Equatable {
+    /// Locked: every part is at its start, invisible.
+    var hidden = false
+    /// From its release until the words start: the time the map's inner ring takes to pass the camera.
+    var delay = 0.0
+    /// The page up arrives part by part; otherwise it dissolves in whole.
+    var staged = false
+    /// The map's centre in the window: the point the lines scale about.
+    var centre = CGPoint.zero
+}
+
+extension EnvironmentValues {
+    /// Set by the lock over the root. Without a lock everything is simply there.
+    @Entry var lockArrival = LockArrival()
+}
+
+/// The order of the hand-off between the lock page and the page under it, in one place so it can be tested.
+/// The page under the lock is put at its start when the lock goes up, long before yes; the lock page's canvas can
+/// only be dropped while that is so; and the page under it is only released after that. So the journal is never
+/// seen behind the lock, and never flashes when the canvas goes.
+struct LockHandoff: Equatable {
+    /// The lock page draws its canvas (it is opaque). Dropped at yes, over a page that is at its start.
+    private(set) var canvas = true
+    /// What the page under the lock is told.
+    private(set) var arrival = LockArrival()
+
+    /// The lock goes up: the page under it goes to its start, at once.
+    mutating func lock(staged: Bool, centre: CGPoint) {
+        canvas = true
+        arrival = LockArrival(hidden: true, delay: 0, staged: staged, centre: centre)
+    }
+
+    /// The page under the lock changed while locked (its thread loaded, another tab): how it will arrive follows.
+    /// Not once it has been released: an arrival under way keeps its shape.
+    mutating func stage(_ staged: Bool) {
+        guard arrival.hidden else { return }
+        arrival.staged = staged
+    }
+
+    /// Yes: the lock page drops its canvas, and only over a page that is at its start. `centre` is the map's
+    /// centre in the window as it is now (the window may not have been up when the lock was decided).
+    mutating func yes(centre: CGPoint) {
+        guard arrival.hidden else { return }
+        arrival.centre = centre
+        canvas = false
+    }
+
+    /// The page under the lock is released: its words start `delay` seconds from now. Only after yes.
+    mutating func release(after delay: Double) {
+        guard arrival.hidden, !canvas else { return }
+        arrival.hidden = false
+        arrival.delay = max(0, delay)
+    }
+
+    /// The lock is gone (opened, signed out, or handed to the plain cover): the page under it is simply there.
+    mutating func end() {
+        canvas = true
+        guard arrival.hidden else { return }
+        arrival.hidden = false
+        arrival.delay = 0
+    }
+}
+
+/// A page under the lock says it stages its own arrival (`rLockArrival` on its parts).
+struct LockArrivalStagedKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+/// A part of the page under the lock.
+enum LockArrivalRole: Equatable {
+    /// A line of the thread, counted from the newest (0).
+    case line(fromNewest: Int)
+    /// The box, and what rests with it (the brief, the mini-player).
+    case box
+    case tabs
+    case title
+    /// The whole root, for a page that does not stage its own arrival.
+    case whole
+
+    /// The delay after the words' release, and whether it moves (a line) or develops in place.
+    var delay: Double {
+        switch self {
+        case let .line(fromNewest): RMotion.Lock.lineStagger * Double(min(max(fromNewest, 0), RMotion.Lock.lineStaggerCap))
+        case .box, .whole: RMotion.Lock.boxDelay
+        case .tabs: RMotion.Lock.tabsDelay
+        case .title: RMotion.Lock.titleDelay
+        }
+    }
+}
+
+/// How a part looks at a progress of 0 (its start) to 1 (there). The film's numbers (scene-b1.js `model`).
+struct LockArrivalLook: Equatable {
+    var scale = 1.0
+    var opacity = 1.0
+    var blur = 0.0
+
+    private static let startScale = 0.8 // literal-ok: F570 B1 lines settle in from 0.8
+    private static let lineBlur = 7.0 // literal-ok: F570 B1 line blur
+    private static let furnitureBlur = 5.0 // literal-ok: F570 B1 box, tabs, title blur
+    /// A line is there in opacity two thirds of the way in.
+    private static let lineOpacityRate = 1.5 // literal-ok: F570 B1
+    /// A part within 0.04% of its place is in its place: the tail is finished, never left drifting (STABILITY 5).
+    static let landed = 4e-4 // literal-ok: F570 B1 (STABILITY 5)
+
+    /// The point a part scales about, as a share of its own frame: the map's centre, so a line comes straight out
+    /// of the map along the camera's axis. `frame` (the part's frame in the window) is asked for only while the
+    /// part is actually scaled. A part that is simply there, which is every part whenever no lock is opening,
+    /// measures nothing: these parts sit on the journal's scroll path and the pager's swipe path.
+    func anchor(centre: CGPoint, frame: () -> CGRect) -> UnitPoint {
+        guard scale != 1 else { return .center }
+        let frame = frame()
+        return UnitPoint(
+            x: frame.width > 0 ? (centre.x - frame.minX) / frame.width : UnitPoint.center.x,
+            y: frame.height > 0 ? (centre.y - frame.minY) / frame.height : UnitPoint.center.y
+        )
+    }
+
+    init(_ role: LockArrivalRole, progress: Double, reduceMotion: Bool) {
+        let x = 1 - progress < Self.landed ? 1 : max(progress, 0)
+        let seen = LockMapLayout.smoothstep(x)
+        if reduceMotion {
+            opacity = seen
+            return
+        }
+        switch role {
+        case .line:
+            scale = Self.startScale + (1 - Self.startScale) * x
+            opacity = LockMapLayout.smoothstep(x * Self.lineOpacityRate)
+            blur = Self.lineBlur * (1 - seen)
+        case .box, .tabs, .title:
+            opacity = seen
+            blur = Self.furnitureBlur * (1 - seen)
+        case .whole:
+            // a whole page only dissolves: a blur over the full screen is not worth its cost
+            opacity = seen
+        }
+    }
+}
+
+extension View {
+    /// This part of the page arrives with the lock's hand-off (F570). Outside a lock it is simply there.
+    func rLockArrival(_ role: LockArrivalRole) -> some View {
+        modifier(LockArrivalModifier(role: role))
+    }
+
+    /// The root under the lock: a page that does not stage its own parts dissolves in whole. Opacity alone, so
+    /// outside a lock the root carries nothing but an opacity of 1.
+    func rLockArrivalRoot() -> some View {
+        modifier(LockArrivalRootModifier())
+    }
+}
+
+private struct LockArrivalRootModifier: ViewModifier {
+    @Environment(\.lockArrival) private var arrival
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        // the root stands in only for a page that does not stage itself
+        let progress: Double = arrival.hidden && !arrival.staged ? 0 : 1
+        content
+            .modifier(LockArrivalDissolve(progress: progress, reduceMotion: reduceMotion))
+            .animation(arrival.hidden ? nil : RMotion.lockArrival(.whole, after: arrival.delay, reduceMotion: reduceMotion), value: progress)
+    }
+}
+
+/// The whole page's one animatable progress, as opacity.
+private struct LockArrivalDissolve: ViewModifier, Animatable {
+    var progress: Double
+    let reduceMotion: Bool
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(LockArrivalLook(.whole, progress: progress, reduceMotion: reduceMotion).opacity)
+    }
+}
+
+private struct LockArrivalModifier: ViewModifier {
+    let role: LockArrivalRole
+    @Environment(\.lockArrival) private var arrival
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        // a part arrives on its own only on a page that stages itself; otherwise the root dissolves the page whole
+        let progress: Double = arrival.hidden && arrival.staged ? 0 : 1
+        content
+            .modifier(LockArrivalEffect(progress: progress, role: role, centre: arrival.centre, reduceMotion: reduceMotion))
+            // hiding is at once (the lock is over it); only the arrival is animated
+            .animation(arrival.hidden ? nil : RMotion.lockArrival(role, after: arrival.delay, reduceMotion: reduceMotion), value: progress)
+    }
+}
+
+/// One animatable progress; the look is a pure function of it.
+private struct LockArrivalEffect: ViewModifier, Animatable {
+    var progress: Double
+    let role: LockArrivalRole
+    let centre: CGPoint
+    let reduceMotion: Bool
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let look = LockArrivalLook(role, progress: progress, reduceMotion: reduceMotion)
+        content.visualEffect { [centre] view, proxy in
+            // the frame is read only while the part is scaled (`LockArrivalLook.anchor`)
+            let anchor = look.anchor(centre: centre) { proxy.frame(in: .global) }
+            return view
+                .scaleEffect(look.scale, anchor: anchor)
+                .opacity(look.opacity)
+                .blur(radius: look.blur)
+        }
+    }
+}

@@ -220,7 +220,8 @@ struct ShellPage: View {
                 .onChange(of: model.selection, initial: true) { _, tab in arbiter.tab = tab }
                 .onChange(of: keyboardUp, initial: true) { _, up in arbiter.keyboardUp = up }
                 .modifier(pageWords(bottomInset: bottomInset))
-                .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight) }
+                // F570: after the Face ID lock the mini-player develops in place, with the journal's box
+                .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight).rLockArrival(.box) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
                 .onChange(of: model.selection) { _, tab in
                     // a tab change from outside a swipe or a tap (a link, the mini-player's own ask)
@@ -228,7 +229,8 @@ struct ShellPage: View {
                     withAnimation(RMotion.standard(RNumber.motionDurationFast)) { playerTab = tab }
                 }
             if !keyboardUp {
-                ridingBar(bottomInset: bottomInset)
+                // F570: after the Face ID lock the tabs develop in place
+                ridingBar(bottomInset: bottomInset).rLockArrival(.tabs)
             }
         }
         // F259's feet sit UNDER the pages (f281): a page's overflow, the journal box's shadow, falls over
@@ -249,6 +251,8 @@ struct ShellPage: View {
             Task { @MainActor in drawerFootRow = row }
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
+        // F570: a sheet over the shell is not the journal alone: under the Face ID lock it dissolves in whole
+        .transformPreference(LockArrivalStagedKey.self) { $0 = $0 && model.sheet == nil }
         .simultaneousGesture(touchLifecycle)
         .onChange(of: touchID) { touchEnded(from: $0, to: $1) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
