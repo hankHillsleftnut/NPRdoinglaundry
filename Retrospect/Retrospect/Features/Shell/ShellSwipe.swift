@@ -135,13 +135,8 @@ final class ShellSwipeArbiter {
     var tab: RTab = .journal
     var keyboardUp = false
     var drawerOpen = false
-    /// F554: the tabs with a page pushed over them (each tab's stack reports its own).
-    var pushed: Set<RTab> = []
-    /// The journal's entry, kept for its stack.
-    var entryPushed: Bool {
-        get { pushed.contains(.journal) }
-        set { report(.journal, pushed: newValue) }
-    }
+    /// F554: the tabs with a page pushed over them (each tab's stack reports its own, `shellReportsPushed`).
+    private(set) var pushed: Set<RTab> = []
 
     func report(_ tab: RTab, pushed isPushed: Bool) {
         if isPushed {
@@ -252,7 +247,13 @@ private struct ShellReportsPushed: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: pushed, initial: true) { _, isPushed in arbiter?.report(tab, pushed: isPushed) }
-            .onDisappear { arbiter?.report(tab, pushed: false) }
+            // a stack that goes away takes back only what it reported: when one stack replaces another on the same
+            // tab, the new one can appear (and report its page) before the old one disappears
+            .onDisappear {
+                if pushed {
+                    arbiter?.report(tab, pushed: false)
+                }
+            }
     }
 }
 
