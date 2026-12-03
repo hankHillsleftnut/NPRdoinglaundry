@@ -224,9 +224,10 @@ struct ShellPage: View {
                 .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
                 .onChange(of: model.selection) { _, tab in
-                    // F568: a tab change from outside while a landing is on its way: the strip rests on the new tab
-                    if let landing = motion.landing, landing.to != tab {
-                        dropLanding()
+                    // F568: a tab change from outside while a landing is on its way (the landing's own change comes
+                    // after it is finished): the strip rests on the new tab, whichever tab that is
+                    if motion.landing != nil {
+                        withTransaction(\.disablesAnimations, true) { motion.dropLanding() }
                     }
                     // a tab change from outside a swipe or a tap (a link, the mini-player's own ask)
                     guard playerTab != nil, playerTab != tab, tappedTab == nil else { return }
@@ -490,12 +491,9 @@ struct ShellPage: View {
                 var landing: ShellSwipeRule.Landing?
                 let released = CACurrentMediaTime()
                 if target != index {
-                    motion.landingsAsked += 1
-                    landing = ShellSwipeRule.Landing(from: strip[index], to: strip[target], id: motion.landingsAsked)
-                    motion.landing = landing
                     // the landing page takes the touches from here on, and the next touch is judged on it
+                    landing = motion.land(from: strip[index], to: strip[target])
                     arbiter.tab = strip[target]
-                    motion.settlingTo = strip[target]
                 }
                 withAnimation(RMotion.sheetReleased(velocity: release.speed), completionCriteria: .logicallyComplete) {
                     motion.pull = release.rest
@@ -516,30 +514,18 @@ struct ShellPage: View {
     }
 
     /// F568: the strip is at its landing page (or the tab is needed now): the tab changes and the pages' new places take
-    /// up the pull in the same pass, so nothing on screen moves.
+    /// up the pull in the same pass, so nothing on screen moves (`ShellMotion.commitLanding`).
     private func commitLanding() {
-        guard let landing = motion.landing else { return }
-        motion.landing = nil
+        guard motion.landing != nil else { return }
         trace.atRest()
         withTransaction(\.disablesAnimations, true) {
-            if model.selection == landing.from {
-                model.select(landing.to)
-                playerTab = landing.to
+            if let tab = motion.commitLanding(selection: model.selection)?.select {
+                model.select(tab)
+                playerTab = tab
             }
-            motion.pull = 0
-            motion.settlingTo = nil
         }
         // the tab's tick, as the page lands (or the moment a new swipe takes it over)
         landings += 1
-    }
-
-    /// F568: a landing overtaken by a tab change from outside: the strip rests where that change put it.
-    private func dropLanding() {
-        motion.landing = nil
-        withTransaction(\.disablesAnimations, true) {
-            motion.pull = 0
-            motion.settlingTo = nil
-        }
     }
 
     /// The pages have come to rest: the journal takes its desk and corners back, unless a new swipe already has them.
