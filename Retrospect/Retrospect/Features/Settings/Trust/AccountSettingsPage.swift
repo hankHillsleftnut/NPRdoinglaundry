@@ -35,6 +35,8 @@ struct AccountSettingsPage: View {
     /// account page reached from it shows the plan and how long you've been here, not a second sign out.
     var signOutInHub = false
     @State private var signingOut = false
+    /// Taps on sign out, for the ink icon's tap motion (the arrow leaves through the door).
+    @State private var signOutTaps = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.reportSender) private var reportSender
 
@@ -203,9 +205,12 @@ struct AccountSettingsPage: View {
     /// Paper 1GUK-0 / 1GUJ-0: the full-width raised sign-out button and its caption.
     private var signOutBlock: some View {
         VStack(spacing: RDimension.space2) {
-            Button { signingOut = true } label: {
+            Button {
+                signOutTaps += 1
+                signingOut = true
+            } label: {
                 HStack(spacing: RDimension.space2) {
-                    RSymbol(name: "rectangle.portrait.and.arrow.right", tint: RColor.iconDefault)
+                    RSymbol(name: "rectangle.portrait.and.arrow.right", tint: RColor.iconDefault, act: signOutTaps)
                     Text("sign out")
                         .rText(.signOutLabel)
                         .foregroundStyle(RColor.textPrimary)

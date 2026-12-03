@@ -90,7 +90,8 @@ struct REmptyLine: View {
     private var markBody: some View {
         VStack(spacing: RDimension.space1) {
             if let symbol {
-                RSymbol(name: symbol, size: .large, tint: RColor.iconMuted)
+                // an empty mark arrives once with its page (the sun rises over "couldn't load")
+                RSymbol(name: symbol, size: .large, tint: RColor.iconMuted, arrives: true)
                     .frame(width: RDimension.sizeEmptyMark, height: RDimension.sizeEmptyMark)
                     .rEmptyMark()
                     .padding(.bottom, RDimension.space3 - RDimension.space1)

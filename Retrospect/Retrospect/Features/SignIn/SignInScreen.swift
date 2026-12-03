@@ -255,7 +255,7 @@ struct SignInScreen: View {
         if let failure = model.failure {
             HStack(alignment: .firstTextBaseline, spacing: RDimension.space2) {
                 // F364: the mark sits on the middle of the first line's capitals, wrapped or not
-                RSymbol(name: "exclamationmark.circle", size: .small, tint: RColor.statusDanger)
+                RSymbol(name: "exclamationmark.circle", size: .small, tint: RColor.statusDanger, arrives: true)
                     .rOnFirstLine(of: .textMd)
                 Text(failure)
                     .rText(.textMd)
