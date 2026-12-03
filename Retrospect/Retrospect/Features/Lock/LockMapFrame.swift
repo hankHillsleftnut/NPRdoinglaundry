@@ -184,6 +184,11 @@ struct LockMapFrame: Equatable {
         static let lightDiameter = 104.0 // literal-ok: F570 B1 the light, in the map's points
     }
 
+    /// The light's diameter at rest, on this screen.
+    static func lightRest(_ layout: LockMapLayout) -> Double {
+        Look.lightDiameter * LockMapLayout.mapScale * layout.unit
+    }
+
     /// Lays the map out for one moment. Nothing is allocated: the arrays are written in place.
     mutating func update(_ sample: LockMapScript.Sample, layout: LockMapLayout) {
         self.sample = sample
@@ -218,7 +223,7 @@ struct LockMapFrame: Equatable {
         let fadeOut = own <= 0 ? 0 : 1 - LockMapLayout.smoothstep((own - Look.light.fadeFrom) / Look.light.fadeOver)
         // with no travel (Reduce Motion) "you" never grows, so the light is never lit
         light = Look.light.peak * LockMapLayout.smoothstep((own - Look.light.from) / Look.light.over) * fadeOut
-        lightDiameter = Look.lightDiameter * LockMapLayout.mapScale * layout.unit * own
+        lightDiameter = Self.lightRest(layout) * own
     }
 
     /// The orbs and the line from "you" to each.

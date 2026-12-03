@@ -2,8 +2,9 @@
 //  AppLockCover.swift
 //  LOCK: the lock on the new root. The modifier feeds `AppLock.Gate` the session, the scene and the clock; the
 //  model asks the phone (LocalAuthentication, `.deviceOwnerAuthentication`, so the passcode is the fallback) and
-//  shows the lock page in a window of its own above the app's, so a sheet or cover the app has up can't sit over
-//  it. While the app is only out of sight (the app switcher, the background) that window holds a plain cover
+//  shows the lock page (the You map, F570) in a window of its own above the app's, so a sheet or cover the app has
+//  up can't sit over it. At yes the gate lifts at once and the page stays up, untouchable, until the map has gone
+//  through. While the app is only out of sight (the app switcher, the background) that window holds a plain cover
 //  (`AppLockShield`), so the switcher's picture is never the journal and never a lock page that isn't true.
 //
 import LocalAuthentication
@@ -53,6 +54,8 @@ private struct AppLockCover: ViewModifier {
                 let secured = AppLockModel.deviceSecured
                 switch phase {
                 case .background:
+                    // from here a lock is a return, not a launch: the map is already in place when it shows
+                    model.launching = false
                     model.gate.background(at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
                 case .inactive:
                     // on the way out only (the app switcher opening); on the way back the shield is already up
@@ -69,7 +72,7 @@ private struct AppLockCover: ViewModifier {
                     Task { await model.unlock() }
                 }
             }
-            // the lock asks by itself once per lock, when the app is in front; a cancel leaves the button
+            // the lock asks by itself once per lock, when the app is in front; a cancel leaves "try again"
             .task(id: model.gate.locks) {
                 guard model.gate.locked else { return }
                 await model.unlock()
@@ -109,11 +112,18 @@ private struct AppLockSceneReader: UIViewRepresentable {
 @Observable
 final class AppLockModel {
     var gate = AppLock.Gate()
-    private(set) var status: AppLockScreen.Status = .rest
+    private(set) var status: AppLockScreen.Status = .idle
     @ObservationIgnored private let window = AppLockWindow()
     @ObservationIgnored private var asking = false
     /// The last ask came before the app was in front (the phone refused it as not interactive): ask on the next active.
     @ObservationIgnored private(set) var askWhenActive = false
+    /// Yes has come and the map is on its way through: the page stays up, over an app that is already unlocked,
+    /// until the map says it has gone.
+    @ObservationIgnored private var opening = false
+    /// Counts openings, so a late "it has gone" from an earlier one never ends the next.
+    @ObservationIgnored private var openings = 0
+    /// The app has not been away yet: the first lock is the launch's, and its map lands.
+    @ObservationIgnored var launching = true
 
     /// The phone has a passcode (and so Face ID or the passcode can be asked for).
     static var deviceSecured: Bool {
@@ -148,16 +158,29 @@ final class AppLockModel {
         sync()
     }
 
-    /// Shows or hides the window to match the gate: the lock page while locked, the plain shield while the app is
-    /// only out of sight.
+    /// Shows or hides the window to match the gate: the lock page while locked (and while it opens), the plain
+    /// shield while the app is only out of sight.
     func sync() {
-        if gate.locked {
-            let page = AppLockScreen(method: Self.method, status: status) { [weak self] in
+        if opening, gate.shielded || gate.locked {
+            // out of sight, or locked again, mid-opening: the opening is over and the gate decides
+            opening = false
+            status = .idle
+        }
+        if gate.locked || opening {
+            let ask: () -> Void = { [weak self] in
                 Task { await self?.unlock() }
             }
-            window.show(AnyView(page.rReadsScreenHeight()), takesKey: true)
+            let page = AppLockScreen(
+                method: Self.method, status: status, launch: launching,
+                // "use passcode" asks the same way: the phone offers the passcode after Face ID (BUILD-SPEC 7)
+                retry: ask, usePasscode: ask,
+                gone: { [weak self, openings] in self?.mapGone(openings) }
+            )
+            window.show(AnyView(page.rReadsScreenHeight()), takesKey: !opening)
+            // from yes the page is only a picture on its way out: touches go to the app under it
+            window.passesTouches(opening)
         } else if gate.shielded {
-            status = .rest
+            status = .idle
             // not key: the shield has nothing to press or read, and the app's window keeps its place
             window.show(AnyView(AppLockShield()), takesKey: false)
             if gate.backgroundedAt != nil {
@@ -165,7 +188,7 @@ final class AppLockModel {
                 AppLockWindow.dismissKeyboard()
             }
         } else {
-            status = .rest
+            status = .idle
             window.hide()
         }
     }
@@ -176,7 +199,7 @@ final class AppLockModel {
         asking = true
         askWhenActive = false
         defer { asking = false }
-        status = .rest
+        status = .scanning
         sync()
         let context = LAContext()
         let outcome: AppLock.Outcome
@@ -187,12 +210,40 @@ final class AppLockModel {
         } catch {
             outcome = .failed
         }
+        // locked out from under the ask (signed out meanwhile): nothing to open or to say
+        guard gate.locked else { return }
         switch outcome {
-        case .unlock: gate.unlocked()
-        case .askWhenActive: askWhenActive = true
-        case .rest: status = .rest
-        case .failed: status = .failed
+        case .unlock:
+            open()
+        case .askWhenActive:
+            askWhenActive = true
+            status = .idle
+        case .rest, .failed:
+            status = AppLockScreen.Status.after(outcome) ?? .idle
         }
+        sync()
+    }
+
+    /// Yes. The gate lifts now (the app under the page is the person's again); the page stays until the map has
+    /// gone through, and no longer than `AppLock.openingLimit`.
+    private func open() {
+        status = .opening
+        opening = true
+        openings += 1
+        launching = false
+        gate.unlocked()
+        let opened = openings
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(AppLock.openingLimit))
+            self?.mapGone(opened)
+        }
+    }
+
+    /// The map has gone through (or its time is up): the page goes.
+    private func mapGone(_ opened: Int) {
+        guard opening, opened == openings else { return }
+        opening = false
+        status = .idle
         sync()
     }
 }
@@ -246,6 +297,11 @@ final class AppLockWindow {
         tookKey = true
         owesKey = true
         UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    /// Whether touches fall through the lock's window to the app's (the page while it opens).
+    func passesTouches(_ passes: Bool) {
+        window?.isUserInteractionEnabled = !passes
     }
 
     func hide() {
