@@ -57,6 +57,13 @@ struct InviteSettingsTests {
         await offline.load()
         #expect(offline.state == .offline)
 
+        // DS-001: a server that doesn't answer is a failure with try again, never offline
+        for kind in [Backend.Failure.Kind.timedOut, .transport] {
+            let silent = InviteListModel { throw Backend.Failure(kind) }
+            await silent.load()
+            #expect(silent.state == .failed(nil))
+        }
+
         let broken = InviteListModel { throw Backend.Failure(.internal, message: "something broke") }
         await broken.load()
         #expect(broken.state == .failed("something broke"))

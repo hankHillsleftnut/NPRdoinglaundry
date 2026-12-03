@@ -269,7 +269,7 @@ struct LivePlaybackTests {
         engine.feed.yield(.failed)
         await settle { p.state != .playing }
 
-        #expect(p.state == .failed(Flows.Failure(.network)))
+        #expect(p.state == .failed(Flows.Failure(.unknown)))
         #expect(log.events == [.playbackTrouble(.itemFailed)])
     }
 

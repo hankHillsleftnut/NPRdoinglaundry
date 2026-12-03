@@ -11,9 +11,11 @@ private typealias Podcasts = Flows.Podcasts
 @Observable
 private final class ScriptedPodcasts: Flows.PodcastsData {
     var state: Podcasts.LibraryState
+    var wentUnanswered: Bool
 
-    init(_ state: Podcasts.LibraryState) {
+    init(_ state: Podcasts.LibraryState, wentUnanswered: Bool = false) {
         self.state = state
+        self.wentUnanswered = wentUnanswered
     }
 
     func library() async -> Podcasts.LibraryState { state }
@@ -96,6 +98,18 @@ struct LivePodcastsTabTests {
         #expect(looks.due(shown: true, active: true, for: model), "the returns inside the minute are still owed a read")
         looks.failed()
         #expect(looks.owed && looks.due(shown: true, active: true, for: model))
+    }
+
+    @Test("DS-001: a read the server didn't answer is still owed, even with the library on the page")
+    func anUnansweredReadIsStillOwed() throws {
+        let data = try ScriptedPodcasts(.content(Self.library()))
+        let model = try #require(LivePodcastsTab.Models().model(for: data))
+        #expect(LivePodcastsTab.settled(model))
+        data.wentUnanswered = true
+        #expect(!LivePodcastsTab.settled(model))
+        for state in [Podcasts.LibraryState.loading, .offline(nil), .failed(.unreachable)] {
+            #expect(try !LivePodcastsTab.settled(#require(LivePodcastsTab.Models().model(for: ScriptedPodcasts(state)))))
+        }
     }
 
     // (d) never a blank tab in Release

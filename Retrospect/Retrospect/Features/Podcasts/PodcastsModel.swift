@@ -103,6 +103,11 @@ final class PodcastsModel {
         Self.viewState(data.state, words: words)
     }
 
+    /// The newest look got no answer: what is shown may be old.
+    var wentUnanswered: Bool {
+        data.wentUnanswered
+    }
+
     func load() async {
         rewordForToday()
         await data.library()
