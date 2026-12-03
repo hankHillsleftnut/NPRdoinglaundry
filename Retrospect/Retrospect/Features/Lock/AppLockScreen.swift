@@ -65,3 +65,14 @@ struct AppLockScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
+
+/// The cover while the app is only out of sight (the app switcher, Control Center, the background inside the grace
+/// period): the canvas and nothing else. It is not the lock page, so the app never says "locked" when it isn't,
+/// and nothing lit flashes on the way back in.
+struct AppLockShield: View {
+    var body: some View {
+        RColor.backgroundCanvas
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+}

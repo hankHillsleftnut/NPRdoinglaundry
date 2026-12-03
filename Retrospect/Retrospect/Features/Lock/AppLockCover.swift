@@ -3,7 +3,8 @@
 //  LOCK: the lock on the new root. The modifier feeds `AppLock.Gate` the session, the scene and the clock; the
 //  model asks the phone (LocalAuthentication, `.deviceOwnerAuthentication`, so the passcode is the fallback) and
 //  shows the lock page in a window of its own above the app's, so a sheet or cover the app has up can't sit over
-//  it, and the app switcher's picture is the lock page, not the journal.
+//  it. While the app is only out of sight (the app switcher, the background) that window holds a plain cover
+//  (`AppLockShield`), so the switcher's picture is never the journal and never a lock page that isn't true.
 //
 import LocalAuthentication
 import SwiftUI
@@ -30,22 +31,36 @@ private struct AppLockCover: ViewModifier {
     func body(content: Content) -> some View {
         content
             .accessibilityHidden(model.gate.covered)
+            // fails closed: if the lock window can't open (no scene yet) the app under it still must not show. It is
+            // drawn in the same pass as the root, so it is also what the app switcher's picture is taken from.
+            .overlay {
+                if model.gate.covered {
+                    AppLockShield()
+                }
+            }
+            // the window scene this root is in: on iPad each window has its own lock, over its own window
+            .background {
+                AppLockSceneReader { model.attach($0) }
+                    .frame(width: RDimension.space0, height: RDimension.space0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             .onChange(of: signedIn, initial: true) { _, now in
                 model.gate.session(signedIn: now, enabled: enabled, deviceSecured: AppLockModel.deviceSecured, exempt: exempt)
                 model.sync()
             }
-            .onChange(of: scenePhase) { _, phase in
+            .onChange(of: scenePhase) { old, phase in
+                let secured = AppLockModel.deviceSecured
                 switch phase {
                 case .background:
-                    model.gate.background(
-                        at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: AppLockModel.deviceSecured, exempt: exempt
-                    )
+                    model.gate.background(at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
+                case .inactive:
+                    // on the way out only (the app switcher opening); on the way back the shield is already up
+                    guard old == .active else { return }
+                    model.gate.inactive(enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
                 case .active:
-                    model.gate.active(
-                        at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: AppLockModel.deviceSecured, exempt: exempt
-                    )
-                default:
-                    // inactive (Control Center, the Face ID prompt itself) changes nothing
+                    model.gate.active(at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
+                @unknown default:
                     return
                 }
                 model.sync()
@@ -59,6 +74,33 @@ private struct AppLockCover: ViewModifier {
                 guard model.gate.locked else { return }
                 await model.unlock()
             }
+    }
+}
+
+/// Finds the window scene the locked root is drawn in, and says again when it changes. Told on the next turn of
+/// the main actor: a view moving to its window is in the middle of an update, and the lock window opens from it.
+private struct AppLockSceneReader: UIViewRepresentable {
+    let found: @MainActor (UIWindowScene?) -> Void
+
+    func makeUIView(context _: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        probe.found = found
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context _: Context) {
+        probe.found = found
+    }
+
+    final class Probe: UIView {
+        var found: (@MainActor (UIWindowScene?) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            let scene = window?.windowScene
+            Task { @MainActor [weak self] in self?.found?(scene) }
+        }
     }
 }
 
@@ -90,15 +132,38 @@ final class AppLockModel {
         }
     }
 
-    /// Shows or hides the window to match the gate.
+    /// Asks for Face ID or the passcode outside the lock (settings, before the lock is turned off).
+    static func confirm(_ reason: String) async -> Bool {
+        do {
+            return try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+        } catch {
+            return false
+        }
+    }
+
+    /// The window scene the locked root is in (nil until it is in a window). The lock opens over that scene only.
+    func attach(_ scene: UIWindowScene?) {
+        guard window.scene !== scene else { return }
+        window.scene = scene
+        sync()
+    }
+
+    /// Shows or hides the window to match the gate: the lock page while locked, the plain shield while the app is
+    /// only out of sight.
     func sync() {
-        if gate.covered {
-            if !gate.locked {
-                status = .rest
-            }
-            window.show(AppLockScreen(method: Self.method, status: status) { [weak self] in
+        if gate.locked {
+            let page = AppLockScreen(method: Self.method, status: status) { [weak self] in
                 Task { await self?.unlock() }
-            })
+            }
+            window.show(AnyView(page.rReadsScreenHeight()), takesKey: true)
+        } else if gate.shielded {
+            status = .rest
+            // not key: the shield has nothing to press or read, and the app's window keeps its place
+            window.show(AnyView(AppLockShield()), takesKey: false)
+            if gate.backgroundedAt != nil {
+                // gone to the background: the keyboard lives in a window above every other, so put it away
+                AppLockWindow.dismissKeyboard()
+            }
         } else {
             status = .rest
             window.hide()
@@ -114,59 +179,72 @@ final class AppLockModel {
         status = .rest
         sync()
         let context = LAContext()
+        let outcome: AppLock.Outcome
         do {
-            if try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: AppLock.reason) {
-                gate.unlocked()
-            }
+            outcome = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: AppLock.reason) ? .unlock : .failed
         } catch let error as LAError {
-            switch error.code {
-            case .passcodeNotSet:
-                // the passcode was turned off: the phone has nothing to ask with, so the lock lifts (as in the old app)
-                gate.unlocked()
-            case .notInteractive:
-                askWhenActive = true
-                status = .rest
-            case .userCancel, .systemCancel, .appCancel:
-                status = .rest
-            default:
-                status = .failed
-            }
+            outcome = AppLock.outcome(for: error.code)
         } catch {
-            status = .failed
+            outcome = .failed
+        }
+        switch outcome {
+        case .unlock: gate.unlocked()
+        case .askWhenActive: askWhenActive = true
+        case .rest: status = .rest
+        case .failed: status = .failed
         }
         sync()
     }
 }
 
-/// The lock page's own window, above the app's (alert level and one more), so it covers sheets and covers too.
+/// The lock's own window, above the app's (alert level and one more), so it covers sheets and covers too.
 @MainActor
 final class AppLockWindow {
-    private var window: UIWindow?
+    /// A window of the lock's, told apart from the app's when looking for the window to give the keys back to.
+    private final class LockWindow: UIWindow {}
+
+    /// The scene of the root this lock belongs to. No scene, no window: the root's own cover holds until there is one.
+    weak var scene: UIWindowScene?
+    private var window: LockWindow?
     private var host: UIHostingController<AnyView>?
+    /// The window on show has been made key (the lock page; the plain shield never is).
+    private var tookKey = false
+    /// The app's window has had the keys taken from it and not been given them back yet.
+    private var owesKey = false
     /// The app's key window under the lock, made key again when the lock lifts.
     private weak var underneath: UIWindow?
 
-    func show(_ screen: AppLockScreen) {
-        let root = AnyView(screen.rReadsScreenHeight())
+    static func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    func show(_ root: AnyView, takesKey: Bool) {
         if let host {
             host.rootView = root
-            window?.alpha = 1
-            return
+        } else {
+            guard let scene else { return }
+            let window = LockWindow(windowScene: scene)
+            window.windowLevel = .alert + 1
+            // the app's own appearance (light, dark or auto), as AppearancePreference sets on the app's windows
+            window.overrideUserInterfaceStyle = AppearancePreference.saved().style
+            let host = UIHostingController(rootView: root)
+            window.rootViewController = host
+            // no fade in: the app must not show for a frame
+            window.isHidden = false
+            self.window = window
+            self.host = host
         }
-        guard let scene = Self.scene else { return }
+        guard takesKey, !tookKey, let window else { return }
         // the keyboard lives in a window above every other: put it away, so nothing typed shows over the lock
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        underneath = scene.keyWindow
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        // the app's own appearance (light, dark or auto), as AppearancePreference sets on the app's windows
-        window.overrideUserInterfaceStyle = AppearancePreference.saved().style
-        let host = UIHostingController(rootView: root)
-        window.rootViewController = host
-        // no fade in: the app must not show for a frame
-        window.makeKeyAndVisible()
-        self.window = window
-        self.host = host
+        Self.dismissKeyboard()
+        // never one of the lock's own windows (an earlier lock may still be fading out and still be key): then the
+        // app's window is the one already remembered
+        if let key = window.windowScene?.windows.first(where: { $0.isKeyWindow && !($0 is LockWindow) }) {
+            underneath = key
+        }
+        window.makeKey()
+        tookKey = true
+        owesKey = true
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
@@ -174,10 +252,10 @@ final class AppLockWindow {
         guard let window else { return }
         self.window = nil
         host = nil
-        let underneath = underneath
-        let remove = {
+        tookKey = false
+        let remove = { [weak self] in
             window.isHidden = true
-            underneath?.makeKey()
+            self?.returnKey()
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
         if UIAccessibility.isReduceMotionEnabled {
@@ -187,8 +265,11 @@ final class AppLockWindow {
         }
     }
 
-    private static var scene: UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    /// Gives the keys back to the app's window, unless a lock page that opened during the fade holds them now (a
+    /// hardware keyboard must never type into the journal under a lock).
+    private func returnKey() {
+        guard owesKey, !tookKey else { return }
+        underneath?.makeKey()
+        owesKey = false
     }
 }
