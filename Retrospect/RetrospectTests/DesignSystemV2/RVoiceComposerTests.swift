@@ -77,16 +77,17 @@ struct RVoiceComposerTests {
         #expect(!plain.keepsAnswer)
         // every other host: the glow while listening, as before
         #expect(RVoiceComposer.glows(mode: .listening, heat: nil))
-        #expect(!RVoiceComposer.glows(mode: .muted, heat: nil))
+        #expect(RVoiceComposer.glows(mode: .muted, heat: nil) == false)
         let journal = plain.journalVoice(words: "slept badly") { 0.4 }
-        #expect(journal.heat == .init(words: "slept badly"))
+        #expect(journal.heat == RVoiceComposer.Heat(words: "slept badly"))
         #expect(journal.heat?.palette == .heatMap)
         #expect(journal.keepsAnswer)
         #expect(journal.levelSource?() == 0.4)
         // the journal stays calm: the row is the one lit thing, unless the host asks for the glow too
-        #expect(!RVoiceComposer.glows(mode: .listening, heat: journal.heat))
-        #expect(RVoiceComposer.glows(mode: .listening, heat: .init(words: "", glow: true)))
-        #expect(!RVoiceComposer.glows(mode: .muted, heat: .init(words: "", glow: true)))
+        #expect(RVoiceComposer.glows(mode: .listening, heat: journal.heat) == false)
+        let glowing = RVoiceComposer.Heat(words: "", glow: true)
+        #expect(RVoiceComposer.glows(mode: .listening, heat: glowing))
+        #expect(RVoiceComposer.glows(mode: .muted, heat: glowing) == false)
         // its mic is an invitation at rest, never slashed; the other hosts keep theirs
         #expect(RVoiceComposer.micSymbol(mode: .muted, ink: true, invites: true) == "mic")
         #expect(RVoiceComposer.micSymbol(mode: .listening, ink: false, invites: true) == "mic")
