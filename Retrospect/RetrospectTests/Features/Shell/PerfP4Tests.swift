@@ -68,17 +68,60 @@ struct PerfP4Tests {
 
     // MARK: - A4
 
-    @Test("F555: the material is laid whenever the edge is on, rows fitting or not; Reduce Transparency keeps colour")
-    func materialAlwaysOn() {
-        #expect(REdgeAnchoredModifier.blurs(active: true, colourOnly: false))
-        #expect(!REdgeAnchoredModifier.blurs(active: false, colourOnly: false))
-        #expect(!REdgeAnchoredModifier.blurs(active: true, colourOnly: true))
+    @Test("F555 + A4: the material is laid whenever rows are, or can come, under the edge; unknown keeps it")
+    func materialWhereSomethingIsUnder() {
+        #expect(REdgeAnchoredModifier.blurs(active: true, colourOnly: false, rowsUnder: true))
+        #expect(REdgeAnchoredModifier.blurs(active: true, colourOnly: false, rowsUnder: nil))
+        #expect(!REdgeAnchoredModifier.blurs(active: true, colourOnly: false, rowsUnder: false), "a page standing still pays nothing")
+        #expect(!REdgeAnchoredModifier.blurs(active: false, colourOnly: false, rowsUnder: true))
+        #expect(!REdgeAnchoredModifier.blurs(active: true, colourOnly: true, rowsUnder: true), "Reduce Transparency keeps colour")
+    }
+
+    @Test("A4: rows run past their room when they are taller than it less its insets; no size yet is unknown")
+    func overflow() {
+        #expect(REdgeAnchoredModifier.overflow(content: 900, container: 800, insets: 100) == true)
+        #expect(REdgeAnchoredModifier.overflow(content: 700, container: 800, insets: 100) == false)
+        // a short thread that fills its room exactly does not overflow
+        #expect(REdgeAnchoredModifier.overflow(content: 700.2, container: 800, insets: 100) == false)
+        #expect(REdgeAnchoredModifier.overflow(content: 0, container: 0, insets: 0) == nil)
+    }
+
+    @Test("F555: something is under the band when the rows overflow, the page is scrolled, or it is rubber-banding")
+    func rowsUnderTheBand() {
+        func under(content: CGFloat, offset: CGFloat) -> Bool? {
+            REdgeAnchoredModifier.rowsUnder(content: content, container: 800, insets: 100, offset: offset)
+        }
+        // a page that fits, at rest: nothing under either edge
+        #expect(under(content: 500, offset: 0) == false)
+        #expect(under(content: 500, offset: 0.2) == false, "a sub-pixel settle is still at rest")
+        // the same page pulled up or down: its rows pass under the top, or behind the tabs
+        #expect(under(content: 500, offset: 30) == true)
+        #expect(under(content: 500, offset: -30) == true)
+        // a page with more than fits: always, at rest too (rows already run on behind the tabs)
+        #expect(under(content: 900, offset: 0) == true)
+        #expect(under(content: 900, offset: 240) == true)
+        #expect(REdgeAnchoredModifier.rowsUnder(content: 0, container: 0, insets: 0, offset: 0) == nil, "no size yet is unknown")
     }
 
     @Test("F556: every tab page's first element rests where the top band turns clear")
-    func oneRestingLine() {
+    func oneRestingLine() throws {
         #expect(REdgeAnchor.firstRowRest == REdgeAnchor.clear(.top))
         #expect(REdgeAnchor(outside: 103).height(.top) == 103 + REdgeAnchor.firstRowRest)
+        // each page really uses the line and the shell's canvas (the live goals tab was missed once: it is
+        // GoalsReadPage, not the sample shell's GoalsPage); the journal keeps its own surface under the drawer
+        let files = ReleaseRouteTableTests.swiftFiles(in: ReleaseRouteTableTests.appRoot)
+        let pages = [
+            "Features/Podcasts/PodcastsPage.swift", "Features/Goals/GoalsPage.swift",
+            "Features/Goals/GoalsReadPage.swift", "Features/You/YouPage.swift",
+        ]
+        for path in pages {
+            let code = try ReleaseRouteTableTests.stripped(#require(files.first { $0.path == path }).text)
+            #expect(code.contains(".padding(.top, REdgeAnchor.firstRowRest)"), "\(path) rests its first row on the line")
+            #expect(code.contains(".shellPageCanvas()"), "\(path) leaves its canvas to the shell")
+            #expect(code.contains(".rPageEdges()"), "\(path) keeps its edges on by the one rule")
+        }
+        let journal = try ReleaseRouteTableTests.stripped(#require(files.first { $0.path == "Features/Journal/JournalPage/JournalPage.swift" }).text)
+        #expect(journal.contains(".padding(.top, REdgeAnchor.firstRowRest)"))
     }
 
     // MARK: - A1, A2

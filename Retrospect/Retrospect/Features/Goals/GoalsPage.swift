@@ -23,13 +23,13 @@ struct GoalsPage: View {
     var canOpen: (GoalSummary) -> Bool = { _ in false }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// F548: the title as drawn, small once the content has scrolled under the bar (RTitleCollapse)
-    @State private var titleCollapsed = false
+    /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
+    @State private var titleCollapse = RTitleProgress()
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
             // Paper's "+" (1G3K-0) opens an add sheet that isn't drawn: hidden (GL-D1)
-            RTopBar(variant: .title(title: "goals", trailing: .none, collapsed: titleCollapsed))
+            RTopBar(variant: .title(title: "goals", trailing: .none, collapse: titleCollapse))
                 // rows pass under the title on their way to the status bar's edge
                 .zIndex(1)
             ScrollView {
@@ -38,10 +38,10 @@ struct GoalsPage: View {
                 }
             }
             .scrollIndicators(.hidden)
-            .rCollapsesTitle($titleCollapsed)
+            .rCollapsesTitle(titleCollapse)
             // cards run on under the title and the tabs, where the page's edges soften them
             // F241 page edges, the bottom anchored to the screen's foot, behind the tabs in or out of the shell
-            .rPageEdges(collapse: titleCollapsed ? 1 : 0)
+            .rPageEdges()
         }
         .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         .task { await model.load() }
