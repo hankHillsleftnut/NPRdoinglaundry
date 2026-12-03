@@ -19,4 +19,6 @@ extension EnvironmentValues {
     @Entry var briefShapes: (any Flows.BriefShapeStore)?
     /// The person's unfinished journal (J3); nil on the sample page and while signed out (nothing is kept).
     @Entry var journalDrafts: (any Flows.JournalDraftStore)?
+    /// The journal's ear (F576): the phone's own recogniser. Nil on the sample page and while signed out: no mic is offered.
+    @Entry var journalEar: (any Flows.JournalEar)?
 }

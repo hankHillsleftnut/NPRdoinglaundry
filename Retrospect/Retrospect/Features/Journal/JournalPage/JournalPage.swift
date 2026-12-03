@@ -30,8 +30,8 @@ struct JournalPageContainer: View {
     var openDrawer: (() -> Void)? = {}
     /// ON-13 first home (FH.home): the welcome, the setup recap and the ready first episode.
     var firstDay: FirstDay?
-    /// The composer's mic. Off by default: nothing records yet, and a mic that keeps nothing
-    /// would lose spoken words (decision 4, no dead controls).
+    /// The composer's mic (F576). Off by default; the person's own journal asks for it, and it is offered only
+    /// when the phone's ear can listen (`\.journalEar`, `JournalVoice.offers`): no dead controls (decision 4).
     var voice = false
     /// The brief card's sheet when the host has one (JR-2); nil: JR-2 over the live player.
     var openBrief: (() -> Void)?
@@ -42,6 +42,7 @@ struct JournalPageContainer: View {
     @Environment(\.playback) private var playback
     @Environment(\.briefShapes) private var shapes
     @Environment(\.journalDrafts) private var drafts
+    @Environment(\.journalEar) private var ear
 
     var body: some View {
         if let data {
@@ -68,7 +69,8 @@ extension JournalPageContainer {
         model.firstDay = firstDay
         model.openBrief = openBrief
         model.openEntry = openEntry
-        model.voice = voice
+        model.ear = ear
+        model.voice = JournalVoice.offers(asked: voice, ear: ear)
         model.playback = playback
         model.drafts = drafts
         // 24b: on the person's live journal, Retro's words and the topic breaks come from the server's threads
@@ -232,13 +234,19 @@ struct JournalPage: View {
             if phase == .active, shellTab.isShown {
                 activationToken += 1
             } else if phase == .inactive {
+                model.voiceSceneLeft(inactive: true) // F576: the ear closes first, so its words are in the kept draft
                 model.notePosition(force: true)
+                model.keepDraftNow()
+            } else if phase == .background {
+                model.voiceSceneLeft(inactive: false)
                 model.keepDraftNow()
             }
         }
         .onChange(of: shellTab.isShown) { _, shown in
             if shown {
                 activationToken += 1
+            } else {
+                model.stopTalking() // another tab: the mic never stays open behind it
             }
         }
         // A9: the player's position is read in a view of its own, so its four ticks a second never run this body
@@ -574,16 +582,6 @@ struct JournalPage: View {
     // MARK: - The composer
 
     private func composer(rows: Int) -> some View {
-        RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
-            Task { await model.send(text) }
-        }
-        .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: rows))
-        .reportsFocus { model.boxFocused = $0 } // F541: the title follows the box's own focus
-        // change 5 (F85): a message box, what you type is sent; the bar keeps its own height until it is the page
-        .fixedSize(horizontal: false, vertical: !model.isWriting)
-        .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)
-        .padding(.bottom, model.isWriting ? RDimension.space0 : Self.composerBottomPadding)
-        .rAnimation(RMotion.sheet, value: model.isWriting)
-        .accessibilityIdentifier("journal.composer")
+        JournalBox(model: model, margin: margin, prompts: Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: rows))
     }
 }

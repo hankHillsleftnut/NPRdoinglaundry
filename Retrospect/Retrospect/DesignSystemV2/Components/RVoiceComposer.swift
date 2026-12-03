@@ -17,6 +17,8 @@
 //  journal. The page stays open, empty or not, until it is done or discarded; the host owns whether it
 //  is open (`open`) and the discard (with its confirm when there are words).
 //
+//  F576: the journal's box listens its own way (`journalVoice`, RVoiceComposer+Heat.swift): no bars, no big glow.
+//
 import SwiftUI
 
 extension RTextStyle {
@@ -87,6 +89,8 @@ struct RVoiceComposer: View {
     /// The answer ends by itself after a pause (F47), so there is no Done button.
     var keepsAnswer = false
 
+    /// F576, the journal's box: the heard words land in the box over the heat row. Nil keeps the bars.
+    var heat: Heat?
     /// The journal's page (`journalPage`); nil is the conversation bar every other host keeps.
     var page: WritingPage?
     /// Whether the journal's page is open (the host's): set by a tap into the bar, cleared by done or discard.
@@ -233,7 +237,7 @@ struct RVoiceComposer: View {
             }
         }
         // F257: the listening glow, a layer behind the bar (never inside it); the glass and rim over it
-        .rListeningGlow(mode == .listening) { levelSource?() ?? level }
+        .rListeningGlow(Self.glows(mode: mode, heat: heat)) { levelSource?() ?? level }
         .contentShape(RShape.rect(RDimension.radiusComposer))
         .onTapGesture {
             if mode == .speaking {
@@ -328,6 +332,8 @@ struct RVoiceComposer: View {
                 }
                 .transition(.opacity)
             }
+        } else if mode == .listening, let heat {
+            RVoiceHeatContent(heat: heat, level: levelSource, textInset: Self.growth.textInset, restHeight: Self.growth.restHeight)
         } else {
             HStack(alignment: .top, spacing: RDimension.space3) {
                 // centred on the first line when the words wrap at large sizes
@@ -466,12 +472,16 @@ struct RVoiceComposer: View {
         if isSend {
             return page == nil ? "arrow.up" : "checkmark"
         }
-        return Self.micSymbol(mode: mode, ink: DesignV2.inkIcons)
+        return Self.micSymbol(mode: mode, ink: DesignV2.inkIcons, invites: heat != nil)
     }
 
     /// Ink shows the mic's state (D3: slashed when muted); the SF corner showed what a tap would do.
-    static func micSymbol(mode: Mode, ink: Bool) -> String {
-        (mode == .muted) == ink ? "mic.slash" : "mic"
+    /// The journal's box (F576) is typed in first, so its mic is an invitation: never slashed.
+    static func micSymbol(mode: Mode, ink: Bool, invites: Bool = false) -> String {
+        if invites {
+            return "mic"
+        }
+        return (mode == .muted) == ink ? "mic.slash" : "mic"
     }
 
     private var cornerLabel: String {

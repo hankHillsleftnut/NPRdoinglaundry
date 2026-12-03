@@ -1,0 +1,102 @@
+//
+//  JournalBox.swift
+//  The journal's message box (change 5 · F85: what you type is sent into the thread), pinned over the thread.
+//  F576 (founder, 3 Dec): with an ear it listens too. A tap on the mic opens the phone's own ear; the words
+//  land in the box as they are heard, over a row of small squares in the heat map's colours
+//  (`RVoiceComposer.journalVoice`, RVoiceHeat.swift); a tap on the mic again, or a quiet, leaves them in the
+//  field beside the lit send. When the mic can't be used, one raised card over the box says why.
+//
+import SwiftUI
+
+struct JournalBox: View {
+    @Bindable var model: JournalViewModel
+    let margin: CGFloat
+    /// F345: what the empty, unfocused box types to itself (the first day).
+    let prompts: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RDimension.space2) {
+            if let note = model.voiceNote, !model.isWriting {
+                JournalVoiceNoteCard(note: note)
+                    .padding(.horizontal, margin)
+                    .rBlurReplace()
+            }
+            box
+                // the overlay proposes the page height; the bar keeps its own until it is the page
+                .fixedSize(horizontal: false, vertical: !model.isWriting)
+                .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)
+                .padding(.bottom, model.isWriting ? RDimension.space0 : JournalPage.composerBottomPadding)
+                .accessibilityIdentifier("journal.composer")
+        }
+        .rAnimation(RMotion.sheet, value: model.isWriting)
+        .rAnimation(RMotion.sheet, value: model.voiceNote)
+        // the ear opens on a tap and closes by itself (a quiet, a call): either way the box moves on the same spring
+        .rAnimation(RMotion.sheet, value: model.composerMode)
+        // typing (or the heard words landing) answers the mic's note
+        .onChange(of: model.draft) { model.voiceNote = nil }
+    }
+
+    /// With an ear its mic listens: the words land in the box over the heat row.
+    private var box: RVoiceComposer {
+        let box = RVoiceComposer(mode: composerMode, text: $model.draft, voice: model.voice) { text in
+            Task { await model.send(text) }
+        }
+        .typingPrompts(prompts)
+        .reportsFocus { [model] in model.boxFocused = $0 } // F541: the title follows the box's own focus
+        guard model.voice else { return box }
+        // the level is read by the row's own timeline once a frame; nothing here is redrawn for it
+        return box.journalVoice(words: model.voiceWords) { [model] in model.voiceLevel }
+    }
+
+    /// The composer's mode is the model's; the mic's taps go through it, so the ear opens and closes with them.
+    private var composerMode: Binding<RVoiceComposer.Mode> {
+        Binding(
+            get: { model.composerMode },
+            set: { mode in
+                if mode == .listening {
+                    model.talk()
+                } else if model.composerMode == .listening {
+                    model.stopTalking()
+                } else {
+                    model.composerMode = mode
+                }
+            }
+        )
+    }
+}
+
+/// F576: why the mic can't be used, on its own raised card over the box (nothing shows through it). The mic being
+/// off carries the way to Settings; typing works meanwhile.
+private struct JournalVoiceNoteCard: View {
+    let note: JournalVoice.Note
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RDimension.space1) {
+            Text(note.line)
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if note == .micOff {
+                Button {
+                    if let settings = URL(string: UIApplication.openSettingsURLString) {
+                        openURL(settings)
+                    }
+                } label: {
+                    Text("open settings")
+                        .rText(.label)
+                        .foregroundStyle(RColor.textPrimary)
+                        .frame(minHeight: RDimension.sizeTouchTarget)
+                }
+                .rPress(small: true)
+                .accessibilityIdentifier("journal.voice.openSettings")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, RDimension.space5)
+        .padding(.vertical, RDimension.space3)
+        .rRaised(RDimension.radiusCard)
+        .onAppear { AccessibilityNotification.Announcement(note.line).post() }
+        .accessibilityIdentifier("journal.voice.note")
+    }
+}

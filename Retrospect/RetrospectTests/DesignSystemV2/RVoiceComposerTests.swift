@@ -69,4 +69,33 @@ struct RVoiceComposerTests {
         #expect(RVoiceComposer.discardWord(text: "") == "close")
         #expect(RVoiceComposer.discardWord(text: "a") == "discard")
     }
+
+    @Test("F576, the journal's box: the heat row replaces the big glow, the mic invites, and stopping keeps the words")
+    func journalVoice() {
+        let plain = RVoiceComposer(mode: .constant(.muted), text: .constant(""))
+        #expect(plain.heat == nil)
+        #expect(!plain.keepsAnswer)
+        // every other host: the glow while listening, as before
+        #expect(RVoiceComposer.glows(mode: .listening, heat: nil))
+        #expect(RVoiceComposer.glows(mode: .muted, heat: nil) == false)
+        let journal = plain.journalVoice(words: "slept badly") { 0.4 }
+        #expect(journal.heat == RVoiceComposer.Heat(words: "slept badly"))
+        #expect(journal.heat?.palette == .heatMap)
+        #expect(journal.keepsAnswer)
+        #expect(journal.levelSource?() == 0.4)
+        // the journal stays calm: the row is the one lit thing, unless the host asks for the glow too
+        #expect(RVoiceComposer.glows(mode: .listening, heat: journal.heat) == false)
+        let glowing = RVoiceComposer.Heat(words: "", glow: true)
+        #expect(RVoiceComposer.glows(mode: .listening, heat: glowing))
+        #expect(RVoiceComposer.glows(mode: .muted, heat: glowing) == false)
+        // its mic is an invitation at rest, never slashed; the other hosts keep theirs
+        #expect(RVoiceComposer.micSymbol(mode: .muted, ink: true, invites: true) == "mic")
+        #expect(RVoiceComposer.micSymbol(mode: .listening, ink: false, invites: true) == "mic")
+        #expect(RVoiceComposer.micSymbol(mode: .muted, ink: true) == "mic.slash")
+        #expect(RVoiceComposer.micSymbol(mode: .listening, ink: true) == "mic")
+        // VoiceOver hears the state and the words so far
+        #expect(RVoiceComposer.heardLabel(words: "") == "listening")
+        #expect(RVoiceComposer.heardLabel(words: "slept badly") == "listening. so far: slept badly")
+        #expect(RVoiceComposer.transitionAnnouncement(from: .listening, to: .muted, keepsAnswer: journal.keepsAnswer, text: "slept badly") != nil)
+    }
 }
