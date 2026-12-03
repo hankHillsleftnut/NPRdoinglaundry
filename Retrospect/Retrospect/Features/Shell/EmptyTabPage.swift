@@ -30,8 +30,10 @@ struct EmptyTabPage: View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(title: tab.title, trailing: .none))
             if let copy = Self.copy(for: tab) {
-                REmptyLine(line: copy.line, subline: copy.subline, symbol: tab.symbol)
-                    .frame(maxHeight: .infinity)
+                // J9: the placement every tab page uses, so the placeholder centres where the real page's empty state will
+                REmptyPageScroll {
+                    REmptyLine(line: copy.line, subline: copy.subline, symbol: tab.symbol, look: .orb)
+                }
             } else {
                 Spacer(minLength: RDimension.space0)
             }

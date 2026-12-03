@@ -37,6 +37,9 @@ struct PodcastsPage: View {
         }
         .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.viewState)
+        // the failed page is the card alone: one buzz per error, and VoiceOver hears each attempt that fails
+        .rErrorHaptic(isFailing: model.viewState == .failed)
+        .rErrorAnnouncement(model.viewState == .failed ? Self.failedSpoken : nil, attempt: model.failedAttempts)
         // F548: the title only goes small over the library's scroll; a state without one (loading, empty, failed)
         // has nothing under the bar, so it is large again
         .onChange(of: Self.releaseFallback(for: model.viewState) == nil) { _, scrolls in
@@ -105,6 +108,10 @@ struct PodcastsPage: View {
     static let emptyLine = "your episodes bring together what you've shared."
     static let emptySubline = "they appear here as you write or talk about your days."
     static let failedLine = "the podcasts didn't load."
+    /// D3's second line (F537): what is still safe.
+    static let failedDetail = "your episodes are safe. it's the connection to them."
+    /// What VoiceOver hears each time a load fails: both lines of the card.
+    static let failedSpoken = "\(failedLine) \(failedDetail)"
 
     static func releaseFallback(for state: PodcastsModel.ViewState) -> Fallback? {
         switch state {
@@ -119,13 +126,15 @@ struct PodcastsPage: View {
     @ViewBuilder private var releaseUndrawn: some View {
         switch Self.releaseFallback(for: model.viewState) {
         case .empty:
-            REmptyLine(line: Self.emptyLine, subline: Self.emptySubline, symbol: RTab.podcasts.symbol)
-                .padding(.horizontal, RDimension.spaceScreenMargin)
-                .frame(maxHeight: .infinity)
+            // J9: the same scroll and placement as goals, so both tabs' empty states share a centre line
+            REmptyPageScroll {
+                REmptyLine(line: Self.emptyLine, subline: Self.emptySubline, symbol: RTab.podcasts.symbol, look: .orb)
+            }
         case .failed:
-            RErrorState(message: Self.failedLine, retry: { Task { await model.retry() } })
+            RErrorCard(message: Self.failedLine, detail: Self.failedDetail, retry: { Task { await model.retry() } })
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .frame(maxHeight: .infinity)
+                .padding(.top, REdgeAnchor.firstRowRest) // F556: the card rests on the one line under every bar
+                .frame(maxHeight: .infinity, alignment: .top)
         case .offline:
             VStack(alignment: .leading, spacing: RDimension.space3) {
                 ROfflineLine(copy: .page)
