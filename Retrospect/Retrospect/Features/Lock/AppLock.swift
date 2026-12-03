@@ -2,7 +2,8 @@
 //  AppLock.swift
 //  LOCK (founder, 2 Dec: "the app should still be locked but behind face id"): a signed-in person's app opens
 //  behind Face ID, with the phone's passcode as the fallback (`.deviceOwnerAuthentication`). It locks on launch
-//  and when the app comes back after more than `gracePeriod` away. The old app's setting (`faceIDEnabled`, on
+//  and every time the app comes back from the background (F590: "I should see the face unlock every single time I
+//  open the app"; `gracePeriod` is 0). The old app's setting (`faceIDEnabled`, on
 //  by default) is the one switch for both apps.
 //
 //  This file is the decision alone, with no system calls, so it can be tested: `locks(at:...)` says whether a
@@ -19,8 +20,10 @@ enum AppLock {
     static let settingKey = "faceIDEnabled"
     /// The old default: on.
     static let defaultEnabled = true
-    /// Away for less than this (a quick look at another app) comes back without asking again.
-    static let gracePeriod: TimeInterval = 30
+    /// F590 (founder, 3 Dec): "If I open and close the app, I should see the face unlock every single time I open
+    /// the app." No grace: any return from the background asks again. Only the background counts; Control Center,
+    /// a notification or the Face ID prompt itself (the app inactive, not backgrounded) never re-lock.
+    static let gracePeriod: TimeInterval = 0
 
     /// When the lock is asked.
     enum Moment: Equatable {
@@ -73,7 +76,7 @@ enum AppLock {
         private(set) var locked = false
         /// The app is not in front (the app switcher, Control Center, the background) with the lock in force: a
         /// plain cover hides the app from the app switcher's picture. Not a lock, and it never looks like one:
-        /// coming back inside the grace period lifts it without asking.
+        /// coming back always locks (F590: no grace period).
         private(set) var shielded = false
         /// The launch has not been decided yet (the session is still being read).
         private(set) var launchPending = true
@@ -117,7 +120,7 @@ enum AppLock {
             shielded = AppLock.applies(enabled: enabled, signedIn: signedIn, deviceSecured: deviceSecured, exempt: exempt)
         }
 
-        /// The app is in front again at `now`: it locks if it was away for the grace period or longer.
+        /// The app is in front again at `now`: back from the background, it locks (F590: every time).
         mutating func active(at now: ContinuousClock.Instant, enabled: Bool, signedIn: Bool, deviceSecured: Bool, exempt: Bool) {
             shielded = false
             guard let since = backgroundedAt else { return }
