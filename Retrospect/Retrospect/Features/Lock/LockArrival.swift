@@ -121,6 +121,19 @@ struct LockArrivalLook: Equatable {
     /// A part within 0.04% of its place is in its place: the tail is finished, never left drifting (STABILITY 5).
     static let landed = 4e-4 // literal-ok: F570 B1 (STABILITY 5)
 
+    /// The point a part scales about, as a share of its own frame: the map's centre, so a line comes straight out
+    /// of the map along the camera's axis. `frame` (the part's frame in the window) is asked for only while the
+    /// part is actually scaled. A part that is simply there, which is every part whenever no lock is opening,
+    /// measures nothing: these parts sit on the journal's scroll path and the pager's swipe path.
+    func anchor(centre: CGPoint, frame: () -> CGRect) -> UnitPoint {
+        guard scale != 1 else { return .center }
+        let frame = frame()
+        return UnitPoint(
+            x: frame.width > 0 ? (centre.x - frame.minX) / frame.width : UnitPoint.center.x,
+            y: frame.height > 0 ? (centre.y - frame.minY) / frame.height : UnitPoint.center.y
+        )
+    }
+
     init(_ role: LockArrivalRole, progress: Double, reduceMotion: Bool) {
         let x = 1 - progress < Self.landed ? 1 : max(progress, 0)
         let seen = LockMapLayout.smoothstep(x)
@@ -214,12 +227,8 @@ private struct LockArrivalEffect: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let look = LockArrivalLook(role, progress: progress, reduceMotion: reduceMotion)
         content.visualEffect { [centre] view, proxy in
-            // a line scales about the map's centre, so it comes straight out of the map along the camera's axis
-            let frame = proxy.frame(in: .global)
-            let anchor = UnitPoint(
-                x: frame.width > 0 ? (centre.x - frame.minX) / frame.width : UnitPoint.center.x,
-                y: frame.height > 0 ? (centre.y - frame.minY) / frame.height : UnitPoint.center.y
-            )
+            // the frame is read only while the part is scaled (`LockArrivalLook.anchor`)
+            let anchor = look.anchor(centre: centre) { proxy.frame(in: .global) }
             return view
                 .scaleEffect(look.scale, anchor: anchor)
                 .opacity(look.opacity)

@@ -103,6 +103,37 @@ struct LockHandoffTests {
         #expect(LockArrivalLook(.whole, progress: 0.4, reduceMotion: false).blur == 0)
     }
 
+    @Test("a part that is simply there measures nothing: its frame is read only while a line is actually scaled")
+    func noGeometryOutsideAnArrival() {
+        let centre = CGPoint(x: 201, y: 381)
+        var reads = 0
+        let frame: () -> CGRect = {
+            reads += 1
+            return CGRect(x: 24, y: 500, width: 354, height: 60)
+        }
+        // outside a lock every part is at 1: scrolling and swiping read no geometry for it
+        for role in [LockArrivalRole.line(fromNewest: 0), .line(fromNewest: 30), .box, .tabs, .title, .whole] {
+            for reduceMotion in [false, true] {
+                #expect(LockArrivalLook(role, progress: 1, reduceMotion: reduceMotion).anchor(centre: centre, frame: frame) == .center)
+            }
+        }
+        // nor does a part that only develops in place, at any progress, or anything under Reduce Motion
+        for progress in [0, 0.3, 0.9] {
+            for role in [LockArrivalRole.box, .tabs, .title, .whole] {
+                _ = LockArrivalLook(role, progress: progress, reduceMotion: false).anchor(centre: centre, frame: frame)
+            }
+            _ = LockArrivalLook(.line(fromNewest: 0), progress: progress, reduceMotion: true).anchor(centre: centre, frame: frame)
+        }
+        #expect(reads == 0)
+        // a line on its way in is the one thing that reads it, and scales about the map's centre
+        let anchor = LockArrivalLook(.line(fromNewest: 0), progress: 0.5, reduceMotion: false).anchor(centre: centre, frame: frame)
+        #expect(reads == 1)
+        #expect(abs(anchor.x - 0.5) < 1e-12 && abs(anchor.y - (381.0 - 500) / 60) < 1e-12)
+        // and a line closed to its place (within 0.04%) is there again
+        _ = LockArrivalLook(.line(fromNewest: 0), progress: 1 - LockArrivalLook.landed / 2, reduceMotion: false).anchor(centre: centre, frame: frame)
+        #expect(reads == 1)
+    }
+
     @Test("newest first, 55 ms apart, then the box, the tabs and the title last; lines above the screen do not wait")
     func stagger() {
         #expect(LockArrivalRole.line(fromNewest: 0).delay == 0)
