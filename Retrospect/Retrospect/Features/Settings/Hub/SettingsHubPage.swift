@@ -15,7 +15,7 @@ struct SettingsHubPage: View {
     let back: () -> Void
 
     var body: some View {
-        SettingsPageFrame(title: "settings", topPadding: RDimension.space2, back: back) {
+        SettingsPageFrame(title: "settings", back: back) {
             SettingsLabelledGroup(label: "your brief") {
                 row("daily brief", symbol: "sun.horizon", trailing: .value(briefValue), opens: .dailyBrief)
             }

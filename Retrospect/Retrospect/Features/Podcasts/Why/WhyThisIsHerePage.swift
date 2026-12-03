@@ -84,6 +84,8 @@ struct WhyThisIsHerePage: View {
     private var header: some View {
         HStack(spacing: RDimension.space2) {
             back
+                // F563: the 32 circle on the sheet's leading line, as the player's mark is
+                .rSheetHeaderCircle(.leading, overhang: RIconButton.Role.overhang(visible: RDimension.sizeControlSmall))
                 .accessibilityIdentifier("why.back")
             Text(model.content.episodeTitle)
                 .rText(.playerHeaderTitle)
@@ -93,6 +95,7 @@ struct WhyThisIsHerePage: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: RDimension.space2)
             RIconButton(symbol: "chevron.down", label: "close", role: .sheetHeader, action: model.dismiss)
+                .rSheetHeaderCircle(.trailing) // F563: on the 28 inset in a 34 row, as the player's collapse
                 .accessibilityHint("closes the player")
                 .accessibilityIdentifier("why.close")
         }

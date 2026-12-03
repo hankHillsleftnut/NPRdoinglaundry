@@ -50,7 +50,7 @@ struct SettingsHubV0Page: View {
 
     var body: some View {
         RSheetHost {
-            SettingsPageFrame(title: "settings", topPadding: RDimension.space2, pinsDanger: true, back: back) {
+            SettingsPageFrame(title: "settings", pinsDanger: true, back: back) {
                 ForEach(Self.parts(report: reportSender != nil, delete: deletion != nil), id: \.self) { part in
                     section(part)
                 }
