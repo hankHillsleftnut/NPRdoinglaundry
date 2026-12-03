@@ -55,7 +55,7 @@ struct JournalHeaderTests {
     func topEdge() throws {
         // 59 of status bar and the 44 bar above the thread
         let top = REdgeAnchor(outside: 103, inset: 0)
-        #expect(top.height(.top) == 103 + RDimension.blurEdgeClearBottom, "the bottom's reach")
+        #expect(top.height(.top) == 103 + RDimension.blurEdgeClearTop, "F556: clear where the first row rests")
         // nothing about the band takes the title's state: there is one height and one style
         let rest = try #require(top.style(from: .pageTop()).tint)
         #expect(rest.endOpacity == RNumber.blurEdgePeakBottom)

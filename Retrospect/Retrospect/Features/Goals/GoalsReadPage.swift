@@ -42,19 +42,21 @@ struct GoalsReadPage: View {
                     }
                 }
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .padding(.top, RDimension.space3)
+                .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
                 .padding(.bottom, RDimension.space8)
             }
             .scrollIndicators(.hidden)
             .rCollapsesTitle(titleCollapse)
             .rPageEdges()
         }
-        .background(RColor.backgroundCanvas.ignoresSafeArea())
+        // F556: the live goals tab is this page (the sample shell's is GoalsPage): the shell's canvas in the shell,
+        // so the podcasts cards' shadows aren't cut square at its seam
+        .shellPageCanvas()
         .accessibilityIdentifier("goals.read")
     }
 
     /// The padding the page puts around its column inside the scroll view (top and bottom).
-    static let around = RDimension.space3 + RDimension.space8
+    static let around = REdgeAnchor.firstRowRest + RDimension.space8
 
     /// A read with no goal or want to name the card by (GoalRing is nil) is the empty page, never a blank one.
     @ViewBuilder

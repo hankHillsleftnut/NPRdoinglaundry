@@ -50,6 +50,12 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         RDimension.layoutDrawerPeek
     }
 
+    /// F556: how far past its trailing edge the closed journal page still draws, so a card's shadow crosses the
+    /// seam to the podcasts page whole (a card's widest shadow runs well inside this).
+    static var shadowBleed: CGFloat {
+        RDimension.space16
+    }
+
     /// Where a swipe can start to open the drawer: the screen's leading edge.
     static var edgeSwipeWidth: CGFloat {
         RDimension.space5
@@ -251,6 +257,9 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
                     .padding(-RDimension.sizeBorderHairline)
                     .padding(.top, -reach.top)
                     .padding(.bottom, -reach.bottom)
+                    // F556: closed, the page is flush with the screen and its neighbour tab lies past its trailing edge;
+                    // a card's shadow falls on over the seam there instead of being cut square mid-swipe
+                    .padding(.trailing, progress.isZero ? -Host.shadowBleed : RDimension.space0)
             }
     }
 

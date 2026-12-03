@@ -5,8 +5,8 @@
 //  The rule, decided once per touch by where it starts and which way it first goes:
 //    1. the keyboard is up, or the touch goes more down than across: nobody (the page scrolls);
 //    2. it starts on a card that has its own swipe (`.shellSwipeZone()`, e.g. a goal card's delete): the card;
-//    3. on the journal tab: the drawer is open, or the finger goes right: the drawer (B3-L1's turn);
-//       an entry is pushed over the journal: nobody (back is the entry page's own);
+//    3. a page is pushed over the tab up (an entry, "what I know", a goal): nobody, back is the page's own (F554);
+//       on the journal tab: the drawer is open, or the finger goes right: the drawer (B3-L1's turn);
 //    4. everything else: the pages.
 //  The shell's pager and the journal's drawer both watch the same touch; whichever sees it first decides,
 //  and the other reads the same answer (`ShellSwipeArbiter`), so two things never move at once.
@@ -36,10 +36,11 @@ enum ShellSwipeRule {
         if touch.onCard {
             return .card
         }
+        // F554: a page pushed over any tab keeps the sideways swipe for its own back, never the tabs
+        if touch.entryPushed {
+            return .nobody
+        }
         if touch.tab == .journal {
-            if touch.entryPushed {
-                return .nobody
-            }
             if touch.drawerOpen || touch.across > 0 {
                 return .drawer
             }
@@ -134,7 +135,17 @@ final class ShellSwipeArbiter {
     var tab: RTab = .journal
     var keyboardUp = false
     var drawerOpen = false
-    var entryPushed = false
+    /// F554: the tabs with a page pushed over them (each tab's stack reports its own, `shellReportsPushed`).
+    private(set) var pushed: Set<RTab> = []
+
+    func report(_ tab: RTab, pushed isPushed: Bool) {
+        if isPushed {
+            pushed.insert(tab)
+        } else {
+            pushed.remove(tab)
+        }
+    }
+
     /// Cards with their own swipe, in global space.
     var cards: [String: CGRect] = [:]
     private var decided: ShellSwipeOwner? {
@@ -189,7 +200,7 @@ final class ShellSwipeArbiter {
         let onCard = cards.values.contains { $0.contains(point) }
         let owner = ShellSwipeRule.owner(.init(
             tab: tab, across: translation.width, down: translation.height, onCard: onCard,
-            drawerOpen: drawerOpen, entryPushed: entryPushed, keyboardUp: keyboardUp
+            drawerOpen: drawerOpen, entryPushed: pushed.contains(tab), keyboardUp: keyboardUp
         ))
         decided = owner
         return owner
@@ -225,6 +236,31 @@ struct ShellPagerDrag {
 extension EnvironmentValues {
     /// The shell's arbiter; nil outside the shell (the drawer then keeps its own edge rule).
     @Entry var shellSwipe: ShellSwipeArbiter?
+}
+
+/// F554: a tab's stack tells the shell when a page is pushed over it, so a sideways swipe goes back, not to the next tab.
+private struct ShellReportsPushed: ViewModifier {
+    let tab: RTab
+    let pushed: Bool
+    @Environment(\.shellSwipe) private var arbiter
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: pushed, initial: true) { _, isPushed in arbiter?.report(tab, pushed: isPushed) }
+            // a stack that goes away takes back only what it reported: when one stack replaces another on the same
+            // tab, the new one can appear (and report its page) before the old one disappears
+            .onDisappear {
+                if pushed {
+                    arbiter?.report(tab, pushed: false)
+                }
+            }
+    }
+}
+
+extension View {
+    func shellReportsPushed(_ tab: RTab, _ pushed: Bool) -> some View {
+        modifier(ShellReportsPushed(tab: tab, pushed: pushed))
+    }
 }
 
 extension View {

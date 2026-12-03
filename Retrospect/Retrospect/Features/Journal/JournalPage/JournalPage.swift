@@ -303,7 +303,7 @@ struct JournalPage: View {
             .transition(.opacity) // motion-ok: scope requires one slot animation below, including the Reduce Motion crossfade
             .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.briefSlot)
             .padding(.horizontal, margin)
-            .padding(.top, RDimension.space3)
+            .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
             .padding(.bottom, RDimension.space3)
             .accessibilityIdentifier("journal.brief")
         }
@@ -318,7 +318,7 @@ struct JournalPage: View {
             play: firstDay.play
         )
         .padding(.horizontal, margin)
-        .padding(.top, RDimension.space3)
+        .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
         // change 50 (F155): room for the card's shadow, drawn above the thread so nothing cuts it
         .padding(.bottom, Self.briefBottomPadding)
         .zIndex(Self.briefLayer)
@@ -363,7 +363,7 @@ struct JournalPage: View {
                 threadSkeleton
             }
             .padding(.horizontal, margin)
-            .padding(.top, RDimension.space6)
+            .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
             .padding(.bottom, RDimension.space6)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }

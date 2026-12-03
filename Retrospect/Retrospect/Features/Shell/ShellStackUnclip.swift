@@ -61,3 +61,28 @@ final class ShellStackUnclipView: UIView {
         return nil
     }
 }
+
+/// F556 (founder, 3 Dec: "get rid of all of the clipping shadows between pages"): in the shell the pages lie side by
+/// side over the shell's own canvas, the later tab on top, so a page that paints its own canvas covers the shadows
+/// the page to its left lets fall past its edge, cut square at the seam mid-swipe. In the shell a tab page leaves its
+/// canvas to the shell; out of it (launcher, a pushed copy) it paints its own. Its navigation container goes clear
+/// too, so the stack's opaque plate doesn't paint over them instead. Touches are unchanged: a clear background never
+/// took them.
+private struct ShellPageCanvas: ViewModifier {
+    @Environment(\.rShellTabEdge) private var shellTabEdge
+
+    func body(content: Content) -> some View {
+        if shellTabEdge == nil {
+            content.background(RColor.backgroundCanvas.ignoresSafeArea())
+        } else {
+            content.containerBackground(Color.clear, for: .navigation)
+        }
+    }
+}
+
+extension View {
+    /// A tab page's canvas: the shell's own in the shell, so the neighbours' shadows lie over it (F556).
+    func shellPageCanvas() -> some View {
+        modifier(ShellPageCanvas())
+    }
+}
