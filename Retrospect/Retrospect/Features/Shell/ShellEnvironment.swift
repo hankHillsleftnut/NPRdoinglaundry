@@ -48,6 +48,8 @@ extension EnvironmentValues {
 /// again. The journal page and the drawer's turn both hold one, so the heaviest page in the app was rebuilt two or
 /// three times a swipe for nothing (`_printChanges`: "_reportLift changed", "_reportFoot changed"). A word is the
 /// same word while it has the same owner, which is what the readers need: the owner's closure is made once.
+/// So: one closure per owner. Equality never looks at the closure, and a reader whose body does not run again keeps
+/// the one it has; a closure that captures values that change needs an owner of its own for each of them.
 struct ShellWord<Value>: Equatable {
     private let owner: ObjectIdentifier?
     private let say: (Value) -> Void
@@ -171,8 +173,8 @@ final class ShellMotion {
     private(set) var journalLift: CGFloat = 0
 
     /// F568: the landing the strip is springing to, until the tab changes at its rest. Read between frames only.
-    @ObservationIgnored var landing: ShellSwipeRule.Landing?
-    @ObservationIgnored var landingsAsked = 0
+    @ObservationIgnored private(set) var landing: ShellSwipeRule.Landing?
+    @ObservationIgnored private var landingsAsked = 0
     /// F571: how far the finger had gone when its swipe was recognised; the strip follows from there.
     @ObservationIgnored var slop: CGFloat = 0
 
@@ -201,6 +203,42 @@ final class ShellMotion {
 
     @ObservationIgnored private(set) lazy var present: (AppSheet) -> Void = { [weak self] sheet in
         self?.model?.present(sheet)
+    }
+
+    // MARK: - A landing (F568)
+
+    /// The finger lifted toward `to`: the strip springs there, that page takes the touches, and the tab waits.
+    func land(from: RTab, to: RTab) -> ShellSwipeRule.Landing {
+        landingsAsked += 1
+        let landing = ShellSwipeRule.Landing(from: from, to: to, id: landingsAsked)
+        self.landing = landing
+        settlingTo = to
+        return landing
+    }
+
+    /// What finishing a landing asks of the shell: the tab to change to, or none when the tab was changed from
+    /// outside while the strip was on its way.
+    struct Landed: Equatable {
+        var select: RTab?
+    }
+
+    /// The strip is at its landing page, or the tab is needed now (a new swipe, a tap on the bar). The pull is given
+    /// up in the same pass as the tab change the caller makes, so nothing on screen moves. Nil when no landing is
+    /// on its way: whoever finishes it first finishes it, once.
+    func commitLanding(selection: RTab) -> Landed? {
+        guard let landing else { return nil }
+        self.landing = nil
+        pull = 0
+        settlingTo = nil
+        return Landed(select: selection == landing.from ? landing.to : nil)
+    }
+
+    /// The tab was changed from outside while a landing was on its way: the strip rests where that change put it.
+    func dropLanding() {
+        guard landing != nil else { return }
+        landing = nil
+        pull = 0
+        settlingTo = nil
     }
 
     /// A drag the system took away: the strip is let go where it is.
