@@ -34,7 +34,7 @@ enum RVoiceHeat {
     /// Under this the mic hears the room, not a voice: the cell stays a cool grey dot.
     static let floor = 0.06 // literal-ok: the ear's level at rest in a quiet room sits under this
     /// Bends the level before it picks a band, so ordinary speech reaches the warm bands (the glow's dark curve, F257).
-    static let curve = 0.7 // literal-ok: RListeningGlowStyle.dark.heatCurve
+    static let curve = RListeningGlowStyle.dark.heatCurve
     /// A quiet cell's size, as a share of a full square.
     static let restScale = 0.5 // literal-ok: a dot half the square, as the goal calendar's cool day reads
     /// The softest voice's size; the loudest is the whole square.
@@ -121,8 +121,8 @@ enum RVoiceHeat {
 struct RVoiceHeatTrack: Equatable {
     /// Seconds one cell holds.
     static let step = 0.1 // literal-ok: ten cells a second, so the row travels at walking pace (120 pt/s)
-    /// The most cells kept: more than the widest box can show.
-    static let capacity = 64 // literal-ok: a 430 pt screen shows 30
+    /// The most cells kept: more than the widest box can show, so the oldest always leaves through the fade.
+    static let capacity = 160 // literal-ok: 1,920 pt of row at the default size; a 13-inch iPad is 1,032 wide
 
     private(set) var cells: [Double] = []
     /// The loudest level heard so far in the cell being filled.
@@ -172,8 +172,8 @@ final class RVoiceHeatMeter {
 
 /// The heat row: your voice's last few seconds as small squares in the heat map's colours.
 struct RVoiceHeatRow: View {
-    /// The live level, 0…1, read once a frame; nil rests the row.
-    let level: () -> Double?
+    /// The live level, 0…1, read once a frame. Without a source the timeline is paused and nothing is drawn.
+    let level: (() -> Double?)?
     var palette = RVoiceHeatPalette.heatMap
 
     @State private var meter = RVoiceHeatMeter()
@@ -187,16 +187,22 @@ struct RVoiceHeatRow: View {
     static let bloomRatio = 0.5 // literal-ok: a soft light half a square wide, inside the row's own room
     static let bloomOpacity = 0.45 // literal-ok: the bloom is a hint of the colour, never a second light
 
-    /// The square, and half a square above and below for its bloom.
+    /// The square, and a whole square above and below: the bloom (a blur of half a square) fades out inside it.
     private var rowHeight: CGFloat {
-        cell * 2 // literal-ok: the bloom's room, half a square each side
+        cell * 3 // literal-ok: the bloom's room, twice its blur each side, so it is never cut off flat
+    }
+
+    /// How often the row is drawn: every ProMotion frame while it travels; Reduce Motion's still meter only
+    /// changes when a cell completes, so it is drawn once a cell.
+    static func interval(still: Bool) -> Double {
+        still ? RVoiceHeatTrack.step : frameInterval
     }
 
     var body: some View {
         let ink = Ink(cell: cell, colors: palette.colors, idle: RColor.voiceWaveIdle)
         let (space, still) = (gap, reduceMotion)
-        TimelineView(.animation(minimumInterval: Self.frameInterval)) { context in
-            let track = meter.frame(level: level(), at: context.date)
+        TimelineView(.animation(minimumInterval: Self.interval(still: still), paused: level == nil)) { context in
+            let track = meter.frame(level: level?(), at: context.date)
             Canvas { canvas, size in
                 let slots = still
                     ? RVoiceHeat.meter(level: track.settled, width: size.width, cell: ink.cell, gap: space)
@@ -250,7 +256,7 @@ struct RVoiceHeatRow: View {
             let level = max(sin(t * 5) * sin(t * 1.3), 0) // literal-ok: debug-only fake level
             RVoiceHeatRow(level: { level })
         }
-        RVoiceHeatRow(level: { nil })
+        RVoiceHeatRow(level: nil)
     }
     .padding(RDimension.spaceScreenMargin)
     .background(RColor.backgroundRaised)

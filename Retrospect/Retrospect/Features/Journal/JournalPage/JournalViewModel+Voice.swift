@@ -2,8 +2,9 @@
 //  JournalViewModel+Voice.swift
 //  F576 (founder, 3 Dec): the journal's message box listens. A tap on the mic opens the phone's own ear
 //  (`Flows.JournalEar`: on-device, nothing leaves the phone); the words land in the box as they are heard and
-//  join the draft when listening stops (a tap on the mic, a quiet, a call, the app leaving). Nothing is sent
-//  by a pause: the person reads the words and sends them. Nothing here is logged: the words are the person's own.
+//  join the draft when listening stops (a tap on the mic, a quiet, a call, the app leaving, anything covering
+//  the page). Nothing is sent by a pause: the person reads the words and sends them. The sound never leaves the
+//  phone; the words do only when sent. Nothing here is logged: the words are the person's own.
 //
 import Foundation
 
@@ -27,6 +28,7 @@ enum JournalVoice {
     static let failedLine = "didn't catch that. tap the mic to try again, or type."
 
     /// The mic is offered only when the host asks for it and its ear can listen: never a dead control.
+    /// On the main actor: the ear is, and so is everything that asks.
     @MainActor
     static func offers(asked: Bool, ear: (any Flows.JournalEar)?) -> Bool {
         guard asked, let ear else { return false }
@@ -69,11 +71,40 @@ extension JournalViewModel {
         ear?.level
     }
 
-    /// The mic: the ear opens and the box listens. The brief pauses, so the mic never records it.
+    /// The mic is offered: read when the page is built and again whenever the app comes back (the phone's speech
+    /// model may have finished downloading, or the mic been allowed in Settings).
+    func rereadVoice() {
+        voice = JournalVoice.offers(asked: voiceAsked, ear: ear)
+    }
+
+    /// Whatever takes the page away closes the mic first: the drawer, an entry, the brief's sheet.
+    func closeVoiceOnHandOff() {
+        if let open = openDrawer {
+            openDrawer = { [weak self] in
+                self?.closeVoice()
+                open()
+            }
+        }
+        if let open = openEntry {
+            openEntry = { [weak self] entry in
+                self?.closeVoice()
+                open(entry)
+            }
+        }
+        if let open = openBrief {
+            openBrief = { [weak self] in
+                self?.closeVoice()
+                open()
+            }
+        }
+    }
+
+    /// The mic: the ear opens and the box listens. The brief pauses (playing, or about to), so the mic never
+    /// records it and the two never fight over the audio session.
     func talk() {
         guard voice, let ear, composerMode != .listening else { return }
         voiceNote = nil
-        if playback?.state == .playing {
+        if playback?.state == .playing || playback?.state == .buffering {
             playback?.pause()
         }
         voiceTurn += 1
@@ -99,8 +130,16 @@ extension JournalViewModel {
         }
     }
 
-    /// The person stops it (the mic again), or the page does: the ear closes and the words stay in the box.
+    /// The person stops it (the mic again). No more sound is taken, and the last words, still on their way out of
+    /// the recogniser, are waited for: the box settles when the ear closes, a moment later.
     func stopTalking() {
+        guard composerMode == .listening else { return }
+        ear?.finish()
+    }
+
+    /// The page is going (another tab, a sheet, the brief starting, the app leaving): the mic closes now, and
+    /// what has been heard stays in the box.
+    func closeVoice() {
         guard composerMode == .listening else { return }
         ear?.stop()
         settleVoice(note: nil)
@@ -109,7 +148,7 @@ extension JournalViewModel {
     /// The app left the foreground or was covered: the mic never stays open behind another app or a call.
     func voiceSceneLeft(inactive: Bool) {
         guard composerMode == .listening, JournalVoice.leaves(inactive: inactive, asking: ear?.isAskingAccess ?? false) else { return }
-        stopTalking()
+        closeVoice()
     }
 
     /// Listening is over: what was heard joins the draft (so it is kept like typed words), and the box types again.

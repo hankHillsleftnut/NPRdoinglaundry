@@ -1,10 +1,11 @@
 //
 //  JournalBox.swift
 //  The journal's message box (change 5 · F85: what you type is sent into the thread), pinned over the thread.
-//  F576 (founder, 3 Dec): with an ear it listens too. A tap on the mic opens the phone's own ear; the words
-//  land in the box as they are heard, over a row of small squares in the heat map's colours
-//  (`RVoiceComposer.journalVoice`, RVoiceHeat.swift); a tap on the mic again, or a quiet, leaves them in the
-//  field beside the lit send. When the mic can't be used, one raised card over the box says why.
+//  F576 (founder, 3 Dec): with an ear it listens too. A tap on the mic opens the phone's own ear. F578 (founder,
+//  3 Dec: "I wanted the same voice animation that we use in the onboarding"): it listens exactly as onboarding's
+//  questions do (`RVoiceComposer.voiceAnswer`: the bars in the box, the F257 glow behind it); a tap on the mic
+//  again, or a quiet, leaves the words in the field beside the lit send. When the mic can't be used, one raised
+//  card over the box says why.
 //
 import SwiftUI
 
@@ -13,6 +14,7 @@ struct JournalBox: View {
     let margin: CGFloat
     /// F345: what the empty, unfocused box types to itself (the first day).
     let prompts: [String]
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -34,9 +36,27 @@ struct JournalBox: View {
         .rAnimation(RMotion.sheet, value: model.composerMode)
         // typing (or the heard words landing) answers the mic's note
         .onChange(of: model.draft) { model.voiceNote = nil }
+        // the brief's sheet covering the page, or anything starting to play, closes the mic: the ear and the
+        // player never share the audio session, and Retro's voice is never taken for the person's words
+        .onChange(of: model.playerShown) { _, shown in
+            if shown {
+                model.closeVoice()
+            }
+        }
+        .onChange(of: model.playback?.state) { _, state in
+            if state == .playing || state == .buffering {
+                model.closeVoice()
+            }
+        }
+        // back in the app: the mic may have been allowed in Settings, or the speech model finished downloading
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                model.rereadVoice()
+            }
+        }
     }
 
-    /// With an ear its mic listens: the words land in the box over the heat row.
+    /// With an ear its mic listens, with onboarding's own look (F578).
     private var box: RVoiceComposer {
         let box = RVoiceComposer(mode: composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
@@ -44,8 +64,8 @@ struct JournalBox: View {
         .typingPrompts(prompts)
         .reportsFocus { [model] in model.boxFocused = $0 } // F541: the title follows the box's own focus
         guard model.voice else { return box }
-        // the level is read by the row's own timeline once a frame; nothing here is redrawn for it
-        return box.journalVoice(words: model.voiceWords) { [model] in model.voiceLevel }
+        // onboarding's listening, unchanged: the bars and the glow read the level live each frame
+        return box.voiceAnswer { [model] in model.voiceLevel }
     }
 
     /// The composer's mode is the model's; the mic's taps go through it, so the ear opens and closes with them.

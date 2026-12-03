@@ -677,7 +677,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "so only you can open your journal. retrospect asks for Face ID when it opens.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Retrospect uses your health data to provide personalized insights in your weekly reflection podcasts.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Retrospect needs to access your health data to include wellness metrics in your reflections.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. nothing is sent anywhere; your words are turned into text on your phone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can talk instead of type. the sound never leaves your phone; only the words you choose to send do.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "to turn what you say into words, on your phone.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -725,7 +725,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "so only you can open your journal. retrospect asks for Face ID when it opens.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Retrospect uses your health data to provide personalized insights in your weekly reflection podcasts.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Retrospect needs to access your health data to include wellness metrics in your reflections.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. nothing is sent anywhere; your words are turned into text on your phone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can talk instead of type. the sound never leaves your phone; only the words you choose to send do.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "to turn what you say into words, on your phone.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

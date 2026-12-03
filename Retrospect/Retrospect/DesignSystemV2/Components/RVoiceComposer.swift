@@ -333,7 +333,10 @@ struct RVoiceComposer: View {
                 .transition(.opacity)
             }
         } else if mode == .listening, let heat {
-            RVoiceHeatContent(heat: heat, level: levelSource, textInset: Self.growth.textInset, restHeight: Self.growth.restHeight)
+            RVoiceHeatContent(
+                heat: heat, level: levelSource, textInset: Self.growth.textInset, restHeight: Self.growth.restHeight,
+                lineHeight: Self.growth.lineHeight(at: dynamicTypeSize)
+            )
         } else {
             HStack(alignment: .top, spacing: RDimension.space3) {
                 // centred on the first line when the words wrap at large sizes
@@ -476,9 +479,10 @@ struct RVoiceComposer: View {
     }
 
     /// Ink shows the mic's state (D3: slashed when muted); the SF corner showed what a tap would do.
-    /// The journal's box (F576) is typed in first, so its mic is an invitation: never slashed.
+    /// The journal's box (F576) is typed in first, so at rest its mic is an invitation, never slashed; while it
+    /// listens the corner is what it is everywhere else (SF: the slash a tap would bring; ink: the breathing mic).
     static func micSymbol(mode: Mode, ink: Bool, invites: Bool = false) -> String {
-        if invites {
+        if invites, mode == .muted {
             return "mic"
         }
         return (mode == .muted) == ink ? "mic.slash" : "mic"

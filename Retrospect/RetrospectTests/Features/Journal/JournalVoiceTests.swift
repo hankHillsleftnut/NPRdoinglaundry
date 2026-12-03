@@ -14,7 +14,10 @@ struct JournalVoiceTests {
         var level: Double?
         var isAskingAccess = false
         private(set) var listens = 0
+        private(set) var finishes = 0
         private(set) var stops = 0
+        /// Words the recogniser still had on their way when the person stopped.
+        var late: [String]?
         private var continuation: AsyncStream<Flows.JournalHeard>.Continuation?
 
         func listen() -> AsyncStream<Flows.JournalHeard> {
@@ -25,6 +28,16 @@ struct JournalVoiceTests {
         }
 
         func say(_ event: Flows.JournalHeard) { continuation?.yield(event) }
+
+        func finish() {
+            finishes += 1
+            if let late {
+                continuation?.yield(.words(late))
+            }
+            continuation?.yield(.closed(.quiet))
+            continuation?.finish()
+            continuation = nil
+        }
 
         func stop() {
             stops += 1
@@ -119,17 +132,22 @@ struct JournalVoiceTests {
         #expect(model.data.today.value?.count == sent)
     }
 
-    @Test("the mic again stops it: the ear closes, the words stay, and a second turn carries on after them")
+    @Test("the mic again stops it: the last words still on their way are waited for, and a second turn carries on after them")
     func stopThenResume() async {
         let ear = ScriptedEar()
         let model = model(ear: ear)
         model.talk()
-        ear.say(.words(["slept", "badly"]))
-        await settle { model.heard.count == 2 }
+        ear.say(.words(["slept"]))
+        await settle { model.heard.count == 1 }
+        // the recogniser had not caught up when the mic was tapped: its last word still lands
+        ear.late = ["slept", "badly"]
         model.stopTalking()
-        #expect(ear.stops == 1)
-        #expect(model.composerMode == .muted)
+        #expect(ear.finishes == 1)
+        #expect(ear.stops == 0)
+        await settle { model.composerMode == .muted }
         #expect(model.draft == "slept badly")
+        #expect(model.voiceNote == nil)
+        ear.late = nil
         // a second tap while muted listens again, after what is already there
         model.talk()
         #expect(ear.listens == 2)
@@ -139,18 +157,75 @@ struct JournalVoiceTests {
         model.talk()
         #expect(ear.listens == 2)
         model.stopTalking()
+        await settle { model.composerMode == .muted }
         #expect(model.draft == "slept badly long day")
         // stopping when nothing listens does nothing
         model.stopTalking()
-        #expect(ear.stops == 2)
+        model.closeVoice()
+        #expect(ear.finishes == 2)
+        #expect(ear.stops == 0)
     }
 
-    @Test("a late word from a turn that was stopped is dropped")
-    func lateWordsDropped() {
+    @Test("stopped before a word: the box just types again, with no note")
+    func stopBeforeAWord() async {
         let ear = ScriptedEar()
         let model = model(ear: ear)
         model.talk()
         model.stopTalking()
+        await settle { model.composerMode == .muted }
+        #expect(model.draft.isEmpty)
+        #expect(model.voiceNote == nil)
+    }
+
+    @Test("anything that takes the page away closes the mic at once and keeps the words: the drawer, an entry, the brief")
+    func handOffClosesTheMic() async {
+        let ear = ScriptedEar()
+        let model = model(ear: ear)
+        var opened = 0
+        model.openDrawer = { opened += 1 }
+        model.openBrief = { opened += 1 }
+        model.closeVoiceOnHandOff()
+        model.talk()
+        ear.say(.words(["hold", "that"]))
+        await settle { model.heard.count == 2 }
+        model.openDrawer?()
+        #expect(opened == 1)
+        #expect(ear.stops == 1)
+        #expect(model.composerMode == .muted)
+        #expect(model.draft == "hold that")
+        model.talk()
+        model.openBrief?()
+        #expect(opened == 2)
+        #expect(ear.stops == 2)
+        #expect(model.composerMode == .muted)
+        // nothing listening: the openers only open
+        model.openDrawer?()
+        #expect(opened == 3)
+        #expect(ear.stops == 2)
+    }
+
+    @Test("the mic is read again when the app comes back: allowed in settings, or the speech model arrived")
+    func rereadsTheFlag() {
+        let ear = ScriptedEar()
+        ear.canListen = false
+        let model = model(ear: ear)
+        model.voiceAsked = true
+        model.rereadVoice()
+        #expect(!model.voice)
+        ear.canListen = true
+        model.rereadVoice()
+        #expect(model.voice)
+        model.voiceAsked = false
+        model.rereadVoice()
+        #expect(!model.voice)
+    }
+
+    @Test("a late word from a turn that was closed is dropped")
+    func lateWordsDropped() {
+        let ear = ScriptedEar()
+        let model = model(ear: ear)
+        model.talk()
+        model.closeVoice()
         model.receive(.words(["ghost"]))
         #expect(model.heard.isEmpty)
         #expect(model.draft.isEmpty)
