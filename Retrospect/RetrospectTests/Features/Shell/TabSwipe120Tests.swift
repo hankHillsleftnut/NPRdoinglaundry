@@ -47,6 +47,29 @@ struct TabSwipe120Tests {
         #expect(ShellSwipeRule.release(pull: 0, from: 1, to: 1, width: width, velocity: 900).speed == 0)
     }
 
+    @Test("F571: the strip starts from where it is when the swipe is recognised, then follows 1:1")
+    func caughtFromRest() {
+        #expect(ShellSwipeRule.caught(-26, slop: -26) == 0)
+        #expect(ShellSwipeRule.caught(-126, slop: -26) == -100)
+        #expect(ShellSwipeRule.caught(40, slop: 24) == 16)
+    }
+
+    @Test("F571: where a release lands is judged on the caught travel, the frame the person sees")
+    func landingReadsTheCaughtFrame() {
+        // a third of 402 is 134. The finger's raw projection passes it; what the strip followed (26 less) does not
+        let raw: CGFloat = -150
+        #expect(ShellSwipeRule.landing(from: 1, projected: raw, width: width, count: 4) == 2)
+        #expect(ShellSwipeRule.landing(from: 1, projected: ShellSwipeRule.caught(raw, slop: -26), width: width, count: 4) == 1)
+        // further on, both agree
+        #expect(ShellSwipeRule.landing(from: 1, projected: ShellSwipeRule.caught(-170, slop: -26), width: width, count: 4) == 2)
+        // the drawer the same way: 328 of travel, a third is 109
+        let travel: CGFloat = 328
+        #expect(DrawerHost<EmptyView, EmptyView>.opensAfterRelease(isOpen: false, projected: 130, travel: travel))
+        #expect(!DrawerHost<EmptyView, EmptyView>.opensAfterRelease(
+            isOpen: false, projected: ShellSwipeRule.caught(130, slop: 36), travel: travel
+        ))
+    }
+
     @Test("F568: the neighbours of the page up are built at rest, the next page first, and only those not built")
     func neighboursBuiltAtRest() {
         let strip: [RTab] = [.journal, .podcasts, .goals, .you]

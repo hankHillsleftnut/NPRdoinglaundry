@@ -456,6 +456,7 @@ struct ShellPage: View {
                 let index = strip.firstIndex(of: model.selection) ?? 0
                 if !motion.paging {
                     motion.paging = true
+                    motion.slop = value.translation.width
                     motion.turning = true
                     playerTab = model.selection
                     // the finger has the strip now: the highlight is the page mostly on screen again
@@ -468,7 +469,9 @@ struct ShellPage: View {
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) {
-                    motion.pull = ShellSwipeRule.pull(value.translation.width, index: index, count: strip.count, width: pageWidth)
+                    motion.pull = ShellSwipeRule.pull(
+                        ShellSwipeRule.caught(value.translation.width, slop: motion.slop), index: index, count: strip.count, width: pageWidth
+                    )
                 }
             }
             .onEnded { value in
@@ -478,7 +481,9 @@ struct ShellPage: View {
                 guard let index = strip.firstIndex(of: model.selection) else { return }
                 trace.released()
                 let target = ShellSwipeRule.landing(
-                    from: index, projected: value.predictedEndTranslation.width, width: pageWidth, count: strip.count
+                    // judged on the frame the person sees: the finger's projected travel, less what the strip never followed
+                    from: index, projected: ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: motion.slop),
+                    width: pageWidth, count: strip.count
                 )
                 if reduceMotion {
                     go(to: strip[target])
