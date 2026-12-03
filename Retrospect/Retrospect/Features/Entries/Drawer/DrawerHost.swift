@@ -259,7 +259,7 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
                     .padding(.bottom, -reach.bottom)
                     // F556: closed, the page is flush with the screen and its neighbour tab lies past its trailing edge;
                     // a card's shadow falls on over the seam there instead of being cut square mid-swipe
-                    .padding(.trailing, progress == 0 ? -Host.shadowBleed : RDimension.space0)
+                    .padding(.trailing, progress.isZero ? -Host.shadowBleed : RDimension.space0)
             }
     }
 

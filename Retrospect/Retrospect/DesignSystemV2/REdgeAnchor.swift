@@ -17,7 +17,7 @@ struct REdgeAnchor: Equatable, Sendable {
     /// How far past the chrome the band is clear.
     /// F556 (founder, 3 Dec: "the blur doesn't eat into the top of any element … everything needs to be at the same
     /// height"): the top band is clear from `blur.edge.clearTop` under the title, the one line where every tab page's
-    /// first element rests (`rFirstRowRest`), so nothing at rest is blurred or faded. F553's softness is the ramp and
+    /// first element rests (`REdgeAnchor.firstRowRest`), so nothing at rest is blurred or faded. F553's softness is the ramp and
     /// the peak, the same as the bottom's; only the bottom's reach is longer, for the mini-player and the box.
     static func clear(_ edge: VerticalEdge) -> CGFloat {
         edge == .top ? RDimension.blurEdgeClearTop : RDimension.blurEdgeClearBottom
@@ -27,15 +27,9 @@ struct REdgeAnchor: Equatable, Sendable {
     static let firstRowRest = RDimension.blurEdgeClearTop
 
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
-    /// `collapse` is kept for callers; since F553 the band is the same whether a title is large or small.
-    func height(_ edge: VerticalEdge, clear: CGFloat? = nil, collapse _: CGFloat = 0) -> CGFloat {
-        // F553: the band no longer shortens or hardens when a title collapses; it stays as soft as the bottom
+    /// F553: the same whether the page's title is large or small; the band never shortens or hardens under it.
+    func height(_ edge: VerticalEdge, clear: CGFloat? = nil) -> CGFloat {
         max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
-    }
-
-    /// The progress, held to 0...1 (a spring overshoots a little past either end).
-    static func progress(_ collapse: CGFloat) -> CGFloat {
-        min(1, max(0, collapse))
     }
 
     /// How far the band is pushed out from the view's own (safe) edge to reach the screen's.
@@ -45,15 +39,9 @@ struct REdgeAnchor: Equatable, Sendable {
 
     /// The style drawn in that band: the ramp over `blur.edge.ramp`, then held to the screen's edge.
     /// `clear` and `ramp` are the Edge Lab's (F276); nil and the token everywhere in the app.
-    /// `collapse` is kept for callers; since F553 a small title doesn't harden the band.
-    func style(
-        from style: RProgressiveBlurStyle,
-        clear: CGFloat? = nil,
-        ramp: CGFloat = RDimension.blurEdgeRamp,
-        collapse: CGFloat = 0
-    ) -> RProgressiveBlurStyle {
+    func style(from style: RProgressiveBlurStyle, clear: CGFloat? = nil, ramp: CGFloat = RDimension.blurEdgeRamp) -> RProgressiveBlurStyle {
         var anchored = style
-        let height = height(style.edge, clear: clear, collapse: collapse)
+        let height = height(style.edge, clear: clear)
         anchored.band = height
         anchored.bandCompact = nil
         anchored.tint?.from = .fraction(0)
@@ -68,30 +56,42 @@ struct REdgeAnchor: Equatable, Sendable {
 }
 
 /// A page's edge, anchored to the screen's.
-struct REdgeAnchoredModifier: ViewModifier, Animatable {
+struct REdgeAnchoredModifier: ViewModifier {
     let style: RProgressiveBlurStyle
     let active: Bool
     /// Floating chrome the page measured itself (the journal's box), on top of its safe-area inset.
     let bottomInset: CGFloat?
-    /// F541 V1: the journal title's progress, 0 rest to 1 small; it moves on the title's own spring.
-    var collapse: CGFloat = 0
-
-    var animatableData: CGFloat {
-        get { collapse }
-        set { collapse = newValue }
-    }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.rForceBlurFallback) private var forceFallback
     /// F276: the Edge Lab's values; nil in the app (the tokens).
     @Environment(\.rEdgeTuning) private var tuning
     @State private var anchor = REdgeAnchor()
+    /// Whether rows are, or can come, under the band; nil until the scroll view inside says (or with none inside).
+    @State private var rowsUnder: Bool?
+
     /// F555 (founder, 3 Dec: "goals and You and journaling … should have a blur as well as the fade, not just the
-    /// fade"): the material is laid whenever the edge is on, whether or not the rows fit. This undoes PERF-AUDIT-1 A4
-    /// (F381), which kept the colour ramp alone on a page whose rows fit: such a page pays the band's backdrop blur
-    /// passes again. Reduce Transparency still draws the colour alone.
-    static func blurs(active: Bool, colourOnly: Bool) -> Bool {
-        active && !colourOnly
+    /// fade"): the material is laid whenever something is, or can come, under the band: the rows run past their room,
+    /// or the page is off its rest (scrolled, or rubber-banding under a pull). With every first row resting at the
+    /// band's clear end (F556) that is every moment the blur could be seen. A page that fits and is standing still
+    /// has nothing under its edges, so it keeps the colour ramp alone and pays no backdrop passes (PERF-AUDIT-1 A4,
+    /// F381). Unknown (no scroll view inside, or not measured yet) keeps the material. Reduce Transparency draws
+    /// the colour alone.
+    static func blurs(active: Bool, colourOnly: Bool, rowsUnder: Bool?) -> Bool {
+        active && !colourOnly && rowsUnder != false
+    }
+
+    /// Whether a scroll view's rows run past its room; nil before it has a size.
+    static func overflow(content: CGFloat, container: CGFloat, insets: CGFloat) -> Bool? {
+        guard container > 0 else { return nil }
+        return content > container - insets + RDimension.sizeBorderHairline
+    }
+
+    /// Whether anything is, or can come, under the page's edges: the rows overflow, or the content is off its rest
+    /// (`offset` from the top's rest: scrolled, or pulled either way). Nil before the scroll view has a size.
+    static func rowsUnder(content: CGFloat, container: CGFloat, insets: CGFloat, offset: CGFloat) -> Bool? {
+        guard let overflow = overflow(content: content, container: container, insets: insets) else { return nil }
+        return overflow || abs(offset) > RDimension.sizeBorderHairline
     }
 
     func body(content: Content) -> some View {
@@ -106,11 +106,20 @@ struct REdgeAnchoredModifier: ViewModifier, Animatable {
             .modifier(SystemEdgeHidden(edge: edge))
             // at rest, and at the end of the scroll, the last row sits clear of the band
             .modifier(RestMargin(length: edge == .bottom ? clear ?? REdgeAnchor.clear(edge) : nil))
+            .onScrollGeometryChange(for: Bool?.self) { geometry in
+                Self.rowsUnder(
+                    content: geometry.contentSize.height, container: geometry.containerSize.height,
+                    insets: geometry.contentInsets.top + geometry.contentInsets.bottom,
+                    offset: geometry.contentOffset.y + geometry.contentInsets.top
+                )
+            } action: { _, now in
+                rowsUnder = now
+            }
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 RBlurBand(
-                    style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp, collapse: collapse),
-                    band: anchor.height(edge, clear: clear, collapse: collapse),
-                    blur: Self.blurs(active: active, colourOnly: colourOnly),
+                    style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp),
+                    band: anchor.height(edge, clear: clear),
+                    blur: Self.blurs(active: active, colourOnly: colourOnly, rowsUnder: rowsUnder),
                     colourOnly: colourOnly,
                     wake: 1
                 )
@@ -191,11 +200,9 @@ extension View {
     /// bar to the status bar and under its foot to the screen's bottom, softening, strongest at the
     /// screens' edges (`pageTop`, `pageBottom`). The page draws its top bar above the scroll view
     /// (`zIndex`), as podcasts does. `surface` is the page's colour; nil for a page on a wash.
-    /// `collapse` (0...1) is the page title's progress: the journal's on focus (F541 V1), the tab pages' on scroll
-    /// (F548, RTitleCollapse); a page without a collapsing title leaves it at rest.
-    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas, collapse: CGFloat = 0) -> some View {
+    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas) -> some View {
         scrollClipDisabled()
-            .rProgressiveBlur(.pageTop(tint: surface), active: active, collapse: collapse)
+            .rProgressiveBlur(.pageTop(tint: surface), active: active)
             .rProgressiveBlur(.pageBottom(tint: surface ?? RColor.backgroundCanvas), active: active)
     }
 
