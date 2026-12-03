@@ -11,8 +11,9 @@ import SwiftUI
 
 struct SettingsPageFrame<Content: View, Danger: View>: View {
     let title: String
-    /// Paper: 16 under the bar (ST-1: 8).
-    var topPadding = RDimension.space4
+    /// F563: every settings page rests on the one line under the bar where the top edge turns clear (it was 16, and 8
+    /// on the hub, where the blur softened the first label).
+    var topPadding = REdgeAnchor.firstRowRest
     /// Paper: 32 between groups (ST-4: 24).
     var groupSpacing = RDimension.spaceSection
     /// G.settings-order (change 25, F92): the danger block is pinned at the foot of the screen, always in reach,
@@ -25,9 +26,9 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
     @State private var overflows = false
 
     /// The padding the frame puts around its column inside the scroll view, for a centred empty state
-    /// (`rEmptyPage(around:)`, change 27): the 16 under the bar and the 40 at the foot.
+    /// (`rEmptyPage(around:)`, change 27): the resting line under the bar and the 40 at the foot.
     static var around: CGFloat {
-        RDimension.space4 + RDimension.space10
+        REdgeAnchor.firstRowRest + RDimension.space10
     }
 
     var body: some View {
@@ -85,7 +86,7 @@ struct SettingsPageFrame<Content: View, Danger: View>: View {
 extension SettingsPageFrame where Danger == EmptyView {
     init(
         title: String,
-        topPadding: CGFloat = RDimension.space4,
+        topPadding: CGFloat = REdgeAnchor.firstRowRest,
         groupSpacing: CGFloat = RDimension.spaceSection,
         back: @escaping () -> Void,
         @ViewBuilder content: () -> Content

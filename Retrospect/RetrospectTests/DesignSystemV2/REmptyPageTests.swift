@@ -34,7 +34,7 @@ struct REmptyPageTests {
         let code = try String(contentsOf: url, encoding: .utf8)
         #expect(code.contains(".containerRelativeFrame(.vertical, alignment: .center)"))
         #expect(code.contains("max(length - around, RDimension.space0)"))
-        #expect(SettingsPageFrame<EmptyView, EmptyView>.around == RDimension.space4 + RDimension.space10)
-        #expect(GoalsReadPage.around == RDimension.space3 + RDimension.space8)
+        #expect(SettingsPageFrame<EmptyView, EmptyView>.around == REdgeAnchor.firstRowRest + RDimension.space10)
+        #expect(GoalsReadPage.around == REdgeAnchor.firstRowRest + RDimension.space8)
     }
 }

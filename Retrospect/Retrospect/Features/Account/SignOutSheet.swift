@@ -2,7 +2,7 @@
 //  SignOutSheet.swift
 //  P33 / C48: the sign-out sheet (AC-2). Signing out never loses anything: if something you wrote hasn't
 //  sent, it goes first and you see it go. Values from Paper `1GVR-0` (read-only; Paper Desktop open):
-//  the sheet's content only (the host draws the raised panel, grabber and scrim), 24 margins, the text
+//  the sheet's content only (the host draws the raised panel, grabber, scrim and the sheet's side inset), the text
 //  block 8 apart, the unsent card 16 below, the actions 32 below and 4 apart. With nothing waiting there
 //  is no lit object (a non-event): "sign out" is the secondary button. "sign out anyway" exists only
 //  when the flow is stuck.
@@ -34,7 +34,8 @@ struct SignOutSheet: View {
             actions
                 .padding(.top, RDimension.space8)
         }
-        .padding(.horizontal, RDimension.spaceScreenMargin)
+        // F563: no side margin of its own. The host already insets every sheet by `layout.sheet.inset` (28); a second
+        // 24 put these words 52 in, 24 inside the line every other sheet's words start on.
         .padding(.top, RDimension.space2)
         .padding(.bottom, RDimension.space10)
         .frame(maxWidth: .infinity, alignment: .leading)

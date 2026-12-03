@@ -74,7 +74,9 @@ struct NodeSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             RIconButton(symbol: "chevron.down", label: "close", role: .sheetHeader, action: close)
+                .rSheetHeaderCircle(.trailing) // F563: on the 28 inset in a 34 row, as the player's collapse
         }
+        .frame(minHeight: RDimension.sizePlayerHeaderButton)
         .padding(.top, RDimension.space1)
     }
 

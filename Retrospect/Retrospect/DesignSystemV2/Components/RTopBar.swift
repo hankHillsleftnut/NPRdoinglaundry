@@ -120,7 +120,8 @@ struct RTopBar: View {
                 backButton(back)
                 Spacer(minLength: RDimension.space0)
                 Button("edit", action: edit)
-                    .rButtonStyle(RBarTextStyle(style: .barTitle, color: RColor.textPrimary))
+                    // F563: the word ends on the page's trailing margin (24), not centred in its 44 frame 10 further in
+                    .rButtonStyle(RBarTextStyle(style: .barTitle, color: RColor.textPrimary, edge: .trailing))
                     .padding(.horizontal, RDimension.space2)
             }
             .padding(.horizontal, RDimension.space4)
@@ -135,7 +136,7 @@ struct RTopBar: View {
         case let .entry(.editing(canSave, cancel, save)):
             HStack(spacing: RDimension.space2) {
                 Button("cancel", action: cancel)
-                    .rButtonStyle(RBarTextStyle(style: .barEditing, color: RColor.textSecondary))
+                    .rButtonStyle(RBarTextStyle(style: .barEditing, color: RColor.textSecondary, edge: .leading))
                 Spacer(minLength: RDimension.space0)
                 Text("edit this entry")
                     .rText(.barEditing)
@@ -144,7 +145,7 @@ struct RTopBar: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: RDimension.space0)
                 Button("save", action: save)
-                    .rButtonStyle(RBarTextStyle(style: .barEditing, color: canSave ? RColor.textPrimary : RColor.textTertiary))
+                    .rButtonStyle(RBarTextStyle(style: .barEditing, color: canSave ? RColor.textPrimary : RColor.textTertiary, edge: .trailing))
                     .disabled(!canSave)
                     .animation(RMotion.standard(RNumber.motionDurationFast), value: canSave)
             }
@@ -293,9 +294,21 @@ private struct RBarSmallTitle: View {
 
 /// Words-only bar buttons ("edit", "cancel", "save"): the words dim to opacity.pressed while
 /// held, in 80 and out over 240. A 44 hit area at every size.
-private struct RBarTextStyle: ButtonStyle {
+/// F563: a word shorter than its 44 frame sits against the bar's edge it belongs to (`edge`), so "cancel", "edit" and
+/// "save" all start or end on the page margin; the hit frame is unchanged.
+struct RBarTextStyle: ButtonStyle {
     let style: RTextStyle
     let color: Color
+    var edge: HorizontalEdge?
+
+    /// Where the word sits in its hit frame. Pure, so tests pin it.
+    static func alignment(_ edge: HorizontalEdge?) -> Alignment {
+        switch edge {
+        case .leading: .leading
+        case .trailing: .trailing
+        case nil: .center
+        }
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -303,7 +316,7 @@ private struct RBarTextStyle: ButtonStyle {
             .foregroundStyle(color)
             .lineLimit(1)
             .modifier(RPressEffect(kind: .dim, pressed: configuration.isPressed))
-            .frame(minWidth: RDimension.sizeTouchTarget, minHeight: RDimension.sizeTouchTarget)
+            .frame(minWidth: RDimension.sizeTouchTarget, minHeight: RDimension.sizeTouchTarget, alignment: Self.alignment(edge))
             .contentShape(Rectangle())
     }
 }
