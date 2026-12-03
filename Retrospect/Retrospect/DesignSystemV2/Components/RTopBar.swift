@@ -3,7 +3,8 @@
 //  M14 C17: the top bar (Paper "c · top bar" B19-0; instances JR-1 1FM0-0, JR-3 1FPD-0,
 //  JR-4 1FRR-0, ST-1 1GJ1-0; collapsed B5B-0; editing G8L-0). A 44 bar under the status bar,
 //  16 in from the sides, 8 between parts, no background of its own (the page draws its edge).
-//  The journal keeps its large inky title at the leading edge as the thread scrolls.
+//  The journal's large inky title steps to the bar's centre at 17 while the person writes (F541 V1): the same
+//  glyphs, one transform, on the page's `sheet` spring; it stays large as the thread scrolls.
 //
 //  V2 lane 0 · components gap #2: `.title`, the tab pages' bar (c:top-bar/title/rest on PC-1 FZM-0,
 //  GL-1 1G3J-0, YO-1 1G7X-0, the 02 · components variant H0D-0): no leading button, the inky title from
@@ -41,8 +42,9 @@ extension RTextStyle {
 
 struct RTopBar: View {
     enum Variant {
-        /// JR-1: the drawer button, then the inky title; `collapsed` is kept for callers. A nil
-        /// `openDrawer` draws the button inert ("not available yet": ON-13 first home, FH-Q6 A).
+        /// JR-1: the drawer button, then the inky title; `collapsed` moves the title, small, to the bar's centre
+        /// (F541 V1; the caller animates it). A nil `openDrawer` draws the button inert ("not available yet":
+        /// ON-13 first home, FH-Q6 A).
         case journal(title: String, collapsed: Bool, openDrawer: (() -> Void)?)
         /// JR-3: the drawer button and a small centred name.
         case label(title: String, openDrawer: () -> Void)
@@ -82,23 +84,20 @@ struct RTopBar: View {
 
     @ViewBuilder private var content: some View {
         switch variant {
-        case let .journal(title, _, openDrawer):
+        case let .journal(title, collapsed, openDrawer):
             HStack(spacing: RDimension.space2) {
+                // F541: the drawer button never moves
                 drawerButton(openDrawer)
                 // B.drawer-b3 (F194): a new title blurs in after the old one has gone, never over it
                 ZStack(alignment: .leading) {
-                    Text(title)
-                        .rText(.inkTitle)
-                        .foregroundStyle(RColor.textPrimary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
+                    RJournalTitle(title: title, collapsed: collapsed)
                         .id(title)
                         .transition(.rTitleSwap(reduceMotion: reduceMotion))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, RDimension.space4)
+            .coordinateSpace(.named(RJournalTitle.barSpace))
         case let .label(title, openDrawer):
             HStack(spacing: RDimension.space2) {
                 drawerButton(openDrawer)
@@ -223,6 +222,60 @@ struct RTopBar: View {
     }
 }
 
+/// F541 V1: the journal's inky title, large at the leading edge at rest, 17 on the bar's centre while the person
+/// writes. One transform (uniform scale about the word's centre plus a slide), so the same glyphs travel: nothing
+/// swaps, nothing fades. The caller's transaction carries the spring. Reduce Motion: no travel, the two states
+/// cross-fade.
+struct RJournalTitle: View {
+    let title: String
+    let collapsed: Bool
+
+    static let barSpace = "RTopBar.journal"
+    /// 30 to 17: the ink title's size to the body size (Exposure 17 in the prototype).
+    static let smallScale = RDimension.fontSizeBody / RDimension.fontSize3xl
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The title's slot in the bar (unmoved by the transform) and the bar's width, for the slide.
+    @State private var slot = CGRect.zero
+    @State private var barWidth: CGFloat = 0
+    @State private var wordWidth: CGFloat = 0
+
+    /// How far the word's centre slides to land on the bar's centre. Pure, so tests pin it.
+    static func slide(slotMinX: CGFloat, wordWidth: CGFloat, barWidth: CGFloat) -> CGFloat {
+        barWidth / 2 - (slotMinX + wordWidth / 2)
+    }
+
+    var body: some View {
+        let dx = Self.slide(slotMinX: slot.minX, wordWidth: wordWidth, barWidth: barWidth)
+        ZStack(alignment: .leading) {
+            if reduceMotion {
+                word.opacity(collapsed ? 0 : 1)
+                word.scaleEffect(Self.smallScale).offset(x: dx)
+                    .opacity(collapsed ? 1 : 0)
+                    .accessibilityHidden(true)
+            } else {
+                word.scaleEffect(collapsed ? Self.smallScale : 1).offset(x: collapsed ? dx : 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named(Self.barSpace))
+        } action: { slot = $0 }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.bounds(of: .named(Self.barSpace))?.width ?? 0
+        } action: { barWidth = $0 }
+    }
+
+    private var word: some View {
+        Text(title)
+            .rText(.inkTitle)
+            .foregroundStyle(RColor.textPrimary)
+            .lineLimit(2)
+            .accessibilityAddTraits(.isHeader)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wordWidth = $0 }
+    }
+}
+
 private struct RBarSmallTitle: View {
     let title: String
     @Environment(\.colorSchemeContrast) private var contrast
@@ -255,7 +308,7 @@ private struct RBarTextStyle: ButtonStyle {
 }
 
 #if DEBUG
-/// Lab page "topbar": every variant at rest, and the journal title staying large when scrolled.
+/// Lab page "topbar": every variant at rest, and the journal title small while writing (F541).
 /// `-DesignLabAutoplay` collapses and expands it (once mid-move), and toggles editing.
 struct RTopBarGallery: View {
     @State private var collapsed = false
@@ -266,10 +319,10 @@ struct RTopBarGallery: View {
         ScrollView {
             VStack(alignment: .leading, spacing: RDimension.space6) {
                 section("journal · rest") { RTopBar(variant: .journal(title: "journal", collapsed: false) {}) }
-                section("journal · scrolled") { RTopBar(variant: .journal(title: "journal", collapsed: true) {}) }
+                section("journal · writing") { RTopBar(variant: .journal(title: "journal", collapsed: true) {}) }
                 section("journal · live") {
                     RTopBar(variant: .journal(title: "journal", collapsed: collapsed) {})
-                    RPill(title: collapsed ? "back to the top" : "scroll", style: .raised) { collapsed.toggle() }
+                    RPill(title: collapsed ? "done writing" : "write", style: .raised) { withAnimation(RMotion.sheet) { collapsed.toggle() } }
                         .padding(.horizontal, RDimension.space4)
                 }
                 section("drawer · label") { RTopBar(variant: .label(title: "journal") {}) }

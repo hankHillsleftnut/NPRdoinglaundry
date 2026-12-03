@@ -571,9 +571,15 @@ final class JournalViewModel {
 }
 
 extension JournalViewModel {
-    /// The journal keeps its large title independently of the brief card.
+    /// F541 V1: the title steps small to the bar's centre when the box takes focus (the keyboard rises) and stays
+    /// small while a draft is in the box, keyboard down or not (F503); it comes back once the box is empty and
+    /// unfocused (after a send, or cleared). Scrolling never changes it: that is the brief card's `collapsed`.
     var titleCollapsed: Bool {
-        false
+        Self.titleCollapsed(composing: composing, draft: draft)
+    }
+
+    static func titleCollapsed(composing: Bool, draft: String) -> Bool {
+        composing || !draft.isEmpty
     }
 }
 

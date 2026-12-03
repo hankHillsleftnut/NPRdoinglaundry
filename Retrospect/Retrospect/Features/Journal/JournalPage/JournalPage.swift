@@ -98,6 +98,7 @@ struct JournalPage: View {
     @State private var threadHeight: CGFloat = 0
     /// F345: the first day's welcome card, as tall as it is drawn.
     @State private var recapHeight: CGFloat = 0
+    @State private var headerCollapsed = false // F541 V1: the title as drawn (JournalHeaderFollow) and the top edge
 
     static let composerBottomPadding = RDimension.space4
     @Environment(\.rCompactHeight) private var compactHeight
@@ -126,7 +127,7 @@ struct JournalPage: View {
         let items = model.thread
         return RSheetHost {
             VStack(spacing: RDimension.space0) {
-                RTopBar(variant: .journal(title: "journal", collapsed: model.titleCollapsed, openDrawer: model.openDrawer))
+                RTopBar(variant: .journal(title: "journal", collapsed: headerCollapsed, openDrawer: model.openDrawer))
                     // F258: the thread passes under the title, never over it
                     .zIndex(1)
                 if !model.isOnline {
@@ -238,6 +239,7 @@ struct JournalPage: View {
         // change 55: the brief stays docked while the keyboard is up for the box
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
+        .modifier(JournalHeaderFollow(target: model.titleCollapsed, drawn: $headerCollapsed))
         .accessibilityIdentifier("screen.JR-1")
     }
 
@@ -416,7 +418,7 @@ struct JournalPage: View {
         // box and the tabs (the box floats over it with its whole shadow, change 7). rPageEdges, not `.tabEdge`:
         // the bottom is anchored to the screen's foot in the shell and out of it (JR-1 alone), so no band
         // stops short with a hard top line and no row shows sharp below the box (walkthrough 16 Nov)
-        .rPageEdges()
+        .rPageEdges(collapse: headerCollapsed ? 1 : 0)
         .accessibilityIdentifier("journal.thread")
     }
 
