@@ -2,6 +2,7 @@
 //  LockPageTests.swift
 //  F570: the lock page's states and words, and the mixing of an orb's baked softness levels. All pure.
 //
+import CoreGraphics
 import Foundation
 @testable import Retrospect
 import Testing
@@ -38,6 +39,52 @@ struct LockPageTests {
         #expect(AppLock.spokenStatus(.passcode) == "Enter your passcode")
         // the page goes soon after the map has (0.61 s), whatever happens to the map
         #expect(AppLock.openingLimit > 1 && AppLock.openingLimit <= 3)
+    }
+
+    // MARK: - Nothing shows through the glass (F508)
+
+    /// How far a point is from a segment.
+    private static func distance(from point: CGPoint, toSegment start: CGPoint, _ end: CGPoint) -> Double {
+        let (dx, dy) = (Double(end.x - start.x), Double(end.y - start.y))
+        let length = dx * dx + dy * dy
+        let along = length > 0 ? min(max((Double(point.x - start.x) * dx + Double(point.y - start.y) * dy) / length, 0), 1) : 0
+        return hypot(Double(point.x) - (Double(start.x) + dx * along), Double(point.y) - (Double(start.y) + dy * along))
+    }
+
+    @Test(
+        "no drawn piece of any line comes within 2 pt of any orb's disc, its own or another's, at any moment",
+        arguments: [CGSize(width: 375, height: 667), CGSize(width: 393, height: 852), CGSize(width: 402, height: 874), CGSize(width: 440, height: 956)]
+    )
+    func linesKeepClearOfEveryOrb(size: CGSize) {
+        let layout = LockMapLayout(size: size)
+        var frame = LockMapFrame(layout: layout)
+        var cuts = 0
+        for step in 0 ... 2290 {
+            let travel = LockMapScript.back + Double(step) * 0.001
+            frame.update(.init(travel: travel, waking: 1, lit: 1, shackle: 0, presence: 1), layout: layout)
+            for index in frame.lines.indices where frame.lines[index].opacity > 0 {
+                let line = frame.lines[index]
+                let direction = layout.orbs[index].direction
+                func point(_ along: Double) -> CGPoint {
+                    CGPoint(x: Double(line.start.x) + Double(direction.x) * along, y: Double(line.start.y) + Double(direction.y) * along)
+                }
+                // what is drawn: the whole line, or the two bars either side of its gap
+                let cut = line.gapTo > line.gapFrom
+                cuts += cut ? 1 : 0
+                let pieces = cut ? [(0, line.gapFrom), (line.gapTo, line.length)] : [(0, line.length)]
+                for (from, to) in pieces where to > from {
+                    for other in frame.orbs.indices where frame.orbs[other].scale > 0 {
+                        let orb = frame.orbs[other]
+                        let keepOut = (layout.orbs[other].diameter / 2 + LockMapLayout.clearance * layout.unit) * orb.scale
+                        #expect(Self.distance(from: orb.centre, toSegment: point(from), point(to)) >= keepOut - 1e-6)
+                    }
+                }
+            }
+        }
+        // the map has one such crossing (the line to the upper-left far orb, under the upper-left inner orb)
+        #expect(cuts > 0)
+        #expect(layout.orbs.filter { $0.gap != nil }.count == 1)
+        #expect(layout.orbs[8].gap != nil && !layout.orbs[8].gapOnOuter)
     }
 
     // MARK: - Baked softness

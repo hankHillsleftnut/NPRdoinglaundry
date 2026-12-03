@@ -68,6 +68,8 @@ final class LockMapLayerView: UIView {
 
     private let rings = [CAShapeLayer(), CAShapeLayer()]
     private let lines: [CALayer]
+    /// The far part of a line that passes under another orb: the line is two bars with the orb's place left out.
+    private let lineTails: [CALayer]
     private let orbs: [LockOrbLayers]
     private let light = CAGradientLayer()
     private let you = LockSelfLayers()
@@ -85,6 +87,7 @@ final class LockMapLayerView: UIView {
         self.contrast = contrast
         let count = LockMapSprites.orbCount
         lines = (0 ..< count).map { _ in CALayer() }
+        lineTails = (0 ..< count).map { _ in CALayer() }
         orbs = (0 ..< count).map { _ in LockOrbLayers() }
         super.init(frame: .zero)
         backgroundColor = .clear
@@ -95,8 +98,9 @@ final class LockMapLayerView: UIView {
             ring.lineCap = .butt
             layer.addSublayer(ring)
         }
-        for line in lines {
+        for line in lines + lineTails {
             line.anchorPoint = CGPoint(x: 0, y: 0.5)
+            line.isHidden = true
             layer.addSublayer(line)
         }
         for orb in orbs {
@@ -211,8 +215,10 @@ final class LockMapLayerView: UIView {
             ring.position = layout.centre
             ring.path = Self.arcs(radius: pair.0, around: pair.1, clear: LockMapLayout.clearance * layout.unit)
         }
-        for (line, orb) in zip(lines, layout.orbs) {
-            line.setAffineTransform(CGAffineTransform(rotationAngle: atan2(orb.direction.y, orb.direction.x)))
+        for (index, orb) in layout.orbs.enumerated() {
+            let turn = CGAffineTransform(rotationAngle: atan2(orb.direction.y, orb.direction.x))
+            lines[index].setAffineTransform(turn)
+            lineTails[index].setAffineTransform(turn)
         }
         let side = LockMapFrame.lightRest(layout) * Self.lightDetail
         light.bounds = CGRect(x: 0, y: 0, width: side, height: side)
@@ -250,6 +256,7 @@ final class LockMapLayerView: UIView {
         let edge = color(RColor.mapEdge)
         rings.forEach { $0.strokeColor = edge }
         lines.forEach { $0.backgroundColor = edge }
+        lineTails.forEach { $0.backgroundColor = edge }
         light.colors = [color(RColor.orbWashCentre), color(RColor.orbWashEdge), color(RColor.orbWashEdge.opacity(0))]
         glyph.tint(lit: color(RColor.glowPrimaryForeground), unlit: color(RColor.textPrimary))
         CATransaction.commit()
@@ -305,7 +312,7 @@ final class LockMapLayerView: UIView {
             ring.lineWidth = now.lineWidth * layout.unit / now.scale
         }
         for index in orbs.indices {
-            drawLine(lines[index], picture.lines[index], along: layout.orbs[index].direction, unit: layout.unit)
+            drawLine(index, picture.lines[index], along: layout.orbs[index].direction, unit: layout.unit)
             let far = index >= LockMapSprites.innerCount
             orbs[index].draw(picture.orbs[index], blurs: far ? LockMapSprites.farBlur : LockMapSprites.innerBlur, in: context)
         }
@@ -321,17 +328,34 @@ final class LockMapLayerView: UIView {
         CATransaction.commit()
     }
 
-    /// A line is a rounded bar from "you" out towards its orb: only its place, length and width change.
-    private func drawLine(_ line: CALayer, _ now: LockMapFrame.Line, along direction: CGPoint, unit: Double) {
+    /// A line is a rounded bar from "you" out towards its orb: only its place, length and width change. Where it
+    /// would pass under another orb it is two bars, with that orb's place (and 2 pt each side) left out (F508).
+    private func drawLine(_ index: Int, _ now: LockMapFrame.Line, along direction: CGPoint, unit: Double) {
         let opacity = Float(now.opacity)
-        line.isHidden = opacity <= Self.floor
-        guard !line.isHidden else { return }
         let width = now.width * unit
-        line.opacity = opacity
-        // round ends reach half a width past each end, as a round-capped stroke does
-        line.position = CGPoint(x: now.start.x - direction.x * width / 2, y: now.start.y - direction.y * width / 2)
-        line.bounds = CGRect(x: 0, y: 0, width: now.length + width, height: width)
-        line.cornerRadius = width / 2
+        let cut = now.gapTo > now.gapFrom
+        let look = (width: width, opacity: opacity)
+        drawBar(lines[index], (from: 0, to: cut ? now.gapFrom : now.length), of: now, along: direction, look: look)
+        drawBar(lineTails[index], (from: now.gapTo, to: cut ? now.length : now.gapTo), of: now, along: direction, look: look)
+    }
+
+    /// One bar of a line, between two distances along it. Its round ends reach half a width past each end, as a
+    /// round-capped stroke does, except at a cut, which stays the full gap clear of the orb.
+    private func drawBar(
+        _ bar: CALayer, _ span: (from: Double, to: Double), of line: LockMapFrame.Line, along direction: CGPoint,
+        look: (width: Double, opacity: Float)
+    ) {
+        let (from, to) = span
+        let (width, opacity) = look
+        bar.isHidden = opacity <= Self.floor || to <= from
+        guard !bar.isHidden else { return }
+        // the caps: outwards at the line's own two ends, inside the bar at a cut
+        let before = from <= 0 ? width / 2 : 0
+        let after = to >= line.length ? width / 2 : 0
+        bar.opacity = opacity
+        bar.position = CGPoint(x: line.start.x + direction.x * (from - before), y: line.start.y + direction.y * (from - before))
+        bar.bounds = CGRect(x: 0, y: 0, width: to - from + before + after, height: width)
+        bar.cornerRadius = width / 2
     }
 }
 
