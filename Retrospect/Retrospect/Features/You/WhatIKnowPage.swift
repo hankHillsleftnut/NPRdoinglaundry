@@ -59,7 +59,7 @@ struct WhatIKnowPage: View {
                 AreaBlock(area: area, open: open)
             }
         }
-        .padding(.top, RDimension.space4)
+        .padding(.top, REdgeAnchor.firstRowRest) // F563: the one resting line under every bar (REdgeAnchor.firstRowRest)
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.bottom, RDimension.spaceScreenMargin)
     }

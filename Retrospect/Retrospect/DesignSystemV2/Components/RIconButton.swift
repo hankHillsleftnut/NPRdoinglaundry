@@ -31,6 +31,15 @@ struct RIconButton: View {
         var weight: Font.Weight {
             self == .sheetHeader ? .semibold : .regular
         }
+
+        /// The circle sits in a hit frame never under 44: this much of the frame hangs past the circle on each side.
+        var overhang: CGFloat {
+            Self.overhang(visible: visible)
+        }
+
+        static func overhang(visible: CGFloat) -> CGFloat {
+            max(RDimension.space0, (RDimension.sizeControlDefault - visible) / 2)
+        }
     }
 
     let symbol: String
@@ -72,6 +81,18 @@ struct RIconButton: View {
             .background(RColor.surfaceWash, in: Circle())
             .frame(width: max(role.visible, RDimension.sizeControlDefault), height: max(role.visible, RDimension.sizeControlDefault))
             .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// F563: a sheet header's circle on the sheet's own lines. Its 44 hit frame hangs `overhang` past the circle, so a
+    /// button laid at the sheet's inset drew its circle that much inside it, and made the row 44 tall: the player's
+    /// collapse sat on the 28 inset in a 34 row, "why this is here" and a You node's close 5 further in and 5 lower.
+    /// The overhang is taken back above, below and at `edges`, so every sheet's circles land on the same lines; the
+    /// hit frame keeps its 44.
+    func rSheetHeaderCircle(_ edges: Edge.Set = .trailing, overhang: CGFloat = RIconButton.Role.sheetHeader.overhang) -> some View {
+        padding(.vertical, -overhang)
+            .padding(edges.intersection(.horizontal), -overhang)
     }
 }
 
