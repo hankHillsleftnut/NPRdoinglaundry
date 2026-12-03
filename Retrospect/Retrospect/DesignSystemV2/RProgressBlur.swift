@@ -198,7 +198,7 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
                     start: $0,
                     startOpacity: 0,
                     end: $0,
-                    endOpacity: RNumber.blurEdgePeak,
+                    endOpacity: RNumber.blurEdgePeakBottom, // F553: as strong as the bottom edge, no harsher
                     from: .fraction(0),
                     solidFrom: .fraction(1),
                     curve: .fadeToCanvas

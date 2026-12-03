@@ -179,13 +179,13 @@ struct RBlurStepsTests {
         #expect(RNumber.blurEdgePeakBottom < 1)
         // top: 62 of status bar and 60 of title above the scroll view
         let top = REdgeAnchor(outside: 122, inset: 0)
-        #expect(top.height(.top) == 122 + RDimension.blurEdgeClearTop)
+        #expect(top.height(.top) == 122 + RDimension.blurEdgeClearBottom)
         #expect(top.offset == 122)
         let topStyle = top.style(from: .pageTop())
         let topTint = try #require(topStyle.tint)
         let height = top.height(.top)
         #expect(topStyle.band == height)
-        #expect(topTint.endOpacity == RNumber.blurEdgePeak)
+        #expect(topTint.endOpacity == RNumber.blurEdgePeakBottom)
         #expect(topTint.from.resolved(in: height) == 0, "clear where the first row rests")
         #expect(abs(topTint.solidFrom.resolved(in: height) * height - RDimension.blurEdgeRamp) < 0.001, "strongest 64 points in")
         #expect(abs(topStyle.blurZone(in: height) * height - RDimension.blurEdgeRamp) < 0.001, "the blur ramps over the same 64")
@@ -193,9 +193,9 @@ struct RBlurStepsTests {
         let bottom = REdgeAnchor(outside: 94, inset: 76)
         #expect(bottom.height(.bottom) == 94 + 76 + RDimension.blurEdgeClearBottom)
         #expect(bottom.offset == 170)
-        #expect(REdgeAnchor(outside: -4, inset: 0).height(.top) == RDimension.blurEdgeClearTop, "never a negative reach")
+        #expect(REdgeAnchor(outside: -4, inset: 0).height(.top) == RDimension.blurEdgeClearBottom, "never a negative reach")
         // a band shorter than the ramp is all ramp
-        #expect(REdgeAnchor().style(from: .pageTop()).tint?.solidFrom.resolved(in: RDimension.blurEdgeClearTop) == 1)
+        #expect(REdgeAnchor().style(from: .pageTop()).tint?.solidFrom.resolved(in: RDimension.blurEdgeClearBottom) == 1)
         // never solid, so the steps run through to the screen's edge
         let steps = RBlurSteps(maxRadius: RDimension.blurTabMax)
         let size = CGSize(width: 402, height: height)
