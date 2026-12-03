@@ -552,6 +552,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.duration.sourceDim` | The tapped title dims before the menu appears, so the press registers first. | 66ms |  | to set: from the title-menu recording (20 Oct) |
 | `motion.duration.skeletonDelay` | How long loading waits before a skeleton shows, so quick loads never flash one. | 400ms |  | ui/C39.md C39.1 (skeleton appears only after 400ms) |
 | `motion.duration.stillWorking` | How long a skeleton waits before "still working" appears under it. | 8000ms |  | ui/C39.md C39.1 (still working after 8s) |
+| `motion.duration.tabSelect` | One tempo for every tab icon's select motion: the stroke comes alive in the time the page takes to arrive. | 600ms |  | F547 (podcasts, goals and you a little slower); visual-pass-3dec AUDIT #4 (one tempo for all four tabs, 560 to 620ms) |
 | `motion.curve.standard` | Things arriving. | [0.16,1,0.3,1] |  | lime |
 | `motion.curve.exit` | Things leaving. | [0.4,0,1,1] |  | lime |
 | `motion.curve.reveal` | SwiftUI .smooth with a whisper of bounce: the paywall reveal. | {"kind":"smooth","extraBounce":0.02} |  | paywall |

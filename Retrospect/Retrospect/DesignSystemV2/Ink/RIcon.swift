@@ -4,14 +4,16 @@
 //  no shader, no clock, no cost, the same as a row of SF Symbols. While it changes it is drawn by the ink
 //  shader (RInk.metal), one step of its baked track per display frame, driven by the display link: the
 //  only driver measured to step at a true 120 Hz on the phone with 60 icons at once and no hitch (SPIKE.md,
-//  F202). When the motion ends the path takes over again, at the same shape.
+//  F202). When the motion ends the path takes over again, at the same shape. The player and the clock are in
+//  RInkPlayer.swift; the new drawings and their films in RInkFilms.swift.
 //
 //  What moves when (PLAN.md §2):
 //  - `glyph` changes: the pair's track if there is one (play to pause, mic to send...), otherwise a 140 ms
 //    cross-fade. A change mid-motion turns round from where the ink is.
 //  - `act` changes: the control was used, the icon plays its act once.
-//  - `weight` becomes `.selected`: a tab comes alive (F166) and settles at the selected stroke; leaving it,
-//    the stroke eases back and nothing else moves.
+//  - `weight` becomes `.selected`: a tab comes alive (F166) over one tempo (motion.duration.tabSelect) and its
+//    stroke grows to the selected weight; leaving it, the stroke eases back over motion.duration.fast and a select
+//    cut short fades into the still from where it was.
 //  - `arrives`: plays the icon's arrival once, when it first appears.
 //  - `ambient`: the listening mic, the only icon that moves on its own (D7). Off in Low Power Mode.
 //  - `progress`: a finger or a value drives the track by hand.
@@ -123,6 +125,11 @@ struct RIcon: View {
             .onChange(of: act) {
                 player.act(glyph.rawValue, reduceMotion: reduceMotion)
             }
+            .onChange(of: arrives) { _, now in
+                if now {
+                    player.arrive(glyph.rawValue, reduceMotion: reduceMotion)
+                }
+            }
             .onChange(of: ambient) { _, on in
                 player.ambient(glyph.rawValue, on: on, reduceMotion: reduceMotion)
             }
@@ -136,7 +143,7 @@ struct RIcon: View {
 
     @ViewBuilder private var content: some View {
         if let film = player.film {
-            filmDrawing(film.film.frame(at: film.progress), selected: film.selected)
+            filmDrawing(film.film.drawing(at: film.progress), weight: film.weight)
         } else if let filmFrame {
             ink(filmFrame.track.step(at: filmFrame.progress), weighted: filmFrame.track.weighted)
         } else if let progress, progress > 0.0005, !RInkFilms.covers(glyph.rawValue), let track = RInkStore.motion(glyph.rawValue, .drive) {
@@ -144,18 +151,30 @@ struct RIcon: View {
         } else if let frame = player.frame {
             ink(frame.track.step(at: frame.progress), weighted: frame.track.weighted)
         } else if let fade = player.fade {
-            ZStack {
-                still(fade.from, selected: fade.selected).opacity(1 - fade.amount)
-                still(fade.to, selected: fade.selected).opacity(fade.amount)
+            if fade.held == nil, fade.from == fade.to {
+                // the same drawing: only the stroke settles
+                still(fade.to, weight: fade.weight)
+            } else {
+                ZStack {
+                    if let held = fade.held {
+                        filmDrawing(held, weight: fade.weight).opacity(1 - fade.amount)
+                    } else {
+                        still(fade.from, weight: fade.weight).opacity(1 - fade.amount)
+                    }
+                    still(fade.to, weight: fade.weight).opacity(fade.amount)
+                }
             }
-        } else if arrives, !player.arrived, !reduceMotion, let film = RInkFilms.motion(glyph.rawValue, .arrive) {
+        } else if arrives, !player.arrived, !reduceMotion, let opening = RInkFilms.opening(glyph.rawValue, .arrive) {
             // the first frame before the arrival starts: the film's first frame, never the finished still
-            filmDrawing(film.frame(at: 0), selected: false)
+            filmDrawing(opening, weight: 0)
         } else if arrives, !player.arrived, !reduceMotion, !RInkFilms.covers(glyph.rawValue), let track = RInkStore.motion(glyph.rawValue, .arrive) {
             // the first frame before the arrival starts: its first step, never the finished still
             ink(track.step(at: 0), weighted: false)
+        } else if arrives, !player.arrived {
+            // no motion to play (no arrival, or Reduce Motion): arrive() fades in from nothing, so this is nothing too
+            Color.clear.frame(width: size, height: size)
         } else {
-            still(player.rest ?? glyph.rawValue, selected: player.restSelected ?? (weight == .selected))
+            still(player.rest ?? glyph.rawValue, weight: (player.restSelected ?? (weight == .selected)) ? 1 : 0)
         }
     }
 
@@ -167,15 +186,21 @@ struct RIcon: View {
         return max(RInkMetrics.drawnStroke, points * RInkMetrics.grid / size)
     }
 
+    /// The stroke at a weight between regular (0) and selected (1), so a tab's stroke can grow and settle.
+    private func strokeUnits(weight amount: Double) -> CGFloat {
+        let regular = strokeUnits(selected: false)
+        return regular + (strokeUnits(selected: true) - regular) * CGFloat(min(max(amount, 0), 1))
+    }
+
     /// The still outline, thickened to the stroke this size and weight want (the outline is drawn at 1.75 of
     /// the 24 grid; a stroke of the difference round its edge is exactly the shader's `grow`).
-    @ViewBuilder private func still(_ icon: String?, selected: Bool) -> some View {
+    @ViewBuilder private func still(_ icon: String?, weight amount: Double) -> some View {
         if let icon, let frame = RInkFilms.still(icon) {
-            filmDrawing(frame, selected: selected)
+            filmDrawing(frame, weight: amount)
         } else if let icon, let path = RInkStore.still(icon) {
             let scale = size / RInkMetrics.grid
             let outline = path.applying(CGAffineTransform(scaleX: scale, y: scale))
-            let edge = (strokeUnits(selected: selected) - RInkMetrics.drawnStroke) * scale
+            let edge = (strokeUnits(weight: amount) - RInkMetrics.drawnStroke) * scale
             ZStack {
                 outline.fill(tint, style: FillStyle(eoFill: true))
                 if edge > 0.01 {
@@ -189,8 +214,8 @@ struct RIcon: View {
     }
 
     /// A new drawing or one frame of a film (RInkFilms): the exact filmed geometry, at this size and weight.
-    private func filmDrawing(_ frame: RInkFilmFrame, selected: Bool) -> some View {
-        let stroke = strokeUnits(selected: selected)
+    private func filmDrawing(_ frame: RInkFilmFrame, weight amount: Double) -> some View {
+        let stroke = strokeUnits(weight: amount)
         let tint = tint
         let size = size
         return Canvas(opaque: false, rendersAsynchronously: false) { context, _ in
@@ -252,349 +277,4 @@ enum RInkMetrics {
     static let noEdges: [Float] = [0, 0, 0, 0]
     /// One empty primitive, for compiling the shader ahead of use.
     static let noPrims: [Float] = Array(repeating: 0, count: 12)
-}
-
-// MARK: - the player
-
-/// One icon's motion. The display link ticks it while it moves; SwiftUI redraws only the icon that reads it.
-@MainActor
-@Observable
-final class RInkPlayer {
-    struct Frame {
-        let track: RInkTrack
-        let progress: Double
-    }
-
-    struct Fade {
-        let from: String?
-        let to: String?
-        let amount: Double
-        let selected: Bool
-    }
-
-    struct FilmFrame {
-        let film: RInkFilm
-        let progress: Double
-        let selected: Bool
-    }
-
-    /// The track and progress to draw now, while a track plays.
-    private(set) var frame: Frame?
-    /// The film and progress to draw now, while a film (RInkFilms) plays.
-    private(set) var film: FilmFrame?
-    /// A cross-fade between two stills, while one plays (Reduce Motion, or no track for the change).
-    private(set) var fade: Fade?
-    /// The glyph at rest. It moves to a new glyph only when the motion into it ends.
-    private(set) var rest: String?
-    private(set) var restSelected: Bool?
-    private(set) var arrived = false
-
-    @ObservationIgnored private var run: Run?
-    @ObservationIgnored private var ambientOn = false
-    @ObservationIgnored private var ambientGlyph: String?
-
-    private enum Curve {
-        /// The design system's spring, evaluated by hand (snappy: toggles, pairs).
-        case sprung(Spring)
-        /// Straight over a length: a baked track keeps its own timing.
-        case straight(Double)
-        /// The standard curve over a length (the deselect's stroke easing back).
-        case eased(Double)
-        /// Round and round (the listening mic).
-        case loop(Double)
-    }
-
-    private struct Run {
-        enum Shape {
-            case track(RInkTrack, from: Double, to: Double)
-            case film(RInkFilm, from: Double, to: Double)
-            case fade(from: String?, to: String?, selected: Bool)
-        }
-
-        let shape: Shape
-        let curve: Curve
-        let start: CFTimeInterval
-        /// The glyph and selection at rest when it ends.
-        let rest: String?
-        let selected: Bool?
-
-        var loops: Bool {
-            if case .loop = curve {
-                return true
-            }
-            return false
-        }
-    }
-
-    func appear(glyph: String, selected: Bool) {
-        RInkStore.prewarm()
-        RInkFilms.prewarm()
-        if rest == nil {
-            rest = glyph
-        }
-        if restSelected == nil {
-            restSelected = selected
-        }
-    }
-
-    func change(from old: String, to new: String, reduceMotion: Bool) {
-        let selected = restSelected ?? false
-        // turning round mid-motion: the same pair, from where the ink is
-        if case let .track(track, _, _)? = run?.shape, track.kind == .pair, let at = frame?.progress,
-           let pair = RInkStore.pair(from: old, to: new), pair.track.name == track.name, !reduceMotion {
-            begin(.track(track, from: at, to: pair.forward ? 1 : 0), curve: .sprung(Self.toggle), rest: new, selected: selected)
-            return
-        }
-        let from = run?.rest ?? rest ?? old
-        // a filmed pair (play to pause...): a tap mid-motion turns round, the other film from the mirrored point
-        if !reduceMotion, let film = RInkFilms.pair(from: from, to: new) {
-            var start = 0.0
-            if case let .film(current, _, _)? = run?.shape, current.kind == .pair, current.from == new, let at = self.film?.progress {
-                start = 1 - at
-            }
-            begin(.film(film, from: start, to: 1), curve: .straight(film.ms / 1000 * (1 - start)), rest: new, selected: selected)
-            return
-        }
-        // a new drawing never plays an old track: the old tracks end on the old drawings
-        if RInkFilms.covers(from) || RInkFilms.covers(new) {
-            begin(.fade(from: from, to: new, selected: selected), curve: .eased(RNumber.motionDurationFast), rest: new, selected: selected)
-            return
-        }
-        if !reduceMotion, let pair = RInkStore.pair(from: from, to: new) {
-            begin(.track(pair.track, from: pair.forward ? 0 : 1, to: pair.forward ? 1 : 0), curve: .sprung(Self.toggle), rest: new, selected: selected)
-        } else {
-            begin(.fade(from: from, to: new, selected: selected), curve: .eased(RNumber.motionDurationFast), rest: new, selected: selected)
-        }
-    }
-
-    /// F547: podcasts, goals and you "animate a little too much … a little slower" (until calmer films).
-    static let calmSelect: Set<String> = ["podcasts", "goals", "you"]
-    static let calmSlowdown = 1.35 // literal-ok: F547 tab select slowdown, until new films
-    private static func selectLength(_ glyph: String, ms: Double) -> Double {
-        ms / 1000 * (calmSelect.contains(glyph) ? calmSlowdown : 1)
-    }
-
-    func select(_ glyph: String, selected: Bool, reduceMotion: Bool, replay: Bool = false) {
-        guard replay || selected != (run?.selected ?? restSelected ?? false) else { return }
-        if RInkFilms.covers(glyph) {
-            if selected, !reduceMotion, let film = RInkFilms.motion(glyph, .select) {
-                begin(.film(film, from: 0, to: 1), curve: .straight(Self.selectLength(glyph, ms: film.ms)), rest: glyph, selected: true)
-            } else {
-                // deselect: the stroke eases back and nothing else moves
-                begin(.fade(from: glyph, to: glyph, selected: selected), curve: .eased(0), rest: glyph, selected: selected)
-            }
-            return
-        }
-        let track = selected ? RInkStore.motion(glyph, .select) : RInkStore.deselect(glyph)
-        guard let track, !reduceMotion else {
-            begin(.fade(from: glyph, to: glyph, selected: selected), curve: .eased(0), rest: glyph, selected: selected)
-            return
-        }
-        // a tab tapped again mid-motion turns round from where the stroke is
-        let from = selected ? 0 : (frame.map { $0.track.kind == .select ? 1 - $0.progress : 0 } ?? 0)
-        let curve: Curve = selected ? .straight(Self.selectLength(glyph, ms: track.ms)) : .eased(track.ms / 1000)
-        begin(.track(track, from: from, to: 1), curve: curve, rest: glyph, selected: selected)
-    }
-
-    func act(_ glyph: String, reduceMotion: Bool) {
-        if RInkFilms.covers(glyph) {
-            guard !reduceMotion, let film = RInkFilms.motion(glyph, .act) else { return }
-            // once per tap: a tap mid-motion restarts the act; any other motion (a pair, a fade) keeps going
-            if let run {
-                guard case let .film(current, _, _) = run.shape, current.name == film.name else { return }
-            }
-            begin(.film(film, from: 0, to: 1), curve: .straight(film.ms / 1000), rest: glyph, selected: restSelected)
-            return
-        }
-        guard !reduceMotion, let track = RInkStore.motion(glyph, .act) else { return }
-        // once per tap: a tap mid-turn restarts the act; any other motion (a pair, a fade) keeps going
-        if let run {
-            guard case let .track(current, _, _) = run.shape, current.name == track.name else { return }
-        }
-        begin(.track(track, from: 0, to: 1), curve: .straight(track.ms / 1000), rest: glyph, selected: restSelected)
-    }
-
-    func arrive(_ glyph: String, reduceMotion: Bool) {
-        guard !arrived else { return }
-        arrived = true
-        if !reduceMotion, let film = RInkFilms.motion(glyph, .arrive) {
-            begin(.film(film, from: 0, to: 1), curve: .straight(film.ms / 1000), rest: glyph, selected: restSelected)
-        } else if !reduceMotion, !RInkFilms.covers(glyph), let track = RInkStore.motion(glyph, .arrive) {
-            begin(.track(track, from: 0, to: 1), curve: .straight(track.ms / 1000), rest: glyph, selected: restSelected)
-        } else {
-            begin(.fade(from: nil, to: glyph, selected: restSelected ?? false), curve: .eased(RNumber.motionDurationFast), rest: glyph, selected: restSelected)
-        }
-    }
-
-    func ambient(
-        _ glyph: String, on: Bool, reduceMotion: Bool,
-        lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
-    ) {
-        ambientGlyph = on ? glyph : nil
-        settings(reduceMotion: reduceMotion, lowPower: lowPower)
-    }
-
-    /// Policy changes apply to the running frame, not only the next interaction.
-    func settings(reduceMotion: Bool, lowPower: Bool) {
-        ambientOn = ambientGlyph != nil && !reduceMotion && !lowPower
-        if let run, reduceMotion || (lowPower && run.loops) {
-            begin(
-                .fade(from: rest, to: run.rest, selected: run.selected ?? restSelected ?? false),
-                curve: .eased(RNumber.motionDurationFast), rest: run.rest, selected: run.selected
-            )
-        } else {
-            resumeAmbient()
-        }
-    }
-
-    private func resumeAmbient() {
-        guard ambientOn, run == nil, let glyph = ambientGlyph, glyph == rest else { return }
-        if let film = RInkFilms.motion(glyph, .ambient) {
-            begin(.film(film, from: 0, to: 1), curve: .loop(film.ms / 1000), rest: glyph, selected: restSelected)
-            return
-        }
-        guard !RInkFilms.covers(glyph), let track = RInkStore.motion(glyph, .ambient) else { return }
-        begin(.track(track, from: 0, to: 1), curve: .loop(track.ms / 1000), rest: glyph, selected: restSelected)
-    }
-
-    /// Off screen: settle at once, and discard any ambient request waiting behind a foreground motion.
-    func stop() {
-        ambientOn = false
-        ambientGlyph = nil
-        guard let run else { return }
-        finish(run, resuming: false)
-    }
-
-    private func begin(_ shape: Run.Shape, curve: Curve, rest: String?, selected: Bool?) {
-        let run = Run(shape: shape, curve: curve, start: CACurrentMediaTime(), rest: rest, selected: selected)
-        self.run = run
-        // the first frame is drawn in this same update, at the start of the motion
-        apply(run, value: 0)
-        RInkClock.shared.add(self)
-    }
-
-    /// The progress at every 120 fps frame of a track played on its own curve, for the film strips.
-    nonisolated static func filmProgress(_ track: RInkTrack) -> [Double] {
-        let frame = 1.0 / 120
-        var out: [Double] = []
-        var time = 0.0
-        if track.kind == .pair {
-            let spring = Spring(response: RNumber.motionSpringSnappyResponse, dampingRatio: RNumber.motionSpringSnappyDamping)
-            while time <= spring.settlingDuration {
-                out.append(min(max(spring.value(target: 1.0, time: time), 0), 1))
-                time += frame
-            }
-        } else {
-            let length = track.ms / 1000
-            while time <= length + frame / 2 {
-                let unit = min(time / length, 1)
-                out.append(track.kind == .drive ? standard.value(at: unit) : unit)
-                time += frame
-            }
-        }
-        return out
-    }
-
-    /// One display frame. Returns false when the motion has ended.
-    func tick(_ now: CFTimeInterval) -> Bool {
-        guard let run else { return false }
-        let time = max(0, now - run.start)
-        let value: Double
-        var done = false
-        switch run.curve {
-        case let .sprung(spring):
-            value = spring.value(target: 1.0, time: time)
-            done = time >= spring.settlingDuration || (time > 0.05 && abs(1 - value) < 0.002)
-        case let .straight(length):
-            value = length > 0 ? min(time / length, 1) : 1
-            done = value >= 1
-        case let .eased(length):
-            let unit = length > 0 ? min(time / length, 1) : 1
-            value = Self.standard.value(at: unit)
-            done = unit >= 1
-        case let .loop(length):
-            let laps = length > 0 ? time / length : 1
-            value = laps.truncatingRemainder(dividingBy: 1)
-            // the mic stops at the end of a breath, never halfway
-            done = !ambientOn && laps >= 1 && value < Self.loopStop
-        }
-        if done {
-            finish(run)
-            return self.run != nil
-        }
-        apply(run, value: value)
-        return true
-    }
-
-    private func apply(_ run: Run, value: Double) {
-        switch run.shape {
-        case let .track(track, from, to):
-            frame = Frame(track: track, progress: min(max(from + (to - from) * value, 0), 1))
-            fade = nil
-            film = nil
-        case let .film(clip, from, to):
-            film = FilmFrame(film: clip, progress: min(max(from + (to - from) * value, 0), 1), selected: run.selected ?? restSelected ?? false)
-            frame = nil
-            fade = nil
-        case let .fade(from, to, selected):
-            fade = Fade(from: from, to: to, amount: min(max(value, 0), 1), selected: selected)
-            frame = nil
-            film = nil
-        }
-    }
-
-    private func finish(_ run: Run, resuming: Bool = true) {
-        self.run = nil
-        frame = nil
-        fade = nil
-        film = nil
-        if let next = run.rest {
-            rest = next
-        }
-        if let selected = run.selected {
-            restSelected = selected
-        }
-        if resuming {
-            resumeAmbient()
-        }
-    }
-
-    private static let toggle = Spring(response: RNumber.motionSpringSnappyResponse, dampingRatio: RNumber.motionSpringSnappyDamping)
-    // motion.curve.standard (RMotion.standard), evaluated by hand.
-    // literal-ok: motion.curve.standard
-    nonisolated static let standard = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.16, y: 1), endControlPoint: UnitPoint(x: 0.3, y: 1))
-    /// A loop ends within its first frames after the switch goes off.
-    private static let loopStop = 0.05
-}
-
-// MARK: - the clock
-
-/// The display's own clock, running only while an icon moves (SPIKE.md: the one driver that steps at 120 Hz).
-@MainActor
-final class RInkClock: NSObject {
-    static let shared = RInkClock()
-
-    private var link: CADisplayLink?
-    private var players: [ObjectIdentifier: RInkPlayer] = [:]
-
-    func add(_ player: RInkPlayer) {
-        players[ObjectIdentifier(player)] = player
-        guard link == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120) // literal-ok: ProMotion range
-        link.add(to: .main, forMode: .common)
-        self.link = link
-    }
-
-    @objc private func tick(_ link: CADisplayLink) {
-        // the time this frame will be on glass
-        let now = link.targetTimestamp
-        for (key, player) in players where !player.tick(now) {
-            players[key] = nil
-        }
-        if players.isEmpty {
-            link.invalidate()
-            self.link = nil
-        }
-    }
 }

@@ -998,6 +998,8 @@ public enum RNumber {
     public static let motionDurationSkeletonDelay: Double = 0.4
     /// How long a skeleton waits before "still working" appears under it.
     public static let motionDurationStillWorking: Double = 8
+    /// One tempo for every tab icon's select motion: the stroke comes alive in the time the page takes to arrive.
+    public static let motionDurationTabSelect: Double = 0.6
     /// A control while pressed.
     public static let motionScalePress: Double = 0.98
     /// Where things grow from as they appear.
