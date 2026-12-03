@@ -71,7 +71,7 @@ struct LockPageTests {
                 // what is drawn: the whole line, or the two bars either side of its gap
                 let cut = line.gapTo > line.gapFrom
                 cuts += cut ? 1 : 0
-                let pieces = cut ? [(0, line.gapFrom), (line.gapTo, line.length)] : [(0, line.length)]
+                let pieces: [(Double, Double)] = cut ? [(0, line.gapFrom), (line.gapTo, line.length)] : [(0, line.length)]
                 for (from, to) in pieces where to > from {
                     for other in frame.orbs.indices where frame.orbs[other].scale > 0 {
                         let orb = frame.orbs[other]
