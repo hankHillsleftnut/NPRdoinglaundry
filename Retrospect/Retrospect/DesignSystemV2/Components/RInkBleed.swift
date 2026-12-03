@@ -19,6 +19,9 @@ struct RInkBleed: TextRenderer {
 
     /// The stroke at landing ("a bit more"): 0.75 pt, half each side of the outline.
     static let stroke: CGFloat = 0.75 // literal-ok: F507 "a bit more" bleed, stream prototype final.js
+    /// F546 (founder, 3 Dec: "The text should be thicker and a little bit more inky"): dry ink keeps this much
+    /// extra weight at rest, so Retro's serif reads heavier than Hedvig's regular; the bleed lands on top of it.
+    static let rest: CGFloat = 0.45 // literal-ok: F546 resting ink weight, tuned on the 17 pt serif
     /// The softness at landing: 0.55 pt, gone at half the settle.
     static let softness: CGFloat = 0.55 // literal-ok: F507 "a bit more" bleed, stream prototype final.js
     /// The whole settle: 560 ms (twice duration.slow).
@@ -42,7 +45,7 @@ struct RInkBleed: TextRenderer {
         // ink thickness settles in-out over the whole 560; the softness on curve.standard over the first 280
         let thin = UnitCurve.easeInOut.value(at: Double(time))
         let sharp = RInkPlayer.standard.value(at: min(1, Double(time) * 2))
-        return Look(opacity: shown, stroke: stroke * CGFloat(1 - thin), blur: softness * CGFloat(1 - sharp))
+        return Look(opacity: shown, stroke: rest + stroke * CGFloat(1 - thin), blur: softness * CGFloat(1 - sharp))
     }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
@@ -55,14 +58,10 @@ struct RInkBleed: TextRenderer {
     }
 
     private static func draw(_ run: Text.Layout.Run, at progress: CGFloat, in context: GraphicsContext) {
-        guard progress < 1 else {
-            context.draw(run)
-            return
-        }
         let look = look(at: progress)
         var wet = context
         wet.opacity = look.opacity
-        if look.blur > RDimension.sizeBorderHairline / 10 {
+        if progress < 1, look.blur > RDimension.sizeBorderHairline / 10 {
             wet.addFilter(.blur(radius: look.blur))
         }
         let reach = look.stroke / 2
