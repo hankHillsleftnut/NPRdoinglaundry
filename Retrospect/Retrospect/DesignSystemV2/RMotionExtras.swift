@@ -66,3 +66,51 @@ private struct RGatedAnimation<Value: Equatable>: ViewModifier {
         content.animation(RMotion.gated(animation, reduceMotion: reduceMotion), value: value)
     }
 }
+
+// MARK: - The Face ID lock (F570, B1 · glide)
+
+extension RMotion {
+    /// F570: the lock's springs, as picked on the B1 film and kept by its stability pass (0 flags over 1,260 frames
+    /// at 120 fps). Responses in seconds; every one is critically damped (no overshoot) except the shackle, which is
+    /// `pop`, the one designed settle. They are numbers, not `Animation`s, because the map is drawn by a display link
+    /// from `RSpringTrack` and `RSpringChase` (a spring chasing a spring has no `Animation`).
+    enum Lock {
+        /// The camera's lead as the page lands on a launch.
+        static let leadLand = 0.70
+        /// The camera's lead while Face ID looks: the creep.
+        static let leadCreep = 1.90
+        /// The camera's lead at yes.
+        static let leadYes = 0.20
+        /// The camera itself chasing its lead, before yes and from yes.
+        static let follow = 0.50
+        static let followYes = 0.85
+        /// The orbs taking on colour: as Face ID starts, at yes, on a miss, on "try again".
+        static let wake = 1.30
+        static let wakeYes = 0.30
+        static let wakeMiss = 0.70
+        static let wakeRetry = 0.90
+        /// "You" going unlit on a miss, and lit again on "try again".
+        static let unlit = 0.45
+        static let relit = 0.35
+        /// The shackle lifting at yes: `motion.spring.pop`. Under Reduce Motion it lifts with no overshoot.
+        static let shackle = RNumber.motionSpringPopResponse
+        static let shackleDamping = RNumber.motionSpringPopDamping
+        static let shackleReduced = 0.20
+        /// The miss's line and buttons: in (100 ms after the miss) and out.
+        static let missIn = 0.42
+        static let missInDelay = 0.10
+        static let missOut = 0.26
+        /// The journal's lines settling in, newest first, and the box, tabs and title developing in place.
+        static let line = 0.57
+        static let lineStagger = 0.055
+        static let furniture = 0.55
+        static let boxDelay = 0.22
+        static let tabsDelay = 0.27
+        static let titleDelay = 0.36
+        /// The map fading in on a launch (one smoothstep).
+        static let land = 0.45
+        /// Reduce Motion: the map dissolves, and the journal dissolves in 60 ms later, one smoothstep each.
+        static let reducedFade = 0.16
+        static let reducedDelay = 0.06
+    }
+}
