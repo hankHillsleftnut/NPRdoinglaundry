@@ -18,4 +18,35 @@ struct RLongTextTests {
         #expect(RLongText.label(words: 1) == "long note · 1 word")
         #expect(RLongText.label(words: 4200, kind: "transcript") == "transcript · 4,200 words")
     }
+
+    @Test("the composer's pill draws the kind, then the count quieter: the two halves are the spoken line")
+    func kindThenCount() {
+        #expect(RLongText.count(words: 4200) == " · 4,200 words")
+        #expect(RLongText.count(words: 1) == " · 1 word")
+        for kind in ["long note", "transcript"] {
+            #expect(kind + RLongText.count(words: 312) == RLongText.label(words: 312, kind: kind))
+        }
+    }
+
+    @Test("F565: the composer's pill is concentric in the 56 box, hard left, and hugs its words")
+    @MainActor func composerPill() throws {
+        let box = RDimension.sizeControlSmall + 2 * RDimension.space3 // RVoiceComposer's rest height
+        // as far from the box's top and bottom as from its leading edge
+        #expect(RLongTextCard.composerPill + 2 * RLongTextCard.composerInset == box)
+        // concentric: the pill's end radius is the box's corner, less the gap between them
+        #expect(RLongTextCard.composerPill / 2 == RDimension.radiusComposer - RLongTextCard.composerInset)
+        // the rows inside keep the 44 touch target; the trim is what brings the pill down to its height
+        #expect(RDimension.sizeTouchTarget + 2 * RLongTextCard.composerTrim == RLongTextCard.composerPill)
+        // the pill steps back out of the box's text padding, so that padding has to be the one the box really uses
+        #expect(RLongTextCard.composerBoxPadding == RDimension.space5)
+        let composer = try String(
+            contentsOf: ReleaseRouteTableTests.appRoot.appendingPathComponent("DesignSystemV2/Components/RVoiceComposer.swift"),
+            encoding: .utf8
+        )
+        #expect(composer.contains(".padding(.leading, isWriting ? page?.margin ?? RDimension.space5 : RDimension.space5)"))
+        #expect(composer.contains("restHeight: RDimension.sizeControlSmall + 2 * RDimension.space3"))
+        // only the composer's pill hugs; a sent note's bubble still fills its width
+        #expect(RLongTextCard.labelMaxWidth(.composer) == nil)
+        #expect(RLongTextCard.labelMaxWidth(.message) == .infinity)
+    }
 }

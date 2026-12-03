@@ -22,9 +22,22 @@ struct RLongTextCard: View {
     /// F565: the composer's pill, concentric in the 56 box (8 in on three sides).
     static let composerPill = RDimension.space10
     static let composerInset = RDimension.space2
+    /// The box (RVoiceComposer) pads its words this far from its leading edge; the pill steps back out to `composerInset`.
+    static let composerBoxPadding = RDimension.space5
+    /// The rows inside keep a 44 touch; the pill is drawn this much shorter above and below (negative: 40 at rest).
+    static let composerTrim = (composerPill - RDimension.sizeTouchTarget) / 2
+
+    /// How wide the label may grow: the composer's pill hugs its words (nil), a sent note's bubble fills its width.
+    static func labelMaxWidth(_ variant: Variant) -> CGFloat? {
+        variant == .composer ? nil : .infinity
+    }
+
+    private var words: Int {
+        RLongText.words(in: text)
+    }
 
     private var line: String {
-        RLongText.label(words: RLongText.words(in: text), kind: kind)
+        RLongText.label(words: words, kind: kind)
     }
 
     var body: some View {
@@ -43,14 +56,14 @@ struct RLongTextCard: View {
                     }
                     .rPress(small: true)
                     .accessibilityLabel("clear \(kind)")
-                    // the x keeps its 44 touch; the pill stays 40 tall
-                    .padding(.vertical, (Self.composerPill - RDimension.sizeTouchTarget) / 2)
                 }
                 .padding(.leading, RDimension.space4)
-                .frame(height: Self.composerPill)
+                // both rows keep their 44 touch; the pill is 40 at rest and grows with the words at larger text
+                // sizes (a fixed height would let them spill out of it)
+                .padding(.vertical, Self.composerTrim)
                 .background(RColor.messageMine, in: RShape.pill)
                 // the box pads its words 20 from its edge; the pill sits 8 in, as far as it is from top and bottom
-                .padding(.leading, Self.composerInset - RDimension.space5)
+                .padding(.leading, Self.composerInset - Self.composerBoxPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
             case .message:
                 message
@@ -68,12 +81,12 @@ struct RLongTextCard: View {
                     .accessibilityHidden(true)
                 // the kind reads first; the count is quieter after it (F565)
                 (Text(kind).foregroundStyle(RColor.textPrimary)
-                    + Text(line.dropFirst(kind.count)).foregroundStyle(variant == .composer ? RColor.textLabel : RColor.textPrimary))
+                    + Text(RLongText.count(words: words)).foregroundStyle(variant == .composer ? RColor.textLabel : RColor.textPrimary))
                     .rText(.label)
                     .lineLimit(1)
             }
             // the composer's pill hugs its words (F565); a sent note's bubble fills its width as before
-            .frame(maxWidth: variant == .composer ? nil : .infinity, minHeight: RDimension.sizeTouchTarget, alignment: .leading)
+            .frame(maxWidth: Self.labelMaxWidth(variant), minHeight: RDimension.sizeTouchTarget, alignment: .leading)
             .contentShape(Rectangle())
         }
         .rPress()
