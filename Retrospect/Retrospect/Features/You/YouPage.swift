@@ -71,7 +71,7 @@ struct YouPage: View {
                     }
                     .transition(.rBlurReplace(reduceMotion: reduceMotion))
                 }
-                .padding(.top, RDimension.space5)
+                .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.bottom, RDimension.space8)
                 // one clock for everything a search moves: the line, the card landing, the rows taking their

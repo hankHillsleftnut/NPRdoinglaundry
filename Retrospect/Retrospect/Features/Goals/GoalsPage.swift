@@ -65,7 +65,7 @@ struct GoalsPage: View {
             }
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
-        .padding(.top, RDimension.space3)
+        .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
         .padding(.bottom, RDimension.space8)
         // an answer or a turn-off lands: the guess leaves, a goal joins or leaves, on the settle spring
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: overview)

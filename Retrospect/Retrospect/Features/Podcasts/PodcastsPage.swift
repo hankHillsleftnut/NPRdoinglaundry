@@ -134,7 +134,7 @@ struct PodcastsPage: View {
             ScrollView {
                 column
                     .padding(.horizontal, RDimension.spaceScreenMargin)
-                    .padding(.top, RDimension.space3)
+                    .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
                     .padding(.bottom, RDimension.space8)
             }
             .modifier(OwnBottomInset(length: inShell ? nil : proxy.safeAreaInsets.bottom))
