@@ -21,7 +21,7 @@ struct RInkBleed: TextRenderer {
     static let stroke: CGFloat = 0.75 // literal-ok: F507 "a bit more" bleed, stream prototype final.js
     /// F546 (founder, 3 Dec: "The text should be thicker and a little bit more inky"): dry ink keeps this much
     /// extra weight at rest, so Retro's serif reads heavier than Hedvig's regular; the bleed lands on top of it.
-    static let rest: CGFloat = 0.45 // literal-ok: F546 resting ink weight, tuned on the 17 pt serif
+    static let rest: CGFloat = 0.12 // literal-ok: F549 "far less inky" (0.45 was too much), resting ink weight
     /// The softness at landing: 0.55 pt, gone at half the settle.
     static let softness: CGFloat = 0.55 // literal-ok: F507 "a bit more" bleed, stream prototype final.js
     /// The whole settle: 560 ms (twice duration.slow).
