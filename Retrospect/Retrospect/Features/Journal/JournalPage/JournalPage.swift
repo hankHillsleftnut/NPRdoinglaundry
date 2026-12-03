@@ -128,6 +128,8 @@ struct JournalPage: View {
         return RSheetHost {
             VStack(spacing: RDimension.space0) {
                 RTopBar(variant: .journal(title: "journal", collapsed: headerCollapsed, openDrawer: model.openDrawer))
+                    // F570: after the lock the title develops in place, last
+                    .rLockArrival(.title)
                     // F258: the thread passes under the title, never over it
                     .zIndex(1)
                 if !model.isOnline {
@@ -136,6 +138,8 @@ struct JournalPage: View {
                 }
                 VStack(spacing: RDimension.space0) {
                     briefCard
+                        // F570: after the lock the brief develops in place, with the box
+                        .rLockArrival(.box)
                         // F258: the thread passes under the brief, never over it
                         .zIndex(Self.briefLayer)
                     thread(items)
@@ -146,6 +150,8 @@ struct JournalPage: View {
                 // over the brief as well as the thread: the writing page takes them both
                 .overlay(alignment: .bottom) {
                     composer(rows: items.count)
+                        // F570: after the lock the box develops in place
+                        .rLockArrival(.box)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             // the thread keeps the room of the bar at rest, whatever the page does
                             if !model.isWriting {
@@ -180,6 +186,9 @@ struct JournalPage: View {
                 }
             }
         }
+        // F570: under the Face ID lock this page arrives part by part (its lines, the box, the title) when it is
+        // the page up with its thread on it; in any other state the root dissolves it in whole
+        .preference(key: LockArrivalStagedKey.self, value: stagesLockArrival)
         .animation(RMotion.snappy, value: model.isOnline)
         .rOfflineAnnouncement(.page, isOffline: !model.isOnline)
         // offline is quiet by design: the event is recorded for tests, the haptic is nil
@@ -241,6 +250,12 @@ struct JournalPage: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
         .modifier(JournalHeaderFollow(target: model.titleCollapsed, drawn: $headerCollapsed))
         .accessibilityIdentifier("screen.JR-1")
+    }
+
+    /// F570: the journal as the film shows it arriving: up, loaded, on an ordinary day, with nothing over it.
+    private var stagesLockArrival: Bool {
+        shellTab.isShown && !model.isLoading && model.failureLine == nil && model.firstDay == nil
+            && model.isOnline && !model.isWriting && !model.playerShown
     }
 
     private struct LookIdentity: Equatable {
@@ -466,14 +481,20 @@ struct JournalPage: View {
         let earlier = JournalViewModel.earlierTopic(items)
         // the line rides on the entry it opens, in one row with it
         let opens = JournalViewModel.opensTopic(items)
-        let rows = items.filter { !$0.isTopicBreak }
+        // F570: after the lock the lines settle in newest first, so each row knows how far it is from the newest
+        let rows = Array(items.filter { !$0.isTopicBreak }.enumerated())
+        let newest = rows.count - 1
         if rows.count >= Self.lazyThreadFrom {
             LazyVStack(spacing: RDimension.space8) {
-                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
+                ForEach(rows, id: \.element.id) { index, row in
+                    threadRow(row, opens: opens, earlier: earlier).rLockArrival(.line(fromNewest: newest - index))
+                }
             }
         } else {
             VStack(spacing: RDimension.space8) {
-                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
+                ForEach(rows, id: \.element.id) { index, row in
+                    threadRow(row, opens: opens, earlier: earlier).rLockArrival(.line(fromNewest: newest - index))
+                }
             }
         }
     }
@@ -564,37 +585,5 @@ struct JournalPage: View {
         .padding(.bottom, model.isWriting ? RDimension.space0 : Self.composerBottomPadding)
         .rAnimation(RMotion.sheet, value: model.isWriting)
         .accessibilityIdentifier("journal.composer")
-    }
-}
-
-/// Notes the brief's place as it plays (PERF-AUDIT-1 A9). Read on the page itself, the position rebuilt the whole
-/// journal four times a second during playback; here it reruns nothing but this empty view.
-private struct JournalPositionNote: View {
-    let model: JournalViewModel
-
-    var body: some View {
-        Color.clear
-            .onChange(of: model.playback?.position) { model.notePosition() }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-/// One of your messages in the thread (change 5 · F82 F85): your words in a bubble on the trailing side, its
-/// saving state under it when there is something to say, its retry, and its long-press menu (copy, and
-/// "open this entry ›" once the entry page is wired).
-private struct JournalEntryRow: View {
-    let entry: Flows.Journal.Entry
-    let model: JournalViewModel
-    @State private var menuOpen = false
-
-    var body: some View {
-        // F316: the menu is the bubble's own, so only the bubble lifts and the menu opens under it, on its side
-        RMessageBubble(
-            text: entry.text, delivery: JournalViewModel.delivery(entry),
-            retry: { Task { await model.retry(entry) } },
-            menu: .init(isPresented: $menuOpen, rows: model.menu(for: entry))
-        )
-        .accessibilityIdentifier("journal.entry.\(entry.id)")
     }
 }
