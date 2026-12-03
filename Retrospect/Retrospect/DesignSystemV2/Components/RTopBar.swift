@@ -4,7 +4,8 @@
 //  JR-4 1FRR-0, ST-1 1GJ1-0; collapsed B5B-0; editing G8L-0). A 44 bar under the status bar,
 //  16 in from the sides, 8 between parts, no background of its own (the page draws its edge).
 //  The journal's large inky title steps to the bar's centre at 17 while the person writes (F541 V1): the same
-//  glyphs, one transform, on the page's `sheet` spring; it stays large as the thread scrolls.
+//  glyphs, one transform, on the page's `sheet` spring; it stays large as the thread scrolls. F548: the tab pages'
+//  titles (podcasts, goals, you) do the same once their content has scrolled up under the bar (RTitleCollapse).
 //
 //  V2 lane 0 · components gap #2: `.title`, the tab pages' bar (c:top-bar/title/rest on PC-1 FZM-0,
 //  GL-1 1G3J-0, YO-1 1G7X-0, the 02 · components variant H0D-0): no leading button, the inky title from
@@ -53,7 +54,9 @@ struct RTopBar: View {
         /// JR-4 (and other single-item pages): back and a trailing action; never a title.
         case entry(Entry)
         /// Tab pages (podcasts, goals, you): the inky title with no leading button, and a trailing part.
-        case title(title: String, trailing: TitleTrailing)
+        /// `collapsed` moves the title, small, to the bar's centre once the page has scrolled (F548; the caller
+        /// animates it, RTitleCollapse); the trailing part never moves.
+        case title(title: String, trailing: TitleTrailing, collapsed: Bool = false)
     }
 
     /// What sits at a tab page's trailing edge (Paper draws three).
@@ -90,14 +93,14 @@ struct RTopBar: View {
                 drawerButton(openDrawer)
                 // B.drawer-b3 (F194): a new title blurs in after the old one has gone, never over it
                 ZStack(alignment: .leading) {
-                    RJournalTitle(title: title, collapsed: collapsed)
+                    RPageTitle(title: title, collapsed: collapsed)
                         .id(title)
                         .transition(.rTitleSwap(reduceMotion: reduceMotion))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, RDimension.space4)
-            .coordinateSpace(.named(RJournalTitle.barSpace))
+            .coordinateSpace(.named(RPageTitle.barSpace))
         case let .label(title, openDrawer):
             HStack(spacing: RDimension.space2) {
                 drawerButton(openDrawer)
@@ -147,18 +150,15 @@ struct RTopBar: View {
             }
             .padding(.horizontal, RDimension.space6)
             .rBlurReplace()
-        case let .title(title, trailing):
+        case let .title(title, trailing, collapsed):
             HStack(spacing: RDimension.space2) {
-                Text(title)
-                    .rText(.inkTitle)
-                    .foregroundStyle(RColor.textPrimary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
+                // F548: the journal's title (F541 V1), collapsing on scroll; the trailing part never moves
+                RPageTitle(title: title, collapsed: collapsed)
                 titleTrailing(trailing)
             }
             .padding(.leading, RDimension.spaceScreenMargin)
             .padding(.trailing, Self.trailingInset(trailing))
+            .coordinateSpace(.named(RPageTitle.barSpace))
         }
     }
 
@@ -223,14 +223,15 @@ struct RTopBar: View {
 }
 
 /// F541 V1: the journal's inky title, large at the leading edge at rest, 17 on the bar's centre while the person
-/// writes. One transform (uniform scale about the word's centre plus a slide), so the same glyphs travel: nothing
+/// writes; F548: the tab pages' titles, small once their content has scrolled under the bar.
+/// One transform (uniform scale about the word's centre plus a slide), so the same glyphs travel: nothing
 /// swaps, nothing fades. The caller's transaction carries the spring. Reduce Motion: no travel, the two states
 /// cross-fade.
-struct RJournalTitle: View {
+struct RPageTitle: View {
     let title: String
     let collapsed: Bool
 
-    static let barSpace = "RTopBar.journal"
+    static let barSpace = "RTopBar.title"
     /// 30 to 17: the ink title's size to the body size (Exposure 17 in the prototype).
     static let smallScale = RDimension.fontSizeBody / RDimension.fontSize3xl
 

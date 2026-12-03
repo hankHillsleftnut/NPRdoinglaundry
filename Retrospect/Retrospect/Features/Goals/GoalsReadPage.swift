@@ -3,10 +3,12 @@ import SwiftUI
 struct GoalsReadPage: View {
     let data: LiveGoalsData
     @Environment(\.shellTab) private var shellTab
+    /// F548: the title as drawn, small once the content has scrolled under the bar (RTitleCollapse)
+    @State private var titleCollapsed = false
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RTopBar(variant: .title(title: GoalReadWords.title, trailing: .none))
+            RTopBar(variant: .title(title: GoalReadWords.title, trailing: .none, collapsed: titleCollapsed))
                 // F244: rows pass under the title to the status bar, where the page's top edge softens them
                 .zIndex(1)
             ScrollView {
@@ -44,7 +46,8 @@ struct GoalsReadPage: View {
                 .padding(.bottom, RDimension.space8)
             }
             .scrollIndicators(.hidden)
-            .rPageEdges()
+            .rCollapsesTitle($titleCollapsed)
+            .rPageEdges(collapse: titleCollapsed ? 1 : 0)
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .accessibilityIdentifier("goals.read")
