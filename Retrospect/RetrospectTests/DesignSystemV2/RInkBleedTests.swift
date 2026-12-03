@@ -27,12 +27,12 @@ struct RInkBleedTests {
         #expect(RInkBleed.duration == 0.56)
         let landing = RInkBleed.look(at: 0)
         #expect(landing.opacity == 0)
-        #expect(landing.stroke == 0.75)
+        #expect(landing.stroke == RInkBleed.rest + 0.75)
         #expect(landing.blur == 0.55)
         #expect(RInkBleed.look(at: 0.08 / 0.56).opacity == 1)
         #expect(RInkBleed.look(at: 0.5).blur < 0.0001)
-        #expect(RInkBleed.look(at: 0.5).stroke > 0)
-        #expect(RInkBleed.look(at: 1) == RInkBleed.Look(opacity: 1, stroke: 0, blur: 0))
+        #expect(RInkBleed.look(at: 0.5).stroke > RInkBleed.rest)
+        #expect(RInkBleed.look(at: 1) == RInkBleed.Look(opacity: 1, stroke: RInkBleed.rest, blur: 0))
     }
 
     @Test("only what is new bleeds: appended words are new, a replaced line is all new")
