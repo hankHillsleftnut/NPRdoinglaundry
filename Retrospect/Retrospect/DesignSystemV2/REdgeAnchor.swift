@@ -15,11 +15,16 @@ struct REdgeAnchor: Equatable, Sendable {
     var inset: CGFloat = 0
 
     /// How far past the chrome the band is clear.
-    /// F553 (founder, 3 Dec: "the top blur is too harsh … a lot more like the bottom blur across all headers"):
-    /// the top edge fades over the bottom's reach too.
-    static func clear(_: VerticalEdge) -> CGFloat {
-        RDimension.blurEdgeClearBottom
+    /// F556 (founder, 3 Dec: "the blur doesn't eat into the top of any element … everything needs to be at the same
+    /// height"): the top band is clear from `blur.edge.clearTop` under the title, the one line where every tab page's
+    /// first element rests (`rFirstRowRest`), so nothing at rest is blurred or faded. F553's softness is the ramp and
+    /// the peak, the same as the bottom's; only the bottom's reach is longer, for the mini-player and the box.
+    static func clear(_ edge: VerticalEdge) -> CGFloat {
+        edge == .top ? RDimension.blurEdgeClearTop : RDimension.blurEdgeClearBottom
     }
+
+    /// F556: where a tab page's first element rests under its title, on every page: at the top band's clear end.
+    static let firstRowRest = RDimension.blurEdgeClearTop
 
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
     /// `collapse` is kept for callers; since F553 the band is the same whether a title is large or small.
@@ -81,21 +86,12 @@ struct REdgeAnchoredModifier: ViewModifier, Animatable {
     /// F276: the Edge Lab's values; nil in the app (the tokens).
     @Environment(\.rEdgeTuning) private var tuning
     @State private var anchor = REdgeAnchor()
-    /// Whether the scroll view inside has more than fits; nil until it says (or with no scroll view inside).
-    @State private var overflow: Bool?
-
-    /// PERF-AUDIT-1 A4, F381: the material is only laid where rows can pass under the edge. A page whose rows all
-    /// fit never moves anything under its title or behind the tabs, so its ten backdrop blurs softened nothing and
-    /// still cost a pass each on every frame; it keeps the colour ramp alone, which looks the same over a plain
-    /// surface. Unknown (no scroll view inside, or not measured yet) keeps the material.
-    static func blurs(active: Bool, colourOnly: Bool, overflow: Bool?) -> Bool {
-        active && !colourOnly && overflow != false
-    }
-
-    /// Whether a scroll view's rows run past its room; nil before it has a size.
-    static func overflow(content: CGFloat, container: CGFloat, insets: CGFloat) -> Bool? {
-        guard container > 0 else { return nil }
-        return content > container - insets + RDimension.sizeBorderHairline
+    /// F555 (founder, 3 Dec: "goals and You and journaling … should have a blur as well as the fade, not just the
+    /// fade"): the material is laid whenever the edge is on, whether or not the rows fit. This undoes PERF-AUDIT-1 A4
+    /// (F381), which kept the colour ramp alone on a page whose rows fit: such a page pays the band's backdrop blur
+    /// passes again. Reduce Transparency still draws the colour alone.
+    static func blurs(active: Bool, colourOnly: Bool) -> Bool {
+        active && !colourOnly
     }
 
     func body(content: Content) -> some View {
@@ -110,19 +106,11 @@ struct REdgeAnchoredModifier: ViewModifier, Animatable {
             .modifier(SystemEdgeHidden(edge: edge))
             // at rest, and at the end of the scroll, the last row sits clear of the band
             .modifier(RestMargin(length: edge == .bottom ? clear ?? REdgeAnchor.clear(edge) : nil))
-            .onScrollGeometryChange(for: Bool?.self) { geometry in
-                Self.overflow(
-                    content: geometry.contentSize.height, container: geometry.containerSize.height,
-                    insets: geometry.contentInsets.top + geometry.contentInsets.bottom
-                )
-            } action: { _, now in
-                overflow = now
-            }
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 RBlurBand(
                     style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp, collapse: collapse),
                     band: anchor.height(edge, clear: clear, collapse: collapse),
-                    blur: Self.blurs(active: active, colourOnly: colourOnly, overflow: overflow),
+                    blur: Self.blurs(active: active, colourOnly: colourOnly),
                     colourOnly: colourOnly,
                     wake: 1
                 )

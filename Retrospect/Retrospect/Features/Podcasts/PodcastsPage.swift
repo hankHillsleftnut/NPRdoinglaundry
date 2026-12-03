@@ -32,7 +32,7 @@ struct PodcastsPage: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.viewState)
         .task { await model.load() }
         .accessibilityIdentifier("podcasts")
@@ -135,7 +135,7 @@ struct PodcastsPage: View {
             ScrollView {
                 column
                     .padding(.horizontal, RDimension.spaceScreenMargin)
-                    .padding(.top, RDimension.space3)
+                    .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
                     .padding(.bottom, RDimension.space8)
             }
             .modifier(OwnBottomInset(length: inShell ? nil : proxy.safeAreaInsets.bottom))

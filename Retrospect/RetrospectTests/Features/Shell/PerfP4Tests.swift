@@ -68,22 +68,17 @@ struct PerfP4Tests {
 
     // MARK: - A4
 
-    @Test("A4: the material is laid only where rows can pass under the edge; unknown keeps it")
-    func materialOnlyWhereRowsPass() {
-        #expect(REdgeAnchoredModifier.blurs(active: true, colourOnly: false, overflow: true))
-        #expect(REdgeAnchoredModifier.blurs(active: true, colourOnly: false, overflow: nil))
-        #expect(!REdgeAnchoredModifier.blurs(active: true, colourOnly: false, overflow: false))
-        #expect(!REdgeAnchoredModifier.blurs(active: false, colourOnly: false, overflow: true))
-        #expect(!REdgeAnchoredModifier.blurs(active: true, colourOnly: true, overflow: true))
+    @Test("F555: the material is laid whenever the edge is on, rows fitting or not; Reduce Transparency keeps colour")
+    func materialAlwaysOn() {
+        #expect(REdgeAnchoredModifier.blurs(active: true, colourOnly: false))
+        #expect(!REdgeAnchoredModifier.blurs(active: false, colourOnly: false))
+        #expect(!REdgeAnchoredModifier.blurs(active: true, colourOnly: true))
     }
 
-    @Test("A4: rows run past their room when they are taller than it less its insets; no size yet is unknown")
-    func overflow() {
-        #expect(REdgeAnchoredModifier.overflow(content: 900, container: 800, insets: 100) == true)
-        #expect(REdgeAnchoredModifier.overflow(content: 700, container: 800, insets: 100) == false)
-        // a short thread that fills its room exactly does not overflow
-        #expect(REdgeAnchoredModifier.overflow(content: 700.2, container: 800, insets: 100) == false)
-        #expect(REdgeAnchoredModifier.overflow(content: 0, container: 0, insets: 0) == nil)
+    @Test("F556: every tab page's first element rests where the top band turns clear")
+    func oneRestingLine() {
+        #expect(REdgeAnchor.firstRowRest == REdgeAnchor.clear(.top))
+        #expect(REdgeAnchor(outside: 103).height(.top) == 103 + REdgeAnchor.firstRowRest)
     }
 
     // MARK: - A1, A2
