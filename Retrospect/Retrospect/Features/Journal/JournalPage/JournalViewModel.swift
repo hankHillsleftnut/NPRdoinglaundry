@@ -76,6 +76,7 @@ final class JournalViewModel {
     /// The whole thread fits on the page with room to spare: the brief card stays compact.
     var threadFits = false
     var composing = false // change 55: the keyboard is up for the box, so the brief stays docked
+    var boxFocused = false // F541: the box's own field has focus (never another field's keyboard); the title follows it
     /// How far the thread sits above its bottom, in 8pt steps, for the top edge's blur band.
     var scrollSteps = 0
     /// The brief's sheet is up (JR-2): the card's body, and the play when there is no sound to play.
@@ -571,9 +572,17 @@ final class JournalViewModel {
 }
 
 extension JournalViewModel {
-    /// The journal keeps its large title independently of the brief card.
+    /// F541 V1: the title steps small to the bar's centre when the box takes focus and stays small while a draft
+    /// is in the box, focused or not (F503); it comes back once the box is empty and unfocused (after a send, or
+    /// cleared). The box's own focus, not the keyboard: a search in the drawer or a field in a sheet never moves it,
+    /// and a hardware keyboard does. Scrolling never changes it: that is the brief card's `collapsed`.
     var titleCollapsed: Bool {
-        false
+        Self.titleCollapsed(focused: boxFocused, draft: draft)
+    }
+
+    /// A draft of only spaces still counts: the box shows its send for it too (`RVoiceComposer.cornerTap`).
+    static func titleCollapsed(focused: Bool, draft: String) -> Bool {
+        focused || !draft.isEmpty
     }
 }
 

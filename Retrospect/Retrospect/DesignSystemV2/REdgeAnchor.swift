@@ -15,11 +15,14 @@ struct REdgeAnchor: Equatable, Sendable {
     var inset: CGFloat = 0
 
     /// How far past the chrome the band is clear.
-    static func clear(_ edge: VerticalEdge) -> CGFloat {
-        edge == .top ? RDimension.blurEdgeClearTop : RDimension.blurEdgeClearBottom
+    /// F553 (founder, 3 Dec: "the top blur is too harsh … a lot more like the bottom blur across all headers"):
+    /// the top edge fades over the bottom's reach too.
+    static func clear(_: VerticalEdge) -> CGFloat {
+        RDimension.blurEdgeClearBottom
     }
 
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
+    /// F553: the same whether the page's title is large or small; the band never shortens or hardens under it.
     func height(_ edge: VerticalEdge, clear: CGFloat? = nil) -> CGFloat {
         max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
     }
