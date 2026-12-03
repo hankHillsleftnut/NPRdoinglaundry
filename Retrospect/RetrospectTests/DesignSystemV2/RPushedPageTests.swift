@@ -42,14 +42,19 @@ struct RPushedPageTests {
         nav.pushViewController(UIHostingController(rootView: Text("page").rPushedPage(canSwipeBack: false)), animated: false)
         nav.view.layoutIfNeeded()
         let swipes = RPopGestureHold.Holder.popRecognizers(of: nav)
-        #expect(swipes.contains { $0 === nav.interactivePopGestureRecognizer })
+        let edge = nav.interactivePopGestureRecognizer
+        let holdsEdge = swipes.contains { $0 === edge }
+        #expect(holdsEdge)
         if #available(iOS 26.0, *), let content = nav.interactiveContentPopGestureRecognizer {
-            #expect(swipes.contains { $0 === content }, "a mid-page swipe can't leave a held page either")
+            let holdsContent = swipes.contains { $0 === content }
+            #expect(holdsContent, "a mid-page swipe can't leave a held page either")
         }
-        #expect(swipes.allSatisfy { !$0.isEnabled })
+        let allOff = swipes.allSatisfy { !$0.isEnabled }
+        #expect(allOff)
         nav.popViewController(animated: false)
         nav.view.layoutIfNeeded()
-        #expect(swipes.allSatisfy(\.isEnabled))
+        let allOn = swipes.allSatisfy { $0.isEnabled }
+        #expect(allOn)
         _ = window
     }
 
