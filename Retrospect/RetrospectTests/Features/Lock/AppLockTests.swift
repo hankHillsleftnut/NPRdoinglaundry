@@ -21,16 +21,14 @@ struct AppLockTests {
         #expect(!AppLock.locks(at: .launch, enabled: true, signedIn: true, deviceSecured: true, exempt: true))
     }
 
-    @Test("coming back locks only after the grace period")
+    @Test("F590: every return from the background locks, however short")
     func returning() {
-        let grace = AppLock.gracePeriod
-        #expect(grace > 0 && grace <= 60, "a short grace period")
+        #expect(AppLock.gracePeriod == 0, "no grace: he sees Face ID every time he opens the app")
         func locks(_ away: TimeInterval) -> Bool {
             AppLock.locks(at: .returned(away: away), enabled: true, signedIn: true, deviceSecured: true, exempt: false)
         }
-        #expect(!locks(0))
-        #expect(!locks(grace - 1))
-        #expect(locks(grace))
+        #expect(locks(0))
+        #expect(locks(1))
         #expect(locks(60 * 60))
         #expect(!AppLock.locks(at: .returned(away: 60 * 60), enabled: false, signedIn: true, deviceSecured: true, exempt: false))
     }
@@ -90,7 +88,7 @@ struct AppLockTests {
         #expect(!locked.covered)
     }
 
-    @Test("the background shields the app; back inside the grace period it lifts, after it the app locks")
+    @Test("F590: the background shields the app, and coming back always locks it")
     func gateReturn() {
         var gate = AppLock.Gate()
         gate.session(signedIn: true, enabled: false, deviceSecured: true, exempt: false)
@@ -100,14 +98,10 @@ struct AppLockTests {
         gate.background(at: Self.start, enabled: true, signedIn: true, deviceSecured: true, exempt: false)
         #expect(gate.shielded && gate.covered && !gate.locked, "the app switcher's picture is the plain cover, not the journal")
         gate.active(at: Self.start.advanced(by: .seconds(5)), enabled: true, signedIn: true, deviceSecured: true, exempt: false)
-        #expect(!gate.covered)
-
-        gate.background(at: Self.start, enabled: true, signedIn: true, deviceSecured: true, exempt: false)
-        gate.active(at: Self.start.advanced(by: .seconds(AppLock.gracePeriod + 1)), enabled: true, signedIn: true, deviceSecured: true, exempt: false)
-        #expect(gate.locked && !gate.shielded && gate.locks == 1)
+        #expect(gate.locked && gate.covered && !gate.shielded && gate.locks == 1, "F590: back after five seconds asks again")
     }
 
-    @Test("a lock still up when the app left asks again on return, even inside the grace period")
+    @Test("a lock still up when the app left asks again on return")
     func gateStillLocked() {
         var gate = AppLock.Gate()
         gate.session(signedIn: true, enabled: true, deviceSecured: true, exempt: false)
@@ -155,10 +149,11 @@ struct AppLockTests {
         // active with no background before it (the Face ID prompt, Control Center) changes nothing
         gate.active(at: Self.start, enabled: true, signedIn: true, deviceSecured: true, exempt: false)
         #expect(!gate.covered)
-        // the continuous clock can't run backwards; an earlier instant is read as no time away, not a crash or a lock
+        // the continuous clock can't run backwards; an earlier instant is read as no time away, never a crash, and
+        // since F590 any return from the background locks, so it locks
         gate.background(at: Self.start, enabled: true, signedIn: true, deviceSecured: true, exempt: false)
         gate.active(at: Self.start.advanced(by: .seconds(-3600)), enabled: true, signedIn: true, deviceSecured: true, exempt: false)
-        #expect(!gate.locked)
+        #expect(gate.locked)
 
         var exempt = AppLock.Gate()
         exempt.session(signedIn: true, enabled: true, deviceSecured: true, exempt: true)
