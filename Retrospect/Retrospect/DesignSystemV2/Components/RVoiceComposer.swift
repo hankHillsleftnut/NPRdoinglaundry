@@ -136,6 +136,8 @@ struct RVoiceComposer: View {
     }
 
     @FocusState private var focused: Bool
+    /// Counts the bar's sends: each one gives the field a new identity (F513).
+    @State private var fieldReset = 0
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -181,6 +183,11 @@ struct RVoiceComposer: View {
         }
         guard voice else { return .none }
         return .toggle(to: mode == .muted ? .listening : .muted)
+    }
+
+    /// The bar's field is made new by every send, and by nothing else (F513; `RGrowingField.resetID`).
+    static func fieldReset(after tap: CornerTap, from reset: Int) -> Int {
+        tap == .send ? reset + 1 : reset
     }
 
     /// Listening and thinking light the bar's edge and glow.
@@ -308,7 +315,8 @@ struct RVoiceComposer: View {
                             style: .composerText,
                             growth: Self.growth,
                             focused: $focused,
-                            prompts: prompts
+                            prompts: prompts,
+                            resetID: fieldReset
                         )
                     } else {
                         RWritingField(
@@ -502,6 +510,14 @@ struct RVoiceComposer: View {
                 // the journal is finished: the page closes and the keyboard goes with it
                 focused = false
                 pageOpen?.wrappedValue = false
+            } else {
+                // F513: the sent words leave the box. The new field takes the focus the old one had, on the
+                // next turn (it isn't there to take it until this change is drawn), so the keyboard stays up.
+                let keep = focused
+                fieldReset = Self.fieldReset(after: .send, from: fieldReset)
+                if keep {
+                    Task { @MainActor in focused = true }
+                }
             }
         case let .toggle(to):
             mode = to
