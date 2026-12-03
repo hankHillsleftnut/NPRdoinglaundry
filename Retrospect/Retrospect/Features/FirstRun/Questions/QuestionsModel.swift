@@ -113,7 +113,8 @@ final class QuestionsModel {
     /// ON-4a's offline frame (05b): the words are kept, nothing is lost.
     static let offlineLine = "you're offline. your answer is kept; we'll pick up here."
 
-    /// A refused answer's question: the page opened on it with its words (the door refused them for good).
+    /// An answer that wasn't kept while the phone is online, and a refused answer's question (the page opened on it
+    /// with its words; the door refused them for good).
     static let refusedLine = "that one didn't go through. send it again?"
 
     /// This page's part of the first run's progress bar (the host may pass its own).
@@ -127,8 +128,8 @@ final class QuestionsModel {
     @ObservationIgnored private let cameBack: Bool
     /// The seam's `finishQuestions()` already ran on an earlier pass of this first run (the host knows).
     @ObservationIgnored private let seamFinished: Bool
-    /// Questions the door refused, until they are sent again.
-    @ObservationIgnored private var refusedKeys: Set<Key> = []
+    /// The last answer that wasn't kept failed because the phone is offline.
+    @ObservationIgnored private var failedOffline = false
 
     /// `kept`: words sent for these questions before this page opened (a host resuming after a relaunch):
     /// they count as answered, and going back shows them, exactly as this session's answers do.
@@ -163,7 +164,6 @@ final class QuestionsModel {
             index = at
             draft = words
             failedKey = questions[at].key
-            refusedKeys = Set(refused.keys)
             // every refused question keeps its words with it, not only the first
             for (key, text) in refused where key != questions[at].key {
                 drafts[key] = text
@@ -240,17 +240,17 @@ final class QuestionsModel {
         question.map { "\(stepLabel). \($0.text)" }
     }
 
-    /// The offline line, while the question on screen holds words that weren't kept.
+    /// The failure line shows, while the question on screen holds words that weren't kept.
     var offline: Bool {
         failedKey != nil && failedKey == question?.key
     }
 
-    /// What the failed question says: the refusal's line for a refused answer, else the offline line.
+    /// What the failed question says: too long, offline (only when the phone is, DS-001), else that it didn't go through.
     var failureLine: String {
         if let key = question?.key, tooLongKey == key {
             return VoiceRules.tooLongLine
         }
-        return question.map { refusedKeys.contains($0.key) } == true ? Self.refusedLine : Self.offlineLine
+        return failedOffline ? Self.offlineLine : Self.refusedLine
     }
 
     /// Answered (this session or before) or skipped this session: either way, not asked again now.
@@ -368,7 +368,7 @@ final class QuestionsModel {
 
     /// Hands the words to the seam. Empty words are never sent; a send while one is on its way
     /// keeps its words in the composer. Saved: on to the next unanswered question (or done).
-    /// Not kept: the words go back in the composer, the offline line shows, and it stays put.
+    /// Not kept: the words go back in the composer, the failure line shows, and it stays put.
     func send(_ text: String, given: Flows.FirstRunQuestion.Given = .typed) async {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let given: Flows.FirstRunQuestion.Given = spokenDraft == text ? .voice : given
@@ -399,7 +399,6 @@ final class QuestionsModel {
         switch outcome {
         case .saved:
             answers[key] = words
-            refusedKeys.remove(key)
             onAnswered(key, words)
             drafts[key] = nil
             if failedKey == key {
@@ -410,8 +409,8 @@ final class QuestionsModel {
                 return // the person went on talking: the same answer carries on, and nothing moves yet
             }
             await advance(from: key)
-        case .failedKept:
-            refusedKeys.remove(key)
+        case let .failedKept(failure):
+            failedOffline = failure.isOffline
             tooLongKey = nil
             failedKey = key
             failures += 1

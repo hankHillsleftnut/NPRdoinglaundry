@@ -658,9 +658,9 @@ public enum RDimension {
     public static let sizeGoalRing: CGFloat = 44
     /// The progress ring's thickness.
     public static let sizeGoalRingStroke: CGFloat = 4
-    /// The progress ring on a goal card, as board 4C draws it.
+    /// Frozen, no users: the progress ring a goal card had on board 4C. The card draws four weeks instead (F536).
     public static let sizeGoalCardRing: CGFloat = 52
-    /// The thickness of the progress ring on a goal card.
+    /// Frozen, no users: the thickness of the progress ring a goal card had (F536).
     public static let sizeGoalCardRingStroke: CGFloat = 5
     /// The said and did bars' track on a goal card.
     public static let sizeGoalTrack: CGFloat = 4
@@ -668,6 +668,8 @@ public enum RDimension {
     public static let sizeGoalLabel: CGFloat = 28
     /// The count's slot after the bar.
     public static let sizeGoalCount: CGFloat = 64
+    /// The one gap between the days of a goal card's four-week calendar, across and down.
+    public static let sizeGoalDayGap: CGFloat = 6
     /// A source's app icon in a row.
     public static let sizeSourceIcon: CGFloat = 32
     /// A step dot in onboarding.
@@ -1142,6 +1144,10 @@ public enum RNumber {
     public static let opacityPending: Double = 0.7
     /// A guess you said isn't right: it stays readable but steps back from the thread.
     public static let opacityDeclined: Double = 0.55
+    /// A day a goal came up once, on its four-week calendar: the lightest of the three shades.
+    public static let opacityGoalDayLight: Double = 0.3
+    /// A day a goal came up twice, on its four-week calendar: the middle shade. Three or more is the full colour.
+    public static let opacityGoalDayMid: Double = 0.6
     /// With Reduce Motion, skeleton bars pulse 1 → this → 1 instead of the shine.
     public static let opacitySkeletonPulseFloor: Double = 0.6
     /// map spring: response (seconds).

@@ -137,8 +137,14 @@ struct EntryDrawnModelTests {
         #expect(dropped.deleteNote == .offline)
         #expect(!dropped.hasDeleted)
 
+        // the connection went while the door was still working: the request timed out, and the phone is offline
+        let left = EntryDrawnModel(claims: [], delete: { .failed(.unreachable) }, isOffline: { true }, onDelete: {})
+        left.askDelete()
+        await left.confirmDelete()
+        #expect(left.deleteNote == .offline)
+
         // a timeout while online (the door waits for the brain's forget) is "couldn't delete", not "offline"
-        let slow = EntryDrawnModel(claims: [], delete: { .failed(Flows.Failure(.network)) }, isOffline: { false }, onDelete: {})
+        let slow = EntryDrawnModel(claims: [], delete: { .failed(.unreachable) }, isOffline: { false }, onDelete: {})
         slow.askDelete()
         await slow.confirmDelete()
         #expect(slow.deleteNote == .failed)

@@ -98,6 +98,7 @@ struct JournalPage: View {
     @State private var threadHeight: CGFloat = 0
     /// F345: the first day's welcome card, as tall as it is drawn.
     @State private var recapHeight: CGFloat = 0
+    @State private var headerCollapsed = false // F541 V1: the title as drawn (JournalHeaderFollow) and the top edge
 
     static let composerBottomPadding = RDimension.space4
     @Environment(\.rCompactHeight) private var compactHeight
@@ -126,7 +127,7 @@ struct JournalPage: View {
         let items = model.thread
         return RSheetHost {
             VStack(spacing: RDimension.space0) {
-                RTopBar(variant: .journal(title: "journal", collapsed: model.titleCollapsed, openDrawer: model.openDrawer))
+                RTopBar(variant: .journal(title: "journal", collapsed: headerCollapsed, openDrawer: model.openDrawer))
                     // F258: the thread passes under the title, never over it
                     .zIndex(1)
                 if !model.isOnline {
@@ -238,6 +239,7 @@ struct JournalPage: View {
         // change 55: the brief stays docked while the keyboard is up for the box
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
+        .modifier(JournalHeaderFollow(target: model.titleCollapsed, drawn: $headerCollapsed))
         .accessibilityIdentifier("screen.JR-1")
     }
 
@@ -301,7 +303,7 @@ struct JournalPage: View {
             .transition(.opacity) // motion-ok: scope requires one slot animation below, including the Reduce Motion crossfade
             .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: model.briefSlot)
             .padding(.horizontal, margin)
-            .padding(.top, RDimension.space3)
+            .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
             .padding(.bottom, RDimension.space3)
             .accessibilityIdentifier("journal.brief")
         }
@@ -316,7 +318,7 @@ struct JournalPage: View {
             play: firstDay.play
         )
         .padding(.horizontal, margin)
-        .padding(.top, RDimension.space3)
+        .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
         // change 50 (F155): room for the card's shadow, drawn above the thread so nothing cuts it
         .padding(.bottom, Self.briefBottomPadding)
         .zIndex(Self.briefLayer)
@@ -361,14 +363,14 @@ struct JournalPage: View {
                 threadSkeleton
             }
             .padding(.horizontal, margin)
-            .padding(.top, RDimension.space6)
+            .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
             .padding(.bottom, RDimension.space6)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
-            // a short thread fills the room inside the insets and sits at its foot, so its last
-            // line rests clear of the soft edge, as a long thread's does. F298: the first day hangs from the top
-            // instead, so the welcome card keeps one place under the bar whatever has loaded
-            .frame(minHeight: threadRoom, alignment: model.firstDay == nil ? .bottom : .top)
+            // F545 (founder, 3 Dec: "the text is in the middle of the screen. It should be at the top."):
+            // a short thread hangs from the top, under the bar, and writes downward into the empty page;
+            // a long thread still opens at its end (the scroll anchors below)
+            .frame(minHeight: threadRoom, alignment: .top)
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
@@ -555,8 +557,8 @@ struct JournalPage: View {
             Task { await model.send(text) }
         }
         .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: rows))
-        // change 5 (F85): a message box, not a writing page: what you type is sent into the thread
-        // the overlay proposes the page height; the bar keeps its own until it is the page
+        .reportsFocus { model.boxFocused = $0 } // F541: the title follows the box's own focus
+        // change 5 (F85): a message box, what you type is sent; the bar keeps its own height until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)
         .padding(.horizontal, model.isWriting ? RDimension.space0 : margin)
         .padding(.bottom, model.isWriting ? RDimension.space0 : Self.composerBottomPadding)

@@ -206,8 +206,10 @@ extension View {
 
 /// The padding a page puts above and below its column inside its scroll view: the same on every tab page, so
 /// `rEmptyPage(around:)` lands every empty state on one centre line (alignment pass J9: goals sat 53 above podcasts).
+/// The top is the one resting line under every bar (F556, `REdgeAnchor.firstRowRest`), so a page that is only an empty
+/// state starts where a page with content does.
 enum REmptyPageInsets {
-    static let top = RDimension.space3
+    static let top = REdgeAnchor.firstRowRest
     static let bottom = RDimension.space8
     static let around = top + bottom
 }

@@ -476,11 +476,12 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `size.composer.well` | The mic well inside the compact composer: lifted, round, 4pt inside the 48 field (concentric corner 20 + 4 = 24). | 40pt |  | Paper c:composer/compact (everything · latest, EX-1 share sheet; dark file), 21 Oct |
 | `size.goal.ring` | The progress ring on a goal. | 44pt |  | to set: app need |
 | `size.goal.ringStroke` | The progress ring's thickness. | 4pt |  | to set: app need |
-| `size.goal.cardRing` | The progress ring on a goal card, as board 4C draws it. | 52pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
-| `size.goal.cardRingStroke` | The thickness of the progress ring on a goal card. | 5pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
+| `size.goal.cardRing` | Frozen, no users: the progress ring a goal card had on board 4C. The card draws four weeks instead (F536). | 52pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
+| `size.goal.cardRingStroke` | Frozen, no users: the thickness of the progress ring a goal card had (F536). | 5pt |  | Paper board 4 · Goal cards, option C (3SX7-0), G.polish change 13 |
 | `size.goal.track` | The said and did bars' track on a goal card. | 4pt |  | Paper part 48 ITY-0 / GL-1 1G2T-0 (V2.goals, 26 Oct) |
 | `size.goal.label` | The said / did words' slot before the bar. | 28pt |  | Paper part 48 ITY-0 / GL-1 1G2T-0 (V2.goals, 26 Oct) |
 | `size.goal.count` | The count's slot after the bar. | 64pt |  | Paper part 48 ITY-0 / GL-1 1G2T-0 (V2.goals, 26 Oct) |
+| `size.goal.dayGap` | The one gap between the days of a goal card's four-week calendar, across and down. | 6pt |  | founder pick U1, 6 pt gap (F518, F536, 2 Dec) |
 | `size.sourceIcon` | A source's app icon in a row. | 32pt |  | to set: app need |
 | `size.stepDot` | A step dot in onboarding. | 6pt |  | to set: app need |
 | `size.stepDotActive` | The current step (a short pill). | 18pt |  | to set: app need |
@@ -731,6 +732,8 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `opacity.sourcePressed` | A tappable title while pressed. | 0.7 |  | to set: from the title-menu recording (20 Oct) |
 | `opacity.pending` | Something of yours on its way: a message sending, a save in flight. Same value as opacity.pressed, different meaning. | 0.7 |  | message.md states (sending at 70%), M3 20 Oct |
 | `opacity.declined` | A guess you said isn't right: it stays readable but steps back from the thread. | 0.55 |  | guess-card.md states (declined dims to 55%), C28 review 22 Oct |
+| `opacity.goalDayLight` | A day a goal came up once, on its four-week calendar: the lightest of the three shades. | 0.3 |  | goal card pace calendar, three shades (F517, F536, 2 Dec) |
+| `opacity.goalDayMid` | A day a goal came up twice, on its four-week calendar: the middle shade. Three or more is the full colour. | 0.6 |  | goal card pace calendar, three shades (F517, F536, 2 Dec) |
 | `opacity.skeletonPulseFloor` | With Reduce Motion, skeleton bars pulse 1 → this → 1 instead of the shine. | 0.6 |  | ui/C39.md C39.1 Reduce Motion (pulse 1 → 0.6 → 1) |
 
 ## icon

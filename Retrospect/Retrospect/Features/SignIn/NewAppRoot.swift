@@ -220,7 +220,7 @@ struct NewAppRoot: View {
                 ForceUpdateScreen(model: ForceUpdateModel(open: { openURL($0) }))
             case let .signIn(returning, endedByServer):
                 // the splash or welcome back; the session's new state moves the app on, the page needs no hand-off
-                // through one of the gate's doors, "new here?" leads back to the gate (the code first), not to the splash
+                // through one of the gate's doors, the page keeps "have an invite code?", which leads back to the gate
                 SignInHost(returning: returning || endedByServer, backToGate: door == nil ? nil : { door = nil })
             case .inviteGate:
                 InviteGateHost(

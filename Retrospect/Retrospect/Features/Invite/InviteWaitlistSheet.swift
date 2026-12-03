@@ -66,7 +66,8 @@ struct InviteWaitlistSheet: View {
             RButton(title: "cancel", variant: .text) { model.closeWaitlist() }
                 .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, RDimension.layoutSheetInset)
+        // F563: no side inset of its own. The host already insets every sheet by `layout.sheet.inset` (28); a second
+        // one put these words 56 in, twice as far as every other sheet's.
         .padding(.top, RDimension.space5)
         .padding(.bottom, RDimension.space6)
         // the words start under the grabber (sheets group from the top), so the keyboard never pushes them

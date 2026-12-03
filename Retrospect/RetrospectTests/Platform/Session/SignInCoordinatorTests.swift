@@ -124,8 +124,8 @@ struct SignInCoordinatorTests {
 
         let done = await c.complete(.failure(AppleBroke()))
 
-        #expect(done == .failed(Flows.Failure(.network)))
-        #expect(c.phase == .failed(Flows.Failure(.network)))
+        #expect(done == .failed(Flows.Failure(.unknown)))
+        #expect(c.phase == .failed(Flows.Failure(.unknown)))
         #expect(LiveSignIn.result(of: done) == .failed, "the screen shows the try-again line")
         #expect(recorder.events.isEmpty, "a failure is shown, so it is not a quiet ending")
     }
@@ -133,11 +133,11 @@ struct SignInCoordinatorTests {
     @Test("what a cancellation means depends on who was cancelled")
     func cancellationByWhom() {
         #expect(Session.SignInCoordinator.phase(after: CancellationError(), callerCancelled: true) == .idle)
-        #expect(Session.SignInCoordinator.phase(after: CancellationError(), callerCancelled: false) == .failed(Flows.Failure(.network)))
+        #expect(Session.SignInCoordinator.phase(after: CancellationError(), callerCancelled: false) == .failed(Flows.Failure(.unknown)))
         // a dismissed sheet is quiet either way; a real failure is a failure either way
         for cancelled in [true, false] {
             #expect(Session.SignInCoordinator.phase(after: Session.SignInError.cancelled, callerCancelled: cancelled) == .idle)
-            #expect(Session.SignInCoordinator.phase(after: Backend.Failure(.timedOut), callerCancelled: cancelled) == .failed(Flows.Failure(.network)))
+            #expect(Session.SignInCoordinator.phase(after: Backend.Failure(.timedOut), callerCancelled: cancelled) == .failed(Flows.Failure(.unreachable)))
         }
     }
 

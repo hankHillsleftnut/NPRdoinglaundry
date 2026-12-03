@@ -41,7 +41,7 @@ struct PodcastsUndrawnStates<Library: View>: View {
         case .failed:
             RErrorCard(message: Self.errorLine, detail: PodcastsPage.failedDetail, retry: retry)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .padding(.top, RDimension.space3)
+                .padding(.top, REdgeAnchor.firstRowRest) // F556: the card rests on the one line under every bar
                 .frame(maxHeight: .infinity, alignment: .top)
         case .content:
             EmptyView()

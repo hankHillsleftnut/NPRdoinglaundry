@@ -290,6 +290,7 @@ struct GettingReadyModelTests {
         await model.heard(.ended)
         #expect(model.failures == 1)
         #expect(model.isFailing)
+        #expect(model.failureLine == QuestionsModel.offlineLine)
         #expect(model.draft == "the investor call")
         #expect(model.composerMode == .muted)
         #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
@@ -299,6 +300,19 @@ struct GettingReadyModelTests {
         await model.sendTyped(model.draft)
         #expect(!model.isFailing)
         #expect(model.summary == nil, "no summary source: the literal words never show in the bubble")
+    }
+
+    @Test("DS-001: an answer that isn't kept for another reason is not called offline")
+    func aFailedSaveIsNotCalledOffline() async {
+        let firstRun = RecordingFirstRun()
+        let model = make(episode: waiting, firstRun: firstRun)
+        firstRun.outcome = .failedKept(.unknown)
+        await model.sendTyped("the investor call")
+        #expect(model.isFailing)
+        #expect(model.failureLine == QuestionsModel.refusedLine)
+        firstRun.outcome = .saved
+        await model.sendTyped(model.draft)
+        #expect(model.failureLine == nil)
     }
 
     @Test("switching to typing mid-sentence stops listening and moves the unsent words into the field")

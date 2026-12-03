@@ -50,6 +50,12 @@ struct DrawerHost<Drawer: View, Journal: View>: View {
         RDimension.layoutDrawerPeek
     }
 
+    /// F556: how far past its trailing edge the closed journal page still draws, so a card's shadow crosses the
+    /// seam to the podcasts page whole (a card's widest shadow runs well inside this).
+    static var shadowBleed: CGFloat {
+        RDimension.space16
+    }
+
     /// Where a swipe can start to open the drawer: the screen's leading edge.
     static var edgeSwipeWidth: CGFloat {
         RDimension.space5
@@ -119,6 +125,9 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
     /// True while a finger is down on either swipe; its end without `onEnded` (the system took the
     /// touch) puts the journal back on the spring.
     @GestureState private var touching = false
+    /// F571 (TARGETS 13): how far the finger had gone when its swipe was recognised (nil between swipes): the
+    /// drawer follows from there, so its first frame does not jump the 8 to 36 points the recogniser waited for.
+    @State private var grip = DrawerGrip()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// How far the screen runs on below this view: the tab bar's room, when the shell draws one.
     @Environment(\.shellBarRoom) private var barRoom
@@ -195,6 +204,7 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
             }
             .onChange(of: touching) { _, down in
                 guard !down else { return }
+                grip.slop = nil
                 // after onEnded had its turn: a cancelled drag never got one
                 Task { @MainActor in
                     guard drag != 0 else { return }
@@ -251,6 +261,9 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
                     .padding(-RDimension.sizeBorderHairline)
                     .padding(.top, -reach.top)
                     .padding(.bottom, -reach.bottom)
+                    // F556: closed, the page is flush with the screen and its neighbour tab lies past its trailing edge;
+                    // a card's shadow falls on over the seam there instead of being cut square mid-swipe
+                    .padding(.trailing, progress.isZero ? -Host.shadowBleed : RDimension.space0)
             }
     }
 
@@ -322,12 +335,17 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
                 guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
                 var still = Transaction()
                 still.disablesAnimations = true
-                withTransaction(still) { drag = value.translation.width }
+                let slop = grip.slop ?? value.translation.width
+                grip.slop = slop
+                withTransaction(still) { drag = ShellSwipeRule.caught(value.translation.width, slop: slop) }
             }
             .onEnded { value in
                 guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
                 let from = Host.position(isOpen: shownOpen, drag: drag, travel: travel)
-                let opens = Host.opensAfterRelease(isOpen: shownOpen, projected: value.predictedEndTranslation.width, travel: travel)
+                // judged on the frame the person sees: the projected travel, less what the drawer never followed (the
+                // grip is let go when the contact lifts, after this)
+                let projected = ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: grip.slop ?? 0)
+                let opens = Host.opensAfterRelease(isOpen: shownOpen, projected: projected, travel: travel)
                 // the finger's speed toward where the drawer will rest, capped so it settles inside the stop (F204)
                 let target = opens ? travel : 0
                 let toGo = DrawerTurn.releaseSpeed(velocity: (target >= from ? 1 : -1) * value.velocity.width, distance: target - from)
@@ -335,4 +353,10 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
                 isOpen = opens
             }
     }
+}
+
+/// Where a swipe on the drawer was caught. Not observed: only the gesture reads it, between frames.
+@MainActor
+final class DrawerGrip {
+    var slop: CGFloat?
 }

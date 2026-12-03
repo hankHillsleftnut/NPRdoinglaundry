@@ -22,6 +22,15 @@ extension RMotion {
     static let quillNib: Animation = .easeInOut(duration: 0.42).repeatForever(autoreverses: true)
     /// The ink line drawn out under the nib, then lifting away (the prototype's 1.1 s).
     static let quillStroke: Animation = .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
+
+    /// A plain clock for something whose curves live in what reads the progress (the ink bleed's `look(at:)`):
+    /// the value runs 0 to 1 at an even rate and the reader shapes it. Never a move on its own.
+    static func clock(_ duration: Double) -> Animation {
+        .linear(duration: duration)
+    }
+
+    /// F507: wet ink thins in-out over its settle (the stream prototype's ease-in-out), read as a unit curve.
+    static let inkSettle = UnitCurve.easeInOut
 }
 
 // MARK: - Released with the finger's speed, and the one Reduce Motion gate (interaction-patterns.md)

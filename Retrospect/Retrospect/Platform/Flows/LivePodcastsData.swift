@@ -18,6 +18,8 @@ final class LivePodcastsData: Flows.PodcastsData {
     static let linkMargin: TimeInterval = 120
 
     private(set) var state: Podcasts.LibraryState = .loading
+    /// The newest look got no answer from the server (`.unreachable`): what is shown may be old, so the look is still owed.
+    @ObservationIgnored private(set) var wentUnanswered = false
 
     @ObservationIgnored private let repository: any Platform.Repositories.PodcastsReading
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -37,6 +39,7 @@ final class LivePodcastsData: Flows.PodcastsData {
         stopped = true
         generation += 1
         state = .loading
+        wentUnanswered = false
         await repository.close()
     }
 
@@ -64,18 +67,22 @@ final class LivePodcastsData: Flows.PodcastsData {
             let fresh = try await repository.library()
             guard isNewest(mine) else { return }
             state = .content(fresh)
+            wentUnanswered = false
         } catch is CancellationError {
             return
         } catch {
             guard isNewest(mine) else { return }
-            show(Self.failure(error))
+            let failure = Self.failure(error)
+            wentUnanswered = failure.kind == .unreachable
+            show(failure)
         }
     }
 
-    /// A failed look: offline keeps whatever is shown; any other failure keeps shown content, and only an empty page fails.
+    /// A failed look: offline (the phone's, never a silent server's) keeps whatever is shown; any other failure keeps
+    /// shown content, and only an empty page fails.
     private func show(_ failure: Flows.Failure) {
         let shown = state.library
-        if failure.kind == .network {
+        if failure.isOffline {
             state = .offline(shown)
         } else if let shown {
             state = .content(shown)
@@ -110,7 +117,7 @@ final class LivePodcastsData: Flows.PodcastsData {
             guard !stopped else { return .failure(.signedOut) }
             // Only a phone that can't reach the server gets the kept copy; a refusal (gone, not yours) is the answer.
             let failure = Self.failure(error)
-            if failure.kind == .network, let kept = await repository.lastEpisode(id: id), !stopped, linkLasts(kept) {
+            if failure.gotNoAnswer, let kept = await repository.lastEpisode(id: id), !stopped, linkLasts(kept) {
                 return .success(kept)
             }
             return .failure(failure)

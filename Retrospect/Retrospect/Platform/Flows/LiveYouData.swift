@@ -34,6 +34,9 @@ final class LiveYouData: YouData {
         stopped
     }
 
+    /// The newest look at rest got no answer from the server (`.unreachable`): what is shown may be old, so the look is still owed.
+    @ObservationIgnored private(set) var wentUnanswered = false
+
     var heldAtRest: Flows.YouAtRest? {
         stopped ? nil : restState.value
     }
@@ -52,6 +55,7 @@ final class LiveYouData: YouData {
         searches = [:]
         generation = [:]
         restState = .loading
+        wentUnanswered = false
         understandingState = .loading
         understandingOut = false
         releaseUnderstandingWaiters()
@@ -73,12 +77,17 @@ final class LiveYouData: YouData {
         !stopped && !Task.isCancelled && generation[key] == request
     }
 
+    /// The one reading of a thrown error: the client's failure as the screens name it, or a seam's own.
+    private static func flowFailure(_ error: any Error) -> Flows.Failure {
+        (error as? Backend.Failure)?.flowFailure ?? (error as? Flows.Failure) ?? .unknown
+    }
+
     private static func failed<T>(_ error: any Error, keeping state: Flows.YouState<T>, resource: Bool = false) -> Flows.YouState<T> {
-        let failure = (error as? Backend.Failure)?.flowFailure ?? (error as? Flows.Failure) ?? .unknown
+        let failure = flowFailure(error)
         if resource, failure.kind == .notFound {
             return .failed(.gone)
         }
-        if failure.kind == .network {
+        if failure.isOffline {
             return .offline(state.value)
         }
         if let shown = state.value {
@@ -98,11 +107,13 @@ final class LiveYouData: YouData {
             let value = try await repository.atRest()
             if newest(mine, "rest") {
                 restState = .content(value)
+                wentUnanswered = false
             }
         } catch is CancellationError {
             // Cancellation changes nothing.
         } catch {
             if newest(mine, "rest") {
+                wentUnanswered = Self.flowFailure(error).kind == .unreachable
                 restState = Self.failed(error, keeping: restState)
             }
         }

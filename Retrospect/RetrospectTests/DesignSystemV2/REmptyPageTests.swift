@@ -34,8 +34,8 @@ struct REmptyPageTests {
         let code = try String(contentsOf: url, encoding: .utf8)
         #expect(code.contains(".containerRelativeFrame(.vertical, alignment: .center)"))
         #expect(code.contains("max(length - around, RDimension.space0)"))
-        #expect(SettingsPageFrame<EmptyView, EmptyView>.around == RDimension.space4 + RDimension.space10)
-        #expect(GoalsReadPage.around == RDimension.space3 + RDimension.space8)
+        #expect(SettingsPageFrame<EmptyView, EmptyView>.around == REdgeAnchor.firstRowRest + RDimension.space10)
+        #expect(GoalsReadPage.around == REdgeAnchor.firstRowRest + RDimension.space8)
     }
 
     /// Alignment pass J9 (3 Dec): the goals empty state sat 53 pt above the podcasts one, because one was placed by
@@ -56,7 +56,11 @@ struct REmptyPageTests {
             #expect(body.contains(piece), "REmptyPageScroll lost \(piece)")
         }
         let goals = try String(contentsOf: ReleaseRouteTableTests.appRoot.appendingPathComponent("Features/Goals/GoalsReadPage.swift"), encoding: .utf8)
-        #expect(goals.contains(".padding(.top, REmptyPageInsets.top)\n                .padding(.bottom, REmptyPageInsets.bottom)"))
+        // the goals page writes its top as the resting line itself (F556, PerfP4Tests.oneRestingLine reads it there);
+        // it is the same number as the empty pages' top
+        #expect(REmptyPageInsets.top == REdgeAnchor.firstRowRest)
+        #expect(goals.contains(".padding(.top, REdgeAnchor.firstRowRest)"))
+        #expect(goals.contains(".padding(.bottom, REmptyPageInsets.bottom)"))
         // the pages that are only an empty state: hosted by the one scroll, never floated in a frame of their own
         let hosted = ["Features/Podcasts/PodcastsPage.swift", "Features/Podcasts/Debug/PodcastsUndrawnStates.swift", "Features/Shell/EmptyTabPage.swift"]
         for path in hosted {

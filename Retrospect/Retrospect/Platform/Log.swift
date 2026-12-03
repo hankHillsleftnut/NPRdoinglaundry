@@ -382,32 +382,6 @@ extension Platform.Log {
             }
         }
 
-        private func record(checked outcome: Session.InviteCheckOutcome) {
-            switch outcome {
-            case .usable: logger.info("invite check: usable")
-            case .yours: logger.info("invite check: yours")
-            case .alreadyIn: logger.info("invite check: already in")
-            case .used: logger.info("invite check: used")
-            case .expired: logger.info("invite check: expired")
-            case .invalid: logger.info("invite check: invalid")
-            case .offline: logger.info("invite check: offline, code kept")
-            case .rateLimited: logger.info("invite check: rate limited, code kept")
-            case .failed: logger.error("invite check: failed, code kept")
-            case .unreadable: logger.error("invite check: unreadable answer, code kept")
-            }
-        }
-
-        private func record(torn outcome: Session.InviteTearOutcome) {
-            switch outcome {
-            case .yours: logger.info("invite tear: yours")
-            case .used: logger.info("invite tear: used by someone else")
-            case .refused: logger.info("invite tear: refused, code dropped")
-            case .offline: logger.info("invite tear: offline, code kept")
-            case .rateLimited: logger.info("invite tear: rate limited, code kept")
-            case .failed: logger.error("invite tear: failed, code kept")
-            }
-        }
-
         private func record(signedInWith provider: Session.Provider, isNew: Bool) {
             switch provider {
             case .apple: logger.info("signed in with apple, new account: \(isNew)")
@@ -690,6 +664,36 @@ extension Platform.Log.SystemSink {
         case .onboardingDreaming: logger.info("401 on /v2/onboarding/dreaming: refreshed and replayed once")
         case .goalsRead: logger.info("401 on /v2/goals/read: refreshed and replayed once")
         default: break
+        }
+    }
+}
+
+/// The invite gate's lines: what a check and a tear came to.
+extension Platform.Log.SystemSink {
+    private func record(checked outcome: Session.InviteCheckOutcome) {
+        switch outcome {
+        case .usable: logger.info("invite check: usable")
+        case .yours: logger.info("invite check: yours")
+        case .alreadyIn: logger.info("invite check: already in")
+        case .used: logger.info("invite check: used")
+        case .expired: logger.info("invite check: expired")
+        case .invalid: logger.info("invite check: invalid")
+        case .offline: logger.info("invite check: offline, code kept")
+        case .rateLimited: logger.info("invite check: rate limited, code kept")
+        case .failed: logger.error("invite check: failed, code kept")
+        case .unreadable: logger.error("invite check: unreadable answer, code kept")
+        }
+    }
+
+    private func record(torn outcome: Session.InviteTearOutcome) {
+        switch outcome {
+        case .yours: logger.info("invite tear: yours")
+        case .used: logger.info("invite tear: used by someone else")
+        case .refused: logger.info("invite tear: refused, code dropped")
+        case .offline: logger.info("invite tear: offline, code kept")
+        case .rateLimited: logger.info("invite tear: rate limited, code kept")
+        case .unanswered: logger.error("invite tear: no answer, code and key kept (it may have landed)")
+        case .failed: logger.error("invite tear: failed, code kept")
         }
     }
 }

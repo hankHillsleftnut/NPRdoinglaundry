@@ -60,7 +60,7 @@ struct FirstHomeDrawerTests {
         let window = try host(
             SampleFirstHomeTab(flow: flow, isShown: true)
                 .environment(\.shellSwipe, ShellSwipeArbiter())
-                .environment(\.shellDrawerFoot) { reports.feet.append($0) }
+                .environment(\.shellDrawerFoot, ShellWord(owner: reports) { reports.feet.append($0) })
         )
         defer { window.isHidden = true }
         for _ in 0 ..< 200 where reports.feet.isEmpty {

@@ -106,7 +106,7 @@ struct GettingReadyPage: View {
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         // an answer that wasn't kept: the error haptic, and VoiceOver hears where the words went
         .rErrorHaptic(isFailing: model.isFailing)
-        .rErrorAnnouncement(model.isFailing ? QuestionsModel.offlineLine : nil, attempt: model.failures)
+        .rErrorAnnouncement(model.failureLine, attempt: model.failures)
         .task { await model.run() }
         .task { await model.dream() }
         .onAppear {

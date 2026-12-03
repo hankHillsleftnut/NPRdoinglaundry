@@ -182,6 +182,10 @@ struct EpisodeAudioHandoffTests {
         await #expect(throws: Platform.Media.Source.Failure.offline) {
             try await file(bare, offline, source(Downloads([])))
         }
+        let silent = Scripted([.failure(.unreachable)])
+        await #expect(throws: Platform.Media.Source.Failure.unavailable(.notFetched)) {
+            try await file(bare, silent, source(Downloads([])))
+        }
         let signedOut = Scripted([.failure(.signedOut)])
         await #expect(throws: CancellationError.self) {
             try await file(bare, signedOut, source(Downloads([])))

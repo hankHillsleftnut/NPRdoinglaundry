@@ -19,25 +19,63 @@ struct RLongTextCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
 
+    /// F565: the composer's pill, concentric in the 56 box (8 in on three sides).
+    static let composerPill = RDimension.space10
+    static let composerInset = RDimension.space2
+    /// The box (RVoiceComposer) pads its words this far from its leading edge; the pill steps back out to `composerInset`.
+    /// Read from the composer, so a change to its inset moves the pill with it.
+    static let composerBoxPadding = RVoiceComposer.leadingInset
+    /// The rows inside keep a 44 touch; the pill is drawn this much shorter above and below (negative: 40 at rest).
+    static let composerTrim = (composerPill - RDimension.sizeTouchTarget) / 2
+
+    /// How wide the label may grow: the composer's pill hugs its words (nil), a sent note's bubble fills its width.
+    static func labelMaxWidth(_ variant: Variant) -> CGFloat? {
+        variant == .composer ? nil : .infinity
+    }
+
+    /// The count is quieter in the composer's pill (text.label on message.mine, 4.57:1), and full strength when
+    /// the person asks for more contrast.
+    private var countColor: Color {
+        Self.countIsQuiet(variant: variant, increasedContrast: contrast == .increased) ? RColor.textLabel : RColor.textPrimary
+    }
+
+    static func countIsQuiet(variant: Variant, increasedContrast: Bool) -> Bool {
+        variant == .composer && !increasedContrast
+    }
+
+    private var words: Int {
+        RLongText.words(in: text)
+    }
+
     private var line: String {
-        RLongText.label(words: RLongText.words(in: text), kind: kind)
+        RLongText.label(words: words, kind: kind)
     }
 
     var body: some View {
         Group {
             switch variant {
             case .composer:
-                HStack(spacing: RDimension.space2) {
+                // F565 (founder's pick P2, 3 Dec): a pill only as wide as its words, hard left in the box and
+                // concentric with it (the box's 28 radius, 8 in: a 40 pill); the x belongs to the pill, so the
+                // box is empty between it and send
+                HStack(spacing: RDimension.space0) {
                     openButton
                     Button(action: clear) {
                         RSymbol(name: "xmark", tint: RColor.textLabel)
                             .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
+                            .contentShape(Rectangle())
                     }
                     .rPress(small: true)
                     .accessibilityLabel("clear \(kind)")
                 }
-                .padding(.horizontal, RDimension.space2)
-                .background(RColor.messageMine, in: RShape.rect(RDimension.radiusMessage))
+                .padding(.leading, RDimension.space4)
+                // both rows keep their 44 touch; the pill is 40 at rest and grows with the words at larger text
+                // sizes (a fixed height would let them spill out of it)
+                .padding(.vertical, Self.composerTrim)
+                .background(RColor.messageMine, in: RShape.pill)
+                // the box pads its words 20 from its edge; the pill sits 8 in, as far as it is from top and bottom
+                .padding(.leading, Self.composerInset - Self.composerBoxPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
             case .message:
                 message
             }
@@ -52,12 +90,15 @@ struct RLongTextCard: View {
             HStack(spacing: RDimension.space2) {
                 RSymbol(name: "doc.text", tint: RColor.textLabel)
                     .accessibilityHidden(true)
-                Text(line)
+                // the kind reads first; the count is quieter after it (F565)
+                (Text(kind).foregroundStyle(RColor.textPrimary)
+                    + Text(RLongText.count(words: words)).foregroundStyle(countColor))
                     .rText(.label)
-                    .foregroundStyle(RColor.textPrimary)
-                    .lineLimit(1)
+                    // at accessibility sizes the count may take a second line rather than be cut off
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
             }
-            .frame(maxWidth: .infinity, minHeight: RDimension.sizeTouchTarget, alignment: .leading)
+            // the composer's pill hugs its words (F565); a sent note's bubble fills its width as before
+            .frame(maxWidth: Self.labelMaxWidth(variant), minHeight: RDimension.sizeTouchTarget, alignment: .leading)
             .contentShape(Rectangle())
         }
         .rPress()

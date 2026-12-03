@@ -201,6 +201,20 @@ struct QuestionsModelTests {
         #expect(model.question?.key == .workingOn)
     }
 
+    @Test("DS-001: only a phone that is offline says offline; another failed save says it didn't go through", arguments: [
+        Flows.Failure.unknown, .unreachable, .server, .network,
+    ])
+    func aFailedSaveSaysOfflineOnlyWhenThePhoneIs(_ failure: Flows.Failure) async {
+        let data = ScriptedFirstRun()
+        data.failing = true
+        data.failure = failure
+        let model = QuestionsModel(data: data)
+        await model.send("sam, in london.")
+        #expect(model.draft == "sam, in london.")
+        #expect(model.offline, "the line shows")
+        #expect(model.failureLine == (failure == .network ? QuestionsModel.offlineLine : QuestionsModel.refusedLine))
+    }
+
     @Test("a refused answer opens its question with the words in the composer and the refused line; a send clears it and moves on")
     func refusedAnswerOpensOnItsQuestion() async {
         let data = ScriptedFirstRun()
@@ -212,8 +226,7 @@ struct QuestionsModelTests {
 
         await model.send(model.draft)
 
-        #expect(!model.offline)
-        #expect(model.failureLine == QuestionsModel.offlineLine)
+        #expect(!model.offline, "nothing failed here: no line shows")
         #expect(model.question?.key == .careMost)
     }
 
@@ -362,6 +375,7 @@ private final class ScriptedFirstRun: Flows.FirstRun {
     let questions: [Flows.FirstRunQuestion]
     var answeredKeys: Set<Flows.QuestionKey>
     var failing = false
+    var failure = Flows.Failure.network
     @ObservationIgnored var holds = false
     @ObservationIgnored private(set) var calls: [Flows.QuestionKey] = []
     @ObservationIgnored private(set) var finishCount = 0
@@ -387,7 +401,7 @@ private final class ScriptedFirstRun: Flows.FirstRun {
             await withCheckedContinuation { waiting = $0 }
         }
         if failing {
-            return .failedKept(.network)
+            return .failedKept(failure)
         }
         answeredKeys.insert(key)
         return .saved

@@ -23,7 +23,8 @@ final class SignInModel {
         case failed
     }
 
-    /// Welcome back can become the splash once ("new here? get started", AC-1 `1GY6-0`); never back.
+    /// The page keeps its look: no control on it changes one into the other (F529 took "new here?" away). Only the
+    /// sample demo's model still turns welcome back into the splash (`startFresh`).
     private(set) var look: Look
     private(set) var phase: Phase
     private(set) var isOnline: Bool
@@ -36,9 +37,9 @@ final class SignInModel {
     /// second hand-off is ignored); a root that keeps the page mounted must make a new model.
     var onSignedIn: (_ firstName: String?, _ access: Session.AccessState) -> Void = { _, _ in }
 
-    /// Set when this page was opened from the invite gate (change 39): "new here? get started" hands back to the
-    /// gate, where a new person starts, instead of turning into the splash.
-    @ObservationIgnored var onNewHere: (() -> Void)?
+    /// Set when this page was opened through one of the invite gate's doors (change 39): the way back to the gate,
+    /// where a person with a code starts. The page then shows "have an invite code?" (`offersBackToCode`).
+    @ObservationIgnored var onBackToGate: (() -> Void)?
 
     @ObservationIgnored private let coordinator: any SignInCoordinating
 
@@ -83,37 +84,27 @@ final class SignInModel {
         }
     }
 
-    /// AC-1's "new here? get started": welcome back becomes the splash, the first-run start (founder,
-    /// 27 Oct). From rest or a failure only: while Apple's answer is being checked the page holds still.
-    /// The failure goes with the look (it belonged to the welcome-back try); the connection stays.
+    /// Welcome back becomes the splash, the first-run start. No control on the page calls this since F529 (the
+    /// "new here? get started" link is gone); the sample demo's model still does, to start a fresh first run
+    /// (`DemoModel`, edge T16). From rest or a failure only: while Apple's answer is being checked the page holds
+    /// still. The failure goes with the look (it belonged to the welcome-back try); the connection stays.
     func startFresh() {
         guard look == .returning, phase != .signingIn else { return }
-        if let onNewHere {
-            onNewHere()
-            return
-        }
         look = .splash
         phase = .rest
     }
 
-    /// f191: the splash reached through one of the gate's doors (the waitlist) leads back to the code boxes.
+    /// f191, change 39: a page reached through one of the gate's doors ("join the waitlist", "already a member?
+    /// sign in") keeps a way back to the code boxes, on both looks. Without it a person who took the wrong door
+    /// could only sign in or quit the app (the door is remembered for the whole launch).
     var offersBackToCode: Bool {
-        look == .splash && onNewHere != nil
+        onBackToGate != nil
     }
 
+    /// Back to the gate. Never while Apple's answer is being checked: the page holds still then.
     func backToCode() {
         guard offersBackToCode, phase != .signingIn else { return }
-        onNewHere?()
-    }
-
-    /// Welcome back carries the link (AC-1 `1GY6-0`, top-right by the founder's choice); the splash doesn't.
-    var offersNewHere: Bool {
-        look == .returning
-    }
-
-    /// The link can be pressed when `startFresh` would act (not while signing in).
-    var newHereEnabled: Bool {
-        phase != .signingIn
+        onBackToGate?()
     }
 
     /// Follows the phone's connection: offline, the button rests disabled with the reason.
@@ -169,7 +160,6 @@ final class SignInModel {
     static let splashTitle = "everything about you, finally connected."
     static let splashLine = "retrospect gets to know you, and tells you what it sees."
     static let legal = "by continuing you agree to the terms · privacy"
-    static let newHere = "new here? get started"
-    /// f191: the way back from the splash a signed-out person reached through "join the waitlist".
+    /// f191: the way back to the gate from a page a signed-out person reached through one of its doors.
     static let backToCode = "have an invite code?"
 }
