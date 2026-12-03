@@ -40,8 +40,8 @@ struct GoalsReadPage: View {
                     }
                 }
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .padding(.top, RDimension.space3)
-                .padding(.bottom, RDimension.space8)
+                .padding(.top, REmptyPageInsets.top)
+                .padding(.bottom, REmptyPageInsets.bottom)
             }
             .scrollIndicators(.hidden)
             .rPageEdges()
@@ -50,8 +50,9 @@ struct GoalsReadPage: View {
         .accessibilityIdentifier("goals.read")
     }
 
-    /// The padding the page puts around its column inside the scroll view (top and bottom).
-    static let around = RDimension.space3 + RDimension.space8
+    /// The padding the page puts around its column inside the scroll view (top and bottom): the tab pages' own,
+    /// so an empty goals page and an empty podcasts page centre on one line (J9).
+    static let around = REmptyPageInsets.around
 
     /// A read with no goal or want to name the card by (GoalRing is nil) is the empty page, never a blank one.
     @ViewBuilder

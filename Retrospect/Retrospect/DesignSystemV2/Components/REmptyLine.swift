@@ -2,11 +2,15 @@
 //  REmptyLine.swift
 //  M14 C39.2: the empty state (design-system/components/loading-and-empty.md, reference §C39;
 //  Paper G7O-0, the drawer's "nothing yet" and "no results", and M3's E4L-0). Never a blank
-//  screen and never an illustration: a 52 raised mark (rEmptyMark) with a 24 glyph in
-//  icon.muted, 12 above an SF 17 line in text.secondary (tracking.card) that says what will be
-//  here, and an SF 14 text.tertiary line under it (gap 4) that says how it fills; centred,
-//  padded 40 / 16, wrapping without a one-word last line. At most one action, as a text
-//  button. It arrives with the appear stagger (mark, line, subline) and then stays still.
+//  screen. Two looks. `.mark` (offline, no results, a failure's line): a 52 raised mark
+//  (rEmptyMark) with a 24 glyph in icon.muted, 12 above an SF 17 line in text.secondary
+//  (tracking.card) that says what will be here, and an SF 14 text.tertiary line under it
+//  (gap 4) that says how it fills. `.orb` (F537, a page that hasn't filled yet: journal,
+//  drawer, podcasts, goals, you): the paper orb (REmptyOrb) 32 above the line as an inky
+//  title, the plain line 8 under it. Both centred, padded 40 / 16, wrapping without a
+//  one-word last line, with at most one action as a text button. It arrives with the appear
+//  stagger (mark or orb, line, subline) and then stays still. A page whose empty state is
+//  all it shows hosts it in REmptyPageScroll, so every page centres it on the same line.
 //
 import SwiftUI
 
@@ -136,6 +140,9 @@ struct REmptyOrb: View {
     private static let pool: CGFloat = 141 // literal-ok: the privacy orb's 176 wash at 0.8
     private static let ring: CGFloat = 102 // literal-ok: its 128 ring at 0.8
     private static let disc: CGFloat = 61 // literal-ok: its 76 disc at 0.8
+    /// The lip under the ring. A2's CSS is `0 8 24 -8`; SwiftUI has no spread, so the radius and this strength
+    /// were matched by eye against the mock, not converted from it.
+    private static let lipOpacity = RNumber.opacityDimmed * 2
 
     var body: some View {
         ZStack {
@@ -144,9 +151,9 @@ struct REmptyOrb: View {
                 .frame(width: Self.pool, height: Self.pool)
             Circle()
                 .fill(surface)
-                .shadow(color: RColor.depthShadowCast.opacity(RNumber.opacityDimmed * 2), radius: 8, y: 8) // literal-ok: the A2 lip, 0 8 24 −8
+                .shadow(color: RColor.depthShadowCast.opacity(Self.lipOpacity), radius: 8, y: 8) // literal-ok: the A2 lip, by eye
+                // one hairline: the ring is a line on the page, not a raised edge (the disc keeps the pair)
                 .overlay(Circle().strokeBorder(RColor.borderSubtle, lineWidth: RDimension.sizeBorderHairline))
-                .overlay(Circle().stroke(RColor.depthStrokeOuter, lineWidth: RDimension.sizeBorderHairline))
                 .frame(width: Self.ring, height: Self.ring)
             Circle()
                 .fill(RColor.backgroundRaised)
@@ -197,6 +204,34 @@ extension View {
     }
 }
 
+/// The padding a page puts above and below its column inside its scroll view: the same on every tab page, so
+/// `rEmptyPage(around:)` lands every empty state on one centre line (alignment pass J9: goals sat 53 above podcasts).
+enum REmptyPageInsets {
+    static let top = RDimension.space3
+    static let bottom = RDimension.space8
+    static let around = top + bottom
+}
+
+/// A page whose empty state is all it shows (podcasts, the "you" placeholder): the page's scroll, margins and
+/// `rEmptyPage`, exactly as a page that also has content lays it out (GoalsReadPage), so both centre on the same
+/// line. Being a scroll, words taller than the page (accessibility sizes on a small phone) scroll instead of
+/// running under the bar or the tabs.
+struct REmptyPageScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            content()
+                .rEmptyPage(around: REmptyPageInsets.around)
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .padding(.top, REmptyPageInsets.top)
+                .padding(.bottom, REmptyPageInsets.bottom)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
 #if DEBUG
 /// Lab page "empty": the drawer's first day, search with no results, a one-line state, and one
 /// with an action. `-DesignLabAutoplay` re-inserts the first so the stagger can be recorded.
@@ -221,6 +256,13 @@ struct REmptyLineGallery: View {
                         shown = true
                     }
                 }
+                caption("a page not filled yet · the paper orb (F537, A2)")
+                REmptyLine(
+                    line: "your episodes bring together what you've shared.",
+                    subline: "they appear here as you write or talk about your days.",
+                    symbol: RTab.podcasts.symbol,
+                    look: .orb
+                )
                 caption("search · no results")
                 REmptyLine(line: "nothing with that word yet", subline: "try another word you might have said", symbol: "magnifyingglass")
                     .rWash(RDimension.radiusPanel)

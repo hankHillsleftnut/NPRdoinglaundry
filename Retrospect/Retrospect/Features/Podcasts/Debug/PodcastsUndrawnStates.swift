@@ -14,7 +14,7 @@ struct PodcastsUndrawnStates<Library: View>: View {
     }
 
     static var errorLine: String {
-        "the podcasts didn't load."
+        PodcastsPage.failedLine
     }
 
     let state: PodcastsModel.ViewState
@@ -27,9 +27,9 @@ struct PodcastsUndrawnStates<Library: View>: View {
         case .loading:
             loading
         case .empty:
-            REmptyLine(line: Self.emptyLine, subline: PodcastsPage.emptySubline, symbol: RTab.podcasts.symbol, look: .orb)
-                .padding(.horizontal, RDimension.spaceScreenMargin)
-                .frame(maxHeight: .infinity)
+            REmptyPageScroll {
+                REmptyLine(line: Self.emptyLine, subline: PodcastsPage.emptySubline, symbol: RTab.podcasts.symbol, look: .orb)
+            }
         case let .offline(content):
             VStack(alignment: .leading, spacing: RDimension.space3) {
                 ROfflineLine(copy: .page)
@@ -39,7 +39,7 @@ struct PodcastsUndrawnStates<Library: View>: View {
                 }
             }
         case .failed:
-            RErrorCard(message: Self.errorLine, retry: retry)
+            RErrorCard(message: Self.errorLine, detail: PodcastsPage.failedDetail, retry: retry)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .padding(.top, RDimension.space3)
                 .frame(maxHeight: .infinity, alignment: .top)

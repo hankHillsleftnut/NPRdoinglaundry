@@ -2,6 +2,22 @@ import Foundation
 @testable import Retrospect
 import Testing
 
+/// A library that fails every time it is asked.
+private final class NeverLoads: Flows.PodcastsData {
+    var state: Flows.Podcasts.LibraryState = .loading
+
+    func library() async -> Flows.Podcasts.LibraryState {
+        state = .failed(Flows.Failure(.server))
+        return state
+    }
+
+    func refresh() async {
+        state = .failed(Flows.Failure(.server))
+    }
+
+    func episode(id _: String) async -> Result<Flows.Podcasts.Episode, Flows.Failure> { .failure(Flows.Failure(.server)) }
+}
+
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct PodcastsModelTests {
@@ -67,6 +83,24 @@ struct PodcastsModelTests {
             Issue.record("expected content after retry")
             return
         }
+    }
+
+    @Test("every load that ends on the failed page is counted, so VoiceOver hears a retry that fails again")
+    func failedAttempts() async {
+        let stuck = PodcastsModel(data: NeverLoads(), words: SamplePodcastsData.words)
+        #expect(stuck.failedAttempts == 0)
+        await stuck.load()
+        #expect(stuck.viewState == .failed)
+        #expect(stuck.failedAttempts == 1)
+        // the state does not change on a retry that fails, only the count
+        await stuck.retry()
+        #expect(stuck.viewState == .failed)
+        #expect(stuck.failedAttempts == 2)
+        // a retry that works is not a failure
+        let page = model(.error)
+        await page.retry()
+        #expect(page.failedAttempts == 0)
+        #expect(PodcastsPage.failedSpoken == "the podcasts didn't load. your episodes are safe. it's the connection to them.")
     }
 
     @Test("lengths are whole minutes and never zero")
