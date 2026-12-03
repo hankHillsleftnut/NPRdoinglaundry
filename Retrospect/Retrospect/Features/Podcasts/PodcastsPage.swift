@@ -19,14 +19,14 @@ struct PodcastsPage: View {
     @Environment(\.appRouter) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overflows = false
-    /// F548: the title as drawn, small once the content has scrolled under the bar (RTitleCollapse)
-    @State private var titleCollapsed = false
+    /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
+    @State private var titleCollapse = RTitleProgress()
     /// Set inside the shell, whose edge owns the bottom margin and inset.
     @Environment(\.rShellTabEdge) private var shellTabEdge
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            RTopBar(variant: .title(title: "podcasts", trailing: .none, collapsed: titleCollapsed))
+            RTopBar(variant: .title(title: "podcasts", trailing: .none, collapse: titleCollapse))
                 // rows pass under the title on their way to the status bar's edge
                 .zIndex(1)
             content
@@ -34,6 +34,13 @@ struct PodcastsPage: View {
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.viewState)
+        // F548: the title only goes small over the library's scroll; a state without one (loading, empty, failed)
+        // has nothing under the bar, so it is large again
+        .onChange(of: Self.releaseFallback(for: model.viewState) == nil) { _, scrolls in
+            if !scrolls {
+                titleCollapse.value = 0
+            }
+        }
         .task { await model.load() }
         .accessibilityIdentifier("podcasts")
     }
@@ -148,10 +155,10 @@ struct PodcastsPage: View {
             } action: { _, now in
                 overflows = now
             }
-            .rCollapsesTitle($titleCollapsed)
+            .rCollapsesTitle(titleCollapse)
             // the cards soften as they pass under the title, strongest at the status bar
             // F241 page edges, the bottom anchored to the screen's foot behind the tabs, in or out of the shell
-            .rPageEdges(active: overflows, collapse: titleCollapsed ? 1 : 0)
+            .rPageEdges(active: overflows)
             .ignoresSafeArea(.container, edges: inShell ? [] : .bottom)
         }
     }
