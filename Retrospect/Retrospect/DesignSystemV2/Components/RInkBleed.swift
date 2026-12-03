@@ -21,7 +21,7 @@ struct RInkBleed: TextRenderer {
     static let stroke: CGFloat = 0.75 // literal-ok: F507 "a bit more" bleed, stream prototype final.js
     /// F546 (founder, 3 Dec: "The text should be thicker and a little bit more inky"): dry ink keeps this much
     /// extra weight at rest, so Retro's serif reads heavier than Hedvig's regular; the bleed lands on top of it.
-    static let rest: CGFloat = 0.45 // literal-ok: F546 resting ink weight, tuned on the 17 pt serif
+    static let rest: CGFloat = 0 // F550 "make it natural": no resting ink, Hedvig as drawn once the bleed dries
     /// The softness at landing: 0.55 pt, gone at half the settle.
     static let softness: CGFloat = 0.55 // literal-ok: F507 "a bit more" bleed, stream prototype final.js
     /// The whole settle: 560 ms (twice duration.slow).
@@ -58,6 +58,10 @@ struct RInkBleed: TextRenderer {
     }
 
     private static func draw(_ run: Text.Layout.Run, at progress: CGFloat, in context: GraphicsContext) {
+        guard progress < 1 || rest > 0 else {
+            context.draw(run)
+            return
+        }
         let look = look(at: progress)
         var wet = context
         wet.opacity = look.opacity

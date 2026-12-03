@@ -15,26 +15,18 @@ struct REdgeAnchor: Equatable, Sendable {
     var inset: CGFloat = 0
 
     /// How far past the chrome the band is clear.
-    static func clear(_ edge: VerticalEdge) -> CGFloat {
-        edge == .top ? RDimension.blurEdgeClearTop : RDimension.blurEdgeClearBottom
+    /// F553 (founder, 3 Dec: "the top blur is too harsh … a lot more like the bottom blur across all headers"):
+    /// the top edge fades over the bottom's reach too.
+    static func clear(_: VerticalEdge) -> CGFloat {
+        RDimension.blurEdgeClearBottom
     }
 
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
-    /// `collapse` (0 rest, 1 small) is the journal title's progress (F541 V1): a top band shortens by
-    /// `collapseShorten` as the word moves to the bar's centre, so the thread shows sooner under it.
-    func height(_ edge: VerticalEdge, clear: CGFloat? = nil, collapse: CGFloat = 0) -> CGFloat {
-        let rest = max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
-        guard edge == .top else { return rest }
-        return rest - Self.collapseShorten * Self.progress(collapse)
+    /// `collapse` is kept for callers; since F553 the band is the same whether a title is large or small.
+    func height(_ edge: VerticalEdge, clear: CGFloat? = nil, collapse _: CGFloat = 0) -> CGFloat {
+        // F553: the band no longer shortens or hardens when a title collapses; it stays as soft as the bottom
+        max(0, outside) + max(0, inset) + (clear ?? Self.clear(edge))
     }
-
-    /// F541 V1: how much shorter the top band is with the journal's title small (the prototype's 134 to 122).
-    static let collapseShorten = RDimension.space3
-    /// F541 V1: the near-solid part reaches this far above the bar's foot, just under the small word
-    /// (the prototype's y 90 under a bar ending at 103).
-    static let collapseSolidShy = RDimension.space3
-    /// F541 V1: the veil's strength under the small word; denser than `blur.edge.peak`, never solid (F241).
-    static let collapsedPeak: Double = 0.95 // literal-ok: F541 V1 prototype's collapsed veil (95%, never 100%); a proposal, not a token yet
 
     /// The progress, held to 0...1 (a spring overshoots a little past either end).
     static func progress(_ collapse: CGFloat) -> CGFloat {
@@ -48,8 +40,7 @@ struct REdgeAnchor: Equatable, Sendable {
 
     /// The style drawn in that band: the ramp over `blur.edge.ramp`, then held to the screen's edge.
     /// `clear` and `ramp` are the Edge Lab's (F276); nil and the token everywhere in the app.
-    /// `collapse` follows the journal's title (F541 V1): the top band shortens and its near-solid part reaches
-    /// down to just under the bar, so the small word sits on the veil and the thread passes under it (F258).
+    /// `collapse` is kept for callers; since F553 a small title doesn't harden the band.
     func style(
         from style: RProgressiveBlurStyle,
         clear: CGFloat? = nil,
@@ -61,17 +52,7 @@ struct REdgeAnchor: Equatable, Sendable {
         anchored.band = height
         anchored.bandCompact = nil
         anchored.tint?.from = .fraction(0)
-        let restSolid = max(0, self.height(style.edge, clear: clear) - ramp)
-        let progress = style.edge == .top ? Self.progress(collapse) : 0
-        guard progress > 0 else {
-            anchored.tint?.solidFrom = .fromOuterEdge(restSolid)
-            return anchored
-        }
-        let smallSolid = min(height, max(restSolid, max(0, outside) - Self.collapseSolidShy))
-        anchored.tint?.solidFrom = .fromOuterEdge(restSolid + (smallSolid - restSolid) * progress)
-        if let peak = anchored.tint?.endOpacity {
-            anchored.tint?.endOpacity = peak + (max(peak, Self.collapsedPeak) - peak) * Double(progress)
-        }
+        anchored.tint?.solidFrom = .fromOuterEdge(max(0, height - ramp))
         return anchored
     }
 
