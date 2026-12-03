@@ -94,8 +94,10 @@ struct RInkBleedTests {
         ledger.take("three", at: 0)
         ledger.take("three things", at: 0.1)
         ledger.take("three things show", at: 0.2)
-        #expect(ledger.pieces.map(\.start) == [nil, 0, 0.1, 0.2])
-        #expect(ledger.pieces.map(\.text).joined() == "three things show")
+        let starts = ledger.pieces.map { $0.start }
+        let words = ledger.pieces.map { $0.text }.joined()
+        #expect(starts == [nil, 0, 0.1, 0.2])
+        #expect(words == "three things show")
         // 300 ms in, the first word is still drying on its own start, not cut short by the two after it
         #expect(RInkBleed.progress(elapsed: 0.3 - 0, line: 0) < 1)
         #expect(RInkBleed.progress(elapsed: 0.3 - 0.2, line: 0) < RInkBleed.progress(elapsed: 0.3 - 0, line: 0))
