@@ -98,13 +98,14 @@ struct PodcastsPage: View {
     @ViewBuilder private var releaseUndrawn: some View {
         switch Self.releaseFallback(for: model.viewState) {
         case .empty:
-            REmptyLine(line: Self.emptyLine, subline: Self.emptySubline, symbol: RTab.podcasts.symbol)
+            REmptyLine(line: Self.emptyLine, subline: Self.emptySubline, symbol: RTab.podcasts.symbol, look: .orb)
                 .padding(.horizontal, RDimension.spaceScreenMargin)
                 .frame(maxHeight: .infinity)
         case .failed:
-            RErrorState(message: Self.failedLine, retry: { Task { await model.retry() } })
+            RErrorCard(message: Self.failedLine, retry: { Task { await model.retry() } })
                 .padding(.horizontal, RDimension.spaceScreenMargin)
-                .frame(maxHeight: .infinity)
+                .padding(.top, RDimension.space3)
+                .frame(maxHeight: .infinity, alignment: .top)
         case .offline:
             VStack(alignment: .leading, spacing: RDimension.space3) {
                 ROfflineLine(copy: .page)

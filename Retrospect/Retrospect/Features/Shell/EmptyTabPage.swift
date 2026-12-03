@@ -30,7 +30,7 @@ struct EmptyTabPage: View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(title: tab.title, trailing: .none))
             if let copy = Self.copy(for: tab) {
-                REmptyLine(line: copy.line, subline: copy.subline, symbol: tab.symbol)
+                REmptyLine(line: copy.line, subline: copy.subline, symbol: tab.symbol, look: .orb)
                     .frame(maxHeight: .infinity)
             } else {
                 Spacer(minLength: RDimension.space0)

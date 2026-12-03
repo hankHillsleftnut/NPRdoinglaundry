@@ -17,7 +17,7 @@ struct GoalsReadPage: View {
                     case let .content(read):
                         cards(read)
                     case .empty:
-                        REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol)
+                        REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol, look: .orb)
                             .rEmptyPage(around: Self.around)
                     case let .offline(kept):
                         if let kept {
@@ -62,7 +62,7 @@ struct GoalsReadPage: View {
                 .rText(.textMd)
                 .foregroundStyle(RColor.textSecondary)
         } else {
-            REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol)
+            REmptyLine(line: GoalReadWords.empty, symbol: RTab.goals.symbol, look: .orb)
                 .rEmptyPage(around: Self.around)
         }
     }

@@ -24,6 +24,16 @@ struct REmptyLine: View {
     /// The glyph in the raised mark (an SF Symbol name); nil shows no mark, only the words.
     var symbol: String?
     var action: Action?
+    /// F537 (founder, 2 Dec, on the A2 mock: "white with ring is good"): `.orb` draws the privacy orb's shape in
+    /// raised paper (REmptyOrb) with the line as an inky title, for a page that is empty because it hasn't filled
+    /// yet (journal, podcasts, goals, you). `.mark` is the small raised mark for everything else.
+    var look: Look = .mark
+    /// What the orb's ring sits on, so its lip matches the page (the drawer is a subtle surface).
+    var surface: Color = RColor.backgroundCanvas
+
+    enum Look {
+        case mark, orb
+    }
 
     /// What VoiceOver reads: the line, then the subline, as one sentence.
     static func spoken(line: String, subline: String?) -> String {
@@ -31,6 +41,53 @@ struct REmptyLine: View {
     }
 
     var body: some View {
+        switch look {
+        case .mark: markBody
+        case .orb: orbBody
+        }
+    }
+
+    /// F537: the paper orb, then the inky title and the plain line under it. It arrives with the appear stagger
+    /// and then stays still.
+    private var orbBody: some View {
+        VStack(spacing: RDimension.space0) {
+            if let symbol {
+                REmptyOrb(symbol: symbol, surface: surface)
+                    .padding(.bottom, RDimension.space8)
+                    .rAppear(index: 0)
+                    .accessibilityHidden(true)
+            }
+            Text(line)
+                .rText(.inkCard)
+                .foregroundStyle(RColor.textPrimary)
+                .rBalancedLines()
+                .rAppear(index: 1)
+            if let subline {
+                Text(subline)
+                    .rText(.body)
+                    .foregroundStyle(RColor.textSecondary)
+                    .rBalancedLines()
+                    .padding(.top, RDimension.space2)
+                    .rAppear(index: 2)
+            }
+            if let action {
+                RButton(title: action.title, variant: .text, action: action.perform)
+                    .padding(.top, RDimension.space3)
+                    .rAppear(index: 3)
+                    .accessibilityIdentifier("empty.action")
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: RDimension.layoutReadingWidth)
+        .padding(.vertical, RDimension.space10)
+        .padding(.horizontal, RDimension.space4)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Self.spoken(line: line, subline: subline))
+    }
+
+    private var markBody: some View {
         VStack(spacing: RDimension.space1) {
             if let symbol {
                 RSymbol(name: symbol, size: .large, tint: RColor.iconMuted)
@@ -64,6 +121,44 @@ struct REmptyLine: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Self.spoken(line: line, subline: subline))
+    }
+}
+
+/// F537 (founder, 2 Dec, "white with ring is good", picked from plans/empty-states-2dec A2): the privacy orb
+/// (PrivacyOrb: 128 ring, 76 disc) at 0.8, made of paper instead of light. A soft pool under it, a hairline ring
+/// with a lip cast below, and the raised paper disc holding the ink glyph in ink.default. Nothing is lit, so the
+/// page's blue stays for its real action. F356: no bright line at the top of either circle; the lit edge is the
+/// faint inner stroke all the way round, the same in light and dark.
+struct REmptyOrb: View {
+    let symbol: String
+    var surface: Color = RColor.backgroundCanvas
+
+    private static let pool: CGFloat = 141 // literal-ok: the privacy orb's 176 wash at 0.8
+    private static let ring: CGFloat = 102 // literal-ok: its 128 ring at 0.8
+    private static let disc: CGFloat = 61 // literal-ok: its 76 disc at 0.8
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [RColor.depthShadowAmbient, .clear], center: .center, startRadius: 0, endRadius: Self.pool / 2))
+                .frame(width: Self.pool, height: Self.pool)
+            Circle()
+                .fill(surface)
+                .shadow(color: RColor.depthShadowCast.opacity(RNumber.opacityDimmed * 2), radius: 8, y: 8) // literal-ok: the A2 lip, 0 8 24 −8
+                .overlay(Circle().strokeBorder(RColor.borderSubtle, lineWidth: RDimension.sizeBorderHairline))
+                .overlay(Circle().stroke(RColor.depthStrokeOuter, lineWidth: RDimension.sizeBorderHairline))
+                .frame(width: Self.ring, height: Self.ring)
+            Circle()
+                .fill(RColor.backgroundRaised)
+                .overlay(Circle().strokeBorder(RColor.depthStrokeInner, lineWidth: RDimension.sizeBorderHairline))
+                .overlay(Circle().stroke(RColor.depthStrokeOuter, lineWidth: RDimension.sizeBorderHairline))
+                .shadow(color: RColor.depthShadowContact, radius: 1, y: 1)
+                .shadow(color: RColor.depthShadowCast, radius: 5, y: 8)
+                .frame(width: Self.disc, height: Self.disc)
+            RSymbol(name: symbol, size: .large, tint: RColor.inkDefault)
+        }
+        .frame(width: Self.ring, height: Self.ring)
+        .accessibilityHidden(true)
     }
 }
 
