@@ -367,10 +367,10 @@ struct JournalPage: View {
             .padding(.bottom, RDimension.space6)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { threadHeight = $0 }
-            // a short thread fills the room inside the insets and sits at its foot, so its last
-            // line rests clear of the soft edge, as a long thread's does. F298: the first day hangs from the top
-            // instead, so the welcome card keeps one place under the bar whatever has loaded
-            .frame(minHeight: threadRoom, alignment: model.firstDay == nil ? .bottom : .top)
+            // F545 (founder, 3 Dec: "the text is in the middle of the screen. It should be at the top."):
+            // a short thread hangs from the top, under the bar, and writes downward into the empty page;
+            // a long thread still opens at its end (the scroll anchors below)
+            .frame(minHeight: threadRoom, alignment: .top)
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
