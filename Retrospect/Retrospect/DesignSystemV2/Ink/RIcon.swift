@@ -367,11 +367,18 @@ final class RInkPlayer {
         }
     }
 
+    /// F547: podcasts, goals and you "animate a little too much … a little slower" (until calmer films).
+    static let calmSelect: Set<String> = ["podcasts", "goals", "you"]
+    static let calmSlowdown = 1.35 // literal-ok: F547 tab select slowdown, until new films
+    private static func selectLength(_ glyph: String, ms: Double) -> Double {
+        ms / 1000 * (calmSelect.contains(glyph) ? calmSlowdown : 1)
+    }
+
     func select(_ glyph: String, selected: Bool, reduceMotion: Bool, replay: Bool = false) {
         guard replay || selected != (run?.selected ?? restSelected ?? false) else { return }
         if RInkFilms.covers(glyph) {
             if selected, !reduceMotion, let film = RInkFilms.motion(glyph, .select) {
-                begin(.film(film, from: 0, to: 1), curve: .straight(film.ms / 1000), rest: glyph, selected: true)
+                begin(.film(film, from: 0, to: 1), curve: .straight(Self.selectLength(glyph, ms: film.ms)), rest: glyph, selected: true)
             } else {
                 // deselect: the stroke eases back and nothing else moves
                 begin(.fade(from: glyph, to: glyph, selected: selected), curve: .eased(0), rest: glyph, selected: selected)
@@ -385,7 +392,8 @@ final class RInkPlayer {
         }
         // a tab tapped again mid-motion turns round from where the stroke is
         let from = selected ? 0 : (frame.map { $0.track.kind == .select ? 1 - $0.progress : 0 } ?? 0)
-        begin(.track(track, from: from, to: 1), curve: selected ? .straight(track.ms / 1000) : .eased(track.ms / 1000), rest: glyph, selected: selected)
+        let curve: Curve = selected ? .straight(Self.selectLength(glyph, ms: track.ms)) : .eased(track.ms / 1000)
+        begin(.track(track, from: from, to: 1), curve: curve, rest: glyph, selected: selected)
     }
 
     func act(_ glyph: String, reduceMotion: Bool) {
