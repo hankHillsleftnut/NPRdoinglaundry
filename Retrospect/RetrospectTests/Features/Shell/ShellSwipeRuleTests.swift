@@ -128,7 +128,9 @@ struct ShellSwipeRuleTests {
         let arbiter = ShellSwipeArbiter()
         let navigator = YouNavigator()
         let mount = StackMount()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        // in the app's own scene where there is one, as the shell's layout tests host theirs: state changes need a live window
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         window.rootViewController = UIHostingController(
             rootView: YouStackHost(mount: mount, navigator: navigator).environment(\.shellSwipe, arbiter)
         )
