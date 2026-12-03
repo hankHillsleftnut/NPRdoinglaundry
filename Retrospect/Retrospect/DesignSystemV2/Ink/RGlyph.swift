@@ -81,12 +81,14 @@ extension DesignV2 {
 struct RInlineGlyph: View {
     let symbol: String
     var tint: Color = RColor.iconMuted
+    /// Play the glyph's arrival once as it appears (the offline lines: the slash is written through the Wi-Fi).
+    var arrives = false
 
     @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = RDimension.sizeIconCheck
 
     var body: some View {
         if DesignV2.inkIcons, let glyph = RGlyph(symbol: symbol) {
-            RIcon(glyph, size: side, tint: tint)
+            RIcon(glyph, size: side, tint: tint, arrives: arrives)
                 // its middle on the middle of the capitals
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + $0.height * RInkMetrics.inlineLift }
         } else {

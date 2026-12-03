@@ -12,11 +12,17 @@ struct DrawerFoot: View {
     /// The screen has a bottom safe area (a home indicator): the row sits on it.
     let onHomeIndicator: Bool
     let openAccount: () -> Void
+    /// Taps, for the ink sliders' motion with the row's press.
+    @State private var taps = 0
 
     var body: some View {
-        Button(action: openAccount) {
+        Button {
+            taps += 1
+            openAccount()
+        } label: {
             HStack(spacing: RDimension.space3) {
-                RSymbol(name: "slider.horizontal.3", size: .regular)
+                // the knobs slide with the row's press (F475: sliders move with their row only)
+                RSymbol(name: "slider.horizontal.3", size: .regular, act: taps)
                 Text("settings")
                     .rText(.drawerFootText)
                     .foregroundStyle(RColor.textPrimary)

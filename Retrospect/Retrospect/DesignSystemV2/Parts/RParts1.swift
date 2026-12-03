@@ -42,13 +42,17 @@ struct RSymbol: View {
     /// Glyph point size as a share of the frame. Some symbols draw larger than Paper's inked
     /// set at the same frame (↗ needs 0.66 to match its 8.5pt mark), so they set their own.
     var glyphScale: CGFloat = RSymbol.defaultGlyphScale
+    /// Ink only: when this changes the icon plays its tap motion once (a filmed act; others stay still).
+    var act: AnyHashable?
+    /// Ink only: play the icon's arrival once as it appears (a status in front of you, an empty mark).
+    var arrives = false
 
     /// Glyph point size as a share of the frame, for most symbols.
     static let defaultGlyphScale: CGFloat = 0.82 // literal-ok: SF Symbol point size maps to its frame
 
     var body: some View {
         if DesignV2.inkIcons, let glyph = RGlyph(symbol: name) {
-            RIcon(glyph, size: size.points, tint: tint, weight: RIconWeight(weight))
+            RIcon(glyph, size: size.points, tint: tint, weight: RIconWeight(weight), act: act, arrives: arrives)
         } else {
             symbol
         }

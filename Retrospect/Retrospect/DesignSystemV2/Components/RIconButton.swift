@@ -49,6 +49,8 @@ struct RIconButton: View {
     /// The glyph's share of its 20 frame (RSymbol).
     var glyphScale: CGFloat = RSymbol.defaultGlyphScale
     let action: () -> Void
+    /// Taps, for the ink icon's tap motion (share, drawer...: only icons with a filmed act move).
+    @State private var taps = 0
 
     /// The onboarding back chevron at Paper's size: 11.3pt tall in the 20 frame (ON-6 `21CA-0`;
     /// founder, 26 Oct: "Paper's chevron size, not larger"). SF's chevron at the default scale is 14.
@@ -61,8 +63,11 @@ struct RIconButton: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Self.face(symbol: symbol, role: role, tint: tint, glyphScale: glyphScale)
+        Button {
+            taps += 1
+            action()
+        } label: {
+            Self.face(symbol: symbol, role: role, tint: tint, glyphScale: glyphScale, act: taps)
         }
         .rPress(small: true, haptic: role == .bubble ? RHaptic.press : nil)
         .accessibilityLabel(label)
@@ -74,9 +79,10 @@ struct RIconButton: View {
         symbol: String,
         role: Role,
         tint: Color = RColor.iconDefault,
-        glyphScale: CGFloat = RSymbol.defaultGlyphScale
+        glyphScale: CGFloat = RSymbol.defaultGlyphScale,
+        act: AnyHashable? = nil
     ) -> some View {
-        RSymbol(name: symbol, size: role.glyph, tint: tint, weight: role.weight, glyphScale: glyphScale)
+        RSymbol(name: symbol, size: role.glyph, tint: tint, weight: role.weight, glyphScale: glyphScale, act: act)
             .frame(width: role.visible, height: role.visible)
             .background(RColor.surfaceWash, in: Circle())
             .frame(width: max(role.visible, RDimension.sizeControlDefault), height: max(role.visible, RDimension.sizeControlDefault))

@@ -7,6 +7,9 @@ import SwiftUI
 
 struct InviteSettingsPage: View {
     @State private var model: InviteListModel
+    /// Taps per invite's send button, for the ink share icon's tap motion. Keyed by the invite, not its row number:
+    /// a reload that shifts the rows must not hand one row's taps to another (the arrow would play untapped).
+    @State private var shareTaps: [InviteOffer.ID: Int] = [:]
     let back: () -> Void
 
     init(model: InviteListModel, back: @escaping () -> Void) {
@@ -80,7 +83,7 @@ struct InviteSettingsPage: View {
     private func shareButton(_ offer: InviteOffer, number: Int) -> some View {
         ShareLink(item: offer.shareText, subject: Text("an invite to retrospect")) {
             HStack(spacing: RDimension.space2) {
-                RSymbol(name: "square.and.arrow.up", tint: RColor.iconDefault)
+                RSymbol(name: "square.and.arrow.up", tint: RColor.iconDefault, act: shareTaps[offer.id])
                 Text("send invite \(number)")
                     .rText(.signOutLabel)
                     .foregroundStyle(RColor.textPrimary)
@@ -89,6 +92,7 @@ struct InviteSettingsPage: View {
             .padding(.horizontal, RDimension.space4)
             .rRaised(RDimension.radiusControl)
         }
+        .simultaneousGesture(TapGesture().onEnded { shareTaps[offer.id, default: 0] += 1 })
         .buttonStyle(.plain)
         .accessibilityIdentifier("invite.share.\(number)")
     }
