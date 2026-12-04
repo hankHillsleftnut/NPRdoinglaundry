@@ -158,5 +158,10 @@
     "error": "G.settings-order: the settings page reads nothing of its own to load; its rows open pages that have their own states",
     "loading": "G.settings-order: the settings page reads nothing of its own to load; its rows open pages that have their own states",
     "offline": "G.settings-order: the settings page reads nothing of its own to load; its rows open pages that have their own states"
+  },
+  "LOCK": {
+    "empty": "design: the lock page is static and has nothing to be empty of",
+    "loading": "design: the system's own Face ID prompt is the wait; the page has no loading state",
+    "offline": "design: unlocking is on the phone and needs no network"
   }
 }
