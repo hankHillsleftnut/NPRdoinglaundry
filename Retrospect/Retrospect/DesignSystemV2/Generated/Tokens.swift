@@ -508,6 +508,38 @@ public enum RDimension {
     public static let spaceUnderStub: CGFloat = 32
     /// The same gap on a short screen (SE), where the page has no room for the full one.
     public static let spaceUnderStubCompact: CGFloat = 16
+    /// Optical: lines of one tiny unit, such as a row's title and its second line ("daily brief" / "8:30 am"). Fixed.
+    public static let spaceLevelOptical: CGFloat = 2
+    /// Inside: parts of one element, such as an icon and its label. Scales with its text, capped at 6.
+    public static let spaceLevelInside: CGFloat = 4
+    /// Pair: two things that belong together, such as a title and its subtitle, or an action and its cancel. Scales with its text, capped at 12.
+    public static let spaceLevelPair: CGFloat = 8
+    /// Item: siblings in one group, such as goal card to goal card or row to row. Scales gently with the title, capped at 18.
+    public static let spaceLevelItem: CGFloat = 12
+    /// Group: one group and the next, such as a sheet header and its field. Equals the page margin. Fixed.
+    public static let spaceLevelGroup: CGFloat = 24
+    /// Section: major parts of a page, and the gap before a screen's main action. Fixed.
+    public static let spaceLevelSection: CGFloat = 40
+    /// Inset of a row: from the row's edge to its content.
+    public static let insetRow: CGFloat = 12
+    /// Inset of a card: from the card's edge to its content.
+    public static let insetCard: CGFloat = 16
+    /// Inset of the one large card (the You answer card).
+    public static let insetCardLarge: CGFloat = 20
+    /// Inset of a page: the left and right page margin (the 24 / 378 gutter).
+    public static let insetPage: CGFloat = 24
+    /// Inset of a sheet: the left and right inset of sheet content.
+    public static let insetSheet: CGFloat = 28
+    /// Inset of a dialog (delete account): the same on every side.
+    public static let insetDialog: CGFloat = 24
+    /// A sheet's first line: the centre line of its header (the close circle), measured down from the grabber.
+    public static let edgeSheetHeaderLine: CGFloat = 39
+    /// A sheet's foot: how far its last element sits above the safe area.
+    public static let edgeFootBottom: CGFloat = 8
+    /// The scroll foot: room under the last row of every page, at the end of the scroll.
+    public static let edgeScrollFoot: CGFloat = 40
+    /// Floating rest: how far the message box and the mini player rest above the tab bar.
+    public static let edgeFloatRest: CGFloat = 16
     /// Chips and small icon buttons.
     public static let sizeControlSmall: CGFloat = 32
     /// Answer pills on a card: a step up from chips, so the answer reads as the card's next move.
