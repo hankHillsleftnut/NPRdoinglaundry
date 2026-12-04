@@ -10,8 +10,9 @@ In code: `RSpace`, `RInset` and `RScaledSpace` (`RSpace.swift`), from the tokens
 ## 1. The scale
 - **Base:** 4 pt, with an 8 pt rhythm. 2 is optical only.
 - **Allowed values:** 0 · 2 · 4 · 8 · 12 · 16 · 20 · 24 · 28 · 32 · 40 · 48 · 64.
-- **Never at a call site:** 6, 10, 14, 18, 22 or 30. A component that truly needs one gets a named component token
-  (the goal calendar's 6 pt grid is `sizeGoalDayGap`).
+- **Never at a call site:** 6, 10, 14, 18, 22 or 30 as a literal. A component that truly needs one gets a named
+  component token (the goal calendar's 6 pt grid is `sizeGoalDayGap`). The scaled levels (`RScaledSpace`) are the one
+  exception: under larger text they land between steps, up to their caps of 6, 12 and 18.
 
 ## 2. Gaps: six levels by relationship
 | Level | pt | Between | Swift |
@@ -23,7 +24,8 @@ In code: `RSpace`, `RInset` and `RScaledSpace` (`RSpace.swift`), from the tokens
 | group | 24 | one group and the next; equals the page margin | `RSpace.group` |
 | section | 40 | major sections, and before a screen's main action | `RSpace.section` |
 
-- Each level is at least 1.5× the one below, so the levels read apart.
+- At the default text size each level is at least 1.5× the one below, so the levels read apart. Under larger text
+  the scaled levels close in (item reaches its 18 cap while group stays 24, 1.33×) but always stay in order.
 - **Dynamic Type:** inside, pair and item grow with their text (`RScaledSpace`, or `RSpace.pair(at:)`), capped at
   6, 12 and 18. Optical, group and section stay fixed.
 - **Journal thread:** 12 inside a turn (his entry ↔ Retro's reply), 24 between turns.

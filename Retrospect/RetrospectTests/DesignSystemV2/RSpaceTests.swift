@@ -22,6 +22,15 @@ struct RSpaceTests {
         }
     }
 
+    @Test("at the default text size each level is at least 1.5× the one below; optical to inside is 2×")
+    func ratios() {
+        let levels = RSpace.ladder(at: .large)
+        #expect(levels[1] / levels[0] == 2)
+        for (lower, upper) in zip(levels, levels.dropFirst()) {
+            #expect(upper / lower >= 1.5, "\(levels)")
+        }
+    }
+
     @Test("the ladder holds at every Dynamic Type size", arguments: DynamicTypeSize.allCases)
     func ladder(size: DynamicTypeSize) {
         let levels = RSpace.ladder(at: size)

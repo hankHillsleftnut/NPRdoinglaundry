@@ -10,7 +10,8 @@ import SwiftUI
 import UIKit
 
 /// The six gap levels, by relationship: what a gap sits between decides its level, never how it looks.
-/// Smallest to largest each step is at least 1.5× the one below, so the levels read as different.
+/// At the default text size each step is at least 1.5× the one below, so the levels read as different. Under larger
+/// text the scaled levels close in (item reaches its 18 cap while group stays 24, 1.33×) but always stay in order.
 /// Use one of these for every `spacing:` and every gap between siblings; use `RInset` for padding inside a container.
 enum RSpace {
     /// 2. Lines of one tiny unit: a row's title and its second line ("daily brief" over "8:30 am" in the

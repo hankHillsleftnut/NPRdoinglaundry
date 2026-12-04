@@ -1,14 +1,15 @@
 // node design-system/tools/check-spacing-levels.mjs [paths...]
-// F620 (founder, 3 Dec): spacing by relationship (pipeline SPACING.md). Lists every `spacing:` argument in new-design
-// Swift (DesignSystemV2/ and Features/ by default) that is not a gap level: `RSpace.<level>`, an `RScaledSpace` value
-// (`space.pair`), `RSpace.pair(at:)`, or 0. WARN ONLY for now: it prints the list and the count and always exits 0.
+// F620 (founder, 3 Dec): spacing by relationship (pipeline SPACING.md). Lists every `spacing:` argument (and Grid's
+// `horizontalSpacing:` / `verticalSpacing:`) in new-design Swift (DesignSystemV2/ and Features/ by default) that is
+// not a gap level: `RSpace.<level>`, an `RScaledSpace` value declared as `space` (`space.pair`), `RSpace.pair(at:)`,
+// or 0. WARN ONLY for now: it prints the list and the count and always exits 0.
 // The sweep PR (PLAN.md §6, P7) turns it into an error once every stack is on a level.
 // A line can opt out with `// spacing-ok: <reason>` (or the literal check's `// literal-ok:`).
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = new URL('../../Retrospect/Retrospect/', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../Retrospect/Retrospect/', import.meta.url));
 export const defaultTargets = ['DesignSystemV2', 'Features'].map((d) => join(root, d));
 const exempt = [/\/Generated\//, /\/RSpace\.swift$/];
 
@@ -16,7 +17,7 @@ const levels = '(optical|inside|pair|item|group|section)';
 const allowed = [
   new RegExp(`^RSpace\\.${levels}$`), // a level
   /^RSpace\.(inside|pair|item)\(at:[^()]*\)$/, // a scaled level, worked out for a size
-  /^[a-z_]\w*\.(inside|pair|item)$/, // an RScaledSpace value: space.pair
+  /^(?:self\.)?(?:space|scaled)\.(inside|pair|item)$/, // an RScaledSpace value: space.pair (declare it as `space`)
   /^(0|0\.0|\.zero|RDimension\.space0)$/, // none
 ];
 
@@ -73,7 +74,7 @@ function code(text) {
 export function checkText(text) {
   const src = code(text);
   const found = [];
-  for (const m of src.matchAll(/\bspacing:\s*/g)) {
+  for (const m of src.matchAll(/\b(?:spacing|horizontalSpacing|verticalSpacing):\s*/g)) {
     // the value runs to the next `,` or `)` at depth 0 (or a `{` that opens a closure or a body)
     let depth = 0, i = m.index + m[0].length;
     const start = i;
