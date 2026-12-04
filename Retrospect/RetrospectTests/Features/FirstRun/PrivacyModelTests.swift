@@ -160,4 +160,12 @@ struct PrivacyModelTests {
         #expect(PrivacyModel.nextTitle == "next")
         #expect(PrivacyModel.arrival == "privacy. what you tell me stays yours.")
     }
+
+    @Test("audit H5: the page names every outside AI company and what each is sent; no unnamed \"trusted companies\"")
+    func providers() {
+        #expect(PrivacyModel.providers.map(\.name) == ["openai and anthropic", "elevenlabs", "perplexity", "supadata"])
+        #expect(PrivacyModel.providers.allSatisfy { !$0.sees.isEmpty })
+        #expect(!PrivacyModel.body.contains("trusted companies"))
+        #expect(PrivacyModel.providers[0].line == "openai and anthropic · what you write, say and connect, health too if you connect it")
+    }
 }
