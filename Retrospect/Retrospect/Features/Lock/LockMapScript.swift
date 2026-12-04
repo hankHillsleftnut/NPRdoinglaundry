@@ -50,10 +50,14 @@ struct LockMapScript: Equatable {
     /// When yes came.
     private(set) var openedAt: Double?
     private var scanned = false
+    /// At yes the map dissolves where it is and does not travel: under Reduce Motion, and on the quick path
+    /// (F614), where the page under the lock dissolves in as the map dissolves out. Set at yes.
+    private var dissolves: Bool
 
     /// The lock is up at `time`. A launch lands (the map fades in and drifts forward); a return is already in place.
     init(at time: Double, launch: Bool, reduceMotion: Bool) {
         self.reduceMotion = reduceMotion
+        dissolves = reduceMotion
         let drifts = launch && !reduceMotion
         camera = RSpringChase(at: drifts ? Self.back : 0, response: RMotion.Lock.follow)
         if drifts {
@@ -84,15 +88,18 @@ struct LockMapScript: Equatable {
         lit.aim(at: 0, response: RMotion.Lock.unlit, time: time)
     }
 
-    /// Yes: the shackle lifts, the orbs wake, and the camera goes through the map.
-    mutating func yes(at time: Double) {
+    /// Yes: the shackle lifts, the orbs wake, and the camera goes through the map. `quick` (F614, the quick
+    /// path): the map leaves as it does under Reduce Motion, one 160 ms dissolve where it stands, so it is gone
+    /// as the page under it arrives and never passes over a page that is already there.
+    mutating func yes(at time: Double, quick: Bool = false) {
         guard openedAt == nil else { return }
         openedAt = time
+        dissolves = reduceMotion || quick
         waking.aim(at: 1, response: RMotion.Lock.wakeYes, time: time)
         if lit.target < 1 {
             lit.aim(at: 1, response: RMotion.Lock.relit, time: time)
         }
-        if reduceMotion {
+        if dissolves {
             shackle.aim(at: 1, response: RMotion.Lock.shackleReduced, time: time)
         } else {
             shackle.aim(at: 1, response: RMotion.Lock.shackle, damping: RMotion.Lock.shackleDamping, time: time)
@@ -105,7 +112,7 @@ struct LockMapScript: Equatable {
         if let landedAt {
             presence = LockMapLayout.smoothstep((time - landedAt) / RMotion.Lock.land)
         }
-        if reduceMotion, let openedAt {
+        if dissolves, let openedAt {
             presence *= 1 - LockMapLayout.smoothstep((time - openedAt) / RMotion.Lock.reducedFade)
         }
         return Sample(
@@ -126,7 +133,7 @@ struct LockMapScript: Equatable {
     /// after yes. Nil before yes.
     var wordsReleaseAt: Double? {
         guard let openedAt else { return nil }
-        if reduceMotion {
+        if dissolves {
             return openedAt + RMotion.Lock.reducedDelay
         }
         return camera.crossing(of: Self.wordsAt, after: openedAt)
@@ -135,7 +142,7 @@ struct LockMapScript: Equatable {
     /// When the last of the map has gone and the lock's window can go. Nil before yes.
     var goneAt: Double? {
         guard let openedAt else { return nil }
-        if reduceMotion {
+        if dissolves {
             return openedAt + RMotion.Lock.reducedFade
         }
         return camera.crossing(of: Self.goneAt, after: openedAt)
@@ -146,7 +153,7 @@ struct LockMapScript: Equatable {
         if let landedAt, time - landedAt < RMotion.Lock.land {
             return false
         }
-        if reduceMotion, let openedAt, time - openedAt < RMotion.Lock.reducedFade {
+        if dissolves, let openedAt, time - openedAt < RMotion.Lock.reducedFade {
             return false
         }
         return camera.isSettled(at: time) && waking.isSettled(at: time) && lit.isSettled(at: time) && shackle.isSettled(at: time)

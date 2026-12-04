@@ -46,9 +46,14 @@ struct GoalsPage: View {
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         // F614: under the Face ID lock this page arrives card by card when it is the page up with its goals on it;
         // in any other state (and with a goal pushed over it, `GoalsStack`) the root dissolves it in whole
-        .preference(key: LockArrivalStagedKey.self, value: shellTab.isShown && model.overview != nil)
+        .preference(key: LockArrivalStagedKey.self, value: Self.stagesLockArrival(shown: shellTab.isShown, overview: model.overview))
         .task { await model.load() }
         .accessibilityIdentifier("goals")
+    }
+
+    /// F614: the page as it arrives after the lock: up, with its goals read.
+    static func stagesLockArrival(shown: Bool, overview: GoalsOverview?) -> Bool {
+        shown && overview != nil
     }
 
     private func column(_ overview: GoalsOverview) -> some View {

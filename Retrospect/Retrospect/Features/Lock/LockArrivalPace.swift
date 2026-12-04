@@ -40,7 +40,7 @@ struct LockArrivalCue: Equatable {
     var asked = false
     /// Something is playing or being recorded: they have come back to the player (or to stop a recording).
     var soundLive = false
-    /// Seconds in the background before this lock; nil on a launch.
+    /// Seconds away before this yes (in the background, then on the lock page: `LockQuickRule.away`); nil on a launch.
     var away: TimeInterval?
 }
 
@@ -58,6 +58,12 @@ enum LockQuickRule: Equatable, CaseIterable {
     /// fits inside it, and the person saw the whoosh seconds ago. Past it the visit is a new one and the whoosh
     /// is what brings them in.
     static let sameVisitWindow: TimeInterval = 10 // literal-ok: F614 seconds
+
+    /// The time away a visit is judged by: the time in the background and the time then spent on the lock page
+    /// before yes. A prompt put away and a lock page left sitting is not a flick back, however short the trip was.
+    static func away(_ background: TimeInterval?, waitedOnLock: TimeInterval) -> TimeInterval? {
+        background.map { $0 + max(0, waitedOnLock) }
+    }
 
     static func rule(for cue: LockArrivalCue) -> LockQuickRule? {
         if cue.asked {

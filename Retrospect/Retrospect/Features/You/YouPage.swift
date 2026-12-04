@@ -259,18 +259,22 @@ struct YouPage: View {
             }
             .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationSlow), value: model.restState)
             .rLockArrival(.piece(1))
-            switch model.restState {
-            case .loading, .content: EmptyView()
-            case .offline: REmptyLine(
-                    line: "you're offline. try again when you're connected.",
-                    action: .init(title: "try again") { Task { await model.load() } }
-                )
-            case let .failed(failure):
-                REmptyLine(
-                    line: "couldn't load this. try again.",
-                    action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
-                )
+            // F614: the offline or failed line arrives after the rows, never ahead of them behind the lock's map
+            Group {
+                switch model.restState {
+                case .loading, .content: EmptyView()
+                case .offline: REmptyLine(
+                        line: "you're offline. try again when you're connected.",
+                        action: .init(title: "try again") { Task { await model.load() } }
+                    )
+                case let .failed(failure):
+                    REmptyLine(
+                        line: "couldn't load this. try again.",
+                        action: failure.isRetryable ? .init(title: "try again") { Task { await model.load() } } : nil
+                    )
+                }
             }
+            .rLockArrival(.piece(2))
         }
     }
 
