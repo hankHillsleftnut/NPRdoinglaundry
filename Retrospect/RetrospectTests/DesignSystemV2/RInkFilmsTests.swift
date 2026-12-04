@@ -115,6 +115,8 @@ struct RInkFilmsTests {
             let first = try #require(film.frames.first).ops.map(\.path.description)
             let last = try #require(film.frames.last).ops.map(\.path.description)
             #expect(first == last, "\(tab) never leaves the bar: its select starts on the still it ends on")
+            let still = try #require(RInkFilms.still(tab.rawValue)).ops.map(\.path.description)
+            #expect(first == still, "\(tab)'s select starts on the drawing the bar shows at rest: touch-down never pops")
         }
     }
 

@@ -126,7 +126,8 @@ final class RInkPlayer {
     }
 
     /// F547: every tab's select plays over one tempo (motion.duration.tabSelect). F631: the select films are filmed
-    /// at that length (tools/ink/films/calm-select.mjs), one frame per 120 Hz tick, and never take the icon away.
+    /// at that length (tools/ink/films/calm-select.mjs), 120 frames a second, so nothing is stretched, and they never
+    /// take the icon away. The display clock is not aligned to the film's frames: a tick between two frames blends them.
     static let tabSelectLength = RNumber.motionDurationTabSelect
 
     /// `quiet` (F631): the selection came with no finger on the icon (a swipe between pages, a deep link), so nothing
