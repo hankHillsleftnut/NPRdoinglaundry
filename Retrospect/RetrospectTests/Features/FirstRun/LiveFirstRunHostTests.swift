@@ -63,6 +63,11 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.next(after: .paywall) == nil)
     }
 
+    @Test("audit H1: no paywall is shown in the first run until real purchases land (the paywall step ends the run)")
+    func noPaywallUntilPurchases() {
+        #expect(!Flows.paywallInFirstRun, "a page with prices that charge nothing must not reach testers")
+    }
+
     @Test("the paywall's mini-player line: the ready episode's title and length, else plain words with a 10-second progress")
     func paywallTease() {
         let ready = LiveFirstRunHost.paywallTease(title: "the week you started", durationSeconds: 200)
