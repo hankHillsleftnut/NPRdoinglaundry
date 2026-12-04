@@ -9,13 +9,14 @@ import Speech
 extension Platform.Capture {
     enum Transcriber {
         static func transcribe(_ url: URL) async -> String? {
+            // audit L3: on the phone or not at all, as the microphone's purpose string promises; a phone without
+            // on-device recognition keeps the note with its plain line rather than send the sound to Apple's servers
             guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-                  let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { return nil }
+                  let recognizer = SFSpeechRecognizer(), recognizer.isAvailable,
+                  recognizer.supportsOnDeviceRecognition else { return nil }
             let request = SFSpeechURLRecognitionRequest(url: url)
             request.shouldReportPartialResults = false
-            if recognizer.supportsOnDeviceRecognition {
-                request.requiresOnDeviceRecognition = true
-            }
+            request.requiresOnDeviceRecognition = true
             // the processing limit cancels this task; that has to stop the recogniser and give nil at once,
             // or "processing" stays up (and every press is refused as busy) until the recogniser gives up
             let run = Run()

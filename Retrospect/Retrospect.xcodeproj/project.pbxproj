@@ -674,10 +674,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "need to use faceid";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "so only you can open retrospect.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Retrospect uses your health data to provide personalized insights in your weekly reflection podcasts.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Retrospect needs to access your health data to include wellness metrics in your reflections.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. nothing is sent anywhere; your words are turned into text on your phone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. the sound stays on your phone: it is turned into words here, and only the words are sent.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "to turn what you say into words, on your phone.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -722,10 +721,9 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "need to use faceid";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "so only you can open retrospect.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Retrospect uses your health data to provide personalized insights in your weekly reflection podcasts.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Retrospect needs to access your health data to include wellness metrics in your reflections.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. nothing is sent anywhere; your words are turned into text on your phone.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. the sound stays on your phone: it is turned into words here, and only the words are sent.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "to turn what you say into words, on your phone.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

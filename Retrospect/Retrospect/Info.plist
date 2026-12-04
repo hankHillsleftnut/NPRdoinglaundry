@@ -121,6 +121,9 @@
 	<string></string>
 	<key>TermsURL</key>
 	<string></string>
+	<!-- audit L4: HTTPS and Apple's own crypto only, so no export-compliance question on each upload -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
