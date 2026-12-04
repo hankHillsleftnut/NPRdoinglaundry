@@ -86,6 +86,9 @@ enum AppLock {
         private(set) var backgroundedAt: ContinuousClock.Instant?
         /// Counts each time the gate locks, so the cover asks once per lock (never again after a cancel).
         private(set) var locks = 0
+        /// How long the app was in the background before its last return; nil until it has been away. The lock
+        /// never reads it (F590: every return locks): it only sets how the page arrives after yes (F614).
+        private(set) var lastAway: TimeInterval?
 
         /// The cover shows.
         var covered: Bool {
@@ -127,6 +130,7 @@ enum AppLock {
             backgroundedAt = nil
             // the continuous clock never runs backwards; an earlier instant (only a caller's mistake) is no time away
             let away = max(0, since.duration(to: now) / .seconds(1))
+            lastAway = away
             let due = AppLock.locks(at: .returned(away: away), enabled: enabled, signedIn: signedIn, deviceSecured: deviceSecured, exempt: exempt)
             // still locked from before (the prompt was cancelled when the app left): ask again, once, on return
             if due || locked {
