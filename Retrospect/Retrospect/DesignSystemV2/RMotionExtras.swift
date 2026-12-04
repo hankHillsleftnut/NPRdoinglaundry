@@ -71,9 +71,8 @@ private struct RGatedAnimation<Value: Equatable>: ViewModifier {
 
 extension RMotion {
     /// F570: the lock's springs, as picked on the B1 film and kept by its stability pass (0 flags over 1,260 frames
-    /// at 120 fps). Responses in seconds; every one is critically damped (no overshoot) except the shackle, which is
-    /// `pop`, the one designed settle. They are numbers, not `Animation`s, because the map is drawn by a display link
-    /// from `RSpringTrack` and `RSpringChase` (a spring chasing a spring has no `Animation`).
+    /// at 120 fps). Responses in seconds; every one is critically damped (no overshoot). They are numbers, not
+    /// `Animation`s, because the map is drawn by a display link from `RSpringTrack` and `RSpringChase` (a spring chasing a spring has no `Animation`).
     enum Lock {
         /// The camera's lead as the page lands on a launch.
         static let leadLand = 0.70
@@ -92,10 +91,9 @@ extension RMotion {
         /// "You" going unlit on a miss, and lit again on "try again".
         static let unlit = 0.45
         static let relit = 0.35
-        /// The shackle lifting at yes: `motion.spring.pop`. Under Reduce Motion it lifts with no overshoot.
-        static let shackle = RNumber.motionSpringPopResponse
-        static let shackleDamping = RNumber.motionSpringPopDamping
-        static let shackleReduced = 0.20
+        /// Round 5 (F627, F638): the name under the web leaves on its own clock from yes, one squared
+        /// smoothstep over this long (under 2% 108 ms after yes, gone at 140 ms), on every path, so it is never over the journal.
+        static let nameOut = 0.14
         /// The miss's line and buttons: in (100 ms after the miss) and out.
         static let missIn = 0.42
         static let missInDelay = 0.10

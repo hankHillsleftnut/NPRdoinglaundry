@@ -149,7 +149,7 @@ struct LockMotionTests {
         return script
     }
 
-    @Test("the app's curves are the picked film's: 210 rows of its stability.csv, within the film's own stepping error")
+    @Test("the app's curves are the picked film's: 273 rows of round 5's stability.csv, within the film's own stepping error")
     func matchesTheFilm() throws {
         let layout = Self.film
         var frame = LockMapFrame(layout: layout)
@@ -191,12 +191,18 @@ struct LockMotionTests {
                 }
             case "light":
                 #expect(abs(frame.light - opacity) < 0.01, place)
+            case "word":
+                // round 5: the name, on its own clock from yes
+                #expect(abs(frame.name - opacity) < 0.01, place)
+                if seen {
+                    #expect(abs(frame.nameBlur - blur) < 0.15, place)
+                }
             default:
                 Issue.record("a row for an element this test does not know: \(cells[2])")
             }
             checked += 1
         }
-        #expect(checked == 210)
+        #expect(checked == 273)
     }
 
     @Test("every moment of the story re-aims from where the map is: travel, speed, colour and light do not step")
@@ -211,7 +217,7 @@ struct LockMotionTests {
                 #expect(abs(before.speed(at: moment) - after.speed(at: moment)) < 1e-9)
                 #expect(abs(was.waking - now.waking) < 1e-9)
                 #expect(abs(was.lit - now.lit) < 1e-9)
-                #expect(abs(was.shackle - now.shackle) < 1e-9)
+                #expect(abs(was.name - now.name) < 1e-9)
                 #expect(abs(was.presence - now.presence) < 1e-9)
             }
         }
@@ -255,7 +261,7 @@ struct LockMotionTests {
             for index in frame.rings.indices {
                 largest = max(largest, abs(frame.rings[index].opacity - last.rings[index].opacity))
             }
-            largest = max(largest, abs(frame.body - last.body), abs(frame.light - last.light), abs(frame.glyph - last.glyph), abs(frame.rim - last.rim))
+            largest = max(largest, abs(frame.body - last.body), abs(frame.light - last.light), abs(frame.glyph - last.glyph), abs(frame.name - last.name))
             // the camera only ever goes forward
             #expect(frame.sample.travel >= last.sample.travel - 1e-9)
             last = frame
@@ -279,24 +285,37 @@ struct LockMotionTests {
         }
     }
 
-    @Test("asleep and at rest: the map is the sign-in map at 0.9, colourless, lit lock, nothing moving")
+    @Test("asleep and at rest: the map is the sign-in map at 0.9, colourless, the etched centre lit, the name there")
     func asleep() {
         let script = LockMapScript(at: 0, launch: false, reduceMotion: false)
         #expect(script.isAtRest(at: 0))
         let layout = Self.film
         var frame = LockMapFrame(layout: layout)
         frame.update(script.sample(at: 10), layout: layout)
-        #expect(frame.sample == LockMapScript.Sample(travel: 0, waking: 0, lit: 1, shackle: 0, presence: 1))
+        #expect(frame.sample == LockMapScript.Sample(travel: 0, waking: 0, lit: 1, presence: 1))
         #expect(frame.selfScale == 1 && frame.body == 1 && frame.bodyBlur == 0 && frame.light == 0)
+        // the etched centre at rest: no light in the mark, no halo, no shade; the name sharp and there
+        #expect(frame.awake == 1 && frame.on == 0 && frame.halo == 0 && frame.glyph == 1)
+        #expect(frame.name == 1 && frame.nameBlur == 0)
         #expect(frame.rings.allSatisfy { $0.scale == 1 })
-        #expect(abs(frame.rings[0].opacity - 0.5) < 1e-9 && abs(frame.rings[1].opacity - 0.35) < 1e-9)
+        #expect(abs(frame.rings[0].opacity - 0.62) < 1e-9 && abs(frame.rings[1].opacity - 0.35) < 1e-9)
+        // one device pixel wide at rest
+        #expect(abs(frame.rings[0].lineWidth - 1.0 / 3) < 1e-9)
         // the first inner orb (maya): 44 at (93, 112) in a drawing centred on (195, 180), at 0.9 about the map's centre
         #expect(abs(Double(frame.orbs[0].centre.x) - (196.5 + (93 + 22 - 195) * 0.9)) < 1e-9)
         #expect(abs(Double(frame.orbs[0].centre.y) - (372 + (112 + 22 - 180) * 0.9)) < 1e-9)
-        #expect(frame.orbs.prefix(4).allSatisfy { abs($0.opacity - 0.55) < 1e-9 && $0.blur == 0 })
-        #expect(frame.orbs.suffix(5).allSatisfy { abs($0.opacity - 0.22) < 1e-9 && $0.blur == 1.5 })
-        // the lines are always there, faint (STABILITY 3)
-        #expect(frame.lines.prefix(4).allSatisfy { abs($0.opacity - 0.3) < 1e-9 && $0.length > 0 })
+        #expect(frame.orbs.prefix(4).allSatisfy { abs($0.opacity - 0.72) < 1e-9 && $0.blur == 0 })
+        #expect(frame.orbs.suffix(5).allSatisfy { abs($0.opacity - 0.34) < 1e-9 && $0.blur == 1.2 })
+        // the lines are always there, faint (STABILITY 3), leaving the centre 36 pt out
+        #expect(frame.lines.prefix(4).allSatisfy { abs($0.opacity - 0.5) < 1e-9 && $0.length > 0 })
+        #expect(frame.lines.allSatisfy { abs(hypot(Double($0.start.x) - 196.5, Double($0.start.y) - 372) - 36) < 1e-9 })
+        // the name (F647, 24 pt): ink top a group gap (24) under the web's lowest edge (514.2), so the baseline
+        // is 514.2 + 24 + 15.1; the layer puts its bitmap on a device pixel (r5.1 §2.4)
+        #expect(abs(layout.nameBaseline - 553.3) < 0.05)
+        // drawn on the nearest device pixel (r5.2 §2.4), 553⅓: the bitmap's top is snapped, its baseline 30 below it.
+        // (r5.2's changelog says 553.5 and 553⅔; its formula and its §6.1 table give 553.3, which this follows.)
+        let top = ((layout.nameBaseline - Double(LockNamePicture.baseline)) * 3).rounded() / 3
+        #expect(abs(top + Double(LockNamePicture.baseline) - (553 + 1.0 / 3)) < 1e-9)
     }
 
     @Test("a miss puts the map back to sleep where it is; it never travels back, and \"try again\" relights it")
@@ -338,10 +357,9 @@ struct LockMotionTests {
         #expect(script.sample(at: 6.16).presence == 0)
         #expect(try #require(script.wordsReleaseAt) == 6 + RMotion.Lock.reducedDelay)
         #expect(try #require(script.goneAt) == 6 + RMotion.Lock.reducedFade)
-        // the shackle lifts with no overshoot
-        for step in 0 ... 120 {
-            #expect(script.sample(at: 6 + Double(step) * Self.frame120).shackle <= 1 + 1e-12)
-        }
+        // the name leaves on its own 140 ms clock, with no blur (nothing blurs under Reduce Motion)
+        #expect(abs(script.sample(at: 6.06).name - 0.37) < 0.01 && script.sample(at: 6.06).nameBlur == 0)
+        #expect(script.sample(at: 6.108).name < 0.02 && script.sample(at: 6.14).name == 0)
         // with no travel the light never shows
         var frame = LockMapFrame(layout: Self.film)
         frame.update(script.sample(at: 6.05), layout: Self.film)
@@ -384,7 +402,7 @@ struct LockMotionTests {
             for waking in [0, LockMapScript.stirring, 1] {
                 for step in 0 ... 2290 {
                     let travel = LockMapScript.back + Double(step) * 0.001
-                    frame.update(.init(travel: travel, waking: waking, lit: 1, shackle: 0, presence: 1), layout: layout)
+                    frame.update(.init(travel: travel, waking: waking, lit: 1, presence: 1), layout: layout)
                     for index in frame.orbs.indices where frame.orbs[index].scale > 0 {
                         let orb = frame.orbs[index]
                         let radius = layout.orbs[index].diameter * orb.scale / 2
@@ -419,7 +437,65 @@ struct LockMotionTests {
         #expect(abs(two.rings[0].opacity - one.rings[0].opacity * 1.6) < 1e-9)
         #expect(abs(two.lines[0].opacity - one.lines[0].opacity * 1.6) < 1e-9)
         #expect(abs(two.orbs[0].opacity - 0.8) < 1e-9)
-        two.update(.init(travel: 0, waking: 1, lit: 1, shackle: 0, presence: 1), layout: strong)
+        two.update(.init(travel: 0, waking: 1, lit: 1, presence: 1), layout: strong)
         #expect(two.lines.allSatisfy { $0.opacity <= 1 } && two.orbs.allSatisfy { $0.opacity <= 1 })
+    }
+
+    // MARK: - The name (round 5, F627 and F638)
+
+    @Test(
+        "the name holds sharp until yes, then leaves on its own clock on every path: 37% at 60 ms, 4% at 100 ms, 2% at 108 ms, under the paint floor from 122 ms",
+        arguments: [(false, false), (true, false), (false, true)]
+    )
+    func nameLeavesOnItsClock(reduceMotion: Bool, quick: Bool) {
+        var script = LockMapScript(at: 0, launch: false, reduceMotion: reduceMotion)
+        script.scan(at: 0.2)
+        // Face ID looking, even for a long while (the slow case): the name stays at 100% and sharp
+        for step in 0 ... 480 {
+            let sample = script.sample(at: 0.2 + Double(step) * Self.frame120)
+            #expect(sample.name == 1 && sample.nameBlur == 0)
+        }
+        script.yes(at: 5, quick: quick)
+        #expect(abs(script.sample(at: 5.06).name - 0.37) < 0.01)
+        #expect(abs(script.sample(at: 5.1).name - 0.04) < 0.01)
+        #expect(script.sample(at: 5.108).name < 0.02 && script.sample(at: 5.125).name < 0.003)
+        // it never steps more than 12.5% in a 120 fps frame, and blurs only when the map travels
+        var last = 1.0
+        for step in 1 ... 24 {
+            let sample = script.sample(at: 5 + Double(step) * Self.frame120)
+            #expect(last - sample.name < 0.125)
+            #expect(sample.name <= last)
+            let blur = reduceMotion || quick ? 0 : LockMapScript.nameBlur * (1 - sample.name)
+            #expect(abs(sample.nameBlur - blur) < 1e-9)
+            last = sample.name
+        }
+        #expect(!script.isAtRest(at: 5.1))
+    }
+
+    @Test("the name sits a group gap under the web on every phone, below the web's lowest edge and above the miss group")
+    func namePlace() {
+        for size in [CGSize(width: 375, height: 667), CGSize(width: 393, height: 852), CGSize(width: 440, height: 956)] {
+            let layout = LockMapLayout(size: size)
+            let lowest = Double(layout.centre.y) + layout.outerRadius
+            #expect(abs(layout.nameBaseline - (lowest + 24 + 15.1)) < 1e-9)
+            // every orb's lowest point is above the name's ink top
+            #expect(layout.orbs.allSatisfy { Double(layout.centre.y) + Double($0.offset.y) + $0.diameter / 2 <= lowest + 1e-9 })
+        }
+    }
+
+    @Test("a miss: the mark's light goes out and the shade fills the centre; try again brings the light back")
+    func centreOnAMiss() {
+        var script = LockMapScript(at: 0, launch: false, reduceMotion: false)
+        script.scan(at: 0)
+        var frame = LockMapFrame(layout: Self.film)
+        frame.update(script.sample(at: 3), layout: Self.film)
+        // looking: the groove is 48% lit (waking 0.28), the halo at 0.28 × 0.8
+        #expect(abs(frame.on - 0.4816) < 1e-3 && abs(frame.halo - 0.224) < 1e-3 && frame.awake > 0.999)
+        script.miss(at: 3)
+        frame.update(script.sample(at: 6), layout: Self.film)
+        #expect(frame.awake < 1e-3 && frame.on < 1e-3 && frame.halo < 1e-3)
+        script.scan(at: 6)
+        frame.update(script.sample(at: 9), layout: Self.film)
+        #expect(frame.awake > 0.999 && abs(frame.on - 0.4816) < 1e-3)
     }
 }

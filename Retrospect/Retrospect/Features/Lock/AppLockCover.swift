@@ -229,6 +229,11 @@ final class AppLockModel {
             opening = false
             status = .idle
         }
+        if gate.locked, gate.backgroundedAt != nil, status == .scanning || status.isMissed {
+            // r5.1 §6: Face ID was put away as the app left. Out of sight, the page goes back to rest now, so the
+            // return finds a fresh lock that starts looking (the gate asks again by itself), not buttons fading out
+            status = .away
+        }
         if gate.locked, !handoff.arrival.hidden {
             // the lock goes up: the page under it goes to its start now, long before any yes
             handoff.lock(staged: staged, centre: mapCentre)
@@ -295,6 +300,9 @@ final class AppLockModel {
         case .askWhenActive:
             askWhenActive = true
             status = .idle
+        case .rest where gate.backgroundedAt != nil:
+            // put away because the app left: back to rest out of sight; the return asks again (r5.1 §6)
+            status = .away
         case .rest, .failed:
             status = AppLockScreen.Status.after(outcome) ?? .idle
         }

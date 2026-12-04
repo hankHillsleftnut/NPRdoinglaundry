@@ -288,6 +288,38 @@ public enum RColor {
     public static let firstEpisodeReadyLight = dynamic(UIColor(red: 1, green: 0.7843, blue: 0.3608, alpha: 1), UIColor(red: 1, green: 0.7843, blue: 0.3608, alpha: 1))
     /// The ready first episode's well, the shade pooling at its bottom leading corner (radial at 0% 100% to 80%, Paper 1FJP-0).
     public static let firstEpisodeReadyShade = dynamic(UIColor(red: 0.4863, green: 0.4745, blue: 0.4588, alpha: 1), UIColor(red: 0.4863, green: 0.4745, blue: 0.4588, alpha: 1))
+    /// The Face ID lock's etched centre: the top of its disc's vertical gradient.
+    public static let lockDiscTop = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 1), UIColor(red: 0.2392, green: 0.2314, blue: 0.2157, alpha: 1))
+    /// The Face ID lock's etched centre: the bottom of its disc's vertical gradient.
+    public static let lockDiscBottom = dynamic(UIColor(red: 0.9725, green: 0.9647, blue: 0.9529, alpha: 1), UIColor(red: 0.1765, green: 0.1686, blue: 0.1569, alpha: 1))
+    /// The Face ID lock's centre disc: the 0.5 hairline just outside it.
+    public static let lockDiscEdge = dynamic(UIColor(red: 0.1569, green: 0.1412, blue: 0.1176, alpha: 0.1), UIColor(red: 1, green: 1, blue: 1, alpha: 0.11))
+    /// The Face ID lock's centre disc: the 1 pt inset light along its top edge.
+    public static let lockDiscLit = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 1), UIColor(red: 1, green: 1, blue: 1, alpha: 0.22))
+    /// The Face ID lock's centre disc: the soft inset edge along its bottom (0 -1 1).
+    public static let lockDiscLowEdge = dynamic(UIColor(red: 0.2745, green: 0.2039, blue: 0.1176, alpha: 0.08), UIColor(red: 0, green: 0, blue: 0, alpha: 0.35))
+    /// The Face ID lock's centre disc: the 0.5 hairline ring 6 pt inside its edge.
+    public static let lockDiscFineRing = dynamic(UIColor(red: 0.1569, green: 0.1412, blue: 0.1176, alpha: 0.1), UIColor(red: 1, green: 1, blue: 1, alpha: 0.1))
+    /// The Face ID lock's centre disc: the light the lit mark spills onto the disc round it.
+    public static let lockDiscSpill = dynamic(UIColor(red: 0.498, green: 0.8039, blue: 1, alpha: 0.34), UIColor(red: 0.2627, green: 0.7176, blue: 1, alpha: 0.22))
+    /// The Face ID lock after a miss: the shadow that fills the centre disc, at its foot.
+    public static let lockShadeFoot = dynamic(UIColor(red: 0.2275, green: 0.1725, blue: 0.1098, alpha: 0.2), UIColor(red: 0, green: 0, blue: 0, alpha: 0.5))
+    /// The Face ID lock after a miss: the shadow that fills the centre disc, at 78% of the way up.
+    public static let lockShadeTop = dynamic(UIColor(red: 0.2275, green: 0.1725, blue: 0.1098, alpha: 0.07), UIColor(red: 0, green: 0, blue: 0, alpha: 0.22))
+    /// The Face ID mark pressed into the lock's centre disc: the groove.
+    public static let lockGrooveDefault = dynamic(UIColor(red: 0.2275, green: 0.1725, blue: 0.1098, alpha: 0.36), UIColor(red: 0, green: 0, blue: 0, alpha: 0.78))
+    /// The Face ID mark pressed into the lock's centre disc: the lit lip 0.8 pt under the groove.
+    public static let lockGrooveLip = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 1), UIColor(red: 1, green: 1, blue: 1, alpha: 0.26))
+    /// The name pressed into the lock page under the web: the shadow inside each letter's top edge.
+    public static let lockNameInner = dynamic(UIColor(red: 0.1333, green: 0.0941, blue: 0.0471, alpha: 0.6), UIColor(red: 0, green: 0, blue: 0, alpha: 0.8))
+    /// The name pressed into the lock page under the web: the lit lip under each letter.
+    public static let lockNameLip = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 1), UIColor(red: 1, green: 1, blue: 1, alpha: 0.24))
+    /// The Face ID lock's small orbs: the frosted glass that fills each disc (lock only; the You map keeps its own).
+    public static let lockGlassFill = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 0.42), UIColor(red: 1, green: 1, blue: 1, alpha: 0.05))
+    /// The Face ID lock's small orbs: the soft light across the top of the glass (95% at 85%).
+    public static let lockGlassHighlight = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 0.81), UIColor(red: 1, green: 1, blue: 1, alpha: 0.13))
+    /// The Face ID lock's small orbs: the second fine ring inside the glass (5 pt in, 2.5 on the far orbs).
+    public static let lockGlassInnerRing = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 0.75), UIColor(red: 1, green: 1, blue: 1, alpha: 0.06))
     /// Top of the lit gradient.
     public static let glowPrimaryGradientTop = dynamic(UIColor(red: 0.2627, green: 0.7176, blue: 1, alpha: 1), UIColor(red: 0.2275, green: 0.6627, blue: 0.9333, alpha: 1))
     /// Bottom of the lit gradient.
