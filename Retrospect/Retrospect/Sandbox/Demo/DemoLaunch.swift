@@ -45,6 +45,10 @@ struct DemoLaunch: Equatable {
     /// An unknown stage, tab or way is ignored.
     static func parse(_ arguments: [String]) -> Self {
         var launch = Self()
+        #if RETRO_DEMO
+        // Retro Demo: straight into the app, past the first run
+        launch.start = .app
+        #endif
         for (index, flag) in arguments.enumerated() {
             let value = index + 1 < arguments.endIndex ? arguments[index + 1] : nil
             switch flag {

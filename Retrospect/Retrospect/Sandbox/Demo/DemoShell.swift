@@ -45,7 +45,13 @@ struct DemoShell: View {
                     AnyView(DemoJournalTab(samples: samples))
                 }
             // PC-1 on the sample library (its play joins the player once the shared play button lands)
-            case .podcasts: AnyView(PodcastsLaunch(scenario: .rest))
+            case .podcasts:
+                #if RETRO_DEMO
+                // Retro Demo: the podcasts tab is the live voice page
+                AnyView(TalkPage())
+                #else
+                AnyView(PodcastsLaunch(scenario: .rest))
+                #endif
             case .goals: AnyView(DemoGoalsTab(samples: samples))
             case .you: AnyView(DemoYouTab(samples: samples))
             }

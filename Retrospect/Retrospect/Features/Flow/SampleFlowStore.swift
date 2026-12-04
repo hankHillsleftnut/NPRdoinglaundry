@@ -125,6 +125,11 @@ struct FlowLaunch: Equatable {
     /// Reads the arguments only (never UserDefaults). An unknown step is ignored: the flow resumes.
     static func parse(_ arguments: [String]) -> Self {
         var launch = Self()
+        #if RETRO_DEMO
+        // Retro Demo (voice demo build): the icon always opens the whole app on sample data
+        launch.isRequested = true
+        launch.isDemo = true
+        #endif
         for (index, flag) in arguments.enumerated() {
             let value = index + 1 < arguments.endIndex ? arguments[index + 1] : nil
             switch flag {
