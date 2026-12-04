@@ -139,6 +139,8 @@ struct PrivacyPage: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .rBalancedLines()
+                    // a clean spoken pause instead of the middle dot
+                    .accessibilityLabel("\(provider.name): \(provider.sees)")
             }
         }
         .padding(.top, RDimension.space1)
