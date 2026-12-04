@@ -3,7 +3,8 @@
 //  F570 (the Face ID lock, B1 · glide): where everything in the map is at one moment. `LockMapLayout` is the map
 //  for one screen (the same map as sign-in: `RYouMapRest.Geometry`, at scale 0.9, centred at 43.7% of the height);
 //  `LockMapFrame.update` turns one `LockMapScript.Sample` into the position, scale, opacity and blur of every ring,
-//  orb, line and of "you". Pure, and it writes into the arrays it already has, so a frame allocates nothing.
+//  orb, line, of the etched centre and of the name under the web (round 5, F627 and F638). Pure, and it writes into
+//  the arrays it already has, so a frame allocates nothing.
 //
 //  The camera's travel drives it all (BUILD-SPEC §4). Each ring sits at a depth; its scale is depth / (depth −
 //  travel), true perspective, so the nearer ring grows and passes sooner. Fades run on travel, not on size
@@ -33,7 +34,14 @@ struct LockMapLayout: Equatable {
     /// The inner ring's orbs start to fade once the creep is behind them; the outer ring's fade with the creep.
     static let innerFadeStart = 0.07 // literal-ok: F570 B1 (STABILITY 13)
     /// A line stops this far short of its orb, and a ring's arc this far short of each orb on it (F508).
-    static let clearance = 2.0 // literal-ok: F508 2 pt clear of the glass
+    static let clearance = 2.5 // literal-ok: round 5 BUILD-SPEC §1.6, 2.5 pt clear of the glass
+    /// Where a line leaves the centre, at rest, in the film's points (round 5: lines fade in from here).
+    static let lineStart = 36.0 // literal-ok: round 5 BUILD-SPEC §2.2
+    /// The name's ink top sits a group gap under the web's lowest edge (the outer ring and its two lowest orbs).
+    /// Not scaled with the screen: it is type, not map.
+    static let nameGap = Double(RDimension.space6) // SPACING.md group 24 (`RSpace.group`, not on this branch yet)
+    /// The height of the name's "t" at 20 pt: its baseline is this far under its ink top.
+    static let nameInk = 12.6 // literal-ok: round 5 BUILD-SPEC §2.4, Exposure −20 at 20 pt
 
     /// One orb of the map and the line from "you" to it.
     struct Orb: Equatable {
@@ -63,15 +71,19 @@ struct LockMapLayout: Equatable {
     let orbs: [Orb]
     let innerRadius: Double
     let outerRadius: Double
-    /// Where a line leaves "you", at rest.
-    let selfEdge: Double
-    let selfDiameter: Double
+    /// Where a line leaves the centre, at rest.
+    let lineStart: Double
+    /// One device pixel, in points: the rings are a pixel wide at rest.
+    let pixel: Double
+    /// The name's baseline, on a whole point so its bitmap is pixel-aligned at rest.
+    let nameBaseline: Double
     /// Increase Contrast: rings and lines are 1.6 times as strong and the asleep orbs sit at 0.8.
     let contrast: Bool
 
-    init(size: CGSize, contrast: Bool = false) {
+    init(size: CGSize, contrast: Bool = false, displayScale: Double = 3) {
         self.size = size
         self.contrast = contrast
+        pixel = 1 / max(displayScale, 1)
         let unit = Double(size.width) / Self.designWidth
         let scale = Self.mapScale * unit
         let centre = CGPoint(x: size.width / 2, y: size.height * Self.centreHeight)
@@ -79,8 +91,8 @@ struct LockMapLayout: Equatable {
         self.centre = centre
         innerRadius = Double(RYouMapRest.Geometry.innerRing) * scale
         outerRadius = Double(RYouMapRest.Geometry.outerRing) * scale
-        selfEdge = Double(RYouMapRest.Geometry.selfEdge) * scale
-        selfDiameter = Double(RYouMapRest.Geometry.selfOrb) * scale
+        lineStart = Self.lineStart * unit
+        nameBaseline = (Double(centre.y) + outerRadius + Self.nameGap + Self.nameInk).rounded()
         func orb(_ at: CGPoint, diameter: CGFloat, far: Bool) -> Orb {
             let offset = CGPoint(x: at.x * scale, y: at.y * scale)
             let radius = Double(diameter) * scale / 2
@@ -148,7 +160,7 @@ struct LockMapFrame: Equatable {
     struct Ring: Equatable {
         var scale = 1.0
         var opacity = 0.0
-        /// On screen, in points.
+        /// On screen, in points (already grown with the ring's scale).
         var lineWidth = 0.0
     }
 
@@ -176,13 +188,22 @@ struct LockMapFrame: Equatable {
     /// In `LockMapLayout.orbs`' order, with the line to each.
     private(set) var orbs: [Orb]
     private(set) var lines: [Line]
-    /// "You": the lit orb.
+    /// The etched centre (round 5, F617): its scale, and its body's opacity and blur (the paper disc, the halo,
+    /// the spill and the shade all take these).
     private(set) var selfScale = 1.0
     private(set) var body = 0.0
     private(set) var bodyBlur = 0.0
-    /// The canvas ring and glow ring around "you", and the lock in it: gone in the first third of the travel.
-    private(set) var rim = 0.0
+    /// The Face ID mark pressed into it: gone in the first third of the travel, never blurred.
     private(set) var glyph = 0.0
+    /// How lit the centre is: `smoothstep(lit)`, 1 lit and 0 after a miss (the shade fills it as this falls).
+    private(set) var awake = 1.0
+    /// The mark's light: `(1 − (1 − waking)²) × awake`, 48% while Face ID looks and 1 at yes.
+    private(set) var on = 0.0
+    /// The halo round the centre: `waking × awake × 0.8`.
+    private(set) var halo = 0.0
+    /// The name under the web (F627): its opacity and its blur in points.
+    private(set) var name = 0.0
+    private(set) var nameBlur = 0.0
     /// The soft light "you" opens into, and its diameter on screen.
     private(set) var light = 0.0
     private(set) var lightDiameter = 0.0
@@ -195,24 +216,26 @@ struct LockMapFrame: Equatable {
 
     /// The film's numbers (scene-b1.js `model`), each from the stability pass.
     private enum Look {
-        static let innerRing = 0.5 // literal-ok: Paper 1F5K-0 r92 at 50%
+        static let innerRing = 0.62 // literal-ok: round 5 BUILD-SPEC §2.3, r92 at 62%
         static let outerRing = 0.35 // literal-ok: Paper 1F5K-0 r158 at 35%
         static let innerRingFade = (0.20, 0.70) // literal-ok: F570 B1 travel
         static let outerRingFade = (0.07, 0.24) // literal-ok: F570 B1 travel
-        static let ringWidth = 0.5 // literal-ok: Paper hairline 0.5
-        static let lineWidth = 0.75 // literal-ok: Paper edge 0.75
-        static let innerAsleep = 0.55 // literal-ok: F570 B1 asleep orb
+        static let lineWidth = 0.5 // literal-ok: round 5 BUILD-SPEC §2.3, lines 0.5
+        /// A line shorter than this (film points) fades, so a very short line is never a dot.
+        static let shortLine = 12.0 // literal-ok: round 5 BUILD-SPEC §2.3
+        static let innerAsleep = 0.72 // literal-ok: round 5 BUILD-SPEC §1.8, asleep orb
         static let innerAsleepContrast = 0.8 // literal-ok: F570 BUILD-SPEC 9, Increase Contrast
-        static let farAsleep = 0.22 // literal-ok: F570 B1 asleep far orb
-        static let farAwake = 0.5 // literal-ok: Paper far orb, opacity.pressed
-        static let lineAsleep = 0.3 // literal-ok: F570 B1 (STABILITY 3)
+        static let farAsleep = 0.34 // literal-ok: round 5 BUILD-SPEC §1.8, asleep far orb
+        static let farAwake = 0.6 // literal-ok: round 5 scene.js, far orb awake
+        static let lineAsleep = 0.5 // literal-ok: round 5 BUILD-SPEC §1.5
         static let farLine = 0.6 // literal-ok: F570 B1 outer lines
         static let contrast = 1.6 // literal-ok: F570 BUILD-SPEC 9, Increase Contrast
-        static let farBlur = (rest: 1.5, more: 10.0, from: 1.10, over: 1.0) // literal-ok: F570 B1 depth of field (STABILITY 8, 17)
+        static let halo = 0.8 // literal-ok: round 5 BUILD-SPEC §2.2, the halo
+        static let farBlur = (rest: 1.2, more: 10.0, from: 1.10, over: 1.0) // literal-ok: round 5 BUILD-SPEC §1.8; F570 B1 depth of field
         static let innerBlur = (more: 12.0, from: 1.12, over: 1.6) // literal-ok: F570 B1 depth of field (STABILITY 8, 17)
         static let bodyFade = (from: 1.4, over: 3.0) // literal-ok: F570 B1 "you" by scale
         static let bodyBlur = (more: 20.0, from: 1.15, over: 4.2) // literal-ok: F570 B1 "you" depth of field
-        static let rimFade = (0.06, 0.74) // literal-ok: F570 B1 travel (STABILITY 7, 9)
+        static let glyphFade = (0.06, 0.74) // literal-ok: F570 B1 travel (STABILITY 7, 9)
         static let light = (peak: 0.85, from: 1.3, over: 1.6, fadeFrom: 2.9, fadeOver: 3.7) // literal-ok: F570 B1 the light
         static let lightDiameter = 104.0 // literal-ok: F570 B1 the light, in the map's points
     }
@@ -237,22 +260,26 @@ struct LockMapFrame: Equatable {
             scale: inner,
             opacity: inner <= 0 ? 0 : min(1, Look.innerRing * boost) * LockMapLayout
                 .gone(travel, from: Look.innerRingFade.0, to: Look.innerRingFade.1) * presence,
-            lineWidth: Look.ringWidth * max(inner, 0).squareRoot()
+            lineWidth: layout.pixel * max(inner, 0).squareRoot()
         )
         rings[1] = Ring(
             scale: outer,
             opacity: outer <= 0 ? 0 : min(1, Look.outerRing * boost) * LockMapLayout
                 .gone(travel, from: Look.outerRingFade.0, to: Look.outerRingFade.1) * presence,
-            lineWidth: Look.ringWidth * max(outer, 0).squareRoot()
+            lineWidth: layout.pixel * max(outer, 0).squareRoot()
         )
 
         updateOrbs(sample, layout: layout, inner: inner, outer: outer, own: own)
 
-        let rimFade = LockMapLayout.gone(travel, from: Look.rimFade.0, to: Look.rimFade.1)
         body = own <= 0 ? 0 : (1 - LockMapLayout.smoothstep((own - Look.bodyFade.from) / Look.bodyFade.over)) * presence
         bodyBlur = Look.bodyBlur.more * LockMapLayout.smoothstep((own - Look.bodyBlur.from) / Look.bodyBlur.over)
-        rim = rimFade
-        glyph = rimFade * presence
+        glyph = LockMapLayout.gone(travel, from: Look.glyphFade.0, to: Look.glyphFade.1) * presence
+        awake = LockMapLayout.smoothstep(sample.lit)
+        let rest = 1 - sample.waking
+        on = (1 - rest * rest) * awake
+        halo = sample.waking * awake * Look.halo
+        name = sample.name
+        nameBlur = sample.nameBlur
         let fadeOut = own <= 0 ? 0 : 1 - LockMapLayout.smoothstep((own - Look.light.fadeFrom) / Look.light.fadeOver)
         // with no travel (Reduce Motion) "you" never grows, so the light is never lit
         light = Look.light.peak * LockMapLayout.smoothstep((own - Look.light.from) / Look.light.over) * fadeOut
@@ -280,8 +307,8 @@ struct LockMapFrame: Equatable {
                 centre: CGPoint(x: Double(layout.centre.x) + Double(orb.offset.x) * scale, y: Double(layout.centre.y) + Double(orb.offset.y) * scale),
                 scale: scale, opacity: base * fade, blur: blur
             )
-            // the line from "you" out to 2 pt short of the orb: always there, faint while asleep
-            let from = layout.selfEdge * own
+            // the line from 36 pt out of the centre to 2.5 pt short of the orb: always there, faint while asleep
+            let from = layout.lineStart * own
             let to = orb.distance * scale - (orb.diameter / 2 + LockMapLayout.clearance * layout.unit) * scale
             let strength = Look.lineAsleep + (1 - Look.lineAsleep) * sample.waking
             // the stretch under another orb, which sits on its own ring and so grows with that ring
@@ -296,7 +323,8 @@ struct LockMapFrame: Equatable {
                 start: CGPoint(x: Double(layout.centre.x) + Double(orb.direction.x) * from, y: Double(layout.centre.y) + Double(orb.direction.y) * from),
                 length: max(to - from, 0),
                 width: Look.lineWidth * max(scale, 0).squareRoot(),
-                opacity: to <= from ? 0 : min(1, strength * (orb.far ? Look.farLine : 1) * boost) * fade,
+                opacity: to <= from ? 0 : min(1, strength * (orb.far ? Look.farLine : 1) * boost) * fade
+                    * LockMapLayout.smoothstep((to - from) / (Look.shortLine * layout.unit)),
                 gapFrom: gapFrom, gapTo: gapTo
             )
         }

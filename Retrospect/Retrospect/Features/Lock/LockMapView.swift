@@ -6,8 +6,9 @@
 //  A frame runs no SwiftUI body, writes no observed state and allocates nothing; blur and shadow are baked into
 //  the bitmaps (`LockMapSprites`). The link runs only while something moves: at rest the page costs nothing.
 //
-//  Paint order never changes: rings and lines, the inner orbs, the nearer outer orbs, the light, "you", the lock.
-//  Hidden from VoiceOver: the lock page says what it is in words.
+//  Paint order never changes: rings and lines, the inner orbs, the nearer outer orbs, the light, the etched centre,
+//  the Face ID mark in it, and the name under the web (round 5, F627 and F638). Hidden from VoiceOver: the lock
+//  page says what it is in words (the name included: the page's own element already says "retrospect is locked").
 //
 import SwiftUI
 import UIKit
@@ -72,13 +73,15 @@ final class LockMapLayerView: UIView {
     private var toldGone = false
 
     private let rings = [CAShapeLayer(), CAShapeLayer()]
-    private let lines: [CALayer]
+    /// Each line fades in over its first half (round 5): a gradient from clear at the centre's end.
+    private let lines: [CAGradientLayer]
     /// The far part of a line that passes under another orb: the line is two bars with the orb's place left out.
-    private let lineTails: [CALayer]
+    private let lineTails: [CAGradientLayer]
     private let orbs: [LockOrbLayers]
     private let light = CAGradientLayer()
-    private let you = LockSelfLayers()
-    private let glyph = LockGlyphLayers()
+    private let centre = LockCentreLayers()
+    private let mark = LockMarkLayers()
+    private let name = LockNameLayers()
 
     /// Under this a thing is not drawn at all (the film's own floor).
     private static let floor: Float = 0.003 // literal-ok: F570 B1 paint floor
@@ -91,8 +94,8 @@ final class LockMapLayerView: UIView {
         script = LockMapScript(at: CACurrentMediaTime(), launch: launch, reduceMotion: reduceMotion)
         self.contrast = contrast
         let count = LockMapSprites.orbCount
-        lines = (0 ..< count).map { _ in CALayer() }
-        lineTails = (0 ..< count).map { _ in CALayer() }
+        lines = (0 ..< count).map { _ in CAGradientLayer() }
+        lineTails = (0 ..< count).map { _ in CAGradientLayer() }
         orbs = (0 ..< count).map { _ in LockOrbLayers() }
         super.init(frame: .zero)
         backgroundColor = .clear
@@ -105,6 +108,8 @@ final class LockMapLayerView: UIView {
         }
         for line in lines + lineTails {
             line.anchorPoint = CGPoint(x: 0, y: 0.5)
+            line.startPoint = CGPoint(x: 0, y: 0.5)
+            line.endPoint = CGPoint(x: 1, y: 0.5)
             line.isHidden = true
             layer.addSublayer(line)
         }
@@ -116,8 +121,9 @@ final class LockMapLayerView: UIView {
         light.endPoint = CGPoint(x: 1, y: 1)
         light.locations = [0, NSNumber(value: Self.lightEdge), 1]
         layer.addSublayer(light)
-        layer.addSublayer(you.container)
-        layer.addSublayer(glyph.container)
+        layer.addSublayer(centre.container)
+        layer.addSublayer(mark.container)
+        layer.addSublayer(name.container)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: LockMapLayerView, _: UITraitCollection) in
             view.restyle()
         }
@@ -198,7 +204,7 @@ final class LockMapLayerView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, layout?.size != bounds.size else { return }
-        let layout = LockMapLayout(size: bounds.size, contrast: contrast)
+        let layout = LockMapLayout(size: bounds.size, contrast: contrast, displayScale: Double(traitCollection.displayScale))
         self.layout = layout
         picture = LockMapFrame(layout: layout)
         CATransaction.begin()
@@ -228,8 +234,9 @@ final class LockMapLayerView: UIView {
         let side = LockMapFrame.lightRest(layout) * Self.lightDetail
         light.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         light.position = layout.centre
-        you.container.position = layout.centre
-        glyph.container.position = layout.centre
+        centre.container.position = layout.centre
+        mark.container.position = layout.centre
+        name.place(axis: Double(layout.centre.x), baseline: layout.nameBaseline, pixel: layout.pixel)
     }
 
     /// A ring as arcs that stop short of each orb sitting on it (F508), so no hairline shows through the glass.
@@ -260,12 +267,18 @@ final class LockMapLayerView: UIView {
         CATransaction.setDisableActions(true)
         let edge = color(RColor.mapEdge)
         rings.forEach { $0.strokeColor = edge }
-        lines.forEach { $0.backgroundColor = edge }
-        lineTails.forEach { $0.backgroundColor = edge }
+        let fade = [color(RColor.mapEdge.opacity(0)), edge]
+        lines.forEach { $0.colors = fade }
+        lineTails.forEach { $0.colors = fade }
         light.colors = [color(RColor.orbWashCentre), color(RColor.orbWashEdge), color(RColor.orbWashEdge.opacity(0))]
-        glyph.tint(lit: color(RColor.glowPrimaryForeground), unlit: color(RColor.textPrimary))
+        centre.tint(
+            washCentre: color(RColor.orbWashCentre), washEdge: color(RColor.orbWashEdge), clear: color(RColor.orbWashEdge.opacity(0)),
+            spill: color(RColor.lockDiscSpill), spillClear: color(RColor.lockDiscSpill.opacity(0))
+        )
         CATransaction.commit()
-        let sprites = LockMapSprites(scheme: style.userInterfaceStyle == .dark ? .dark : .light, displayScale: style.displayScale)
+        let sprites = LockMapSprites(
+            scheme: style.userInterfaceStyle == .dark ? .dark : .light, displayScale: style.displayScale, contrast: contrast
+        )
         sprites.onMore = { [weak self] in self?.takeSprites() }
         self.sprites = sprites
         takeSprites()
@@ -282,15 +295,18 @@ final class LockMapLayerView: UIView {
                 LockOrbLayers.set(orb.base[level], far ? sprites.farBase[level] : sprites.innerBase[level])
                 LockOrbLayers.set(orb.wash[level], sprites.washes[index][level])
                 LockOrbLayers.set(orb.rim[level], far ? sprites.farRim[level] : sprites.innerRim[level])
+                LockOrbLayers.set(orb.shade[level], far ? sprites.farShade[level] : sprites.innerShade[level])
             }
         }
         for level in 0 ..< LockMapSprites.levels {
-            LockOrbLayers.set(you.sphere[level], sprites.sphere[level])
+            LockOrbLayers.set(centre.disc[level], sprites.disc[level])
+            LockOrbLayers.set(centre.shade[level], sprites.shade[level])
+            name.levels[level].contents = sprites.name[level]?.image
         }
-        LockOrbLayers.set(you.rings, sprites.rings)
-        LockOrbLayers.set(you.bloomAsleep, sprites.bloomAsleep)
-        LockOrbLayers.set(you.bloomAwake, sprites.bloomAwake)
-        LockOrbLayers.set(you.unlit, sprites.unlit)
+        LockOrbLayers.set(centre.castAwake, sprites.castAwake)
+        LockOrbLayers.set(centre.castMissed, sprites.castMissed)
+        LockOrbLayers.set(mark.groove, sprites.groove)
+        LockOrbLayers.set(mark.light, sprites.light)
         CATransaction.commit()
         draw(at: CACurrentMediaTime())
     }
@@ -303,7 +319,7 @@ final class LockMapLayerView: UIView {
         guard let picture else { return }
         let context = LockDrawContext(
             mapScale: LockMapLayout.mapScale * layout.unit, unit: layout.unit,
-            softReady: sprites?.isComplete ?? false, waking: picture.sample.waking
+            softReady: sprites?.isComplete ?? false, waking: picture.sample.waking, dim: 1 - picture.awake
         )
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -313,8 +329,8 @@ final class LockMapLayerView: UIView {
             guard !ring.isHidden else { continue }
             ring.opacity = opacity
             ring.setAffineTransform(CGAffineTransform(scaleX: now.scale, y: now.scale))
-            // the layer is scaled, so its line is thinned by as much: the hairline grows by the root of the scale only
-            ring.lineWidth = now.lineWidth * layout.unit / now.scale
+            // the layer is scaled, so its line is thinned by as much: one device pixel, grown by the root of the scale
+            ring.lineWidth = now.lineWidth / now.scale
         }
         for index in orbs.indices {
             drawLine(index, picture.lines[index], along: layout.orbs[index].direction, unit: layout.unit)
@@ -328,13 +344,15 @@ final class LockMapLayerView: UIView {
             let scale = picture.selfScale / Self.lightDetail
             light.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
         }
-        you.draw(picture, in: context)
-        glyph.draw(picture, in: context)
+        centre.draw(picture, in: context)
+        mark.draw(picture, in: context)
+        name.draw(picture, in: context)
         CATransaction.commit()
     }
 
-    /// A line is a rounded bar from "you" out towards its orb: only its place, length and width change. Where it
-    /// would pass under another orb it is two bars, with that orb's place (and 2 pt each side) left out (F508).
+    /// A line is a rounded bar from the centre out towards its orb: only its place, length, width and where its
+    /// fade ends change. Where it would pass under another orb it is two bars, with that orb's place (and 2.5 pt
+    /// each side) left out (F508). Clear at the centre's end, full from half way (round 5).
     private func drawLine(_ index: Int, _ now: LockMapFrame.Line, along direction: CGPoint, unit: Double) {
         let opacity = Float(now.opacity)
         let width = now.width * unit
@@ -347,7 +365,7 @@ final class LockMapLayerView: UIView {
     /// One bar of a line, between two distances along it. Its round ends reach half a width past each end, as a
     /// round-capped stroke does, except at a cut, which stays the full gap clear of the orb.
     private func drawBar(
-        _ bar: CALayer, _ span: (from: Double, to: Double), of line: LockMapFrame.Line, along direction: CGPoint,
+        _ bar: CAGradientLayer, _ span: (from: Double, to: Double), of line: LockMapFrame.Line, along direction: CGPoint,
         look: (width: Double, opacity: Float)
     ) {
         let (from, to) = span
@@ -359,8 +377,13 @@ final class LockMapLayerView: UIView {
         let after = to >= line.length ? width / 2 : 0
         bar.opacity = opacity
         bar.position = CGPoint(x: line.start.x + direction.x * (from - before), y: line.start.y + direction.y * (from - before))
-        bar.bounds = CGRect(x: 0, y: 0, width: to - from + before + after, height: width)
+        let length = to - from + before + after
+        bar.bounds = CGRect(x: 0, y: 0, width: length, height: width)
         bar.cornerRadius = width / 2
+        // the line's own gradient, from its start (clear) to half way (full), in this bar's unit space
+        let origin = from - before
+        bar.startPoint = CGPoint(x: -origin / length, y: 0.5)
+        bar.endPoint = CGPoint(x: (line.length / 2 - origin) / length, y: 0.5)
     }
 }
 

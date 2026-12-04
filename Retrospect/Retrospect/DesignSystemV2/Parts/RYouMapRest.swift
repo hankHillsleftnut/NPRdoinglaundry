@@ -103,10 +103,6 @@ struct RYouMapRest: View {
         static let innerOrb: CGFloat = 44 // literal-ok: Paper orb 44
         static let farOrb: CGFloat = 20 // literal-ok: Paper far orb 20
         static let selfOrb: CGFloat = 64 // literal-ok: Paper self orb 64
-        /// The self orb out to its glow ring (the 4 canvas ring, then the 1 glow ring).
-        static let selfRings: CGFloat = 74 // literal-ok: Paper self orb 64 + 2 x (4 + 1)
-        /// The self orb with its canvas ring: where an edge leaves it.
-        static let selfEdge: CGFloat = 39 // literal-ok: Paper self orb 64 / 2, the 4 ring, the 1 glow ring, 2 clear
         /// The four frosted orbs' centres (maya, running, the river, work).
         static let inner: [CGPoint] = RYouMapRest.frosted.map { offset(of: $0.0, diameter: innerOrb) }
         /// The five far orbs' centres.
@@ -178,6 +174,8 @@ struct RYouMapRest: View {
         /// The top rim and the hairline.
         static let rim = OrbParts(rawValue: 4)
         static let all: OrbParts = [.base, .washes, .rim]
+        /// Draw no cast (the Face ID lock's own glass casts for the orb, round 5).
+        static let uncast = OrbParts(rawValue: 8)
     }
 
     /// Paper's frosted orb: white 12% base, two washes clipped to the disc, a top rim, a hairline, a cast.
@@ -220,7 +218,7 @@ struct RYouMapRest: View {
             }
         }
         // the rim alone casts nothing: its cast is the disc's
-        .shadow(color: parts == .rim ? .clear : RColor.depthShadowCast, radius: castRadius, y: castY)
+        .shadow(color: parts == .rim || parts.contains(.uncast) ? .clear : RColor.depthShadowCast, radius: castRadius, y: castY)
     }
 
     /// The lit sphere itself (sky.300 at the highlight, the self colour, sky.800 at the far edge) with its top rim.
@@ -250,19 +248,14 @@ struct RYouMapRest: View {
     /// The bloom around "you" (Paper: 48 wide).
     static let bloom: CGFloat = 24 // literal-ok: Paper bloom 48
 
-    /// One piece of the map drawn alone, in the map's own points and with the map's own recipes (F570: the Face ID
-    /// lock renders each piece once into a bitmap and moves the bitmaps, so it is the same map as sign-in).
+    /// One orb of the map drawn alone, in the map's own points and with the map's own recipes (F570: the Face ID
+    /// lock renders each piece once into a bitmap and moves the bitmaps, so it is the same map as sign-in; round 5
+    /// draws its own centre, the etched disc).
     struct Piece: View {
         enum Kind: Equatable {
             /// A frosted orb (0...3) or a far orb (0...4), in the map's order: all of it, or some of its layers.
             case inner(Int, OrbParts)
             case far(Int, OrbParts)
-            /// "You": the lit sphere with its cool tint below.
-            case selfSphere
-            /// The 4 canvas ring and the 1 glow ring around "you", as rings (nothing inside them).
-            case selfRings
-            /// The bloom around "you", this soft.
-            case selfBloom(CGFloat)
         }
 
         let kind: Kind
@@ -274,19 +267,6 @@ struct RYouMapRest: View {
                 RYouMapRest.frostedOrb(RYouMapRest.frosted[index].1, far: false, scheme: scheme, parts: parts)
             case let .far(index, parts):
                 RYouMapRest.frostedOrb(RYouMapRest.far[index].1, far: true, scheme: scheme, parts: parts)
-            case .selfSphere:
-                RYouMapRest.selfSphere(scheme)
-                    .shadow(color: RColor.depthTintPrimary, radius: 7, y: 10) // literal-ok: Paper 0 10 22 -8
-            case .selfRings:
-                ZStack {
-                    Circle().strokeBorder(RColor.glowPrimaryRing, lineWidth: 1) // literal-ok: 1 glow ring
-                        .frame(width: Geometry.selfRings, height: Geometry.selfRings)
-                    Circle().strokeBorder(RColor.backgroundCanvas, lineWidth: 4).frame(width: 72, height: 72) // literal-ok: 4 canvas ring
-                }
-            case let .selfBloom(radius):
-                Circle().fill(RColor.glowPrimaryBloom)
-                    .frame(width: Geometry.selfOrb, height: Geometry.selfOrb)
-                    .blur(radius: radius)
             }
         }
     }

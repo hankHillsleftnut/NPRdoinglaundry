@@ -52,7 +52,7 @@ struct LockPageTests {
     }
 
     @Test(
-        "no drawn piece of any line comes within 2 pt of any orb's disc, its own or another's, at any moment",
+        "no drawn piece of any line comes within 2.5 pt of any orb's disc, its own or another's, at any moment",
         arguments: [CGSize(width: 375, height: 667), CGSize(width: 393, height: 852), CGSize(width: 402, height: 874), CGSize(width: 440, height: 956)]
     )
     func linesKeepClearOfEveryOrb(size: CGSize) {
@@ -61,7 +61,7 @@ struct LockPageTests {
         var cuts = 0
         for step in 0 ... 2290 {
             let travel = LockMapScript.back + Double(step) * 0.001
-            frame.update(.init(travel: travel, waking: 1, lit: 1, shackle: 0, presence: 1), layout: layout)
+            frame.update(.init(travel: travel, waking: 1, lit: 1, presence: 1), layout: layout)
             for index in frame.lines.indices where frame.lines[index].opacity > 0 {
                 let line = frame.lines[index]
                 let direction = layout.orbs[index].direction

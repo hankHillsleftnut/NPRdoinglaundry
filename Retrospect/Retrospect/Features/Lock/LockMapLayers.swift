@@ -1,9 +1,10 @@
 //
 //  LockMapLayers.swift
 //  F570 (the Face ID lock, B1 · glide): the layers `LockMapView` moves. An orb is three softness levels of three
-//  bitmaps each (the faint disc, the washes of colour, the rim); "you" is the lit sphere at three softnesses with
-//  its rings, its bloom and the unlit disc of a miss; the lock is a few strokes on the icons' 24 grid whose shackle
-//  lifts. Each `draw` sets transforms and opacities only: nothing is laid out, drawn or allocated in a frame.
+//  bitmaps each (the faint disc, the washes of colour, the rim). Round 5 (F617, F627, F638): the centre is the
+//  etched paper disc (its halo, cast, disc and shade by softness, and the sky spill), the Face ID mark pressed into
+//  it (groove and light), and the name under the web. Each `draw` sets transforms and opacities only: nothing is
+//  laid out, drawn or allocated in a frame.
 //
 import QuartzCore
 import SwiftUI
@@ -18,16 +19,20 @@ struct LockDrawContext {
     let softReady: Bool
     /// The orbs' colour, 0 to 1.
     let waking: Double
+    /// After a miss, how much of the shade fills each orb (`1 − smoothstep(lit)`).
+    var dim = 0.0
 }
 
 /// One orb. The container carries place, size and opacity; group opacity is off, so each bitmap is composited at
-/// the container's opacity times its own with no off-screen pass (the disc is faint, so the result is the same).
+/// the container's opacity times its own with no off-screen pass (the glass is see-through, so the result is the
+/// same). Round 5: the glass under the washes, the washes, the shade of a miss, then the glass over them and the rim.
 @MainActor
 final class LockOrbLayers {
     let container = CALayer()
     /// By softness level.
     let base: [CALayer]
     let wash: [CALayer]
+    let shade: [CALayer]
     let rim: [CALayer]
 
     private static let floor: Float = 0.003 // literal-ok: F570 B1 paint floor
@@ -35,11 +40,13 @@ final class LockOrbLayers {
     init() {
         base = (0 ..< LockMapSprites.levels).map { _ in Self.bitmapLayer() }
         wash = (0 ..< LockMapSprites.levels).map { _ in Self.bitmapLayer() }
+        shade = (0 ..< LockMapSprites.levels).map { _ in Self.bitmapLayer() }
         rim = (0 ..< LockMapSprites.levels).map { _ in Self.bitmapLayer() }
         container.allowsGroupOpacity = false
         for level in 0 ..< LockMapSprites.levels {
             container.addSublayer(base[level])
             container.addSublayer(wash[level])
+            container.addSublayer(shade[level])
             container.addSublayer(rim[level])
         }
     }
@@ -70,38 +77,63 @@ final class LockOrbLayers {
         let mix = LockMapSprites.mix(
             wanted: now.blur * context.unit, sharp: blurs[0] * scale, mid: blurs[1] * scale, soft: blurs[2] * scale, softReady: context.softReady
         )
-        set(level: 0, mix.sharp, context.waking)
-        set(level: 1, mix.mid, context.waking)
-        set(level: 2, mix.soft, context.waking)
+        set(level: 0, mix.sharp, context)
+        set(level: 1, mix.mid, context)
+        set(level: 2, mix.soft, context)
     }
 
-    private func set(level: Int, _ share: Double, _ waking: Double) {
+    private func set(level: Int, _ share: Double, _ context: LockDrawContext) {
         base[level].opacity = Float(share)
         rim[level].opacity = Float(share)
-        wash[level].opacity = Float(share * waking)
+        wash[level].opacity = Float(share * context.waking)
+        let shaded = share * context.dim
+        shade[level].isHidden = shaded <= Double(Self.floor)
+        shade[level].opacity = Float(shaded)
     }
 }
 
-/// "You": under the lit sphere sit the unlit disc (a miss), the canvas and glow rings, and the bloom.
+/// The etched centre's body: the halo, the cast (lit and after a miss), the paper disc by softness, the sky
+/// spill round the lit mark, and the shade of a miss by softness. All take the body's fade and blur; the halo and
+/// spill are soft gradients, so they are drawn as gradients and need no softer copies.
 @MainActor
-final class LockSelfLayers {
+final class LockCentreLayers {
     let container = CALayer()
-    let unlit = LockOrbLayers.bitmapLayer()
-    let rings = LockOrbLayers.bitmapLayer()
-    let bloomAsleep = LockOrbLayers.bitmapLayer()
-    let bloomAwake = LockOrbLayers.bitmapLayer()
+    let halo = CAGradientLayer()
+    let castAwake = LockOrbLayers.bitmapLayer()
+    let castMissed = LockOrbLayers.bitmapLayer()
     /// By softness level.
-    let sphere: [CALayer]
+    let disc: [CALayer]
+    let spill = CAGradientLayer()
+    let shade: [CALayer]
 
     private static let floor = 0.003 // literal-ok: F570 B1 paint floor
-    /// Once "you" is this lit the unlit disc under it is not drawn (it is fully covered).
-    static let fullyLit = 0.997 // literal-ok: F570 B1
 
     init() {
-        sphere = (0 ..< LockMapSprites.levels).map { _ in LockOrbLayers.bitmapLayer() }
+        disc = (0 ..< LockMapSprites.levels).map { _ in LockOrbLayers.bitmapLayer() }
+        shade = (0 ..< LockMapSprites.levels).map { _ in LockOrbLayers.bitmapLayer() }
         container.allowsGroupOpacity = false
-        for layer in [unlit, rings, bloomAsleep, bloomAwake] + sphere {
+        for (gradient, side) in [(halo, LockCentrePieces.halo), (spill, LockCentrePieces.spill)] {
+            gradient.type = .radial
+            gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
+            gradient.endPoint = CGPoint(x: 1, y: 1)
+            gradient.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            gradient.opacity = 0
+        }
+        halo.locations = [0, NSNumber(value: LockCentrePieces.haloEdge), 1]
+        for layer in [halo, castAwake, castMissed] + disc + [spill] + shade {
             container.addSublayer(layer)
+        }
+    }
+
+    func tint(washCentre: CGColor, washEdge: CGColor, clear: CGColor, spill: CGColor, spillClear: CGColor) {
+        halo.colors = [washCentre, washEdge, clear]
+        self.spill.colors = [spill, spillClear]
+    }
+
+    private static func show(_ layer: CALayer, _ opacity: Double) {
+        layer.isHidden = opacity <= floor
+        if !layer.isHidden {
+            layer.opacity = Float(opacity)
         }
     }
 
@@ -110,134 +142,91 @@ final class LockSelfLayers {
         guard !container.isHidden else { return }
         let scale = context.mapScale * picture.selfScale
         container.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        let lit = LockMapLayout.smoothstep(picture.sample.lit)
         let body = picture.body
-        unlit.opacity = picture.sample.lit < Self.fullyLit ? Float(body) : 0
-        rings.opacity = Float(body * picture.rim * lit)
-        // the bloom widens as the map stirs
-        let stirred = min(max(context.waking / LockMapScript.stirring, 0), 1)
-        bloomAsleep.opacity = Float(body * lit * (1 - stirred))
-        bloomAwake.opacity = Float(body * lit * stirred)
+        let dim = 1 - picture.awake
+        Self.show(halo, body * picture.halo)
+        Self.show(castAwake, body * picture.awake)
+        Self.show(castMissed, body * dim)
+        Self.show(spill, body * picture.on * LockCentrePieces.spillPeak)
         let blurs = LockMapSprites.selfBlur
         let mix = LockMapSprites.mix(
             wanted: picture.bodyBlur * context.unit, sharp: blurs[0] * scale, mid: blurs[1] * scale, soft: blurs[2] * scale,
             softReady: context.softReady
         )
-        sphere[0].opacity = Float(body * lit * mix.sharp)
-        sphere[1].opacity = Float(body * lit * mix.mid)
-        sphere[2].opacity = Float(body * lit * mix.soft)
+        for (level, share) in [mix.sharp, mix.mid, mix.soft].enumerated() {
+            Self.show(disc[level], body * share)
+            Self.show(shade[level], body * dim * share)
+        }
     }
 }
 
-/// The lock in "you": the icons' stroke lock (1.75 on the 24 grid) as shape layers, so its shackle can lift with
-/// the pop spring. Lit it is the colour of a glyph on the primary; after a miss a second lock in the text colour
-/// shows through. Only transforms, a stroke end and opacities change in a frame.
+/// The Face ID mark pressed into the centre: its groove (with its lit lip), and its light over it, which comes up
+/// as Face ID looks (48%) and fully at yes. It is never blurred; it fades in the first third of the travel.
 @MainActor
-final class LockGlyphLayers {
+final class LockMarkLayers {
     let container = CALayer()
-    private let lit = CALayer()
-    private let unlit = CALayer()
-    /// The lit lock's shackle: the arc with its free leg, which lifts whole; and the leg that stays in the body,
-    /// which grows as the arc rises.
-    private let shackle = CAShapeLayer()
-    private let leg = CAShapeLayer()
-    private var litStrokes: [CAShapeLayer] = []
-    private var unlitStrokes: [CAShapeLayer] = []
-    private var litDot = CAShapeLayer()
-    private var unlitDot = CAShapeLayer()
+    let groove = LockOrbLayers.bitmapLayer()
+    let light = LockOrbLayers.bitmapLayer()
 
-    // The lock on the 24 grid (the film's `lock`, the ink lock's own measurements).
-    private static let grid: CGFloat = 24 // literal-ok: the icon grid
-    private static let size: CGFloat = 26 // literal-ok: F570 B1 the lock in "you", in the map's points
-    private static let stroke: CGFloat = 1.75 // literal-ok: icon stroke at 24
-    private static let bodyRect = CGRect(x: 5.25, y: 10.75, width: 13.5, height: 9.75) // literal-ok: ink lock body
-    private static let bodyCorner: CGFloat = 3 // literal-ok: ink lock body
-    private static let legX: (left: CGFloat, right: CGFloat) = (8.25, 15.75) // literal-ok: ink lock shackle legs
-    private static let shoulder: CGFloat = 8.25 // literal-ok: ink lock, where the legs meet the arc
-    private static let keyhole = (centre: CGPoint(x: 12, y: 15.6), radius: CGFloat(1.15)) // literal-ok: ink lock keyhole
-    /// The shackle rises 3.1 of the grid; the pop overshoots by about a tenth, so the leg is drawn with room.
-    private static let lift: CGFloat = 3.1 // literal-ok: F570 B1 shackle lift
-    private static let liftRoom: CGFloat = 3.1 * 1.3 // literal-ok: F570 room for the pop's overshoot
     private static let floor = 0.003 // literal-ok: F570 B1 paint floor
 
     init() {
-        container.bounds = CGRect(x: 0, y: 0, width: Self.grid, height: Self.grid)
-        for group in [unlit, lit] {
-            group.frame = container.bounds
-            container.addSublayer(group)
-        }
-        let body = UIBezierPath(roundedRect: Self.bodyRect, cornerRadius: Self.bodyCorner).cgPath
-        let dot = UIBezierPath(arcCenter: Self.keyhole.centre, radius: Self.keyhole.radius, startAngle: 0, endAngle: 2 * .pi, clockwise: true).cgPath
-        // lifting: the arc and its free leg, as one piece
-        let arc = UIBezierPath()
-        arc.move(to: CGPoint(x: Self.legX.left, y: Self.shoulder))
-        Self.addArch(to: arc)
-        // and the leg that stays in the body, drawn up to the highest the arc goes
-        let stay = UIBezierPath()
-        stay.move(to: CGPoint(x: Self.legX.left, y: Self.bodyRect.minY))
-        stay.addLine(to: CGPoint(x: Self.legX.left, y: Self.shoulder - Self.liftRoom))
-        // shut: both legs down to the body
-        let shut = UIBezierPath()
-        shut.move(to: CGPoint(x: Self.legX.left, y: Self.bodyRect.minY))
-        shut.addLine(to: CGPoint(x: Self.legX.left, y: Self.shoulder))
-        Self.addArch(to: shut)
-
-        shackle.path = arc.cgPath
-        leg.path = stay.cgPath
-        let litBody = CAShapeLayer()
-        litBody.path = body
-        litStrokes = [litBody, shackle, leg]
-        litDot.path = dot
-        let unlitBody = CAShapeLayer()
-        unlitBody.path = body
-        let unlitShackle = CAShapeLayer()
-        unlitShackle.path = shut.cgPath
-        unlitStrokes = [unlitBody, unlitShackle]
-        unlitDot.path = dot
-        for stroke in litStrokes + unlitStrokes {
-            stroke.fillColor = nil
-            stroke.lineWidth = Self.stroke
-            stroke.lineCap = .round
-            stroke.lineJoin = .round
-        }
-        for layer in litStrokes + [litDot] {
-            layer.frame = lit.bounds
-            lit.addSublayer(layer)
-        }
-        for layer in unlitStrokes + [unlitDot] {
-            layer.frame = unlit.bounds
-            unlit.addSublayer(layer)
-        }
-    }
-
-    /// The shackle's arc from the top of its left leg (where `path` is) over to its right, then that leg down
-    /// to the body.
-    private static func addArch(to path: UIBezierPath) {
-        path.addArc(withCenter: CGPoint(x: grid / 2, y: shoulder), radius: grid / 2 - legX.left, startAngle: .pi, endAngle: 0, clockwise: true)
-        path.addLine(to: CGPoint(x: legX.right, y: bodyRect.minY))
-    }
-
-    func tint(lit: CGColor, unlit: CGColor) {
-        litStrokes.forEach { $0.strokeColor = lit }
-        litDot.fillColor = lit
-        unlitStrokes.forEach { $0.strokeColor = unlit }
-        unlitDot.fillColor = unlit
+        container.allowsGroupOpacity = false
+        container.addSublayer(groove)
+        container.addSublayer(light)
     }
 
     func draw(_ picture: LockMapFrame, in context: LockDrawContext) {
         container.isHidden = picture.glyph <= Self.floor || picture.selfScale <= 0
         guard !container.isHidden else { return }
-        let scale = context.mapScale * picture.selfScale * Double(Self.size / Self.grid)
-        container.opacity = Float(picture.glyph)
+        let scale = context.mapScale * picture.selfScale
         container.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        let litNow = LockMapLayout.smoothstep(picture.sample.lit)
-        lit.opacity = Float(litNow)
-        unlit.isHidden = picture.sample.lit >= LockSelfLayers.fullyLit
-        unlit.opacity = Float(1 - litNow)
-        // the arc rises with its free leg; the leg in the body grows to meet it
-        let up = Self.lift * min(max(CGFloat(picture.sample.shackle), 0), Self.liftRoom / Self.lift)
-        shackle.setAffineTransform(CGAffineTransform(translationX: 0, y: -up))
-        let rest = Self.bodyRect.minY - Self.shoulder
-        leg.strokeEnd = (rest + up) / (rest + Self.liftRoom)
+        groove.opacity = Float(picture.glyph)
+        let lit = picture.glyph * picture.on
+        light.isHidden = lit <= Self.floor
+        light.opacity = Float(lit)
+    }
+}
+
+/// The name under the web (F627): one bitmap at three softnesses, never scaled, its baseline on a whole point. It
+/// holds, sharp, until yes, and leaves on its own 140 ms clock (`LockMapScript.Sample.name`).
+@MainActor
+final class LockNameLayers {
+    let container = CALayer()
+    /// By softness level.
+    let levels: [CALayer]
+
+    private static let floor = 0.003 // literal-ok: F570 B1 paint floor
+
+    init() {
+        levels = (0 ..< LockMapSprites.levels).map { _ in
+            let layer = CALayer()
+            layer.opacity = 0
+            return layer
+        }
+        container.allowsGroupOpacity = false
+        for layer in levels {
+            container.addSublayer(layer)
+        }
+    }
+
+    /// Puts the name's baseline on `baseline` and its box's left edge on a device pixel, centred on `axis`.
+    func place(axis: Double, baseline: Double, pixel: Double) {
+        let box = LockNamePicture.box
+        let left = ((axis - box.width / 2) / pixel).rounded() * pixel
+        container.frame = CGRect(x: left, y: baseline - LockNamePicture.baseline, width: box.width, height: box.height)
+        for layer in levels {
+            layer.frame = container.bounds
+        }
+    }
+
+    func draw(_ picture: LockMapFrame, in context: LockDrawContext) {
+        container.isHidden = picture.name <= Self.floor
+        guard !container.isHidden else { return }
+        let blurs = LockMapSprites.nameBlur
+        let mix = LockMapSprites.mix(wanted: picture.nameBlur, sharp: blurs[0], mid: blurs[1], soft: blurs[2], softReady: context.softReady)
+        levels[0].opacity = Float(picture.name * mix.sharp)
+        levels[1].opacity = Float(picture.name * mix.mid)
+        levels[2].opacity = Float(picture.name * mix.soft)
     }
 }

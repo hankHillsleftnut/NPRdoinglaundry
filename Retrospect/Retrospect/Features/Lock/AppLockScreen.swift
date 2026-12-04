@@ -1,9 +1,11 @@
 //
 //  AppLockScreen.swift
 //  LOCK, as picked (F570, B1 · glide): the page over a locked app is the You map, asleep. The same map as sign-in
-//  (`RYouMapRest`'s geometry and orbs), colourless and with no names, "you" lit with a lock in it. Face ID starts by
-//  itself and the map stirs; at yes the shackle lifts and the camera goes through the map. Nothing to press at rest.
-//  After a miss "you" goes unlit and one lit button rises, "try again", with a quieter "use passcode" under it.
+//  (`RYouMapRest`'s geometry and orbs), colourless and with no names. Round 5 (F617, F627, F638): at its centre a
+//  paper disc with the Face ID mark pressed into it, and under the web the name, "retrospect", pressed lightly into
+//  the page. Face ID starts by itself, the map stirs and the mark lights; at yes the name leaves on its own clock and
+//  the camera goes through the map. Nothing to press at rest. After a miss a soft shadow fills the disc and one lit
+//  button rises, "try again", with a quieter "use passcode" under it.
 //  Shown in its own window (`AppLockWindow`), so nothing the app has presented (a sheet, a cover) can sit above it.
 //
 //  VoiceOver: the map is one element ("retrospect is locked", "Opening with Face ID"); after a miss the two
@@ -75,11 +77,12 @@ struct AppLockScreen: View {
                 .accessibilityAddTraits(.isHeader)
         }
         .safeAreaInset(edge: .bottom, spacing: RDimension.space0) {
+            // round 5 §2.5: the group ends on the foot, 8 above the safe area (SPACING S3)
             LockMissControls(method: method, status: status, retry: retry, usePasscode: usePasscode)
                 .padding(.horizontal, compact ? RDimension.space5 : RDimension.spaceScreenMargin)
-                .padding(.bottom, compact ? RDimension.space3 : RDimension.space5)
+                .padding(.bottom, RDimension.space2)
         }
-        // once, as the shackle lifts; a miss has none (the phone gives its own)
+        // once, at yes; a miss has none (the phone gives its own)
         .sensoryFeedback(RHaptic.reveal, trigger: status == .opening) { _, opening in opening }
         .accessibilityIdentifier("screen.LOCK")
     }
@@ -123,7 +126,8 @@ private struct LockMissControls: View {
                 .opacity(status == .missed(line: true) ? 1 : 0)
                 .accessibilityHidden(true)
                 .modifier(effect(rise: Self.lineRise))
-                .padding(.bottom, RDimension.space4)
+                // item 12: the line and its button (round 5 §2.5)
+                .padding(.bottom, RDimension.space3)
             RButton(title: AppLock.retry, action: retry)
                 .accessibilityHint(status == .missed(line: true) ? AppLock.missedLine(method) : "")
                 .accessibilityFocused($retryFocused)
@@ -132,6 +136,7 @@ private struct LockMissControls: View {
             RButton(title: AppLock.usePasscode, variant: .text, action: usePasscode)
                 .accessibilityIdentifier("applock.passcode")
                 .modifier(effect(rise: Self.passcodeRise))
+                // pair 8: the action and its quieter alternative
                 .padding(.top, RDimension.space2)
         }
         .allowsHitTesting(missed)
