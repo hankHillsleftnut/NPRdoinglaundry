@@ -106,6 +106,34 @@ struct RInkFilmsTests {
         }
     }
 
+    @Test("F631: the tab selects are filmed at the select tempo, and podcasts, goals and you open and close on the same still")
+    func calmSelects() throws {
+        for tab in RTab.allCases {
+            let film = try #require(RInkFilms.motion(tab.rawValue, .select))
+            #expect(film.ms / 1000 == RNumber.motionDurationTabSelect, "\(tab) is filmed at the tempo it plays at: no frame repeats")
+            guard tab != .journal else { continue }
+            let first = try #require(film.frames.first).ops.map(\.path.description)
+            let last = try #require(film.frames.last).ops.map(\.path.description)
+            #expect(first == last, "\(tab) never leaves the bar: its select starts on the still it ends on")
+        }
+    }
+
+    @Test("F631: a selection with no finger on the icon plays nothing, the stroke only eases to the selected weight")
+    func quietSelect() throws {
+        let player = RInkPlayer()
+        defer { player.stop() }
+        player.appear(glyph: "goals", selected: false)
+        player.select("goals", selected: true, reduceMotion: false, quiet: true)
+        #expect(player.film == nil, "a swipe between pages plays no film")
+        let fade = try #require(player.fade)
+        #expect(fade.from == fade.to && fade.held == nil && fade.weight == 0, "the same drawing, its stroke starting where it was")
+        #expect(!player.tick(CACurrentMediaTime() + RNumber.motionDurationFast + 0.05))
+        #expect(player.restSelected == true)
+        // leaving it is the same short settle as ever
+        player.select("goals", selected: false, reduceMotion: false, quiet: true)
+        #expect(player.film == nil && player.fade != nil)
+    }
+
     @Test("leaving a tab mid-select fades from the frame it reached to the still over a short ease, never in one frame")
     func deselectSettles() throws {
         let player = RInkPlayer()

@@ -14,7 +14,8 @@
 //  which is the home-indicator inset: the host places the bar on the bottom safe area.
 //
 //  Icons: SF Symbols (founder, 21 Oct: Apple's symbols for every icon) standing in for Paper's inked
-//  glyphs; logged as discrepancy L0-10. Pressed dims to opacity.pressed at once and back in 240ms; a
+//  glyphs; logged as discrepancy L0-10 (the ink icons replace them, #422; their calm select is F631).
+//  Pressed dims to opacity.pressed at once and back in 240ms; a
 //  tapped change plays haptic.tab (never a programmatic one) and the items cross-fade their weights;
 //  tapping the selected tab again asks the page to scroll to the top (rule 4).
 //  A tab with no page yet (`available` leaves it out) is inert: drawn as Paper draws a resting tab,
@@ -74,7 +75,7 @@ struct RTabBar: View {
                 } label: {
                     RTabBarItem(
                         tab: tab, selected: tab == selection, touched: contact?.tab == tab,
-                        selectionAct: contact.flatMap { $0.tab == tab ? AnyHashable($0.id) : nil }, showsLabel: !typeSize.isAccessibilitySize
+                        selectionAct: Self.selectContact(contact, on: tab, selection: selection), showsLabel: !typeSize.isAccessibilitySize
                     )
                 }
                 .rPress(kind: .dim)
@@ -115,6 +116,13 @@ struct RTabBar: View {
             }
     }
 
+    /// F631: the contact that plays a tab's select motion, or nil. Only a finger on a tab the user is not on plays it;
+    /// a touch on the current tab (it scrolls its page to the top) leaves its icon still.
+    static func selectContact(_ contact: RTabTouch?, on tab: RTab, selection: RTab) -> AnyHashable? {
+        guard let contact, contact.tab == tab, tab != selection else { return nil }
+        return AnyHashable(contact.id)
+    }
+
     private func choose(_ tab: RTab) {
         // an inert tab never selects (the button is disabled too; this holds for any caller)
         guard available.contains(tab) else { return }
@@ -142,16 +150,19 @@ private struct RTabBarItem: View {
     var body: some View {
         VStack(spacing: RDimension.sizeBorderRing) {
             if DesignV2.inkIcons, let glyph = RGlyph(symbol: tab.symbol) {
-                // F166: the icon plays its select motion from the touch-down frame (journal's lines are written,
-                // podcasts' arcs swell, goals' rings pull in, you's nodes reach out) and settles at the selected
-                // stroke, 2.0; the tab it leaves only eases its stroke back. Under 450 ms, and it never holds
-                // up the switch: it is a picture of the icon, played beside it.
+                // F166: the icon plays its select motion from the touch-down frame and settles at the selected stroke,
+                // 2.0; the tab it leaves only eases its stroke back. It never holds up the switch.
+                // F631, calm: the icon never leaves the bar. It draws back a little and settles (journal's lines are
+                // written, podcasts' arcs and goals' outer ring settle, you's outer nodes open), over
+                // motion.duration.tabSelect. It plays for a finger on a tab the user is not on, and for nothing else:
+                // not a touch on the current tab, not a swipe between pages, not a programmatic change.
                 RIcon(
                     glyph,
                     size: RDimension.sizeTabIcon,
                     tint: selected ? RColor.textPrimary : RColor.iconMuted,
                     weight: selected || touched ? .selected : .regular,
-                    selectionAct: selectionAct
+                    selectionAct: selectionAct,
+                    selectsOnContact: true
                 )
             } else {
                 RSymbol(

@@ -252,6 +252,15 @@ struct RInkTests {
         #expect(player.film?.film.kind == .select)
     }
 
+    @Test("F631: only a finger on a tab the user is not on plays its select; the current tab's icon stays still")
+    func selectContact() {
+        let contact = RTabTouch.contact(.goals, current: nil)
+        #expect(RTabBar.selectContact(contact, on: .goals, selection: .journal) == AnyHashable(contact.id))
+        #expect(RTabBar.selectContact(contact, on: .goals, selection: .goals) == nil, "a touch on the current tab")
+        #expect(RTabBar.selectContact(contact, on: .you, selection: .journal) == nil, "another tab's contact")
+        #expect(RTabBar.selectContact(nil, on: .goals, selection: .journal) == nil, "no finger: a swipe, a deep link")
+    }
+
     @Test("one contact has one trigger, and GestureState cancellation permits a fresh same-tab trigger")
     func contactCancellation() {
         var contact: RTabTouch? = RTabTouch.contact(.journal, current: nil)
