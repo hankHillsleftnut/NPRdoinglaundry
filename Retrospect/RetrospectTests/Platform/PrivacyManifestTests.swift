@@ -19,6 +19,8 @@ struct PrivacyManifestTests {
         "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeCrashData",
         "NSPrivacyCollectedDataTypePerformanceData", "NSPrivacyCollectedDataTypeOtherDiagnosticData",
         "NSPrivacyCollectedDataTypeProductInteraction",
+        // TestFlight audit M5: the Health connector posts health and fitness summaries (steps, energy, heart, sleep, workouts)
+        "NSPrivacyCollectedDataTypeHealth", "NSPrivacyCollectedDataTypeFitness",
     ]
 
     private func manifest(in folder: URL) throws -> [String: Any] {
