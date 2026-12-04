@@ -65,6 +65,19 @@ services:
         value: 100
       - key: APPLE_CLIENT_ID
         value: com.shauryanarang.Retrospect
+      # TestFlight audit M1 (3 Dec): Apple requires the Sign in with Apple token to be revoked when an account is
+      # deleted (5.1.1(v)). Set APPLE_REVOKE_ENABLED=true in the dashboard together with the Apple key and
+      # TOKEN_ENCRYPTION_KEY (32 bytes, base64); with the flag on and one of them missing the server refuses to start.
+      - key: APPLE_REVOKE_ENABLED
+        sync: false
+      - key: APPLE_TEAM_ID
+        sync: false
+      - key: APPLE_KEY_ID
+        sync: false
+      - key: APPLE_PRIVATE_KEY
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
       - key: INTEGRATION_OAUTH_CALLBACK_BASE_URL
         value: https://retrospect-api.onrender.com
       - key: GOOGLE_OAUTH_CLIENT_ID
