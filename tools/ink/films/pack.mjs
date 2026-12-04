@@ -13,6 +13,8 @@
 //     u8 pad, i16 clip index (-1 none), f32 stroke width (grid units), path
 //   path: u32 float count, floats: 0 x y move, 1 x y line, 2 x1 y1 x2 y2 x y cubic, 3 close
 // The films carry no stroke weight of their own (drawn at 1.75): the app sets the weight.
+// The four tab selects packed here are the 19 Nov films; F631 replaces them with their calm versions
+// (calm-select.mjs), which this script runs as its last step, so a repack keeps the calm selects.
 // Writes:
 //   <app>/Retrospect/Retrospect/DesignSystemV2/Ink/RInkFilms.bin  every new still + every motion film, raw DEFLATE
 //   <app>/design-system/icons/icons.json + <name>.svg            the new stills (module rest frames, verbatim)
@@ -109,3 +111,7 @@ for(const [g,s] of Object.entries(stills)){if(g==='chevron-left')continue;
   fs.writeFileSync(path.join(APP,'design-system/icons',g+'.svg'),root+body+'</svg>\n')}
 fs.writeFileSync(IJ,JSON.stringify(J,null,1)+'\n');
 console.log('icons.json:',Object.keys(stills).length-1,'stills written');
+
+// ---- F631: swap the four tab selects for their calm films (same INK_MODULES, same app repo)
+const {execFileSync}=await import('child_process');
+execFileSync(process.execPath,[path.join(HERE,'calm-select.mjs'),APP],{stdio:'inherit',env:process.env});

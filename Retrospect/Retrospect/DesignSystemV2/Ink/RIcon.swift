@@ -13,7 +13,8 @@
 //  - `act` changes: the control was used, the icon plays its act once.
 //  - `weight` becomes `.selected`: a tab comes alive (F166) over one tempo (motion.duration.tabSelect) and its
 //    stroke grows to the selected weight; leaving it, the stroke eases back over motion.duration.fast and a select
-//    cut short fades into the still from where it was.
+//    cut short fades into the still from where it was. With `selectsOnContact` (the tab bar, F631) the select
+//    motion belongs to a finger on the icon (`selectionAct`): a weight that changes on its own only eases the stroke.
 //  - `arrives`: plays the icon's arrival once, when it first appears.
 //  - `ambient`: the listening mic, the only icon that moves on its own (D7). Off in Low Power Mode.
 //  - `progress`: a finger or a value drives the track by hand.
@@ -58,6 +59,9 @@ struct RIcon: View {
     var act: AnyHashable?
     /// A new tab contact replays selection independently of its resting weight.
     var selectionAct: AnyHashable?
+    /// The select motion plays only for a contact (`selectionAct`); a weight change with no finger on the icon (a
+    /// swipe between pages, a programmatic change) eases the stroke and plays nothing (F631).
+    var selectsOnContact = false
     /// Play the arrival once when the icon first appears (a status, an empty mark, the privacy lock).
     var arrives = false
     /// The listening mic's ambient motion, while true.
@@ -79,6 +83,7 @@ struct RIcon: View {
         weight: RIconWeight = .regular,
         act: AnyHashable? = nil,
         selectionAct: AnyHashable? = nil,
+        selectsOnContact: Bool = false,
         arrives: Bool = false,
         ambient: Bool = false,
         progress: Double? = nil,
@@ -90,6 +95,7 @@ struct RIcon: View {
         self.weight = weight
         self.act = act
         self.selectionAct = selectionAct
+        self.selectsOnContact = selectsOnContact
         self.arrives = arrives
         self.ambient = ambient
         self.progress = progress
@@ -116,7 +122,7 @@ struct RIcon: View {
             }
             .onChange(of: weight) { _, new in
                 guard selectionAct == nil else { return }
-                player.select(glyph.rawValue, selected: new == .selected, reduceMotion: reduceMotion)
+                player.select(glyph.rawValue, selected: new == .selected, reduceMotion: reduceMotion, quiet: selectsOnContact)
             }
             .onChange(of: selectionAct) { _, contact in
                 guard contact != nil else { return }
