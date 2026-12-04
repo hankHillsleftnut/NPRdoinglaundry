@@ -160,6 +160,20 @@ final class SignInModel {
     static let splashTitle = "everything about you, finally connected."
     static let splashLine = "retrospect gets to know you, and tells you what it sees."
     static let legal = "by continuing you agree to the terms · privacy"
+
+    /// Audit H2: the legal line with "terms" and "privacy" linked to their pages when the site is set; plain words
+    /// otherwise (no dead links).
+    static func legalLine(_ links: LegalLinks) -> AttributedString {
+        var line = AttributedString(legal)
+        for (word, url) in [("terms", links.terms), ("privacy", links.privacy)] {
+            if let url, let range = line.range(of: word) {
+                line[range].link = url
+                line[range].underlineStyle = .single
+            }
+        }
+        return line
+    }
+
     /// f191: the way back to the gate from a page a signed-out person reached through one of its doors.
     static let backToCode = "have an invite code?"
 }

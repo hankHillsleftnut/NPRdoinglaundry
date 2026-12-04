@@ -24,6 +24,8 @@ struct SignInScreen: View {
     @State private var bottomInset: CGFloat = 0
     /// The page is taller than the screen (large type): only then does its top edge soften.
     @State private var overflows = false
+    /// Audit H2: the terms or privacy page, open in the in-app browser sheet.
+    @State private var legalPage: LegalPage?
 
     /// From xxLarge up the failure line wraps; it then takes layout room instead of floating.
     private var largeType: Bool {
@@ -65,6 +67,7 @@ struct SignInScreen: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+        .legalPageSheet($legalPage)
         .animation(RMotion.standard(reduceMotion ? RNumber.motionDurationFast : RNumber.motionDurationSlow), value: model.phase)
         // welcome back turning into the splash in place (the sample demo's fresh start): the same crossfade as a phase change
         .animation(RMotion.standard(reduceMotion ? RNumber.motionDurationFast : RNumber.motionDurationSlow), value: model.look)
@@ -215,9 +218,18 @@ struct SignInScreen: View {
             }
             #endif
             // the legal line ends both looks (founder 27 Oct: kept on welcome back too, over Paper's AC-1)
-            Text(SignInModel.legal)
+            // audit H2: "terms" and "privacy" open their pages once the site is set (LegalLinks)
+            Text(SignInModel.legalLine(LegalLinks.main))
                 .rText(.metaLine) // Paper `1F53-0`: Geist 12, leading snug, no tracking
                 .foregroundStyle(RColor.textLabel)
+                .tint(RColor.textLabel)
+                // in the app, never out to Safari, and held while Apple's answer is checked (as the back-to-code link is)
+                .environment(\.openURL, OpenURLAction { url in
+                    if model.phase != .signingIn {
+                        legalPage = LegalPage(url: url)
+                    }
+                    return .handled
+                })
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

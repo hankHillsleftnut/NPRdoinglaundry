@@ -6,6 +6,8 @@ import SwiftUI
 /// Appearance (light, dark, auto); the pages (daily brief, sources, account, invite); send a report and shake to
 /// send a report; delete account, the last row. The big sign out stays at the foot of the page, with a lot of space
 /// above it and its line of reassurance over it (G.settings-order, F88).
+/// Audit H2 (F626, 3 Dec): the privacy policy and terms of use (in-app browser sheet) sit over delete account once their site
+/// is set (`LegalLinks`); until then the part is left out, never a dead row.
 struct SettingsHubV0Page: View {
     struct Row: Equatable {
         let title: String
@@ -15,13 +17,13 @@ struct SettingsHubV0Page: View {
 
     /// The page's parts. Sign out is not a part: it sits at the foot, under all of them.
     enum Part: Equatable {
-        case report, delete, appearance, pages, sounds, lock
+        case report, legal, delete, appearance, pages, sounds, lock
     }
 
     /// The page, top to bottom (F354).
     /// F382: "interface sounds" (the session cues) sits under the pages, over the report rows.
     /// LOCK (2 Dec): the Face ID lock sits under the sounds.
-    static let order: [Part] = [.appearance, .pages, .sounds, .lock, .report, .delete]
+    static let order: [Part] = [.appearance, .pages, .sounds, .lock, .report, .legal, .delete]
 
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
@@ -39,6 +41,8 @@ struct SettingsHubV0Page: View {
     var signedInWith: Backend.Account.SignedInWith = .unknown
     /// The protected deletion flow; nil leaves the row out while it is being made.
     var deletion: AccountDeletionModel?
+    /// The privacy policy and terms pages (audit H2).
+    var legal: LegalLinks = .main
     let back: () -> Void
 
     @Environment(\.reportSender) private var reportSender
@@ -47,11 +51,13 @@ struct SettingsHubV0Page: View {
     @AppStorage(RSessionSound.settingKey) private var interfaceSounds = true
     @AppStorage(AppLock.settingKey) private var faceIDLock = AppLock.defaultEnabled
     @State private var signingOut = false
+    /// Audit H2: the privacy policy or terms, open in the in-app browser sheet.
+    @State private var legalPage: LegalPage?
 
     var body: some View {
         RSheetHost {
             SettingsPageFrame(title: "settings", pinsDanger: true, back: back) {
-                ForEach(Self.parts(report: reportSender != nil, delete: deletion != nil), id: \.self) { part in
+                ForEach(Self.parts(report: reportSender != nil, legal: !legal.isEmpty, delete: deletion != nil), id: \.self) { part in
                     section(part)
                 }
             } danger: {
@@ -80,6 +86,7 @@ struct SettingsHubV0Page: View {
                 }
             }
         }
+        .legalPageSheet($legalPage)
         .onChange(of: appearance) { _, picked in
             AppearancePreference.apply(picked)
         }
@@ -87,10 +94,11 @@ struct SettingsHubV0Page: View {
     }
 
     /// The parts the page shows, in `order`, leaving out the ones with nothing behind them.
-    static func parts(report: Bool, delete: Bool) -> [Part] {
+    static func parts(report: Bool, legal: Bool = false, delete: Bool) -> [Part] {
         order.filter { part in
             switch part {
             case .report: report
+            case .legal: legal
             case .delete: delete
             case .appearance, .pages, .sounds, .lock: true
             }
@@ -101,6 +109,8 @@ struct SettingsHubV0Page: View {
         switch part {
         case .report:
             DiagnosticsSettingsGroup()
+        case .legal:
+            legalGroup
         case .delete:
             RSettingsGroup {
                 RSettingsRow(
@@ -144,6 +154,20 @@ struct SettingsHubV0Page: View {
                     RSettingsRow(title: "invite someone", symbol: "envelope", trailing: .nav, action: openInvite)
                         .accessibilityIdentifier("settings.row.invite")
                 }
+            }
+        }
+    }
+
+    /// Audit H2: the privacy policy and terms of use, each opening its page in the in-app browser sheet.
+    private var legalGroup: some View {
+        RSettingsGroup(inset: .afterIcon) {
+            if let privacy = legal.privacy {
+                RSettingsRow(title: "privacy policy", symbol: "hand.raised", trailing: .nav) { legalPage = LegalPage(url: privacy) }
+                    .accessibilityIdentifier("settings.row.privacyPolicy")
+            }
+            if let terms = legal.terms {
+                RSettingsRow(title: "terms of use", symbol: "doc.text", trailing: .nav) { legalPage = LegalPage(url: terms) }
+                    .accessibilityIdentifier("settings.row.terms")
             }
         }
     }
