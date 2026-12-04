@@ -2,6 +2,7 @@
 // RInkFilms.bin; every other still and film stays byte for byte as packed (pack.mjs holds the format).
 //   INK_MODULES=<pipeline>/plans/icon-motion-17nov node tools/ink/films/calm-select.mjs <app repo>
 //   INK_FILMDIR=<folder> also writes each film's frames as JSON, for check renders.
+//   pack.mjs runs this as its last step, so a full repack keeps the calm selects.
 //
 // Why: the 19 Nov select films redraw the whole icon on every tab change (podcasts from a dot, goals and you through a
 // dot), so up to 100% of the ink leaves the glass. The calm select never takes the icon away. It plays only the last,
