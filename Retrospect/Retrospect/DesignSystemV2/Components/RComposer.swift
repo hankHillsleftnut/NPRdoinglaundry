@@ -56,6 +56,11 @@ struct RGrowingField: View {
     var focused: FocusState<Bool>.Binding
     /// F345: prompts the empty, unfocused field types to itself in place of the placeholder; none by default.
     var prompts: [String] = []
+    /// F513: the host bumps this when it sends the words. A vertical TextField emptied from outside while it is
+    /// focused can keep drawing its old words (most of all mid-dictation) under the placeholder; a new number
+    /// gives it a new field, which shows exactly the binding. The person's own edits never change it, so
+    /// select-all delete, cut and undo stay ordinary edits with their undo history.
+    var resetID = 0
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -95,6 +100,7 @@ struct RGrowingField: View {
                 .tint(RColor.textPrimary)
                 .focused(focused)
                 .accessibilityLabel(label)
+                .id(resetID)
         }
         .animation(RMotion.standard(RNumber.motionDurationInstant), value: text.isEmpty)
         .padding(.vertical, growth.textInset)

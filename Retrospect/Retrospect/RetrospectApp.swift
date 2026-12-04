@@ -133,6 +133,15 @@ struct RetrospectApp: App {
         #endif
     }
 
+    /// A debug build reads the launcher's launch arguments; a release build has none of those hosts.
+    static var isDebugBuild: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }
+
     /// Whether the old home's Google Docs is connected; false under the new root, which has no such service.
     private var googleConnected: Bool {
         oldServices.google?.isConnected ?? false
@@ -244,7 +253,12 @@ struct RetrospectApp: App {
                     #endif
                 } else if usesNewApp {
                     // Bridge (PL1.4b): the new session decides what shows; the old onboarding, sign-in gate and home are not on this path.
+                    // LOCK (2 Dec): the old Face ID splash sits in the old home's ladder below, which this branch skips,
+                    // so the new root carries its own lock on the same `faceIDEnabled` setting.
                     NewAppRoot()
+                        .rAppLock(exempt: AppLock.isExempt(
+                            arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment, debug: Self.isDebugBuild
+                        ))
                 } else {
                 // Hidden Screen Time backfill report (runs in background when user enables Screen Time)
                 if let screenTime = oldServices.screenTime, screenTime.isBackfilling, let interval = screenTime.currentBackfillDateInterval {

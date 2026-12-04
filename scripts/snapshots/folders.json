@@ -6,6 +6,7 @@
   "Features/Goals": ["goals"],
   "Features/Invite": ["invite"],
   "Features/Journal": ["journal", "journal · v2"],
+  "Features/Lock": ["app lock"],
   "Features/Outside": ["outside the app"],
   "Features/Player": ["player"],
   "Features/Podcasts": ["podcasts"],

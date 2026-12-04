@@ -1,0 +1,154 @@
+//
+//  LockMapScript.swift
+//  F570 (the Face ID lock, B1 · glide): the lock's story as numbers. Each value the map draws from is one spring
+//  that is re-aimed at each moment (the page lands, Face ID starts, a miss, "try again", yes), keeping its position
+//  and speed, so yes can come at any moment and the map goes on from wherever it is. `sample(at:)` is a pure
+//  function of time: the display link asks it once a frame and nothing else has a clock.
+//
+//  The camera's travel is a spring chasing a spring (`RSpringChase`): at yes the lead jumps ahead on a fast spring
+//  and the camera follows on a slower one, which starts it with no kick. The numbers are the picked film's
+//  (pipeline/plans/faceid-lock-3dec/b1-final/scene-b1.js) and live in `RMotion.Lock`.
+//
+import Foundation
+
+struct LockMapScript: Equatable {
+    /// Everything the map is drawn from, at one moment.
+    struct Sample: Equatable {
+        /// How far the camera has travelled into the map: 0 at rest, `LockMapScript.through` once it is through.
+        var travel = 0.0
+        /// The orbs' colour: 0 asleep, `stirring` while Face ID looks, 1 awake.
+        var waking = 0.0
+        /// "You": 1 lit, 0 unlit (a miss).
+        var lit = 1.0
+        /// The lock's shackle: 0 shut, 1 lifted.
+        var shackle = 0.0
+        /// The whole map's opacity: fading in on a launch, and out at yes under Reduce Motion.
+        var presence = 1.0
+    }
+
+    /// The camera starts this far back on a launch and settles to 0 as the page lands.
+    static let back = -0.24 // literal-ok: F570 B1 landing drift, camera-travel units
+    /// The creep while Face ID looks.
+    static let creep = 0.06 // literal-ok: F570 B1 creep (STABILITY 13)
+    /// The whole travel at yes: past the outer ring (1.0) and the inner ring (1.5), up to "you" (2.2).
+    static let through = 2.05 // literal-ok: F570 B1 total travel
+    /// The orbs' colour while Face ID looks.
+    static let stirring = 0.28 // literal-ok: F570 B1 waking while scanning
+    /// The journal's words are released as the inner ring passes the camera.
+    static let wordsAt = LockMapLayout.innerDepth
+    /// The light has gone: nothing of the map is left to draw, and the lock's window can go.
+    static let goneAt = 1.87 // literal-ok: F570 B1, the light is under 0.3% from here
+
+    /// Reduce Motion: no drift, no creep, no travel. Colour still changes; at yes the map dissolves.
+    let reduceMotion: Bool
+    private var camera: RSpringChase
+    private var waking = RSpringTrack(at: 0)
+    private var lit = RSpringTrack(at: 1)
+    private var shackle = RSpringTrack(at: 0)
+    /// When the map began to fade in (a launch); nil when it was already in place (a return).
+    private var landedAt: Double?
+    /// When yes came.
+    private(set) var openedAt: Double?
+    private var scanned = false
+
+    /// The lock is up at `time`. A launch lands (the map fades in and drifts forward); a return is already in place.
+    init(at time: Double, launch: Bool, reduceMotion: Bool) {
+        self.reduceMotion = reduceMotion
+        let drifts = launch && !reduceMotion
+        camera = RSpringChase(at: drifts ? Self.back : 0, response: RMotion.Lock.follow)
+        if drifts {
+            camera.aim(at: 0, response: RMotion.Lock.leadLand, time: time)
+        }
+        landedAt = launch ? time : nil
+    }
+
+    /// Face ID starts (by itself, or from "try again"): the camera creeps and the orbs stir. `creeps` is false on a
+    /// phone that asks with the passcode: the system's page covers the map, so nothing moves under it.
+    mutating func scan(at time: Double, creeps: Bool = true) {
+        guard openedAt == nil else { return }
+        if creeps, !reduceMotion {
+            camera.aim(at: Self.creep, response: RMotion.Lock.leadCreep, time: time)
+        }
+        // the first look stirs slowly; after a miss the map comes back a little quicker, and "you" lights again
+        waking.aim(at: Self.stirring, response: scanned ? RMotion.Lock.wakeRetry : RMotion.Lock.wake, time: time)
+        if lit.target < 1 {
+            lit.aim(at: 1, response: RMotion.Lock.relit, time: time)
+        }
+        scanned = true
+    }
+
+    /// A miss, or the prompt put away: the map goes back to sleep and "you" goes unlit. It does not travel back.
+    mutating func miss(at time: Double) {
+        guard openedAt == nil else { return }
+        waking.aim(at: 0, response: RMotion.Lock.wakeMiss, time: time)
+        lit.aim(at: 0, response: RMotion.Lock.unlit, time: time)
+    }
+
+    /// Yes: the shackle lifts, the orbs wake, and the camera goes through the map.
+    mutating func yes(at time: Double) {
+        guard openedAt == nil else { return }
+        openedAt = time
+        waking.aim(at: 1, response: RMotion.Lock.wakeYes, time: time)
+        if lit.target < 1 {
+            lit.aim(at: 1, response: RMotion.Lock.relit, time: time)
+        }
+        if reduceMotion {
+            shackle.aim(at: 1, response: RMotion.Lock.shackleReduced, time: time)
+        } else {
+            shackle.aim(at: 1, response: RMotion.Lock.shackle, damping: RMotion.Lock.shackleDamping, time: time)
+            camera.aim(at: Self.through, response: RMotion.Lock.leadYes, follower: RMotion.Lock.followYes, time: time)
+        }
+    }
+
+    func sample(at time: Double) -> Sample {
+        var presence = 1.0
+        if let landedAt {
+            presence = LockMapLayout.smoothstep((time - landedAt) / RMotion.Lock.land)
+        }
+        if reduceMotion, let openedAt {
+            presence *= 1 - LockMapLayout.smoothstep((time - openedAt) / RMotion.Lock.reducedFade)
+        }
+        return Sample(
+            travel: camera.value(at: time),
+            waking: min(max(waking.value(at: time), 0), 1),
+            lit: min(max(lit.value(at: time), 0), 1),
+            shackle: shackle.value(at: time),
+            presence: presence
+        )
+    }
+
+    /// The camera's speed, in travel a second.
+    func speed(at time: Double) -> Double {
+        camera.velocity(at: time)
+    }
+
+    /// When the journal's words are released: as the inner ring passes the camera, or, under Reduce Motion, 60 ms
+    /// after yes. Nil before yes.
+    var wordsReleaseAt: Double? {
+        guard let openedAt else { return nil }
+        if reduceMotion {
+            return openedAt + RMotion.Lock.reducedDelay
+        }
+        return camera.crossing(of: Self.wordsAt, after: openedAt)
+    }
+
+    /// When the last of the map has gone and the lock's window can go. Nil before yes.
+    var goneAt: Double? {
+        guard let openedAt else { return nil }
+        if reduceMotion {
+            return openedAt + RMotion.Lock.reducedFade
+        }
+        return camera.crossing(of: Self.goneAt, after: openedAt)
+    }
+
+    /// Nothing is moving at `time`: the display link can stop until the next moment.
+    func isAtRest(at time: Double) -> Bool {
+        if let landedAt, time - landedAt < RMotion.Lock.land {
+            return false
+        }
+        if reduceMotion, let openedAt, time - openedAt < RMotion.Lock.reducedFade {
+            return false
+        }
+        return camera.isSettled(at: time) && waking.isSettled(at: time) && lit.isSettled(at: time) && shackle.isSettled(at: time)
+    }
+}
