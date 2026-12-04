@@ -121,6 +121,9 @@
 	     without a trailing slash. Empty until the two pages are published; until then the app leaves the links out. -->
 	<key>LegalSiteURL</key>
 	<string></string>
+	<!-- audit L4: HTTPS and Apple's own crypto only, so no export-compliance question on each upload -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
