@@ -125,14 +125,16 @@ final class RInkPlayer {
         }
     }
 
-    /// F547: every tab's select plays over one tempo (motion.duration.tabSelect), however long it was filmed; the
-    /// film blends between its frames where it is played slower than it was filmed.
+    /// F547: every tab's select plays over one tempo (motion.duration.tabSelect). F631: the select films are filmed
+    /// at that length (tools/ink/films/calm-select.mjs), one frame per 120 Hz tick, and never take the icon away.
     static let tabSelectLength = RNumber.motionDurationTabSelect
 
-    func select(_ glyph: String, selected: Bool, reduceMotion: Bool, replay: Bool = false) {
+    /// `quiet` (F631): the selection came with no finger on the icon (a swipe between pages, a deep link), so nothing
+    /// plays: the stroke only eases to its new weight.
+    func select(_ glyph: String, selected: Bool, reduceMotion: Bool, replay: Bool = false, quiet: Bool = false) {
         guard replay || selected != (run?.selected ?? restSelected ?? false) else { return }
         if RInkFilms.covers(glyph) {
-            if selected, !reduceMotion, let film = RInkFilms.motion(glyph, .select) {
+            if selected, !reduceMotion, !quiet, let film = RInkFilms.motion(glyph, .select) {
                 // the stroke grows over the film, from the weight it had, and lands on the selected still's
                 begin(.film(film, from: 0, to: 1), curve: .straight(Self.tabSelectLength), rest: glyph, selected: true, weight: (weightNow, 1))
             } else {
@@ -141,7 +143,7 @@ final class RInkPlayer {
             return
         }
         let track = selected ? RInkStore.motion(glyph, .select) : RInkStore.deselect(glyph)
-        guard let track, !reduceMotion else {
+        guard let track, !reduceMotion, !(quiet && selected) else {
             settle(glyph, selected: selected)
             return
         }
