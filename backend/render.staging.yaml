@@ -26,6 +26,13 @@ services:
       - { key: INTERNAL_API_SECRET, sync: false }
       - { key: JWT_SECRET, generateValue: true }
       - { key: APPLE_CLIENT_ID, value: com.shauryanarang.Retrospect }
+      # TestFlight audit M1: the Apple token revoke, set by hand in this order (flag last); see render.yaml. Staging
+      # gets its own TOKEN_ENCRYPTION_KEY, never prod's.
+      - { key: APPLE_TEAM_ID, sync: false }
+      - { key: APPLE_KEY_ID, sync: false }
+      - { key: APPLE_PRIVATE_KEY, sync: false }
+      - { key: TOKEN_ENCRYPTION_KEY, sync: false }
+      - { key: APPLE_REVOKE_ENABLED, sync: false }
       - { key: INTEGRATION_OAUTH_CALLBACK_BASE_URL, sync: false }
       - { key: GOOGLE_OAUTH_CLIENT_ID, sync: false }
       - { key: GOOGLE_OAUTH_CLIENT_SECRET, sync: false }
