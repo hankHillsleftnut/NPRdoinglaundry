@@ -66,6 +66,10 @@ enum CaptureBridge {
     /// Starts a recording once the running intent has returned, slip or no slip. Set by the app.
     static var beginAfterIntent: ((CaptureRoute) -> Void)?
 
+    /// An intent is bringing the app to the front to record (the shortcut, the Action button, the Control's
+    /// fallback). Set by the app: the Face ID lock lets the person in quickly (F614). Nil in the extension.
+    static var broughtForward: (() -> Void)?
+
     static func start(_ route: CaptureRoute) async throws {
         guard let begin else { throw CaptureStartError.noRecorder }
         try await begin(route)
@@ -74,6 +78,7 @@ enum CaptureBridge {
     /// A start with the app in front. If even here no Live Activity starts (they are switched off),
     /// the app records by itself once the intent has returned: no intent returns with the mic on and no slip.
     static func startInApp(_ route: CaptureRoute) async throws {
+        broughtForward?()
         do {
             try await start(route)
         } catch CaptureStartError.noLiveActivity {
@@ -104,6 +109,7 @@ enum CaptureBridge {
             }
         }
         fallbackReason = reasons.joined(separator: "; ")
+        broughtForward?()
         try await continueInForeground()
         if choice == .auto || choice == .b {
             do {

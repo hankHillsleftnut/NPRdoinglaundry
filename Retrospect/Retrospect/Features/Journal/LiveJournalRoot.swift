@@ -277,6 +277,9 @@ struct JournalDrawerStack<Drawer: View, Journal: View, Entry: View>: View {
         }
         // B.tab-swipe: an entry pushed over the journal keeps every sideways swipe off the pages and the drawer
         .shellReportsPushed(.journal, !path.isEmpty)
+        // F570: with the drawer open or an entry pushed, the page under the Face ID lock is not the journal alone:
+        // it dissolves in whole instead of line by line
+        .transformPreference(LockArrivalStagedKey.self) { $0 = $0 && !isOpen && path.isEmpty }
         .onChange(of: ShellSwipeRule.journalLift(box: lift, entryPushed: !path.isEmpty), initial: true) { _, lift in reportLift(lift) }
     }
 }

@@ -80,9 +80,8 @@ private struct RGatedAnimation<Value: Equatable>: ViewModifier {
 
 extension RMotion {
     /// F570: the lock's springs, as picked on the B1 film and kept by its stability pass (0 flags over 1,260 frames
-    /// at 120 fps). Responses in seconds; every one is critically damped (no overshoot) except the shackle, which is
-    /// `pop`, the one designed settle. They are numbers, not `Animation`s, because the map is drawn by a display link
-    /// from `RSpringTrack` and `RSpringChase` (a spring chasing a spring has no `Animation`).
+    /// at 120 fps). Responses in seconds; every one is critically damped (no overshoot). They are numbers, not
+    /// `Animation`s, because the map is drawn by a display link from `RSpringTrack` and `RSpringChase` (a spring chasing a spring has no `Animation`).
     enum Lock {
         /// The camera's lead as the page lands on a launch.
         static let leadLand = 0.70
@@ -101,10 +100,9 @@ extension RMotion {
         /// "You" going unlit on a miss, and lit again on "try again".
         static let unlit = 0.45
         static let relit = 0.35
-        /// The shackle lifting at yes: `motion.spring.pop`. Under Reduce Motion it lifts with no overshoot.
-        static let shackle = RNumber.motionSpringPopResponse
-        static let shackleDamping = RNumber.motionSpringPopDamping
-        static let shackleReduced = 0.20
+        /// Round 5 (F627, F638): the name under the web leaves on its own clock from yes, one squared
+        /// smoothstep over this long (under 2% 108 ms after yes, gone at 140 ms), on every path, so it is never over the journal.
+        static let nameOut = 0.14
         /// The miss's line and buttons: in (100 ms after the miss) and out.
         static let missIn = 0.42
         static let missInDelay = 0.10
@@ -112,6 +110,8 @@ extension RMotion {
         /// The journal's lines settling in, newest first, and the box, tabs and title developing in place.
         static let line = 0.57
         static let lineStagger = 0.055
+        /// Lines past the eighth share its delay: they are above the screen, and none should wait for seconds.
+        static let lineStaggerCap = 8
         static let furniture = 0.55
         static let boxDelay = 0.22
         static let tabsDelay = 0.27
@@ -122,4 +122,35 @@ extension RMotion {
         static let reducedFade = 0.16
         static let reducedDelay = 0.06
     }
+}
+
+extension RMotion {
+    /// F570: the miss's line and buttons arriving (100 ms after the miss, so the map sleeps first) and leaving.
+    static let lockMissIn: Animation = .spring(response: Lock.missIn, dampingFraction: 1).delay(Lock.missInDelay)
+    static let lockMissOut: Animation = .spring(response: Lock.missOut, dampingFraction: 1)
+}
+
+extension RMotion {
+    /// F570: a part of the page under the lock arriving, `delay` after its release (the time the map's inner ring
+    /// takes to pass the camera). Lines settle on one spring, staggered; the box, tabs and title develop on
+    /// another. No overshoot on either (motion standard: none for scale). Reduce Motion: one 160 ms dissolve for
+    /// everything at once; the look applies the smoothstep, so the ramp itself is straight.
+    static func lockArrival(_ role: LockArrivalRole, after delay: Double, reduceMotion: Bool) -> Animation {
+        if reduceMotion {
+            return .linear(duration: Lock.reducedFade).delay(delay)
+        }
+        switch role {
+        case .line:
+            return .spring(response: Lock.line, dampingFraction: 1).delay(delay + role.delay)
+        case .box, .tabs, .title, .whole:
+            return .spring(response: Lock.furniture, dampingFraction: 1).delay(delay + role.delay)
+        }
+    }
+
+    /// F614: a touch during the arrival finishes what is left of it on the house's standard curve, for every part
+    /// at once. `duration.slow` (280 ms): the curve is front-loaded, so the page is nine tenths there within about
+    /// 70 ms and the rest is a soft tail; at `duration.fast` the film showed it as a one-frame cut.
+    /// Reduce Motion: the same; nothing travels under it anyway.
+    static let lockArrivalHurry: Animation = standard(lockArrivalHurryDuration)
+    static let lockArrivalHurryDuration = RNumber.motionDurationSlow
 }

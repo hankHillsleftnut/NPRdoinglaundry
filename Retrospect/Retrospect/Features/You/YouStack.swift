@@ -90,6 +90,8 @@ struct YouStack<Root: View>: View {
         }
         // F554: "what I know" (or any page) pushed over you: a swipe right goes back to you, not to goals
         .shellReportsPushed(.you, !navigator.path.isEmpty)
+        // F614: with a page pushed, the page under the Face ID lock is not the You page alone: it dissolves in whole
+        .transformPreference(LockArrivalStagedKey.self) { $0 = $0 && navigator.path.isEmpty }
         // another group's page lands on this stack, so its back returns here (only where the host joins it)
         .transformEnvironment(\.appRouter) { router in
             router.push = joinsApp ? { navigator.push(.app($0)) } : nil

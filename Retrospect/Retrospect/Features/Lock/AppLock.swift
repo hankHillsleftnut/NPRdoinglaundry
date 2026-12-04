@@ -86,6 +86,9 @@ enum AppLock {
         private(set) var backgroundedAt: ContinuousClock.Instant?
         /// Counts each time the gate locks, so the cover asks once per lock (never again after a cancel).
         private(set) var locks = 0
+        /// How long the app was in the background before its last return; nil until it has been away. The lock
+        /// never reads it (F590: every return locks): it only sets how the page arrives after yes (F614).
+        private(set) var lastAway: TimeInterval?
 
         /// The cover shows.
         var covered: Bool {
@@ -127,6 +130,7 @@ enum AppLock {
             backgroundedAt = nil
             // the continuous clock never runs backwards; an earlier instant (only a caller's mistake) is no time away
             let away = max(0, since.duration(to: now) / .seconds(1))
+            lastAway = away
             let due = AppLock.locks(at: .returned(away: away), enabled: enabled, signedIn: signedIn, deviceSecured: deviceSecured, exempt: exempt)
             // still locked from before (the prompt was cancelled when the app left): ask again, once, on return
             if due || locked {
@@ -153,9 +157,9 @@ enum AppLock {
         case unlock
         /// The phone couldn't ask because the app wasn't in front yet: ask again when it is.
         case askWhenActive
-        /// The person (or the system, or the app leaving) put the prompt away: the page waits with its button.
+        /// The person (or the system, or the app leaving) put the prompt away: the page waits with "try again".
         case rest
-        /// Not passed: the page says so and the button stays.
+        /// Not passed: the page says so over "try again".
         case failed
     }
 
@@ -185,14 +189,36 @@ enum AppLock {
         }
     }
 
-    /// The lock page's words.
+    /// The lock page's words. The page itself is the You map (F570) and shows none at rest: the title and the line
+    /// are what VoiceOver reads.
     static let title = "retrospect is locked"
     static func line(_ method: Method) -> String {
         "use \(method.name) to open your journal."
     }
 
-    static let button = "unlock"
-    static let failedLine = "that didn't unlock it. try again."
+    /// What VoiceOver says the page is doing, in the phone's own words for it.
+    static func spokenStatus(_ method: Method) -> String {
+        switch method {
+        case .passcode: "Enter your passcode"
+        case .faceID, .touchID, .opticID: "Opening with \(method.name)"
+        }
+    }
+
+    /// After a miss: the one lit button, and the quieter way in under it.
+    static let retry = "try again"
+    static let usePasscode = "use passcode"
+    /// The line over the button when the phone said no. Not shown when the person put the prompt away themselves.
+    static func missedLine(_ method: Method) -> String {
+        switch method {
+        case .passcode: "that didn't open it this time."
+        case .faceID, .touchID, .opticID: "\(method.name) didn't open it this time."
+        }
+    }
+
+    /// Yes has come and the map is on its way through. If the map never says it has gone (its window lost its
+    /// screen), the page goes after this long anyway: an unlocked app is never left under a picture of a lock.
+    static let openingLimit: TimeInterval = 2 // literal-ok: F570 seconds; the map is gone 0.61 s after yes
+
     /// The reason the system prompt shows under "Face ID" (and on the passcode page).
     static let reason = "unlock retrospect to see your journal"
 
