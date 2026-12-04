@@ -71,6 +71,7 @@ final class LockMapSprites {
     private let scheme: ColorScheme
     private let displayScale: CGFloat
     private let contrast: Bool
+    private let mark: LockMarkKind
     private var pending: [() -> Void] = []
     /// Called after each later batch has been rendered, so the layers can take the new bitmaps.
     var onMore: (() -> Void)?
@@ -78,8 +79,9 @@ final class LockMapSprites {
     static let innerCount = RYouMapRest.Geometry.inner.count
     static let orbCount = RYouMapRest.Geometry.inner.count + RYouMapRest.Geometry.far.count
 
-    init(scheme: ColorScheme, displayScale: CGFloat, contrast: Bool = false) {
+    init(scheme: ColorScheme, displayScale: CGFloat, contrast: Bool = false, mark: LockMarkKind = .face) {
         self.scheme = scheme
+        self.mark = mark
         self.displayScale = max(displayScale, 1)
         self.contrast = contrast
         washes = Array(repeating: Array(repeating: nil, count: Self.levels), count: Self.orbCount)
@@ -89,13 +91,23 @@ final class LockMapSprites {
         }
         disc[0] = renderCentre(LockCentrePieces.Disc(), side: LockCentrePieces.disc + Self.selfRoom * 2, blur: 0, detail: Self.detail[0])
         castAwake = renderCentre(LockCentrePieces.Cast(missed: false), side: LockCentrePieces.disc + Self.selfRoom * 2, blur: 0, detail: 1)
-        groove = renderCentre(LockCentrePieces.Mark(lit: false, contrast: contrast), side: LockCentrePieces.markBox, blur: 0, detail: Self.detail[0])
+        groove = renderCentre(
+            LockCentrePieces.Mark(lit: false, kind: mark, contrast: contrast),
+            side: LockCentrePieces.markBox,
+            blur: 0,
+            detail: Self.detail[0]
+        )
         name[0] = renderName(blur: 0)
         // then colour, the miss, the light, then softness: one bitmap a turn of the main loop, so no turn is held for long
         pending = washJobs(level: 0)
         pending.append { [weak self] in
             guard let self else { return }
-            light = renderCentre(LockCentrePieces.Mark(lit: true, contrast: contrast), side: LockCentrePieces.markBox, blur: 0, detail: Self.detail[0])
+            light = renderCentre(
+                LockCentrePieces.Mark(lit: true, kind: mark, contrast: contrast),
+                side: LockCentrePieces.markBox,
+                blur: 0,
+                detail: Self.detail[0]
+            )
         }
         pending.append { [weak self] in
             guard let self else { return }
@@ -223,10 +235,12 @@ final class LockMapSprites {
     private func renderName(blur: CGFloat) -> LockSprite? {
         let box = LockNamePicture.box
         let renderer = ImageRenderer(
-            content: LockNamePicture(press: contrast ? nil : .shallow, scheme: scheme)
-                .blur(radius: blur)
-                .frame(width: box.width, height: box.height)
-                .environment(\.colorScheme, scheme)
+            content: LockNamePicture(
+                press: contrast ? nil : scheme == .dark ? .recessedDark(pixel: 1 / displayScale) : .recessed
+            )
+            .blur(radius: blur)
+            .frame(width: box.width, height: box.height)
+            .environment(\.colorScheme, scheme)
         )
         renderer.scale = displayScale
         renderer.isOpaque = false

@@ -309,8 +309,13 @@ struct LockMotionTests {
         // the lines are always there, faint (STABILITY 3), leaving the centre 36 pt out
         #expect(frame.lines.prefix(4).allSatisfy { abs($0.opacity - 0.5) < 1e-9 && $0.length > 0 })
         #expect(frame.lines.allSatisfy { abs(hypot(Double($0.start.x) - 196.5, Double($0.start.y) - 372) - 36) < 1e-9 })
-        // the name: ink top a group gap (24) under the web's lowest edge, baseline on a whole point
-        #expect(layout.nameBaseline == 551)
+        // the name (F647, 24 pt): ink top a group gap (24) under the web's lowest edge (514.2), so the baseline
+        // is 514.2 + 24 + 15.1; the layer puts its bitmap on a device pixel (r5.1 §2.4)
+        #expect(abs(layout.nameBaseline - 553.3) < 0.05)
+        // drawn on the nearest device pixel (r5.2 §2.4), 553⅓: the bitmap's top is snapped, its baseline 30 below it.
+        // (r5.2's changelog says 553.5 and 553⅔; its formula and its §6.1 table give 553.3, which this follows.)
+        let top = ((layout.nameBaseline - Double(LockNamePicture.baseline)) * 3).rounded() / 3
+        #expect(abs(top + Double(LockNamePicture.baseline) - (553 + 1.0 / 3)) < 1e-9)
     }
 
     @Test("a miss puts the map back to sleep where it is; it never travels back, and \"try again\" relights it")
@@ -472,8 +477,7 @@ struct LockMotionTests {
         for size in [CGSize(width: 375, height: 667), CGSize(width: 393, height: 852), CGSize(width: 440, height: 956)] {
             let layout = LockMapLayout(size: size)
             let lowest = Double(layout.centre.y) + layout.outerRadius
-            #expect(layout.nameBaseline == layout.nameBaseline.rounded())
-            #expect(abs(layout.nameBaseline - (lowest + 24 + 12.6)) <= 0.5)
+            #expect(abs(layout.nameBaseline - (lowest + 24 + 15.1)) < 1e-9)
             // every orb's lowest point is above the name's ink top
             #expect(layout.orbs.allSatisfy { Double(layout.centre.y) + Double($0.offset.y) + $0.diameter / 2 <= lowest + 1e-9 })
         }

@@ -104,6 +104,8 @@ enum LockCentrePieces {
     /// glow under it. The two are separate bitmaps so the light can come up on its own.
     struct Mark: View {
         let lit: Bool
+        /// Which mark: the way this phone asks (r5.2 §2.2.1). Every mark takes the same four layers.
+        let kind: LockMarkKind
         /// Increase Contrast: the groove at 60% in light (its lip is already at full).
         let contrast: Bool
         @Environment(\.colorScheme) private var scheme
@@ -114,7 +116,7 @@ enum LockCentrePieces {
 
         var body: some View {
             let stroke = StrokeStyle(lineWidth: LockFaceMark.stroke(at: LockCentrePieces.mark), lineCap: .round, lineJoin: .round)
-            let mark = LockFaceMark().stroke(style: stroke).frame(width: LockCentrePieces.mark, height: LockCentrePieces.mark)
+            let mark = LockMarkShape(kind: kind).stroke(style: stroke).frame(width: LockCentrePieces.mark, height: LockCentrePieces.mark)
             ZStack {
                 if lit {
                     mark.foregroundStyle(RColor.accentDefault).blur(radius: Self.glow).opacity(Self.glowOpacity)
@@ -263,8 +265,130 @@ struct LockFaceMark: Shape {
     }
 }
 
-/// The name under the web (F627): "retrospect" in the ink title's face (Exposure, axis −20) at a fixed 20 pt,
-/// tracking −0.035 em, `text.secondary`, pressed into the page. It is the logo: not localised and not scaled by
+/// Which mark is pressed into the disc: the way this phone asks (r5.2 §2.2.1, F647: "wrap this around Touch ID").
+/// A phone that asks with its passcode alone keeps the Face ID phone's page, with iOS's passcode page over it.
+enum LockMarkKind: Equatable {
+    case face
+    case touch
+    case optic
+
+    init(_ method: AppLock.Method) {
+        switch method {
+        case .touchID: self = .touch
+        case .opticID: self = .optic
+        case .faceID, .passcode: self = .face
+        }
+    }
+}
+
+/// The mark for `kind`, on the 56 grid every mark shares, stroked at 3.4 of it (`LockFaceMark.stroke`).
+struct LockMarkShape: Shape {
+    let kind: LockMarkKind
+
+    func path(in rect: CGRect) -> Path {
+        switch kind {
+        case .face: LockFaceMark().path(in: rect)
+        case .touch: LockTouchMark().path(in: rect)
+        case .optic: LockOpticMark().path(in: rect)
+        }
+    }
+}
+
+/// Draws on a mark's 56 grid inside `rect`: straights, and arcs about a centre between two points on them.
+private struct LockMarkPen {
+    let rect: CGRect
+    let path = UIBezierPath()
+    static let grid: CGFloat = 56 // literal-ok: round 5 mark grid
+
+    private var unit: CGFloat {
+        min(rect.width, rect.height) / Self.grid
+    }
+
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit)
+    }
+
+    func move(_ x: CGFloat, _ y: CGFloat) {
+        path.move(to: point(x, y))
+    }
+
+    func line(_ x: CGFloat, _ y: CGFloat) {
+        path.addLine(to: point(x, y))
+    }
+
+    /// From where the pen is, round `centre` (the screen's way round, as SVG's sweep 1) to the angle of `to`.
+    func arc(about centre: (CGFloat, CGFloat), radius: CGFloat, to: (CGFloat, CGFloat)) {
+        let here = path.currentPoint
+        let middle = point(centre.0, centre.1)
+        let start = atan2(here.y - middle.y, here.x - middle.x)
+        var end = atan2(to.1 - centre.1, to.0 - centre.0)
+        while end <= start {
+            end += 2 * .pi
+        }
+        path.addArc(withCenter: middle, radius: radius * unit, startAngle: start, endAngle: end, clockwise: true)
+    }
+
+    /// A whole circle about `centre`.
+    func ring(about centre: (CGFloat, CGFloat), radius: CGFloat) {
+        path.move(to: point(centre.0 + radius, centre.1))
+        path.addArc(withCenter: point(centre.0, centre.1), radius: radius * unit, startAngle: 0, endAngle: 2 * .pi, clockwise: true)
+    }
+}
+
+/// The Touch ID mark (r5.2 §2.2.1, `scene.js` `TOUCH`): a fingerprint of three arches about (28, 30), radii 21, 14
+/// and 7, and a core line. The outer arch is broken once at the upper left; the legs end at different heights so
+/// the foot is round. 45 wide against Face ID's 51, so its five grooves stay apart.
+struct LockTouchMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let pen = LockMarkPen(rect: rect)
+        let centre: (CGFloat, CGFloat) = (28, 30) // literal-ok: round 5 r5.2 TOUCH, the arches' centre
+        // the outer arch: its left leg and the short piece up to the break, then from the break round to the right leg
+        pen.move(7, 35) // literal-ok: round 5 r5.2 TOUCH
+        pen.line(7, 30) // literal-ok: round 5 r5.2 TOUCH
+        pen.arc(about: centre, radius: 21, to: (15.5, 13.3)) // literal-ok: round 5 r5.2 TOUCH
+        pen.move(21.5, 10) // literal-ok: round 5 r5.2 TOUCH
+        pen.arc(about: centre, radius: 21, to: (49, 30)) // literal-ok: round 5 r5.2 TOUCH
+        pen.line(49, 35) // literal-ok: round 5 r5.2 TOUCH
+        // the middle arch
+        pen.move(14, 38) // literal-ok: round 5 r5.2 TOUCH
+        pen.line(14, 30) // literal-ok: round 5 r5.2 TOUCH
+        pen.arc(about: centre, radius: 14, to: (42, 30)) // literal-ok: round 5 r5.2 TOUCH
+        pen.line(42, 41) // literal-ok: round 5 r5.2 TOUCH
+        // the inner arch
+        pen.move(21, 43) // literal-ok: round 5 r5.2 TOUCH
+        pen.line(21, 30) // literal-ok: round 5 r5.2 TOUCH
+        pen.arc(about: centre, radius: 7, to: (35, 30)) // literal-ok: round 5 r5.2 TOUCH
+        pen.line(35, 39) // literal-ok: round 5 r5.2 TOUCH
+        // the core
+        pen.move(28, 30) // literal-ok: round 5 r5.2 TOUCH
+        pen.line(28, 47) // literal-ok: round 5 r5.2 TOUCH
+        return Path(pen.path.cgPath)
+    }
+}
+
+/// The Optic ID mark (r5.2 §2.2.1, `scene.js` `OPTIC`): four 60° arcs of radius 23 about (28, 28) on the diagonals
+/// (the Face ID frame made round), an iris ring of 10.5, and a pupil the stroke fills to a dot.
+struct LockOpticMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let pen = LockMarkPen(rect: rect)
+        let centre: (CGFloat, CGFloat) = (28, 28) // literal-ok: round 5 r5.2 OPTIC, the eye's centre
+        let frame: CGFloat = 23 // literal-ok: round 5 r5.2 OPTIC, the frame's radius
+        // each arc runs from 15° to 75° past a quarter turn, so the gaps sit at the top, bottom and sides
+        for quarter in 0 ..< 4 {
+            let turn = CGFloat(quarter) * .pi / 2
+            let from = turn + .pi / 12
+            let to = turn + .pi * 5 / 12
+            pen.move(centre.0 + frame * cos(from), centre.1 + frame * sin(from))
+            pen.arc(about: centre, radius: frame, to: (centre.0 + frame * cos(to), centre.1 + frame * sin(to)))
+        }
+        pen.ring(about: centre, radius: 10.5) // literal-ok: round 5 r5.2 OPTIC, the iris
+        pen.ring(about: centre, radius: 1.2) // literal-ok: round 5 r5.2 OPTIC, the pupil
+        return Path(pen.path.cgPath)
+    }
+}
+
+/// The name under the web (F627): "retrospect" in the ink title's face (Exposure, axis −20) at a fixed 24 pt,
+/// tracking −0.035 em, `text.secondary`, visibly recessed into the page (F647, round 5 r5.1 §2.4). It is the logo: not localised and not scaled by
 /// Dynamic Type. Drawn in a fixed box with its baseline at `baseline`, so the layer can put it on a whole point.
 struct LockNamePicture: View {
     /// How deep the letters are pressed: an inner shadow under each letter's top edge and a lit lip below it.
@@ -274,14 +398,19 @@ struct LockNamePicture: View {
         let lipDrop: CGFloat
         let lipBlur: CGFloat
 
-        /// The pick (round 5 §2.4): a very light press. Dark has the same drops with tighter blurs.
-        static let shallow = Press(innerDrop: 0.5, innerBlur: 0.22, lipDrop: 0.5, lipBlur: 0.15) // literal-ok: round 5 §2.4 shallow
-        static let shallowDark = Press(innerDrop: 0.5, innerBlur: 0.10, lipDrop: 0.5, lipBlur: 0.07) // literal-ok: round 5 §2.4 shallow, dark
+        /// F647, the pick: recessed at 24 pt, light (round 5 r5.2 §2.4, r5.1's recessed set unchanged).
+        static let recessed = Press(innerDrop: 0.95, innerBlur: 0.32, lipDrop: 0.85, lipBlur: 0.2) // literal-ok: round 5 r5.2 §2.4 recessed
+        /// Dark (r5.2 §2.4, calibrated on `sheets/r52.jpg`): a crisper, shallower cut, so the thin strokes keep
+        /// their ink, and a lip of one device pixel, so it reads as an edge and not as a second copy of each letter.
+        /// With the dark sides of `lock.name.inner` (80% black) and `lock.name.lip` (24% white), the one place to
+        /// change dark's press.
+        static func recessedDark(pixel: CGFloat) -> Press {
+            Press(innerDrop: 0.8, innerBlur: 0.1, lipDrop: pixel, lipBlur: 0.06) // literal-ok: round 5 r5.2 §2.4 recessed, dark
+        }
     }
 
-    /// Nil: printed ink with no press (Increase Contrast).
+    /// Nil: printed ink with no press (Increase Contrast). The caller picks light's or dark's.
     let press: Press?
-    let scheme: ColorScheme
 
     static let text = "retrospect"
     /// The ink title's face (`RTextStyle.inkTitle`: Exposure at axis −20).
@@ -292,19 +421,18 @@ struct LockNamePicture: View {
         return ExposureFont.postScriptName(axis: -20, italic: false) // literal-ok: the ink title's axis
     }
 
-    static let size: CGFloat = 20 // literal-ok: round 5 BUILD-SPEC §2.4, fixed 20 pt
+    static let size: CGFloat = 24 // literal-ok: round 5 BUILD-SPEC r5.1 §2.4, recessed at a fixed 24 pt (F647)
     static let tracking: CGFloat = -0.035 // literal-ok: round 5 BUILD-SPEC §2.4, −0.035 em (the ink title's)
     /// The bitmap, wide and tall enough for the word, its press and a 4 pt blur on every side.
-    static let box = CGSize(width: 160, height: 48) // literal-ok: the word is about 104 wide; room for a 4 pt blur
-    static let baseline: CGFloat = 30 // literal-ok: ascender about 15 above, descender 5 below, 12 for the blur
+    static let box = CGSize(width: 160, height: 48) // literal-ok: the word is 108.7 wide (r5.2); room for a 4 pt blur
+    static let baseline: CGFloat = 30 // literal-ok: ascender about 18 above, descender 6 below, 12 for the blur
 
     var body: some View {
-        let depth = scheme == .dark && press != nil ? Press.shallowDark : press
         ZStack(alignment: Alignment(horizontal: .center, vertical: .firstTextBaseline)) {
             Color.clear
                 .frame(width: Self.box.width, height: Self.box.height)
                 .alignmentGuide(.firstTextBaseline) { _ in Self.baseline }
-            word(depth)
+            word(press)
         }
         .frame(width: Self.box.width, height: Self.box.height)
     }

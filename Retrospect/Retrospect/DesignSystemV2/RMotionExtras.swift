@@ -92,7 +92,7 @@ extension RMotion {
         static let unlit = 0.45
         static let relit = 0.35
         /// Round 5 (F627, F638): the name under the web leaves on its own clock from yes, one squared
-        /// smoothstep over this long (gone 108 ms after yes), on every path, so it is never over the journal.
+        /// smoothstep over this long (under 2% 108 ms after yes, gone at 140 ms), on every path, so it is never over the journal.
         static let nameOut = 0.14
         /// The miss's line and buttons: in (100 ms after the miss) and out.
         static let missIn = 0.42

@@ -24,9 +24,13 @@ struct LockMapView: UIViewRepresentable {
         case missed
         /// Yes.
         case opening
+        /// Put back to rest while the app is away (r5.1 §6): in one frame, with nothing to animate.
+        case reset
     }
 
     let moment: Moment
+    /// The mark pressed into the centre: the way this phone asks (r5.2 §2.2.1).
+    var mark = LockMarkKind.face
     /// A launch lands (the map fades in and drifts forward); a return finds the map already in place.
     var launch = false
     /// F614, the quick path: at yes the map dissolves where it is instead of travelling.
@@ -40,7 +44,8 @@ struct LockMapView: UIViewRepresentable {
         let view = LockMapLayerView(
             launch: launch,
             reduceMotion: context.environment.accessibilityReduceMotion,
-            contrast: context.environment.colorSchemeContrast == .increased
+            contrast: context.environment.colorSchemeContrast == .increased,
+            mark: mark
         )
         view.isUserInteractionEnabled = false
         view.isAccessibilityElement = false
@@ -62,11 +67,17 @@ final class LockMapLayerView: UIView {
     var quick = false
 
     private var script: LockMapScript
-    private let contrast: Bool
+    /// Increase Contrast: stronger rings and lines, the name printed with no press, the groove drawn deeper.
+    /// Followed live: a change rebuilds the layout and both schemes' bitmaps.
+    private var contrast: Bool
+    /// The mark pressed into the centre (r5.2 §2.2.1).
+    private let markKind: LockMarkKind
     private var moment = LockMapView.Moment.asleep
     private var layout: LockMapLayout?
     private var picture: LockMapFrame?
     private var sprites: LockMapSprites?
+    /// r5.1 §5: both colour schemes' bitmaps, kept, so a light ↔ dark change mid-motion is a swap in one frame.
+    private var spriteSets: [Bool: LockMapSprites] = [:]
     private var link: CADisplayLink?
     /// When the last of the map will have gone (set at yes), and whether the page has been told.
     private var goneAt: Double?
@@ -90,9 +101,11 @@ final class LockMapLayerView: UIView {
     /// The light: `orbWashCentre` to `orbWashEdge` at 62%, then clear (the privacy page's light).
     private static let lightEdge = 0.62 // literal-ok: Paper stop position
 
-    init(launch: Bool, reduceMotion: Bool, contrast: Bool) {
+    /// `mark`: the way this phone asks, read once as the lock goes up (it does not change while the page is up).
+    init(launch: Bool, reduceMotion: Bool, contrast: Bool, mark: LockMarkKind = .face) {
         script = LockMapScript(at: CACurrentMediaTime(), launch: launch, reduceMotion: reduceMotion)
         self.contrast = contrast
+        markKind = mark
         let count = LockMapSprites.orbCount
         lines = (0 ..< count).map { _ in CAGradientLayer() }
         lineTails = (0 ..< count).map { _ in CAGradientLayer() }
@@ -122,10 +135,13 @@ final class LockMapLayerView: UIView {
         light.locations = [0, NSNumber(value: Self.lightEdge), 1]
         layer.addSublayer(light)
         layer.addSublayer(centre.container)
-        layer.addSublayer(mark.container)
+        layer.addSublayer(self.mark.container)
         layer.addSublayer(name.container)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: LockMapLayerView, _: UITraitCollection) in
             view.restyle()
+        }
+        registerForTraitChanges([UITraitAccessibilityContrast.self]) { (view: LockMapLayerView, _: UITraitCollection) in
+            view.contrastChanged()
         }
     }
 
@@ -158,6 +174,11 @@ final class LockMapLayerView: UIView {
             if let words = script.wordsReleaseAt {
                 onOpened?(words - now)
             }
+        case .reset:
+            script.rest()
+            stop()
+            draw(at: now)
+            return
         }
         run()
     }
@@ -187,6 +208,7 @@ final class LockMapLayerView: UIView {
         }
         if script.isAtRest(at: now), goneAt == nil || toldGone {
             stop()
+            prepareOtherScheme()
         }
     }
 
@@ -204,7 +226,10 @@ final class LockMapLayerView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, layout?.size != bounds.size else { return }
-        let layout = LockMapLayout(size: bounds.size, contrast: contrast, displayScale: Double(traitCollection.displayScale))
+        let layout = LockMapLayout(
+            size: bounds.size, contrast: contrast, displayScale: Double(traitCollection.displayScale),
+            pad: traitCollection.userInterfaceIdiom == .pad
+        )
         self.layout = layout
         picture = LockMapFrame(layout: layout)
         CATransaction.begin()
@@ -276,17 +301,55 @@ final class LockMapLayerView: UIView {
             spill: color(RColor.lockDiscSpill), spillClear: color(RColor.lockDiscSpill.opacity(0))
         )
         CATransaction.commit()
-        let sprites = LockMapSprites(
-            scheme: style.userInterfaceStyle == .dark ? .dark : .light, displayScale: style.displayScale, contrast: contrast
-        )
-        sprites.onMore = { [weak self] in self?.takeSprites() }
+        // r5.1 §6: the other scheme's set is swapped in this frame; no spring or clock is touched. One still being
+        // made finishes now, so no frame mixes the two schemes' bitmaps
+        let dark = style.userInterfaceStyle == .dark
+        let sprites = spriteSets[dark] ?? spriteSet(dark: dark, style: style)
+        if self.sprites != nil {
+            sprites.finishNow()
+        }
         self.sprites = sprites
         takeSprites()
+    }
+
+    /// Increase Contrast turned on or off while the page is up: the layout and every bitmap are made again, at once,
+    /// so no frame mixes the two. The springs and clocks are left as they are.
+    private func contrastChanged() {
+        let high = traitCollection.accessibilityContrast == .high
+        guard high != contrast else { return }
+        contrast = high
+        spriteSets = [:]
+        sprites = nil
+        layout = nil
+        setNeedsLayout()
+        layoutIfNeeded()
+        sprites?.finishNow()
+    }
+
+    /// r5.1 §5: once this scheme's set is whole and the map is still, the other scheme's set is made too, a turn
+    /// at a time, so it is ready before the appearance can change (no rendering while the map moves).
+    private func prepareOtherScheme() {
+        guard spriteSets.count < 2, link == nil, goneAt == nil, sprites?.isComplete == true else { return }
+        _ = spriteSet(dark: traitCollection.userInterfaceStyle != .dark, style: traitCollection)
+    }
+
+    /// One scheme's bitmaps, made a turn at a time; each batch reaches the layers only while it is the set in use.
+    private func spriteSet(dark: Bool, style: UITraitCollection) -> LockMapSprites {
+        let sprites = LockMapSprites(
+            scheme: dark ? .dark : .light, displayScale: style.displayScale, contrast: contrast, mark: markKind
+        )
+        sprites.onMore = { [weak self, weak sprites] in
+            guard let self, let sprites, self.sprites === sprites else { return }
+            takeSprites()
+        }
+        spriteSets[dark] = sprites
+        return sprites
     }
 
     /// Gives the layers the bitmaps rendered so far, and draws.
     private func takeSprites() {
         guard let sprites else { return }
+        prepareOtherScheme()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (index, orb) in orbs.enumerated() {

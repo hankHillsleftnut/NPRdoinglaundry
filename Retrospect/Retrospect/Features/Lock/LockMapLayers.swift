@@ -210,11 +210,14 @@ final class LockNameLayers {
         }
     }
 
-    /// Puts the name's baseline on `baseline` and its box's left edge on a device pixel, centred on `axis`.
+    /// Puts the name's baseline on `baseline`, centred on `axis`, with its box's origin on the nearest device pixel
+    /// (r5.1 §2.4: the baseline is only a whole point on some widths). The box is a whole, even number of pixels
+    /// wide at 2× and 3×, and the bitmap is never drawn scaled.
     func place(axis: Double, baseline: Double, pixel: Double) {
         let box = LockNamePicture.box
         let left = ((axis - box.width / 2) / pixel).rounded() * pixel
-        container.frame = CGRect(x: left, y: baseline - LockNamePicture.baseline, width: box.width, height: box.height)
+        let top = ((baseline - LockNamePicture.baseline) / pixel).rounded() * pixel
+        container.frame = CGRect(x: left, y: top, width: box.width, height: box.height)
         for layer in levels {
             layer.frame = container.bounds
         }

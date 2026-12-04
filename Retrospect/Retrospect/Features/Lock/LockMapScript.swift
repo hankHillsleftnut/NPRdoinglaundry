@@ -92,6 +92,17 @@ struct LockMapScript: Equatable {
         lit.aim(at: 0, response: RMotion.Lock.unlit, time: time)
     }
 
+    /// r5.1 §6: Face ID was put away because the app left. Out of sight, the map goes back to a fresh lock at once,
+    /// with nothing to animate (lit, asleep, the camera in place), so the return starts looking from rest.
+    mutating func rest() {
+        guard openedAt == nil else { return }
+        camera = RSpringChase(at: 0, response: RMotion.Lock.follow)
+        waking = RSpringTrack(at: 0)
+        lit = RSpringTrack(at: 1)
+        landedAt = nil
+        scanned = false
+    }
+
     /// Yes: the orbs wake, the mark lights, and the camera goes through the map. `quick` (F614, the quick
     /// path): the map leaves as it does under Reduce Motion, one 160 ms dissolve where it stands, so it is gone
     /// as the page under it arrives and never passes over a page that is already there.
@@ -119,7 +130,7 @@ struct LockMapScript: Equatable {
             if dissolves {
                 presence *= 1 - LockMapLayout.smoothstep((time - openedAt) / RMotion.Lock.reducedFade)
             }
-            // the name: (1 − smoothstep(t / 0.14))², 37% at 60 ms, 4% at 100 ms, gone at 108 ms
+            // the name: (1 − smoothstep(t / 0.14))², 37% at 60 ms, 4% at 100 ms, under 2% at 108 ms, gone at 140 ms
             let left = 1 - LockMapLayout.smoothstep((time - openedAt) / RMotion.Lock.nameOut)
             leaving = left * left
         }

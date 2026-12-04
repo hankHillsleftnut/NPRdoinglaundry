@@ -23,6 +23,12 @@ struct LockMapLayout: Equatable {
     static let mapScale = 0.9 // literal-ok: F570 B1 (STABILITY 2)
     /// The film's screen: every point scales with the width from here.
     static let designWidth = 393.0 // literal-ok: F570 B1 film width
+    /// The film's screen height: on an iPad the map also fits this proportion of the window's height (r5.1 §6).
+    static let designHeight = 852.0 // literal-ok: F570 B1 film height
+    /// On an iPad the map is drawn no smaller than this and no larger than `largestUnit`, against the film
+    /// (F647, r5.1 §6: a 320-wide Slide Over is 0.81; an 11-inch iPad upright is capped).
+    static let smallestUnit = 0.8 // literal-ok: round 5 BUILD-SPEC r5.1 §6, scale floor
+    static let largestUnit = 1.4 // literal-ok: round 5 BUILD-SPEC §6 iPad rule, scale cap
     /// The map's centre: 372 of 852 down the screen.
     static let centreHeight = 372.0 / 852.0 // literal-ok: F570 B1 centre, 43.7%
     /// A ring is no longer drawn once the camera is this close to it (4% of its depth).
@@ -37,11 +43,12 @@ struct LockMapLayout: Equatable {
     static let clearance = 2.5 // literal-ok: round 5 BUILD-SPEC §1.6, 2.5 pt clear of the glass
     /// Where a line leaves the centre, at rest, in the film's points (round 5: lines fade in from here).
     static let lineStart = 36.0 // literal-ok: round 5 BUILD-SPEC §2.2
-    /// The name's ink top sits a group gap under the web's lowest edge (the outer ring and its two lowest orbs).
+    /// The name's ink top sits a group gap under the web's lowest edge: the outer ring's line, as the spec's formula
+    /// measures it (a far orb low on the ring reaches about 9 pt further down; it is still clear).
     /// Not scaled with the screen: it is type, not map.
     static let nameGap = Double(RDimension.space6) // SPACING.md group 24 (`RSpace.group`, not on this branch yet)
-    /// The height of the name's "t" at 20 pt: its baseline is this far under its ink top.
-    static let nameInk = 12.6 // literal-ok: round 5 BUILD-SPEC §2.4, Exposure −20 at 20 pt
+    /// The height of the name's "t" at 24 pt: its baseline is this far under its ink top.
+    static let nameInk = 15.1 // literal-ok: round 5 BUILD-SPEC r5.1 §2.4, Exposure −20 at 24 pt (F647 recessed)
 
     /// One orb of the map and the line from "you" to it.
     struct Orb: Equatable {
@@ -75,16 +82,19 @@ struct LockMapLayout: Equatable {
     let lineStart: Double
     /// One device pixel, in points: the rings are a pixel wide at rest.
     let pixel: Double
-    /// The name's baseline, on a whole point so its bitmap is pixel-aligned at rest.
+    /// The name's baseline, from the formula; the layer puts its bitmap on the nearest device pixel (r5.1 §2.4).
     let nameBaseline: Double
     /// Increase Contrast: rings and lines are 1.6 times as strong and the asleep orbs sit at 0.8.
     let contrast: Bool
 
-    init(size: CGSize, contrast: Bool = false, displayScale: Double = 3) {
+    /// `pad`: an iPad window (F647, r5.1 §6): the map fits the window's width and its height, between 0.8 and 1.4.
+    /// A phone scales with its width alone (§6.1).
+    init(size: CGSize, contrast: Bool = false, displayScale: Double = 3, pad: Bool = false) {
         self.size = size
         self.contrast = contrast
         pixel = 1 / max(displayScale, 1)
-        let unit = Double(size.width) / Self.designWidth
+        let fits = min(Double(size.width), Double(size.height) * Self.designWidth / Self.designHeight) / Self.designWidth
+        let unit = pad ? min(max(fits, Self.smallestUnit), Self.largestUnit) : Double(size.width) / Self.designWidth
         let scale = Self.mapScale * unit
         let centre = CGPoint(x: size.width / 2, y: size.height * Self.centreHeight)
         self.unit = unit
@@ -92,7 +102,7 @@ struct LockMapLayout: Equatable {
         innerRadius = Double(RYouMapRest.Geometry.innerRing) * scale
         outerRadius = Double(RYouMapRest.Geometry.outerRing) * scale
         lineStart = Self.lineStart * unit
-        nameBaseline = (Double(centre.y) + outerRadius + Self.nameGap + Self.nameInk).rounded()
+        nameBaseline = Double(centre.y) + outerRadius + Self.nameGap + Self.nameInk
         func orb(_ at: CGPoint, diameter: CGFloat, far: Bool) -> Orb {
             let offset = CGPoint(x: at.x * scale, y: at.y * scale)
             let radius = Double(diameter) * scale / 2

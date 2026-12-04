@@ -311,9 +311,9 @@ public enum RColor {
     /// The Face ID mark pressed into the lock's centre disc: the lit lip 0.8 pt under the groove.
     public static let lockGrooveLip = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 1), UIColor(red: 1, green: 1, blue: 1, alpha: 0.26))
     /// The name pressed into the lock page under the web: the shadow inside each letter's top edge.
-    public static let lockNameInner = dynamic(UIColor(red: 0.1333, green: 0.0941, blue: 0.0471, alpha: 0.34), UIColor(red: 0, green: 0, blue: 0, alpha: 0.42))
+    public static let lockNameInner = dynamic(UIColor(red: 0.1333, green: 0.0941, blue: 0.0471, alpha: 0.6), UIColor(red: 0, green: 0, blue: 0, alpha: 0.8))
     /// The name pressed into the lock page under the web: the lit lip under each letter.
-    public static let lockNameLip = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 0.75), UIColor(red: 1, green: 1, blue: 1, alpha: 0.13))
+    public static let lockNameLip = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 1), UIColor(red: 1, green: 1, blue: 1, alpha: 0.24))
     /// The Face ID lock's small orbs: the frosted glass that fills each disc (lock only; the You map keeps its own).
     public static let lockGlassFill = dynamic(UIColor(red: 1, green: 1, blue: 1, alpha: 0.42), UIColor(red: 1, green: 1, blue: 1, alpha: 0.05))
     /// The Face ID lock's small orbs: the soft light across the top of the glass (95% at 85%).
