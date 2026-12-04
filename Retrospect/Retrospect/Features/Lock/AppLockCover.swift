@@ -29,9 +29,12 @@ private struct AppLockCover: ViewModifier {
         AppLock.signedIn(platform.sessionState)
     }
 
-    /// Any touch on the app while its arrival is under way (F614).
-    private var hurry: some Gesture {
-        DragGesture(minimumDistance: RDimension.space0).onChanged { _ in model.touched() }
+    /// F614: whether something is playing or being recorded is read at yes, not at the return: a recording an
+    /// intent has just started is on by then.
+    private func listenForSound() {
+        model.soundLive = { [platform] in
+            AppLockModel.soundLive(playback: platform.playback?.state, capture: Platform.Capture.Controller.shared.phase)
+        }
     }
 
     func body(content: Content) -> some View {
@@ -46,9 +49,6 @@ private struct AppLockCover: ViewModifier {
             // what shows through the lock page once its canvas has gone, before the page under it has arrived
             .background(RColor.backgroundCanvas.ignoresSafeArea())
             .accessibilityHidden(model.gate.covered)
-            // F614: a touch during the arrival finishes it. Only while one is under way: at any other time the
-            // root carries no gesture of the lock's
-            .simultaneousGesture(hurry, isEnabled: model.handoff.arriving)
             // fails closed: if the lock window can't open (no scene yet) the app under it still must not show. It is
             // drawn in the same pass as the root, so it is also what the app switcher's picture is taken from.
             .overlay {
@@ -63,6 +63,7 @@ private struct AppLockCover: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .onAppear(perform: listenForSound)
             .onChange(of: signedIn, initial: true) { _, now in
                 model.gate.session(signedIn: now, enabled: enabled, deviceSecured: AppLockModel.deviceSecured, exempt: exempt)
                 model.sync()
@@ -81,7 +82,7 @@ private struct AppLockCover: ViewModifier {
                     guard old == .active else { return }
                     model.gate.inactive(enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
                 case .active:
-                    model.soundLive = AppLockModel.soundLive(playback: platform.playback?.state, capture: Platform.Capture.Controller.shared.phase)
+                    model.returnedAt = .now
                     model.gate.active(at: .now, enabled: enabled, signedIn: signedIn == true, deviceSecured: secured, exempt: exempt)
                 @unknown default:
                     return
@@ -164,7 +165,9 @@ final class AppLockModel {
     /// The page has just opened: its window leaves at once, with no fade (the map has already gone).
     @ObservationIgnored private var justOpened = false
     /// F614: what is known about why the app is being opened (`LockArrivalCue`), told by the cover.
-    @ObservationIgnored var soundLive = false
+    @ObservationIgnored var soundLive: () -> Bool = { false }
+    /// When the app last came to the front: the wait on the lock page counts as time away too.
+    @ObservationIgnored var returnedAt: ContinuousClock.Instant?
     /// The asks (`LockArrivalAsks`) already answered: one noted since then is why the app is being opened.
     @ObservationIgnored var answeredAsks = 0
 
@@ -232,12 +235,15 @@ final class AppLockModel {
         } else if !gate.locked, !opening {
             handoff.end()
         }
+        if !handoff.arriving {
+            window.stopWatchingTouches()
+        }
         if gate.locked || opening {
             let ask: () -> Void = { [weak self] in
                 Task { await self?.unlock() }
             }
             let page = AppLockScreen(
-                method: Self.method, status: status, launch: launching, canvas: handoff.canvas,
+                method: Self.method, status: status, launch: launching, canvas: handoff.canvas, quick: handoff.arrival.pace == .short,
                 // "use passcode" asks the same way: the phone offers the passcode after Face ID (BUILD-SPEC 7)
                 retry: ask, usePasscode: ask,
                 opened: { [weak self, openings] delay in
@@ -305,9 +311,13 @@ final class AppLockModel {
         // start since the lock went up (`LockHandoff`)
         // F614: the whoosh, or the quick path when the person needs the app at once
         let asks = LockArrivalAsks.shared.count
-        let cue = LockArrivalCue(asked: asks > answeredAsks, soundLive: soundLive, away: launching ? nil : gate.lastAway)
+        let waited = returnedAt.map { max(0, $0.duration(to: .now) / .seconds(1)) } ?? 0
+        let away = launching ? nil : LockQuickRule.away(gate.lastAway, waitedOnLock: waited)
+        let cue = LockArrivalCue(asked: asks > answeredAsks, soundLive: soundLive(), away: away)
         answeredAsks = asks
         handoff.yes(centre: mapCentre, pace: .pace(for: cue))
+        // F614: from yes until the arrival has landed, any touch on the app finishes it
+        window.watchTouches { [weak self] in self?.touched() }
         launching = false
         gate.unlocked()
         let opened = openings
@@ -326,9 +336,10 @@ final class AppLockModel {
 
     /// F614: a touch during the arrival: the page under the lock is there now.
     func touched() {
-        let waiting = handoff.arrival.hidden
+        let hurried = handoff.arrival.hurried
         handoff.hurry()
-        if waiting, !handoff.arrival.hidden {
+        // every hurry lands on the hurry's own clock, not the whoosh's (an earlier `lands` still fires, harmlessly)
+        if !hurried, handoff.arrival.hurried {
             lands(openings)
         }
     }
@@ -341,6 +352,9 @@ final class AppLockModel {
             try? await Task.sleep(for: .seconds(wait))
             guard let self, count == openings else { return }
             handoff.landed()
+            if !handoff.arriving {
+                window.stopWatchingTouches()
+            }
         }
     }
 
@@ -351,6 +365,34 @@ final class AppLockModel {
         justOpened = true
         status = .idle
         sync()
+    }
+}
+
+/// One window's touch watcher (F614): tells of every touch that begins, and takes none.
+@MainActor
+final class TouchWatcher: NSObject, UIGestureRecognizerDelegate {
+    let recognizer = UILongPressGestureRecognizer()
+    private let touched: @MainActor () -> Void
+
+    init(_ touched: @escaping @MainActor () -> Void) {
+        self.touched = touched
+        super.init()
+        recognizer.minimumPressDuration = 0
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        recognizer.addTarget(self, action: #selector(fired))
+    }
+
+    @objc private func fired(_ recognizer: UIGestureRecognizer) {
+        if recognizer.state == .began {
+            touched()
+        }
+    }
+
+    func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool {
+        true
     }
 }
 
@@ -370,6 +412,27 @@ final class AppLockWindow {
     private var owesKey = false
     /// The app's key window under the lock, made key again when the lock lifts.
     private weak var underneath: UIWindow?
+
+    /// F614: watches for a touch on the app's own windows (never the lock's) without taking it: the recogniser
+    /// cancels and delays nothing and recognises beside every other, so a tap, a scroll or a swipe that starts
+    /// during the arrival goes on to what was touched exactly as it would without the watcher.
+    private var watchers: [(UIWindow, TouchWatcher)] = []
+
+    func watchTouches(_ touched: @escaping @MainActor () -> Void) {
+        stopWatchingTouches()
+        for window in scene?.windows ?? [] where !(window is LockWindow) {
+            let watcher = TouchWatcher(touched)
+            window.addGestureRecognizer(watcher.recognizer)
+            watchers.append((window, watcher))
+        }
+    }
+
+    func stopWatchingTouches() {
+        for (window, watcher) in watchers {
+            window.removeGestureRecognizer(watcher.recognizer)
+        }
+        watchers = []
+    }
 
     static func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)

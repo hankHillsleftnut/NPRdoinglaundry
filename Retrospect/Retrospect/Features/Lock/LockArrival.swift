@@ -7,10 +7,8 @@
 //  newest first and 55 ms apart, then the box, the tabs and the title develop in place. These are ordinary SwiftUI
 //  springs, started once; no clock of ours runs for them.
 //
-//  A page that stages its own arrival says so with `LockArrivalStagedKey`: the journal with its thread, and (F614)
-//  podcasts with its cards, goals with its cards and You with its map, each on the journal's own springs and
-//  stagger (`LockArrivalRole.piece`). Any other page under the lock (a sheet, a pushed page, the first run)
-//  dissolves in whole.
+//  A page that stages its own arrival says so with `LockArrivalStagedKey` (the journal, when it is the page up and
+//  has its thread). Any other page under the lock (another tab, a sheet, the first run) dissolves in whole.
 //  Reduce Motion: no scale, no blur, no stagger. Everything dissolves in over 160 ms, 60 ms after yes.
 //  The quick path (F614, `LockArrivalPace`): when the person needs the app at once the same dissolve plays for
 //  everyone, and a touch during any arrival finishes it (`hurried`: nine tenths there in about 70 ms).
@@ -128,12 +126,6 @@ enum LockArrivalRole: Equatable {
     case title
     /// The whole root, for a page that does not stage its own arrival.
     case whole
-
-    /// F614: a piece of another tab's content (a podcast card, a goal card, the You map, a row), in the order it
-    /// arrives, first 0. It is the journal's line: the same spring, the same settle from depth, 55 ms apart.
-    static func piece(_ order: Int) -> LockArrivalRole {
-        .line(fromNewest: order)
-    }
 
     /// The delay after the words' release, and whether it moves (a line) or develops in place.
     var delay: Double {

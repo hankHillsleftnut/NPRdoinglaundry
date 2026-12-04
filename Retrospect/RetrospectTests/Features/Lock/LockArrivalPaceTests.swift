@@ -165,7 +165,8 @@ struct LockArrivalPaceTests {
         // by then every part of the whoosh is within `landed` of its place, on its own spring and delay
         let end = LockArrivalPace.full.lands(after: 0)
         let parts: [(LockArrivalRole, Double)] = [
-            (.piece(0), RMotion.Lock.line), (.piece(RMotion.Lock.lineStaggerCap), RMotion.Lock.line), (.piece(90), RMotion.Lock.line),
+            (.line(fromNewest: 0), RMotion.Lock.line), (.line(fromNewest: RMotion.Lock.lineStaggerCap), RMotion.Lock.line),
+            (.line(fromNewest: 90), RMotion.Lock.line),
             (.box, RMotion.Lock.furniture), (.tabs, RMotion.Lock.furniture), (.title, RMotion.Lock.furniture),
         ]
         for (role, response) in parts {
@@ -176,32 +177,62 @@ struct LockArrivalPaceTests {
         #expect(LockArrivalPace.short.lands(after: RMotion.Lock.reducedDelay) < 0.25)
     }
 
-    // MARK: - Every tab's arrival is the journal's
-
-    @Test("a piece of another tab is the journal's line: the same role, so the same spring, stagger and settle from depth")
-    func pieces() {
-        for order in [0, 1, 5, 40] {
-            #expect(LockArrivalRole.piece(order) == .line(fromNewest: order))
-            #expect(LockArrivalRole.piece(order).delay == LockArrivalRole.line(fromNewest: order).delay)
-        }
-        #expect(LockArrivalLook(.piece(0), progress: 0, reduceMotion: false).scale == 0.8)
-        // nothing goes back on the Z axis: a piece only ever grows to its size, and never past it
-        var last = 0.0
-        for step in 0 ... 20 {
-            let scale = LockArrivalLook(.piece(2), progress: Double(step) / 20, reduceMotion: false).scale
-            #expect(scale >= last && scale <= 1)
-            last = scale
-        }
-    }
-
     @Test("on the quick path every part only dissolves: no scale and no blur for a piece, the furniture or a whole page")
     func quickLook() {
         // the views pass `reduceMotion || pace == .short` as the look's plain flag
-        for role in [LockArrivalRole.piece(0), .piece(6), .box, .tabs, .title, .whole] {
+        for role in [LockArrivalRole.line(fromNewest: 0), .line(fromNewest: 6), .box, .tabs, .title, .whole] {
             for progress in [0, 0.3, 0.8, 1] {
                 let look = LockArrivalLook(role, progress: progress, reduceMotion: true)
                 #expect(look.scale == 1 && look.blur == 0)
             }
         }
+    }
+
+    @Test("the time away is the trip and the wait on the lock page: a prompt put away and left is not a flick back")
+    func awayCountsTheWait() {
+        #expect(LockQuickRule.away(nil, waitedOnLock: 30) == nil, "a launch has not been away")
+        #expect(LockQuickRule.away(5, waitedOnLock: 1) == 6)
+        #expect(LockQuickRule.away(5, waitedOnLock: -2) == 5)
+        // back after 5 s and in at once: the same visit; the lock page left for two minutes, then "try again": not
+        #expect(LockArrivalPace.pace(for: LockArrivalCue(away: LockQuickRule.away(5, waitedOnLock: 0.8))) == .short)
+        #expect(LockArrivalPace.pace(for: LockArrivalCue(away: LockQuickRule.away(5, waitedOnLock: 120))) == .full)
+    }
+
+    @Test("an intent that brings the app forward to record (the shortcut, the Control's fallback) is an ask: the quick path")
+    @MainActor
+    func intentsAsk() async throws {
+        let (begin, forward) = (CaptureBridge.begin, CaptureBridge.broughtForward)
+        defer { (CaptureBridge.begin, CaptureBridge.broughtForward) = (begin, forward) }
+        var asks = 0
+        CaptureBridge.begin = { _ in }
+        CaptureBridge.broughtForward = { asks += 1 }
+        // "record a thought in the app" (`OpenCaptureIntent`) and the dynamic intent's fallback
+        try await CaptureBridge.startInApp(.app)
+        #expect(asks == 1)
+        #expect(LockArrivalPace.pace(for: LockArrivalCue(asked: asks > 0, away: 3600)) == .short)
+        // a press that records in the background never brings the app forward, and asks for nothing
+        try await CaptureBridge.pressed(.control) { Issue.record("the background start worked: no foreground") }
+        #expect(asks == 1)
+    }
+
+    @Test("on the quick path the lock's map dissolves where it is, as under Reduce Motion: gone as the page arrives")
+    func quickExit() throws {
+        var quick = LockMapScript(at: 0, launch: false, reduceMotion: false)
+        quick.scan(at: 0)
+        quick.yes(at: 1, quick: true)
+        // the page is released 60 ms after yes and the map is gone 160 ms after yes: no map over a page that is there
+        #expect(try abs(#require(quick.wordsReleaseAt) - 1 - RMotion.Lock.reducedDelay) < 1e-12)
+        #expect(try abs(#require(quick.goneAt) - 1 - RMotion.Lock.reducedFade) < 1e-12)
+        #expect(quick.sample(at: 1).presence == 1 && quick.sample(at: 1 + RMotion.Lock.reducedFade).presence == 0)
+        // it does not travel through: the camera stays within its creep
+        #expect(quick.sample(at: 1.5).travel <= LockMapScript.creep + 1e-9)
+        #expect(quick.isAtRest(at: 1.05) == false)
+        // the whoosh is untouched: the camera goes through, and the words wait for the inner ring
+        var full = LockMapScript(at: 0, launch: false, reduceMotion: false)
+        full.scan(at: 0)
+        full.yes(at: 1)
+        #expect(full.sample(at: 1.1).presence == 1)
+        #expect(try #require(full.wordsReleaseAt) - 1 > 0.3)
+        #expect(full.sample(at: 2.5).travel > 1.9)
     }
 }
