@@ -129,28 +129,6 @@ enum RetroMemory {
         .init(id: "episode-week", daysAgo: 5, source: .entry, text: "Sunday's episode was 'the week you stopped rushing', about mornings, the standup and sleep. She listened to all of it.", keys: ["episode", "podcast", "rushing", "sunday", "listened"]),
     ]
 
-    // MARK: Search (the demo's stand-in for the brain)
-
-    /// The facts that best match what was said, best first.
-    static func search(_ text: String, limit: Int = 4) -> [MemoryFact] {
-        let words = Set(text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 || Int($0) != nil })
-        guard !words.isEmpty else { return [] }
-        let scored = facts.map { fact -> (MemoryFact, Int) in
-            var score = 0
-            for key in fact.keys {
-                let parts = key.split(separator: " ").map(String.init)
-                if parts.allSatisfy({ words.contains($0) || words.contains($0 + "s") }) {
-                    score += 3
-                } else if parts.contains(where: { word in words.contains { $0.hasPrefix(word) || word.hasPrefix($0) && $0.count > 3 } }) {
-                    score += 1
-                }
-            }
-            // recent things win ties
-            return (fact, score * 100 - fact.daysAgo)
-        }
-        return scored.filter { $0.1 > 100 }.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
-    }
-
     /// Facts Retro's own words just referred to, for the chips under the captions.
     static func referenced(in spoken: String) -> [MemoryFact] {
         let lower = spoken.lowercased()
@@ -220,21 +198,15 @@ enum RetroMemory {
         # Her memory (every fact you may state about her past; nothing else)
         \(allFacts)
 
-        \(engine == "live" ? "# Looking things up\nWhen she asks about something specific from her past (a person, a day, what she said, how often), delegate before answering so the app can look it up. When the lookup comes back, say it in your own words, keeping names, days and her quotes exactly as given." : "# Looking things up\nWhen she asks about something specific from her past, call the recall tool first, then answer from what it returns.")
+        # If you don't know
+        Everything you know about her is above. If something isn't there, say you don't have that yet and ask her about it.
         """
     }
 
     /// The opener: Retro speaks first.
     static let opener = "Start the conversation now, before she says anything. Greet her by name in a few words, then one short summary of what moved since you last talked (at most three facts, said naturally, not as a list), then hand her the floor with one open question. Under twenty seconds. Then stop and listen."
 
-    /// A delegation's answer: what the app found for what she just said.
-    static func lookup(for heard: String) -> (content: String, facts: [MemoryFact]) {
-        let found = search(heard)
-        guard !found.isEmpty else {
-            return ("Nothing in her memory matches that. Say honestly you don't have that yet, and ask her to tell you about it.", [])
-        }
-        let lines = found.map(\.line).joined(separator: "\n")
-        return ("From her memory (exact days and words; use what fits, say it naturally, do not list):\n\(lines)", found)
-    }
+    /// GPT-Live's answer to any delegation: no lookup, the memory is all in the instructions.
+    static let delegationAnswer = "Nothing more to look up: everything known about her is in your instructions. Answer from that, keeping names, days and her words exact. If it isn't there, say you don't have that yet and ask her."
 }
 #endif

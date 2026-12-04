@@ -3,7 +3,7 @@
 //  Retro Demo (DEBUG only): one live conversation with Retro.
 //
 //  Engine order: GPT-Live (gpt-live-1.1, then gpt-live-1) over its WebSocket with client delegation; if neither
-//  starts, OpenAI Realtime (gpt-realtime-2.1, then gpt-realtime) with a `recall` tool. Both get the same
+//  starts, OpenAI Realtime (gpt-realtime-2.1, then gpt-realtime). Both get the same
 //  instructions and memory (RetroMemory). The phone connects to OpenAI directly with the key pasted into the
 //  demo: fine for a demo on one phone, never for the real app (the plan routes GPT-Live through our server).
 //
@@ -375,14 +375,6 @@ final class DemoVoiceSession {
             heardWords(event["delta"] as? String ?? "", itemID: event["item_id"] as? String, final: false)
         case "conversation.item.input_audio_transcription.completed":
             heardWords(event["transcript"] as? String ?? "", itemID: event["item_id"] as? String, final: true)
-        case "response.function_call_arguments.done":
-            guard let callID = event["call_id"] as? String else { return }
-            let arguments = (event["arguments"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-            let query = (arguments?["query"] as? String) ?? lastHeard
-            let found = RetroMemory.lookup(for: query)
-            remember(found.facts)
-            socket?.send(["type": "conversation.item.create", "item": ["type": "function_call_output", "call_id": callID, "output": found.content]])
-            socket?.send(["type": "response.create"])
         default:
             break
         }
@@ -401,17 +393,6 @@ final class DemoVoiceSession {
                 ] as [String: Any],
                 "output": ["format": format, "voice": "marin"] as [String: Any],
             ] as [String: Any],
-            "tools": [[
-                "type": "function",
-                "name": "recall",
-                "description": "Look up something specific from Maya's past (a person, a day, what she said, how often).",
-                "parameters": [
-                    "type": "object",
-                    "properties": ["query": ["type": "string", "description": "What to look for, in a few words."]],
-                    "required": ["query"],
-                ] as [String: Any],
-            ] as [String: Any]],
-            "tool_choice": "auto",
         ]
     }
 
@@ -471,15 +452,9 @@ final class DemoVoiceSession {
         }
     }
 
-    /// What she said most recently, for a lookup.
-    private var lastHeard: String {
-        lines.filter { !$0.isRetro }.suffix(2).map(\.text).joined(separator: " ")
-    }
-
+    /// The simplest answer to a delegation: everything Retro may know is already in its instructions.
     private func answerDelegation(_ id: String) {
-        let found = RetroMemory.lookup(for: lastHeard)
-        remember(found.facts)
-        socket?.send(["type": "session.commentary.append", "delegation_id": id, "content": found.content])
+        socket?.send(["type": "session.commentary.append", "delegation_id": id, "content": RetroMemory.delegationAnswer])
     }
 
     private func remember(_ facts: [MemoryFact]) {

@@ -80,11 +80,8 @@ struct TalkPage: View {
             }
         if let library {
             if let hero = library.hero {
-                VStack(alignment: .leading, spacing: RDimension.space2) {
-                    RSectionLabel(title: "this week")
-                    EpisodeHeroTile(hero: hero, open: PodcastsPage.sheet(for: hero).flatMap(router.presenter))
-                }
-                .rLockArrival(.piece(1))
+                EpisodeHeroTile(hero: hero, open: PodcastsPage.sheet(for: hero).flatMap(router.presenter))
+                    .rLockArrival(.piece(1))
             }
             if !library.earlier.isEmpty {
                 VStack(alignment: .leading, spacing: RDimension.space2) {
