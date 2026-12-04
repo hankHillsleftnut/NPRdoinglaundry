@@ -20,6 +20,8 @@ extension RTextStyle {
 
 struct FirstDayWelcome: View {
     let name: String?
+    /// F658: the journal's welcome on a later day says its own line under the name.
+    var line = FirstDay.welcomeLine
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -27,7 +29,7 @@ struct FirstDayWelcome: View {
                 .rText(.inkTitle)
                 .foregroundStyle(RColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text(FirstDay.welcomeLine)
+            Text(line)
                 .rText(.welcomeLine)
                 .foregroundStyle(RColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

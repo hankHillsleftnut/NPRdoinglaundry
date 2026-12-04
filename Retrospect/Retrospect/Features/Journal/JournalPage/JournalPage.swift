@@ -30,6 +30,8 @@ struct JournalPageContainer: View {
     var openDrawer: (() -> Void)? = {}
     /// ON-13 first home (FH.home): the welcome, the setup recap and the ready first episode.
     var firstDay: FirstDay?
+    /// F658: the welcome card on any later day the journal is empty.
+    var welcome: JournalWelcome?
     /// The composer's mic. Off by default: nothing records yet, and a mic that keeps nothing
     /// would lose spoken words (decision 4, no dead controls).
     var voice = false
@@ -66,6 +68,7 @@ extension JournalPageContainer {
         let model = JournalViewModel(data: data, today: today, shapes: shapes)
         model.openDrawer = openDrawer
         model.firstDay = firstDay
+        model.welcome = welcome
         model.openBrief = openBrief
         model.openEntry = openEntry
         model.voice = voice
@@ -456,6 +459,13 @@ struct JournalPage: View {
                     FirstDayPointer(typing: Self.pointerSteps(aside: model.composing, draft: model.draft))
                 }
             }
+        } else if items.isEmpty, let welcome = model.welcome {
+            // F658: never an empty state: the onboarding's welcome card, with what Retro notices or a question
+            SetupRecapCard(
+                name: welcome.name, learned: welcome.learned, openYou: welcome.openYou,
+                header: welcome.header, line: welcome.line
+            )
+            .accessibilityIdentifier("journal.welcome")
         } else if items.isEmpty {
             REmptyLine(line: "nothing yet. write anything.", subline: "your journals show up here, by day", symbol: RTab.journal.symbol, look: .orb)
                 .accessibilityIdentifier("journal.empty")
@@ -576,7 +586,8 @@ struct JournalPage: View {
         RVoiceComposer(mode: $model.composerMode, text: $model.draft, voice: model.voice) { text in
             Task { await model.send(text) }
         }
-        .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil, long: recapIsLong, rows: rows))
+        // F658: the welcome card's day asks in the box too, one prompt after another
+        .typingPrompts(Self.boxPrompts(firstDay: model.firstDay != nil || model.welcome != nil, long: model.firstDay == nil || recapIsLong, rows: rows))
         .reportsFocus { model.boxFocused = $0 } // F541: the title follows the box's own focus
         // change 5 (F85): a message box, what you type is sent; the bar keeps its own height until it is the page
         .fixedSize(horizontal: false, vertical: !model.isWriting)

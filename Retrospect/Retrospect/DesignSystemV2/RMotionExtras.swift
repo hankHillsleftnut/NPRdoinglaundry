@@ -83,6 +83,8 @@ extension RMotion {
     /// at 120 fps). Responses in seconds; every one is critically damped (no overshoot). They are numbers, not
     /// `Animation`s, because the map is drawn by a display link from `RSpringTrack` and `RSpringChase` (a spring chasing a spring has no `Animation`).
     enum Lock {
+        /// F659: a replayed arrival draws its parts at their start for this long (ms) before they whoosh in.
+        static let replayFrame = 34
         /// The camera's lead as the page lands on a launch.
         static let leadLand = 0.70
         /// The camera's lead while Face ID looks: the creep.

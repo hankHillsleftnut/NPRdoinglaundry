@@ -107,13 +107,13 @@ struct RetryTests {
         #expect(StubProtocol.requests(on: session).count == 3)
     }
 
-    @Test("a read gives up after three attempts with the last failure")
-    func aReadGivesUpAfterThreeAttempts() async throws {
+    @Test("a read gives up after five attempts with the last failure")
+    func aReadGivesUpAfterFiveAttempts() async throws {
         defer { StubProtocol.clear(session) }
-        try serve([503, 502, 504])
+        try serve([503, 502, 503, 502, 504])
 
         await #expect(throws: Backend.Failure(.upstreamTimeout)) { _ = try await client().send(Backend.Endpoints.Meta()) }
-        #expect(StubProtocol.requests(on: session).count == 3)
+        #expect(StubProtocol.requests(on: session).count == 5)
     }
 
     @Test("a 500 or a 4xx is never retried", arguments: [500, 400, 404, 401])

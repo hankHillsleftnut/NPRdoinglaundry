@@ -302,3 +302,97 @@ private struct LockArrivalEffect: ViewModifier, Animatable {
         }
     }
 }
+
+// MARK: - The arrival again, without the lock (F659)
+
+extension View {
+    /// F659 (founder, 4 Dec: "the podcast cards shouldn't just appear … they should zoom in. Even on swipe … every
+    /// time I open the app"): the page's staged parts play the lock's own arrival again, with no lock: when its
+    /// content first arrives while it is up, when a swipe starts bringing it in, when a tap brings it up, and when
+    /// the app comes back to it. Under a real lock the lock's arrival is the one that plays.
+    /// `shown`: the page is the one up. `ready`: its staged parts are drawn (the library, not the loading canvas).
+    func rArrivalReplay(shown: Bool, ready: Bool) -> some View {
+        modifier(ArrivalReplayModifier(shown: shown, ready: ready))
+    }
+}
+
+private struct ArrivalReplayModifier: ViewModifier {
+    let shown: Bool
+    let ready: Bool
+    @Environment(\.lockArrival) private var outer
+    @Environment(\.shellPaging) private var paging
+    @Environment(\.scenePhase) private var scenePhase
+    /// The replay's own arrival while it has one; nil hands the parts back to the lock's.
+    @State private var replay: LockArrival?
+    @State private var centre = CGPoint.zero
+    @State private var lockUp = false
+    @State private var asks = 0
+    @State private var wasAway = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.lockArrival, outer.hidden ? outer : (replay ?? outer))
+            .onGeometryChange(for: CGPoint.self) { proxy in
+                let frame = proxy.frame(in: .global)
+                return CGPoint(x: frame.midX, y: frame.midY)
+            } action: { centre = $0 }
+            .onChange(of: outer.hidden, initial: true) { _, hidden in
+                lockUp = hidden
+                // the lock has the page now: its own arrival plays at yes
+                if hidden { replay = nil }
+            }
+            .onChange(of: ready, initial: true) { _, ready in
+                // the library came in while the page is up (the first read after sign-in, a refresh from empty);
+                // off screen, it waits at its start for the swipe that brings it in
+                guard ready else { return }
+                if shown { play() } else { hide() }
+            }
+            .onChange(of: shown) { _, shown in
+                if shown {
+                    // a tap on the tab (no swipe to start it): the parts are still at their start
+                    if replay?.hidden == true { release() }
+                } else {
+                    hide()
+                }
+            }
+            .onChange(of: paging) { _, paging in
+                guard !shown else { return }
+                // a swipe begins: a neighbour's parts whoosh in as it slides in; if the swipe went elsewhere they
+                // go back to their start for the next time
+                if paging { release() } else { hide() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // back to the app on this page (a lock, if any, plays its own at yes)
+                if phase == .background { wasAway = true }
+                guard phase == .active, wasAway else { return }
+                wasAway = false
+                if shown, ready { play() }
+            }
+    }
+
+    /// Hidden at once, off screen or under nothing: the next arrival starts from here.
+    private func hide() {
+        guard ready, !lockUp else { return }
+        withTransaction(\.disablesAnimations, true) {
+            replay = LockArrival(hidden: true, delay: 0, staged: true, centre: centre)
+        }
+    }
+
+    private func release() {
+        guard !lockUp, replay?.hidden == true else { return }
+        replay = LockArrival(hidden: false, delay: 0, staged: true, centre: centre)
+    }
+
+    /// Hidden, then released a frame later, so the parts are drawn at their start before they whoosh in.
+    private func play() {
+        guard !lockUp else { return }
+        hide()
+        asks += 1
+        let ask = asks
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(RMotion.Lock.replayFrame))
+            guard ask == asks else { return }
+            release()
+        }
+    }
+}

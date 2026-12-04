@@ -190,3 +190,37 @@ extension FirstDay {
         "anything on your mind works",
     ]
 }
+
+/// F658 (founder, 4 Dec: "journaling is not supposed to be an empty state. It's supposed to invite the user to say
+/// something or track what's already being said … just use the welcome card that we have from the onboarding … here's
+/// what we notice … Or ask them a question about something that they're currently going through"): on any day the
+/// journal has nothing yet, the onboarding's welcome card stands in its place. With what Retro has noticed it shows
+/// that; with nothing yet it asks one question about what the person is going through.
+@Observable
+final class JournalWelcome {
+    /// "sam"; nil without a usable name ("welcome."). Read by the host after the page may be up.
+    var name: String?
+    /// What Retro knows (the You tab's understanding), read by the host.
+    let learned: FirstDayLearned
+    /// Tapping the card opens You (nil outside the shell).
+    @ObservationIgnored var openYou: (() -> Void)?
+
+    init(name: String? = nil, learned: FirstDayLearned, openYou: (() -> Void)? = nil) {
+        self.name = name
+        self.learned = learned
+        self.openYou = openYou
+    }
+
+    static let noticeHeader = "here's what we notice"
+    static let questionHeader = "a question for today"
+    static let noticeLine = "this is your journal. say anything, any time; i'll keep it and find the threads."
+    static let question = "what's been taking up most of your head lately? start anywhere, i'll keep it and find the threads."
+
+    var header: String {
+        learned.areas.isEmpty ? Self.questionHeader : Self.noticeHeader
+    }
+
+    var line: String {
+        learned.areas.isEmpty ? Self.question : Self.noticeLine
+    }
+}

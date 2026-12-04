@@ -36,6 +36,8 @@ struct PodcastsPage: View {
                 .zIndex(1)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // F659: the cards whoosh in every time the page comes up, not only after the lock
+                .rArrivalReplay(shown: shellTab.isShown, ready: Self.stagesLockArrival(shown: true, state: model.viewState))
         }
         .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
         // F614: under the Face ID lock this page arrives card by card when it is the page up with its library on

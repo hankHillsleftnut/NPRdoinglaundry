@@ -154,6 +154,9 @@ struct DrawerPage: View {
                     }
                 }
             }
+            // F656 (founder, 4 Dec: "the yesterday is blurred automatically"): with the soft top, the first header
+            // rests at the band's clear end (F556's one resting line), never under the blur
+            .padding(.top, softTop ? REdgeAnchor.firstRowRest : RDimension.space0)
             // the last rows clear the foot (its fade and its 44 row above the bottom edge)
             .padding(.bottom, Self.listFoot(inShell: Self.footInShell(barRoom: barRoom)))
             // with the soft top, the scroll view runs edge to edge and the rows keep their 16 in
@@ -170,6 +173,8 @@ struct DrawerPage: View {
         // F217: the soft top spans the whole page, side to side, so its warmth never stops short:
         // the edge is laid on the full-width scroll view, which then reaches out past the page's 16
         .modifier(DrawerSoftTop(on: softTop))
+        // F656: the scroll view (and its band, measured above) starts that much higher, under the search field, so the first header keeps its place
+        .padding(.top, softTop ? -REdgeAnchor.firstRowRest : RDimension.space0)
         .padding(.horizontal, softTop ? -RDimension.space4 : RDimension.space0)
         .rProgressiveBlur(.drawerFoot)
     }

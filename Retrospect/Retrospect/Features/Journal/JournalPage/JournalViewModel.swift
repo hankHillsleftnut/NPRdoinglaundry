@@ -412,6 +412,8 @@ final class JournalViewModel {
     var openDrawer: (() -> Void)? = {}
     /// ON-13 first home: the welcome, the setup recap and the ready first episode (nil on every other day).
     var firstDay: FirstDay?
+    /// F658: the welcome card on a day with nothing yet (nil: none, as outside the live app).
+    var welcome: JournalWelcome?
     /// Opens today's brief in the host's player sheet (JR-2, the demo's shell); nil: JR-2 over the live player (`briefSheet`).
     var openBrief: (() -> Void)?
 

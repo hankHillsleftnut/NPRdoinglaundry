@@ -5,8 +5,10 @@ extension Backend {
     /// idempotency key, so the server can tell a retry from a second write.
     enum RetryPolicy: Sendable, Equatable {
         case never
-        /// GETs: up to `attempts` sends in all.
-        case read(attempts: Int = 3)
+        /// GETs: up to `attempts` sends in all. F656 (founder, 4 Dec: the first load after sign-in "takes a really,
+        /// really long time … the podcast didn't load, journal didn't load"): five, so a server still waking (the
+        /// host's cold start) is waited out quietly instead of putting "didn't load" on every page.
+        case read(attempts: Int = 5)
         /// Writes carrying an `Idempotency-Key`: up to `attempts` sends, all with the same key.
         case keyedWrite(attempts: Int = 3)
 

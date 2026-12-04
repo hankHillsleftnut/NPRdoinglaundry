@@ -25,7 +25,12 @@ struct LiveJournalRoot: View {
     /// The account's first name (Apple or Google sign-in), read before first home shows; nil when the account has none.
     @State private var accountName: String?
     /// What Retro learned, for first home's card (read from the You understanding).
-    @State private var learned = FirstDayLearned()
+    private var learned: FirstDayLearned {
+        welcome.learned
+    }
+
+    /// F658: the welcome card for a day the journal is empty (first home has its own), on the same learned lines.
+    @State private var welcome = JournalWelcome(learned: FirstDayLearned())
     @Environment(\.shellSelectTab) private var selectTab
     @Environment(\.shellFirstHome) private var setFirstHome
     /// Set by the tab shell: false while another tab is up, so the first-home player collapses (FR.b7b.shell).
@@ -39,7 +44,7 @@ struct LiveJournalRoot: View {
                 // a new person (a new journal object) is a new model: never the last person's drawer. First home sits in
                 // the same stack, so its drawer button and the edge swipe open the drawer, and settings is under its
                 // foot (post-alpha item 7: first home had no drawer, and its button only opened the account page)
-                LiveJournalMount(journal: journal, today: today, firstHome: firstHome)
+                LiveJournalMount(journal: journal, today: today, firstHome: firstHome, welcome: welcome)
                     .id(ObjectIdentifier(journal))
             } else if let firstHome {
                 // the moment between sign-in and the store opening: no drawer yet, so the button opens settings
@@ -67,8 +72,12 @@ struct LiveJournalRoot: View {
             docked = false
             let day = await platform.personFlags?.firstRunDoneDay()
             guard !Task.isCancelled else { return }
+            // F658: the name is for the welcome card on any empty day, not only the first
+            accountName = await platform.session.signedInCredentials?.firstName
+            guard !Task.isCancelled else { return }
+            welcome.name = SetupRecap.name(fromAccount: accountName)
+            welcome.openYou = { [selectTab] in selectTab(.you) }
             if day == today {
-                accountName = await platform.session.signedInCredentials?.firstName
                 await platform.person?.firstEpisode.refresh()
             }
             guard !Task.isCancelled else { return }
@@ -89,7 +98,8 @@ struct LiveJournalRoot: View {
             await readLearned()
         }
         .onChange(of: shellTab.isShown) { _, shown in
-            guard shown, firstHomeUp else { return }
+            // F658: on a later day, read again only while the welcome has nothing to show
+            guard shown, firstHomeUp || learned.areas.isEmpty else { return }
             Task { await readLearned() }
         }
         .onDisappear {
@@ -129,6 +139,7 @@ struct LiveJournalRoot: View {
         }
     }
 
+
     static func firstHomeRecap(doneDay: String?, today: String, accountName: String?) -> SetupRecap? {
         doneDay == today ? SetupRecap.make(accountName: accountName) : nil
     }
@@ -150,14 +161,15 @@ struct LiveJournalRoot: View {
 
     /// Reads again for a new person's data, and once first home comes up.
     private var learnedTaskID: ObjectIdentifier? {
-        guard firstHomeUp, let you = platform.person?.youData else { return nil }
+        // F658: read on every day: the journal's welcome card shows what Retro notices
+        guard let you = platform.person?.youData else { return nil }
         return ObjectIdentifier(you)
     }
 
     /// Reads what Retro learned into the card. A read that comes back empty or unreadable never clears
     /// lines already shown (a later read fills the card; nothing is invented).
     private func readLearned() async {
-        guard firstHomeUp, let you = platform.person?.youData else { return }
+        guard let you = platform.person?.youData else { return }
         let known = await you.whatIKnow().value
         guard !Task.isCancelled else { return }
         if known != nil || learned.areas.isEmpty {
@@ -202,11 +214,17 @@ private struct LiveJournalMount: View {
     let today: String
     /// First home in the journal's place (the first day), given the drawer's opener; nil: JR-1.
     let firstHome: ((_ openDrawer: @escaping () -> Void) -> FirstHomePage)?
+    /// F658: the welcome card on an empty day.
+    let welcome: JournalWelcome?
 
-    init(journal: LiveJournalData, today: String, firstHome: ((_ openDrawer: @escaping () -> Void) -> FirstHomePage)? = nil) {
+    init(
+        journal: LiveJournalData, today: String,
+        firstHome: ((_ openDrawer: @escaping () -> Void) -> FirstHomePage)? = nil, welcome: JournalWelcome? = nil
+    ) {
         self.journal = journal
         self.today = today
         self.firstHome = firstHome
+        self.welcome = welcome
         _model = State(initialValue: JournalRootModel(journal: journal))
     }
 
@@ -222,6 +240,7 @@ private struct LiveJournalMount: View {
                     JournalPageContainer(
                         today: today,
                         openDrawer: { [model] in model.openDrawer() },
+                        welcome: welcome,
                         openEntry: { [model] in model.open(id: $0.id) }
                     )
                 }

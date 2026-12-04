@@ -480,9 +480,11 @@ struct ShellPage: View {
             }
             .onEnded { value in
                 defer { motion.paging = false }
-                guard arbiter.owner(of: value) == .pages else { return }
+                // F656: a swipe the pages began but no longer own at the lift (the drawer took it) lets the strip go,
+                // so the pages never stay "turning" with the bar and the drawer's settings row held back
+                guard arbiter.owner(of: value) == .pages else { return letGo() }
                 let strip = model.strip
-                guard let index = strip.firstIndex(of: model.selection) else { return }
+                guard let index = strip.firstIndex(of: model.selection) else { return letGo() }
                 trace.released()
                 let target = ShellSwipeRule.landing(
                     // judged on the frame the person sees: the finger's projected travel, less what the strip never followed
@@ -535,6 +537,14 @@ struct ShellPage: View {
         }
         // the tab's tick, as the page lands (or the moment a new swipe takes it over)
         landings += 1
+    }
+
+    /// F656: a lift that is not the pages' own: the strip is put back at rest without a landing.
+    private func letGo() {
+        guard motion.paging || motion.turning else { return }
+        withTransaction(\.disablesAnimations, true) { motion.pull = 0 }
+        motion.paging = false
+        landed()
     }
 
     /// The pages have come to rest: the journal takes its desk and corners back, unless a new swipe already has them.

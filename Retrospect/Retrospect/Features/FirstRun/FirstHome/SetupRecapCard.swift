@@ -99,11 +99,19 @@ struct SetupRecapCard: View {
     var openYou: (() -> Void)?
     /// F331: this showing plays the entrance (decided once, when the card is made).
     private let entering: Bool
+    private let header: String
+    private let line: String
     @State private var waiting: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `arrives`: the hand-off from the first run in this launch (the host's `celebrate`).
-    init(name: String?, learned: FirstDayLearned, openYou: (() -> Void)? = nil, arrives: Bool = false) {
+    /// F658: the same card welcomes the person on any day their journal is empty, with its own header and line.
+    init(
+        name: String?, learned: FirstDayLearned, openYou: (() -> Void)? = nil, arrives: Bool = false,
+        header: String = FirstDay.recapTitle, line: String = FirstDay.welcomeLine
+    ) {
+        self.header = header
+        self.line = line
         self.name = name
         self.learned = learned
         self.openYou = openYou
@@ -130,7 +138,7 @@ struct SetupRecapCard: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
             // its own header element, so VoiceOver's headings rotor finds the card (A3)
-            Text(FirstDay.recapTitle)
+            Text(header)
                 .rText(.recapHeader)
                 .foregroundStyle(RColor.textLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +163,7 @@ struct SetupRecapCard: View {
     /// scroll inside the card; it is as tall as its letter (about two paragraphs, `FirstDayLetter`).
     private var details: some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
-            FirstDayWelcome(name: name)
+            FirstDayWelcome(name: name, line: line)
                 .modifier(FirstDayEntranceLine(index: 1, waiting: waiting))
             // F345: a line that says an earlier one again is never shown
             ForEach(FirstDayLetter.condensed(learned.areas)) { area in
