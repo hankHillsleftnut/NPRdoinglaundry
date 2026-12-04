@@ -11,9 +11,12 @@ extension Platform.Capture {
         static func transcribe(_ url: URL) async -> String? {
             // audit L3: on the phone or not at all, as the microphone's purpose string promises; a phone without
             // on-device recognition keeps the note with its plain line rather than send the sound to Apple's servers
+            // picked as Platform.Speech.Recognizer does: Locale.current (en_FR, say) may not be a speech locale
             guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-                  let recognizer = SFSpeechRecognizer(), recognizer.isAvailable,
-                  recognizer.supportsOnDeviceRecognition else { return nil }
+                  let recognizer = (Locale.preferredLanguages + ["en-US"])
+                      .compactMap({ SFSpeechRecognizer(locale: Locale(identifier: $0)) })
+                      .first(where: { $0.supportsOnDeviceRecognition }),
+                  recognizer.isAvailable else { return nil }
             let request = SFSpeechURLRecognitionRequest(url: url)
             request.shouldReportPartialResults = false
             request.requiresOnDeviceRecognition = true
