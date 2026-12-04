@@ -57,6 +57,22 @@ test('the old paid routes are retired: 410 for anyone, signed in or not, and not
   }
 });
 
+// TestFlight audit M3 (3 Dec): the old goal routes that called OpenAI with no per-user cap answer 410 to a member on
+// the real 15-minute token, and reach nothing.
+test('the old goal model routes are retired: 410 for a signed-in member, and nothing is called', async () => {
+  const { h, access } = await production();
+  try {
+    for (const path of ['/goals/extract', '/goals/extract-and-save', '/goals/synthesize']) {
+      const res = await h.request('POST', path, { text: 'i want to run a marathon' }, access(MEMBER));
+      assert.equal(res.status, 410, path);
+      assert.deepEqual(res.body, RETIRED_BODY, path);
+    }
+    assert.deepEqual(h.agentCalls, [], 'nothing reached the brain');
+  } finally {
+    await h.close();
+  }
+});
+
 test('the old sign-in is retired in the real app too: 410, and no token in the answer', async () => {
   const { h } = await production();
   try {

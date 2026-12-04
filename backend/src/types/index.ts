@@ -331,13 +331,6 @@ export const UpdateGoalSchema = z.object({
 
 export type UpdateGoalRequest = z.infer<typeof UpdateGoalSchema>;
 
-// Goal extraction from natural language
-export const ExtractGoalsSchema = z.object({
-  text: z.string().min(1).max(10000),
-});
-
-export type ExtractGoalsRequest = z.infer<typeof ExtractGoalsSchema>;
-
 // What GPT returns when extracting goals from freeform text
 export interface ExtractedGoalFromText {
   title: string;
