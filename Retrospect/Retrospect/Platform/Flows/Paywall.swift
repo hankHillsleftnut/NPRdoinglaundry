@@ -11,6 +11,12 @@ import Foundation
 import Observation
 
 extension Flows {
+    /// TestFlight audit H1 (F626, 3 Dec): the first run shows no paywall until real purchases land (StoreKit 2,
+    /// PW.purchase). A page with prices that charge nothing is rejected by Beta App Review (3.1.1, 2.1) and makes
+    /// testers think they paid, so the run ends after the tease instead. The page and its tests stay for that PR,
+    /// which turns this on with the live provider.
+    static let paywallInFirstRun = false
+
     /// One plan as the paywall shows it.
     struct Plan: Hashable, Sendable, Identifiable {
         enum Period: String, Hashable, Sendable {

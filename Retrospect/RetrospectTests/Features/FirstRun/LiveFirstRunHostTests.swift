@@ -63,6 +63,24 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.next(after: .paywall) == nil)
     }
 
+    @Test("audit H1: no paywall is shown in the first run until real purchases land (the paywall step ends the run)")
+    func noPaywallUntilPurchases() {
+        #expect(!Flows.paywallInFirstRun, "a page with prices that charge nothing must not reach testers")
+        // after the tease the run reaches the paywall step, and that step ends it
+        #expect(LiveFirstRunHost.Step.next(after: .tease) == .paywall)
+        #expect(LiveFirstRunHost.endsRun(at: .paywall))
+        // a relaunch after the tease resumes on the paywall step, which ends it too
+        #expect(LiveFirstRunHost.endsRun(at: LiveFirstRunHost.Step.afterTease(connected: true)))
+        #expect(LiveFirstRunHost.endsRun(at: LiveFirstRunHost.Step.resumeStep(
+            kept: "paywall", derived: .questionsRest, teaseHeard: true, connected: nil
+        )))
+        // no other step ends the run, and with real purchases the paywall shows
+        for step in LiveFirstRunHost.Step.allCases where step != .paywall {
+            #expect(!LiveFirstRunHost.endsRun(at: step), "\(step)")
+        }
+        #expect(!LiveFirstRunHost.endsRun(at: .paywall, paywallShown: true))
+    }
+
     @Test("the paywall's mini-player line: the ready episode's title and length, else plain words with a 10-second progress")
     func paywallTease() {
         let ready = LiveFirstRunHost.paywallTease(title: "the week you started", durationSeconds: 200)

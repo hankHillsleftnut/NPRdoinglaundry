@@ -139,6 +139,12 @@ struct LiveFirstRunHost: View {
         Step.next(after: step)
     }
 
+    /// Audit H1: whether landing on `step` ends the run at once: the paywall step while no paywall is shown, whether the
+    /// run reached it after the tease or a relaunch resumed there.
+    static func endsRun(at step: Step, paywallShown: Bool = Flows.paywallInFirstRun) -> Bool {
+        step == .paywall && !paywallShown
+    }
+
     /// Change 49 (F276, 49-D): the tease's sheet is collapsing into the paywall's mini player.
     @State private var handingOver = false
 
@@ -230,9 +236,17 @@ struct LiveFirstRunHost: View {
                     // there is lost when the sheet rises
                     gettingReady(seam: seam)
                 case .paywall:
-                    // change 49 (F223): pulled up behind the collapsing sheet
-                    LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
-                        .transition(reduceMotion ? .opacity : .identity)
+                    if !Self.endsRun(at: .paywall) {
+                        // change 49 (F223): pulled up behind the collapsing sheet
+                        LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
+                            .transition(reduceMotion ? .opacity : .identity)
+                    } else {
+                        // audit H1: no paywall until real purchases land; the run ends here (a relaunch after the tease
+                        // lands here too, so it ends at once)
+                        RColor.backgroundCanvas
+                            .ignoresSafeArea()
+                            .task { onDone() }
+                    }
                 }
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -302,7 +316,8 @@ struct LiveFirstRunHost: View {
         Task {
             _ = await flags?.markTeaseHeard()
             step = .tease
-            if reduceMotion || tease?.sheet == nil {
+            // with no paywall (audit H1) there is no mini player to collapse into: the run fades on
+            if reduceMotion || tease?.sheet == nil || Self.endsRun(at: .paywall) {
                 withAnimation(RMotion.standard(RNumber.motionDurationFast)) { advance() }
             } else {
                 // change 49 (F276, 49-D): the page changes under the held sheet with no animation of its own; the
