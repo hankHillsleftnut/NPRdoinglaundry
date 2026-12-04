@@ -92,6 +92,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				DesignSystemV2/RObjCTry.h,
+				DesignSystemV2/SPACING.md,
 				Info.plist,
 				"Retrospect-Bridging-Header.h",
 			);

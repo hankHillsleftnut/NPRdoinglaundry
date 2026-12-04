@@ -33,8 +33,13 @@ jobs:
         run: |
           node design-system/tokens/to-swift.mjs
           git diff --exit-code Retrospect/Retrospect/DesignSystemV2/Generated/Tokens.swift
-      - name: No raw colours, sizes, springs or haptics in new-design Swift
-        run: node design-system/tools/check-swift-literals.mjs
+      - name: No raw colours, sizes, springs or haptics in new-design Swift; spacing levels (warning only)
+        # check-spacing-levels.mjs (F620) lists `spacing:` arguments that are not a gap level (RSpace) and always
+        # exits 0: a warning until the spacing sweep (pipeline SPACING.md, P7) makes it an error.
+        run: |
+          node design-system/tools/check-swift-literals.mjs
+          node --test design-system/tools/check-spacing-levels.test.mjs
+          node design-system/tools/check-spacing-levels.mjs
       - name: Motion through tokens only (no raw curves, bare cross-fades or UIScreen.main.bounds)
         run: |
           node --test design-system/tools/check-motion.test.mjs

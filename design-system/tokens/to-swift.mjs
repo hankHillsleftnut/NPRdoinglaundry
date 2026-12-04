@@ -67,7 +67,7 @@ let cornerStyle = null;
       const dark = rgba(resolve(dv ?? o.$value, true));
       if (light && dark) colors.push({ name: camel(path.startsWith('color.') ? path.slice(6) : path), light, dark, doc: o.$description });
       else skipped.push(path);
-    } else if (type === 'dimension' && /^(space|size|radius|layout|font\.size|motion\.|blur\.)/.test(path)) {
+    } else if (type === 'dimension' && /^(space|size|radius|layout|inset\.|edge\.|font\.size|motion\.|blur\.)/.test(path)) {
       const n = num(resolve(o.$value, false));
       n === null ? skipped.push(path) : dims.push({ name, n, doc: o.$description });
     } else if (type === 'dimension' && /^font\.tracking\./.test(path)) {

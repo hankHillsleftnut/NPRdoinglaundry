@@ -124,3 +124,34 @@ for (const [path, node, pick] of pinned) {
     assert.deepEqual(token.$value.map(pt), pick(parse(paper[node])).map(pt));
   });
 }
+
+// F620 (founder, 3 Dec): the spacing system (pipeline SPACING.md). The six gap levels, the insets and the edges keep
+// their values, and each level is at least 1.5× the one below (optical to inside is 2×), so the levels read apart.
+const resolvePt = (path) => {
+  let v = get(path)?.$value;
+  for (let i = 0; typeof v === 'string' && v.startsWith('{') && i < 12; i++) v = get(v.slice(1, -1))?.$value;
+  return parseFloat(v);
+};
+const levels = ['optical', 'inside', 'pair', 'item', 'group', 'section'];
+
+test('the six gap levels keep their values', () => {
+  assert.deepEqual(levels.map((l) => resolvePt(`space.level.${l}`)), [2, 4, 8, 12, 24, 40]);
+});
+
+test('each gap level is at least 1.5× the one below; optical to inside is 2×', () => {
+  const v = levels.map((l) => resolvePt(`space.level.${l}`));
+  assert.equal(v[1] / v[0], 2);
+  for (let i = 1; i < v.length; i++) assert.ok(v[i] / v[i - 1] >= 1.5, `${levels[i]} (${v[i]}) is under 1.5× ${levels[i - 1]} (${v[i - 1]})`);
+});
+
+test('the insets keep their values, and no gap level uses an inset-only value (16, 20, 28)', () => {
+  const insets = { row: 12, card: 16, cardLarge: 20, page: 24, sheet: 28, dialog: 24 };
+  for (const [name, pt] of Object.entries(insets)) assert.equal(resolvePt(`inset.${name}`), pt, `inset.${name}`);
+  const gaps = levels.map((l) => resolvePt(`space.level.${l}`));
+  for (const pt of [16, 20, 28]) assert.ok(!gaps.includes(pt), `a gap level uses ${pt}`);
+});
+
+test('the structural edges keep their values', () => {
+  const edges = { sheetHeaderLine: 39, footBottom: 8, scrollFoot: 40, floatRest: 16 };
+  for (const [name, pt] of Object.entries(edges)) assert.equal(resolvePt(`edge.${name}`), pt, `edge.${name}`);
+});

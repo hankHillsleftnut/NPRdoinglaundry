@@ -396,6 +396,32 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `space.betweenEntries` | Space between journal entries. | {space.6} |  | to set: app need |
 | `space.underStub` | From the lowest point of the torn, tilted ticket stub to the words under it (you're in). | {space.8} |  | to set: founder 14 Nov (F149, change 42): the words sat too close to the stub |
 | `space.underStubCompact` | The same gap on a short screen (SE), where the page has no room for the full one. | {space.4} |  | to set: founder 14 Nov (F149, change 42) |
+| `space.level.optical` | Optical: lines of one tiny unit, such as a row's title and its second line ("daily brief" / "8:30 am"). Fixed. | 2pt |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); D2 keep 2 |
+| `space.level.inside` | Inside: parts of one element, such as an icon and its label. Scales with its text, capped at 6. | {space.1} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md) |
+| `space.level.pair` | Pair: two things that belong together, such as a title and its subtitle, or an action and its cancel. Scales with its text, capped at 12. | {space.2} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md) |
+| `space.level.item` | Item: siblings in one group, such as goal card to goal card or row to row. Scales gently with the title, capped at 18. | {space.3} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); D4 cards in a stack 12 |
+| `space.level.group` | Group: one group and the next, such as a sheet header and its field. Equals the page margin. Fixed. | {space.6} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md) |
+| `space.level.section` | Section: major parts of a page, and the gap before a screen's main action. Fixed. | {space.10} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); D1 and D3 40 |
+
+## inset
+
+| Token | Purpose | Light | Dark | Source |
+|---|---|---|---|---|
+| `inset.row` | Inset of a row: from the row's edge to its content. | {space.3} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md) |
+| `inset.card` | Inset of a card: from the card's edge to its content. | {space.4} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); S10 card 16 |
+| `inset.cardLarge` | Inset of the one large card (the You answer card). | {space.5} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md) |
+| `inset.page` | Inset of a page: the left and right page margin (the 24 / 378 gutter). | {space.screenMargin} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md) |
+| `inset.sheet` | Inset of a sheet: the left and right inset of sheet content. | {layout.sheet.inset} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); D10 sheet 28 |
+| `inset.dialog` | Inset of a dialog (delete account): the same on every side. | {space.6} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); S7 dialog 24 all round |
+
+## edge
+
+| Token | Purpose | Light | Dark | Source |
+|---|---|---|---|---|
+| `edge.sheetHeaderLine` | A sheet's first line: the centre line of its header (the close circle), measured down from the grabber. | 39pt |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); S2 |
+| `edge.footBottom` | A sheet's foot: how far its last element sits above the safe area. | {space.2} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); S3 |
+| `edge.scrollFoot` | The scroll foot: room under the last row of every page, at the end of the scroll. | {space.10} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); D7, J11 |
+| `edge.floatRest` | Floating rest: how far the message box and the mini player rest above the tab bar. | {space.4} |  | founder 3 Dec, F620: the spacing system (pipeline SPACING.md, plans/spacing-grouping-3dec/PLAN.md); D8, J1 |
 
 ## size
 
