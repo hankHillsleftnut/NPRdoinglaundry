@@ -41,6 +41,9 @@ struct GoalsPage: View {
                 }
             }
             .scrollIndicators(.hidden)
+            // F659 (founder, 4 Dec: "the same kind of loading animation for the goals page and the you page"): the
+            // cards whoosh in on load, on a swipe in and on coming back to the app, as the podcasts' do
+            .rArrivalReplay(shown: shellTab.isShown, ready: model.overview != nil)
             .rCollapsesTitle(titleCollapse)
             // cards run on under the title and the tabs, where the page's edges soften them
             // F241 page edges, the bottom anchored to the screen's foot, behind the tabs in or out of the shell

@@ -93,6 +93,9 @@ struct YouPage: View {
             // F256: a page that fits the screen doesn't move under a pull (it rubber-banded down 120 pt
             // and sprang back on the phone, read as the page jumping); it scrolls once it is taller
             .scrollBounceBehavior(.basedOnSize)
+            // F659: the map and its rows whoosh in on load, on a swipe in and on coming back to the app, as the
+            // podcasts' cards do (only once the rest is read, so a search and its clearing never replay it)
+            .rArrivalReplay(shown: shellTab.isShown, ready: model.restState.value != nil)
             .rCollapsesTitle(titleCollapse)
             // rows run on under the title and the tabs, where the page's edges soften them
             // F241 page edges: the bottom runs behind the tab bar to the screen's foot, in the shell and out of

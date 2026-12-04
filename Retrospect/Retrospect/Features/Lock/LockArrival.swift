@@ -307,9 +307,11 @@ private struct LockArrivalEffect: ViewModifier, Animatable {
 
 extension View {
     /// F659 (founder, 4 Dec: "the podcast cards shouldn't just appear … they should zoom in. Even on swipe … every
-    /// time I open the app"): the page's staged parts play the lock's own arrival again, with no lock: when its
-    /// content first arrives while it is up, when a swipe starts bringing it in, when a tap brings it up, and when
-    /// the app comes back to it. Under a real lock the lock's arrival is the one that plays.
+    /// time I open the app"; then: "they should only load in once … if they swipe away and swipe back, it should not
+    /// play again"): the page's staged parts play the lock's own arrival again, with no lock, once each time the app
+    /// is opened: on the page's first showing (its content arriving while it is up, the first swipe or tap that
+    /// brings it in). A swipe away and back keeps it still; leaving the app and coming back plays it once more.
+    /// Under a real lock the lock's arrival is the one that plays.
     /// `shown`: the page is the one up. `ready`: its staged parts are drawn (the library, not the loading canvas).
     func rArrivalReplay(shown: Bool, ready: Bool) -> some View {
         modifier(ArrivalReplayModifier(shown: shown, ready: ready))
@@ -328,6 +330,10 @@ private struct ArrivalReplayModifier: ViewModifier {
     @State private var lockUp = false
     @State private var asks = 0
     @State private var wasAway = false
+    /// It has played since the app was opened: a later showing keeps the parts where they are.
+    @State private var played = false
+    /// A swipe under way released the parts: unplayed again if it doesn't land here.
+    @State private var swiping = false
 
     func body(content: Content) -> some View {
         content
@@ -338,8 +344,11 @@ private struct ArrivalReplayModifier: ViewModifier {
             } action: { centre = $0 }
             .onChange(of: outer.hidden, initial: true) { _, hidden in
                 lockUp = hidden
-                // the lock has the page now: its own arrival plays at yes
-                if hidden { replay = nil }
+                // the lock has the page now: its own arrival plays at yes, and is this opening's arrival
+                if hidden {
+                    replay = nil
+                    played = shown
+                }
             }
             .onChange(of: ready, initial: true) { _, ready in
                 // the library came in while the page is up (the first read after sign-in, a refresh from empty);
@@ -349,6 +358,8 @@ private struct ArrivalReplayModifier: ViewModifier {
             }
             .onChange(of: shown) { _, shown in
                 if shown {
+                    // the swipe landed here: its arrival is this page's for this opening
+                    swiping = false
                     // a tap on the tab (no swipe to start it): the parts are still at their start
                     if replay?.hidden == true { release() }
                 } else {
@@ -357,22 +368,31 @@ private struct ArrivalReplayModifier: ViewModifier {
             }
             .onChange(of: paging) { _, paging in
                 guard !shown else { return }
-                // a swipe begins: a neighbour's parts whoosh in as it slides in; if the swipe went elsewhere they
-                // go back to their start for the next time
-                if paging { release() } else { hide() }
+                // a swipe begins: a neighbour's parts whoosh in as it slides in; if the swipe went elsewhere (or
+                // back) they go back to their start, still unplayed, for the first time it really comes in
+                if paging {
+                    release()
+                } else if swiping {
+                    played = false
+                    hide()
+                }
+                swiping = paging && played
             }
             .onChange(of: scenePhase) { _, phase in
                 // back to the app on this page (a lock, if any, plays its own at yes)
                 if phase == .background { wasAway = true }
                 guard phase == .active, wasAway else { return }
                 wasAway = false
-                if shown, ready { play() }
+                // a new opening of the app: the page plays once more, now if it is up, else when it is first brought in
+                played = false
+                guard ready else { return }
+                if shown { play() } else { hide() }
             }
     }
 
     /// Hidden at once, off screen or under nothing: the next arrival starts from here.
     private func hide() {
-        guard ready, !lockUp else { return }
+        guard ready, !lockUp, !played else { return }
         withTransaction(\.disablesAnimations, true) {
             replay = LockArrival(hidden: true, delay: 0, staged: true, centre: centre)
         }
@@ -380,12 +400,13 @@ private struct ArrivalReplayModifier: ViewModifier {
 
     private func release() {
         guard !lockUp, replay?.hidden == true else { return }
+        played = true
         replay = LockArrival(hidden: false, delay: 0, staged: true, centre: centre)
     }
 
     /// Hidden, then released a frame later, so the parts are drawn at their start before they whoosh in.
     private func play() {
-        guard !lockUp else { return }
+        guard !lockUp, !played else { return }
         hide()
         asks += 1
         let ask = asks
