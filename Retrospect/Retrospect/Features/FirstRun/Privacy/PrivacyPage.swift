@@ -3,7 +3,8 @@
 //  PV.privacy, ON-5 (Paper p-J-0 16FA-0, approved "from 05"): the privacy moment in the middle
 //  of the questions, after the fourth (change 44), before connect. The progress line at 33%; a quiet back chevron and nothing on the right
 //  (no skip); a lock in a raised lit disc inside soft sky rings (screen-rules 3); the inky title,
-//  one plain description and the policy link (screen-rules 2); the voice composer in Retro's
+//  one plain description, the outside companies by name with what each is sent (audit H5), and the policy link
+//  (screen-rules 2); the voice composer in Retro's
 //  speaking look. The page moves on only with its next button (founder, 5 Nov, F53; the policy
 //  link beside it opens the paywall's privacy destination); VoiceOver's "move on" action and the magic tap press next. On a
 //  short phone or at accessibility sizes the orb drops its outer ring and the column scrolls.
@@ -113,9 +114,12 @@ struct PrivacyPage: View {
                     .accessibilityIdentifier("privacy.body")
                     .rBalancedLines()
                     .rAppear(index: 2)
+                // audit H5: the companies, by name, and what each one is sent
+                providers
+                    .rAppear(index: 3)
                 if model.hasPolicy {
                     policyLink
-                        .rAppear(index: 3)
+                        .rAppear(index: 4)
                 }
             }
             .frame(maxWidth: RDimension.layoutReadingWidth)
@@ -123,6 +127,25 @@ struct PrivacyPage: View {
         .padding(.horizontal, margin)
         // Paper 1F7X-0 pads below only, so the column sits a little above the middle
         .padding(.bottom, compactHeight ? RDimension.space6 : RDimension.space8)
+    }
+
+    private var providers: some View {
+        VStack(spacing: RDimension.space1) {
+            ForEach(PrivacyModel.providers) { provider in
+                Text(provider.line)
+                    .rText(.metaLine)
+                    .foregroundStyle(RColor.textLabel)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rBalancedLines()
+                    // a clean spoken pause instead of the middle dot
+                    .accessibilityLabel("\(provider.name): \(provider.sees)")
+            }
+        }
+        .padding(.top, RDimension.space1)
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
+        .accessibilityIdentifier("privacy.providers")
     }
 
     private var policyLink: some View {

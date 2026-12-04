@@ -147,8 +147,36 @@ final class PrivacyModel {
     // MARK: Words (Paper ON-5, verbatim; lowercase is the design system's)
 
     static let title = "what you tell me stays yours."
-    static let body = "i only read what you connect and tell me. a few trusted companies help me understand it, "
+    /// Audit H5 (F626, 3 Dec; App Review 5.1.2(i)): "a few trusted companies" became the named ones, listed under it.
+    static let body = "i only read what you connect and tell me. these companies help me understand it, "
         + "and more of it moves onto your phone over time. i never sell it. delete everything, anytime."
+
+    /// One outside company and what it is sent.
+    struct Provider: Equatable, Identifiable {
+        let name: String
+        let sees: String
+
+        var id: String {
+            name
+        }
+
+        /// "openai and anthropic · what you write, say and connect, …"
+        var line: String {
+            "\(name) · \(sees)"
+        }
+    }
+
+    /// Audit H5: every outside AI company that is sent a person's data, and what it is sent, as the server and the
+    /// brain do it (read 3 Dec): the models that read and write (OpenAI: reading, facts, search embeddings; Anthropic:
+    /// episodes, replies, threads), Retro's voice (ElevenLabs: the words Retro says), web research (Perplexity: research
+    /// questions the model writes from the person's material, and the social handles a person gives), and video
+    /// transcripts (Supadata: the links of YouTube videos the person saves or sends). A new provider in either service goes here first.
+    static let providers: [Provider] = [
+        Provider(name: "openai and anthropic", sees: "what you write, say and connect, health too if you connect it"),
+        Provider(name: "elevenlabs", sees: "what i say back to you, to speak it"),
+        Provider(name: "perplexity", sees: "questions drawn from what you tell me, and the public handles you give me"),
+        Provider(name: "supadata", sees: "links to youtube videos you save, to read what is said in them"),
+    ]
     static let policyLink = "read the privacy policy"
     static let nextTitle = "next"
     /// Read when the page arrives: where you are, then the title.
