@@ -30,12 +30,17 @@ struct PodcastsPage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(title: "podcasts", trailing: .none, collapse: titleCollapse))
+                // F614: after the lock the title develops in place, last
+                .rLockArrival(.title)
                 // rows pass under the title on their way to the status bar's edge
                 .zIndex(1)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .shellPageCanvas() // F556: the shell's canvas, so a neighbour's shadow is never cut at the seam
+        // F614: under the Face ID lock this page arrives card by card when it is the page up with its library on
+        // it; in any other state the root dissolves it in whole
+        .preference(key: LockArrivalStagedKey.self, value: Self.stagesLockArrival(shown: shellTab.isShown, state: model.viewState))
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: model.viewState)
         // F548: the title only goes small over the library's scroll; a state without one (loading, empty, failed)
         // has nothing under the bar, so it is large again
@@ -100,6 +105,20 @@ struct PodcastsPage: View {
 
     static func sheet(for square: EpisodeSquare) -> AppSheet? {
         square.art == .brief ? .brief(id: square.id) : .episode(id: square.id)
+    }
+
+    /// F614: the page as it arrives after the lock: up, with the library drawn.
+    static func stagesLockArrival(shown: Bool, state: PodcastsModel.ViewState) -> Bool {
+        if case .content = state {
+            return shown
+        }
+        return false
+    }
+
+    /// F614: the order the library arrives in after the lock: this week's card, "earlier", then the squares a
+    /// row at a time (the two in a row together), as the journal's lines do.
+    static func arrivalOrder(square index: Int, columns: Int, hasHero: Bool) -> Int {
+        (hasHero ? 1 : 0) + 1 + index / max(columns, 1)
     }
 
     static let emptyLine = "your episodes bring together what you've shared."
@@ -175,14 +194,17 @@ struct PodcastsPage: View {
     @ViewBuilder private func libraryRows(_ library: PodcastsContent) -> some View {
         if let hero = library.hero {
             EpisodeHeroTile(hero: hero, open: Self.sheet(for: hero).flatMap(router.presenter))
+                .rLockArrival(.piece(0))
         }
         if !library.earlier.isEmpty {
             // Paper 1FTX-0: 12 from "earlier" to the squares; RSectionLabel brings 4 of it
             VStack(alignment: .leading, spacing: RDimension.space2) {
                 RSectionLabel(title: "earlier")
+                    .rLockArrival(.piece(library.hero == nil ? 0 : 1))
                 LazyVGrid(columns: columns, alignment: .leading, spacing: RDimension.space3) {
-                    ForEach(library.earlier) { square in
+                    ForEach(Array(library.earlier.enumerated()), id: \.element.id) { index, square in
                         EpisodeSquareTile(square: square, open: Self.sheet(for: square).flatMap(router.presenter))
+                            .rLockArrival(.piece(Self.arrivalOrder(square: index, columns: columns.count, hasHero: library.hero != nil)))
                             #if DEBUG
                             .onAppear {
                                 if square.id == library.earlier.last?.id {

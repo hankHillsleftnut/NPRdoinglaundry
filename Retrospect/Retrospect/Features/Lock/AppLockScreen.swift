@@ -52,6 +52,8 @@ struct AppLockScreen: View {
     var launch = false
     /// The page's own canvas. Dropped at yes, so the app shows under the map as it goes through (`LockHandoff`).
     var canvas = true
+    /// F614, the quick path: at yes the map dissolves where it is, as the page under it dissolves in.
+    var quick = false
     let retry: () -> Void
     let usePasscode: () -> Void
     /// Yes has reached the map: the page under the lock should start its words this many seconds from now.
@@ -65,7 +67,7 @@ struct AppLockScreen: View {
             if canvas {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }
-            LockMapView(moment: status.moment(method), launch: launch, opened: opened, gone: gone)
+            LockMapView(moment: status.moment(method), launch: launch, quick: quick, opened: opened, gone: gone)
                 .ignoresSafeArea()
                 .accessibilityElement()
                 .accessibilityLabel(AppLock.title)

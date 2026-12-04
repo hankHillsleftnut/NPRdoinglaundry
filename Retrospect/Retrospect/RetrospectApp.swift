@@ -24,7 +24,11 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // Bridge (PL2.2b): the outbox's background drain, registered before launch finishes.
         backgroundDrain.register()
         // L-live (F163): the recording intents reach the capture through this, even when iOS starts the app in the background
-        MainActor.assumeIsolated { Platform.Capture.Controller.shared.connect() }
+        MainActor.assumeIsolated {
+            Platform.Capture.Controller.shared.connect()
+            // F614: an intent that brings the app forward to record is a reason to be let in quickly
+            CaptureBridge.broughtForward = { LockArrivalAsks.shared.note() }
+        }
         return true
     }
 
@@ -42,6 +46,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let userInfo = response.notification.request.content.userInfo
         
+        // F614: a tapped notification is a reason to be let in quickly (the Face ID lock's quick path)
+        Task { @MainActor in LockArrivalAsks.shared.note() }
+
         if let podcastId = userInfo["podcastId"] as? String,
            let type = userInfo["type"] as? String,
            type == "newPodcast" || type == "followUp" {
@@ -492,12 +499,18 @@ struct RetrospectApp: App {
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 // Bridge (PL5.2): universal links (an invite link) arrive as a web activity.
-                if !isSampleFlowMode, let url = activity.webpageURL { platform.router.open(url) }
+                if !isSampleFlowMode, let url = activity.webpageURL {
+                    // F614: a link is a reason to be let in quickly (the Face ID lock's quick path)
+                    LockArrivalAsks.shared.note()
+                    platform.router.open(url)
+                }
             }
             .onOpenURL { url in
                 guard !isSampleFlowMode else { return } // the sample flow opens no address and syncs nothing
                 // Bridge (PL5.2): the router reads every address first (an invite link goes to the invite
                 // center); the branches below still act for the old screens, unchanged.
+                // F614: a link, a widget, a Live Activity or the Control is a reason to be let in quickly
+                LockArrivalAsks.shared.note()
                 platform.router.open(url)
                 guard url.scheme == "retrospect" else { return }
                 
