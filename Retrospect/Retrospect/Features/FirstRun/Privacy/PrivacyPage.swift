@@ -9,7 +9,6 @@
 //  short phone or at accessibility sizes the orb drops its outer ring and the column scrolls.
 //  Data and decisions come only through `PrivacyModel`.
 //
-import SafariServices
 import SwiftUI
 
 extension RTextStyle {
@@ -337,39 +336,5 @@ private struct OutsideGlow: View {
                     .compositingGroup()
             }
             .allowsHitTesting(false)
-    }
-}
-
-// MARK: - The policy sheet
-
-/// The privacy policy in Safari's own reader, as a sheet. Done (or a swipe down) closes it.
-private struct PolicyBrowser: UIViewControllerRepresentable {
-    let url: URL
-    let onDone: () -> Void
-
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let controller = SFSafariViewController(url: url)
-        controller.dismissButtonStyle = .done
-        controller.delegate = context.coordinator
-        return controller
-    }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onDone: onDone)
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, @MainActor SFSafariViewControllerDelegate {
-        let onDone: () -> Void
-
-        init(onDone: @escaping () -> Void) {
-            self.onDone = onDone
-        }
-
-        func safariViewControllerDidFinish(_: SFSafariViewController) {
-            onDone()
-        }
     }
 }

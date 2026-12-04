@@ -6,7 +6,7 @@ import SwiftUI
 /// Appearance (light, dark, auto); the pages (daily brief, sources, account, invite); send a report and shake to
 /// send a report; delete account, the last row. The big sign out stays at the foot of the page, with a lot of space
 /// above it and its line of reassurance over it (G.settings-order, F88).
-/// Audit H2 (F626, 3 Dec): the privacy policy and terms of use, links out, sit over delete account once their site
+/// Audit H2 (F626, 3 Dec): the privacy policy and terms of use (in-app browser sheet) sit over delete account once their site
 /// is set (`LegalLinks`); until then the part is left out, never a dead row.
 struct SettingsHubV0Page: View {
     struct Row: Equatable {
@@ -45,11 +45,12 @@ struct SettingsHubV0Page: View {
     let back: () -> Void
 
     @Environment(\.reportSender) private var reportSender
-    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
     @AppStorage(RSessionSound.settingKey) private var interfaceSounds = true
     @State private var signingOut = false
+    /// Audit H2: the privacy policy or terms, open in the in-app browser sheet.
+    @State private var legalPage: LegalPage?
 
     var body: some View {
         RSheetHost {
@@ -83,6 +84,7 @@ struct SettingsHubV0Page: View {
                 }
             }
         }
+        .legalPageSheet($legalPage)
         .onChange(of: appearance) { _, picked in
             AppearancePreference.apply(picked)
         }
@@ -152,15 +154,15 @@ struct SettingsHubV0Page: View {
         }
     }
 
-    /// Audit H2: the privacy policy and terms of use, each leaving the app for its page.
+    /// Audit H2: the privacy policy and terms of use, each opening its page in the in-app browser sheet.
     private var legalGroup: some View {
         RSettingsGroup(inset: .afterIcon) {
             if let privacy = legal.privacy {
-                RSettingsRow(title: "privacy policy", symbol: "hand.raised", trailing: .external) { openURL(privacy) }
+                RSettingsRow(title: "privacy policy", symbol: "hand.raised", trailing: .nav) { legalPage = LegalPage(url: privacy) }
                     .accessibilityIdentifier("settings.row.privacyPolicy")
             }
             if let terms = legal.terms {
-                RSettingsRow(title: "terms of use", symbol: "doc.text", trailing: .external) { openURL(terms) }
+                RSettingsRow(title: "terms of use", symbol: "doc.text", trailing: .nav) { legalPage = LegalPage(url: terms) }
                     .accessibilityIdentifier("settings.row.terms")
             }
         }

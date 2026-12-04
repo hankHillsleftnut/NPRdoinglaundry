@@ -78,6 +78,7 @@ struct LegalLinksTests {
         #expect(override.terms?.absoluteString == "https://other.example.com/t")
         #expect(LegalLinks(info: ["LegalSiteURL": "http://example.com"]).isEmpty)
         #expect(LegalLinks(info: ["LegalSiteURL": ""]).isEmpty)
+        #expect(LegalLinks(info: ["LegalSiteURL": "https://example.com/"]).privacy?.absoluteString == "https://example.com/privacy")
     }
 
     @Test("audit H2: the sign-in legal line links terms and privacy only when their pages are set")
