@@ -95,6 +95,26 @@ struct RYouMapRest: View {
         ("the river", CGPoint(x: 303, y: 218)), ("work", CGPoint(x: 110, y: 266)),
     ] // literal-ok: Paper label positions
 
+    /// The map's measurements, for a second drawing of the same map (F570: the Face ID lock draws it layer by layer).
+    /// Offsets are from the map's centre, in the drawing's own points.
+    enum Geometry {
+        static let innerRing: CGFloat = 92 // literal-ok: Paper 1F5K-0 r92
+        static let outerRing: CGFloat = 158 // literal-ok: Paper 1F5K-0 r158
+        static let innerOrb: CGFloat = 44 // literal-ok: Paper orb 44
+        static let farOrb: CGFloat = 20 // literal-ok: Paper far orb 20
+        static let selfOrb: CGFloat = 64 // literal-ok: Paper self orb 64
+        /// The self orb with its canvas ring: where an edge leaves it.
+        static let selfEdge: CGFloat = 39 // literal-ok: Paper self orb 64 / 2, the 4 ring, the 1 glow ring, 2 clear
+        /// The four frosted orbs' centres (maya, running, the river, work).
+        static let inner: [CGPoint] = RYouMapRest.frosted.map { offset(of: $0.0, diameter: innerOrb) }
+        /// The five far orbs' centres.
+        static let far: [CGPoint] = RYouMapRest.far.map { offset(of: $0.0, diameter: farOrb) }
+
+        private static func offset(of corner: CGPoint, diameter: CGFloat) -> CGPoint {
+            CGPoint(x: corner.x + diameter / 2 - RYouMapRest.centre.x, y: corner.y + diameter / 2 - RYouMapRest.centre.y)
+        }
+    }
+
     /// Scale for small phones (build notes: 0.78 at SE).
     var scale: CGFloat = 1
     /// Paper's sample names beside the orbs: on for the splash, off for welcome back.
