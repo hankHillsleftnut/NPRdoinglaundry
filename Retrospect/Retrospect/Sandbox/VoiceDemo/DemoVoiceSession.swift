@@ -4,7 +4,7 @@
 //
 //  Engine order: GPT-Live (gpt-live-1.1, then gpt-live-1) over its WebSocket with client delegation; if neither
 //  starts, OpenAI Realtime (gpt-realtime-2.1, then gpt-realtime). Both get the same
-//  instructions and memory (RetroMemory). The phone connects to OpenAI directly with the key pasted into the
+//  instructions (V4.instructions: the sessions and his life, as dummy data). The phone connects to OpenAI directly with the key pasted into the
 //  demo: fine for a demo on one phone, never for the real app (the plan routes GPT-Live through our server).
 //
 //  GPT-Live has no turn events: it is full duplex and yields on its own. The phone groups transcript deltas into
@@ -95,6 +95,15 @@ final class DemoVoiceSession {
         let isRetro: Bool
         var text: String
         var itemID: String?
+        let began = Date()
+    }
+
+    /// What one session asks of Retro: who it is and what it knows, what it does first, and (for the article)
+    /// the text it reads out word for word before anything else.
+    struct Brief {
+        var instructions: String
+        var opener: String
+        var readText: String?
     }
 
     private enum Incoming { case open, message(Data), closed(String, Int?) }
@@ -105,8 +114,11 @@ final class DemoVoiceSession {
 
     private(set) var phase: Phase = .idle
     private(set) var lines: [Line] = []
-    /// Memories Retro has pulled or referred to, newest first.
-    private(set) var memories: [MemoryFact] = []
+    /// Retro is reading the article out (the page washes the sentence being read).
+    private(set) var reading = false
+    /// How far through the article the voice is, 0 to 1, by the audio actually heard.
+    private(set) var readFraction: Double = 0
+    private(set) var isPaused = false
     private(set) var engine: Engine?
     private(set) var notice: String?
     /// 0 to 1, for the orb.
@@ -130,13 +142,17 @@ final class DemoVoiceSession {
     private var lastRetroDelta = Date.distantPast
     private var retroItemID: String?
     private var heardSincePlayback = ""
+    private var brief = Brief(instructions: "", opener: "")
+    private var readHeard = ""
+    private var readQuietSince: Date?
 
     var isRunning: Bool { phase != .idle && phase != .ended }
 
     // MARK: Start and stop
 
-    func start() {
+    func start(_ brief: Brief) {
         guard !isRunning else { return }
+        self.brief = brief
         guard let key = DemoKeyStore.key else {
             notice = "paste an openai key first."
             return
@@ -146,8 +162,12 @@ final class DemoVoiceSession {
         phase = .connecting
         notice = nil
         lines = []
-        memories = []
         skipped = []
+        reading = brief.readText != nil
+        readFraction = 0
+        readHeard = ""
+        readQuietSince = nil
+        isPaused = false
         attempt = 0
         work.append(Task {
             guard await AVAudioApplication.requestRecordPermission() else {
@@ -191,6 +211,8 @@ final class DemoVoiceSession {
             audioRunning = false
         }
         started = false
+        reading = false
+        isPaused = false
         micLevel = 0
         retroLevel = 0
         if phase != .idle {
@@ -276,10 +298,10 @@ final class DemoVoiceSession {
                 "type": "session.start",
                 "session": [
                     "model": model,
-                    "instructions": RetroMemory.instructions(engine: "live"),
+                    "instructions": brief.instructions,
                     "audio": ["format": ["type": "audio/pcm", "rate": 24000], "output": ["voice": "marin"]],
                     "delegation": ["type": "client"],
-                    "input": [["type": "message", "role": "developer", "content": [["type": "input_text", "text": RetroMemory.opener]]]],
+                    "input": [["type": "message", "role": "developer", "content": [["type": "input_text", "text": firstWords]]]],
                     "store": false,
                 ] as [String: Any],
             ])
@@ -345,10 +367,10 @@ final class DemoVoiceSession {
     private func handleRealtime(_ type: String, _ event: [String: Any]) {
         switch type {
         case "session.created":
-            socket?.send(["type": "session.update", "session": Self.realtimeSession])
+            socket?.send(["type": "session.update", "session": realtimeSession])
             began()
             // Retro speaks first
-            socket?.send(["type": "response.create", "response": ["instructions": RetroMemory.opener]])
+            socket?.send(["type": "response.create", "response": ["instructions": firstWords]])
         case "response.output_item.added":
             if let item = event["item"] as? [String: Any], item["type"] as? String == "message" {
                 retroItemID = item["id"] as? String
@@ -361,6 +383,7 @@ final class DemoVoiceSession {
             retroWords(event["delta"] as? String ?? "", itemID: event["item_id"] as? String)
         case "input_audio_buffer.speech_started":
             phase = .hearing
+            reading = false // flushed and truncated just below
             lastActivity = Date()
             if audio.isPlaying {
                 let heard = audio.flush()
@@ -380,11 +403,17 @@ final class DemoVoiceSession {
         }
     }
 
-    private static var realtimeSession: [String: Any] {
+    /// Retro's first turn: the article read word for word, or the session's opener.
+    private var firstWords: String {
+        guard let text = brief.readText else { return brief.opener }
+        return "Start now by reading this aloud exactly as written, in a warm, unhurried voice, without any introduction, comment or question of your own. When you reach the end, stop and wait for him.\n<say>\n\(text)\n</say>"
+    }
+
+    private var realtimeSession: [String: Any] {
         let format: [String: Any] = ["type": "audio/pcm", "rate": 24000]
         return [
             "type": "realtime",
-            "instructions": RetroMemory.instructions(engine: "realtime"),
+            "instructions": brief.instructions,
             "audio": [
                 "input": [
                     "format": format,
@@ -410,21 +439,26 @@ final class DemoVoiceSession {
     private func retroWords(_ delta: String, itemID: String?) {
         guard !delta.isEmpty else { return }
         let now = Date()
+        lastActivity = now
+        if reading {
+            readHeard += delta
+            return
+        }
         if let last = lines.last, last.isRetro, itemID == nil || last.itemID == itemID, now.timeIntervalSince(lastRetroDelta) < 2.5 || itemID != nil {
             lines[lines.count - 1].text += delta
         } else {
             lines.append(Line(isRetro: true, text: delta.trimmingCharacters(in: .whitespaces), itemID: itemID))
         }
         lastRetroDelta = now
-        lastActivity = now
-        if let last = lines.last {
-            remember(RetroMemory.referenced(in: last.text))
-        }
     }
 
     private func heardWords(_ text: String, itemID: String?, final: Bool) {
         let now = Date()
         lastActivity = now
+        // he talks over the reading: the article stops where he came in, and it becomes a conversation
+        if reading, text.split(separator: " ").count + heardSincePlayback.split(separator: " ").count >= 2 {
+            endReading()
+        }
         if let itemID {
             if let index = lines.lastIndex(where: { $0.itemID == itemID }) {
                 lines[index].text = final ? text.trimmingCharacters(in: .whitespacesAndNewlines) : lines[index].text + text
@@ -454,21 +488,72 @@ final class DemoVoiceSession {
 
     /// The simplest answer to a delegation: everything Retro may know is already in its instructions.
     private func answerDelegation(_ id: String) {
-        socket?.send(["type": "session.commentary.append", "delegation_id": id, "content": RetroMemory.delegationAnswer])
+        let answer = "Nothing more to look up: everything known about him is in your instructions. Answer from those, and if it is not there, say you don't have it yet and ask him."
+        socket?.send(["type": "session.commentary.append", "delegation_id": id, "content": answer])
     }
 
-    private func remember(_ facts: [MemoryFact]) {
-        for fact in facts where !memories.contains(fact) {
-            memories.insert(fact, at: 0)
+    // MARK: Reading the article
+
+    private func endReading() {
+        guard reading else { return }
+        reading = false
+        if audio.isPlaying {
+            audio.flush()
         }
+    }
+
+    /// The read-along: the share of the article heard so far, from the words received per second of audio.
+    private func followReading() {
+        guard reading, let text = brief.readText else { return }
+        let (scheduled, played) = audio.totals
+        if scheduled > 0.4, !readHeard.isEmpty {
+            let perSecond = Double(readHeard.count) / scheduled
+            readFraction = min(1, max(readFraction, played * perSecond / Double(max(text.count, 1))))
+        }
+        // the whole article has been said and heard: the page is his to answer
+        // (or Retro went quiet for a while without finishing it)
+        guard !readHeard.isEmpty, !audio.isPlaying else {
+            readQuietSince = nil
+            return
+        }
+        let since = readQuietSince ?? Date()
+        readQuietSince = since
+        let quiet = Date().timeIntervalSince(since)
+        if (readHeard.count >= Int(Double(text.count) * 0.85) && quiet > 0.8) || quiet > 3 {
+            readFraction = 1
+            reading = false
+        }
+    }
+
+    // MARK: Pause
+
+    /// Holds Retro mid-word and stops sending the mic; nothing is lost.
+    func pause() {
+        guard isRunning, !isPaused else { return }
+        isPaused = true
+        gate.set(open: false)
+        audio.pause()
+    }
+
+    func resume() {
+        guard isRunning, isPaused else { return }
+        isPaused = false
+        gate.set(open: started)
+        audio.resume()
+        lastActivity = Date()
     }
 
     // MARK: The clock
 
     private func tick(run: Int) {
-        micLevel = gate.level
-        retroLevel = audio.outputLevel
+        micLevel = isPaused ? 0 : gate.level
+        retroLevel = isPaused ? 0 : audio.outputLevel
         guard started else { return }
+        followReading()
+        if isPaused {
+            lastActivity = Date()
+            return
+        }
         if audio.isPlaying {
             phase = .speaking
         } else if Date().timeIntervalSince(lastHeardDelta) < 1.2 || micLevel > 0.12 {

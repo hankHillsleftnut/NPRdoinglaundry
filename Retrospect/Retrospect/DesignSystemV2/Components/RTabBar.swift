@@ -37,8 +37,8 @@ enum RTab: String, CaseIterable, Identifiable, Sendable {
     /// The label (lowercase, key 2).
     var title: String {
         #if RETRO_DEMO
-        // Retro Demo: the podcasts tab is the live voice page
-        if self == .podcasts { return "talk" }
+        // Retro Demo: the podcasts tab is the sessions page (voice journal v4)
+        if self == .podcasts { return "sessions" }
         #endif
         return rawValue
     }

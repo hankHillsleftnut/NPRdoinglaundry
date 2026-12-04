@@ -24,6 +24,9 @@ final class DemoVoiceAudio: @unchecked Sendable {
     private var generation = 0
     private var scheduledFrames = 0
     private var playedFrames = 0
+    /// Since start, never reset by a flush: what the page's read-along follows.
+    private var allScheduled = 0
+    private var allPlayed = 0
 
     enum Failure: Error { case noFormat, noInput }
 
@@ -32,6 +35,10 @@ final class DemoVoiceAudio: @unchecked Sendable {
 
     func start(onMic: @escaping MicHandler) throws {
         guard let playFormat else { throw Failure.noFormat }
+        lock.lock()
+        allScheduled = 0
+        allPlayed = 0
+        lock.unlock()
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker])
         try? session.setPreferredIOBufferDuration(0.01)
@@ -102,6 +109,7 @@ final class DemoVoiceAudio: @unchecked Sendable {
         }
         lock.lock()
         scheduledFrames += frames
+        allScheduled += frames
         let current = generation
         lock.unlock()
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
@@ -118,6 +126,7 @@ final class DemoVoiceAudio: @unchecked Sendable {
         lock.lock()
         generation += 1
         let heard = Int(Double(playedFrames) / Self.rate * 1000)
+        allScheduled -= max(0, scheduledFrames - playedFrames)
         scheduledFrames = 0
         playedFrames = 0
         lock.unlock()
@@ -139,6 +148,24 @@ final class DemoVoiceAudio: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Seconds of Retro's audio scheduled and heard since start (flushed audio is never heard).
+    var totals: (scheduled: Double, played: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (Double(allScheduled) / Self.rate, Double(allPlayed) / Self.rate)
+    }
+
+    /// Holds what is playing where it is; `resume` carries on from there.
+    func pause() {
+        player.pause()
+    }
+
+    func resume() {
+        if engine.isRunning {
+            player.play()
+        }
+    }
+
     /// Reply audio is still queued or playing.
     var isPlaying: Bool {
         lock.lock()
@@ -150,6 +177,7 @@ final class DemoVoiceAudio: @unchecked Sendable {
         lock.lock()
         if played == generation {
             playedFrames += frames
+            allPlayed += frames
         }
         lock.unlock()
     }
