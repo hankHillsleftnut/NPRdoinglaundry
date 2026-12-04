@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { createGoal, updateGoal, deleteGoal, declineGoal, listGoals, getGoal, extractGoalsFromText, extractAndSaveGoals, synthesizeOnboardingGoals } from '../services/goals.js';
-import { CreateGoalSchema, UpdateGoalSchema, ExtractGoalsSchema } from '../types/index.js';
+import { createGoal, updateGoal, deleteGoal, declineGoal, listGoals, getGoal } from '../services/goals.js';
+import { CreateGoalSchema, UpdateGoalSchema } from '../types/index.js';
+import { retiredRoute } from './auth.js';
 
 export const goalsRouter = Router();
 
@@ -148,121 +149,11 @@ goalsRouter.post('/:id/decline', async (req: Request, res: Response) => {
   }
 });
 
-// POST /goals/extract - Extract goals from natural language (returns suggestions, does NOT save)
-goalsRouter.post('/extract', async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).user;
-    if (!user) {
-      res.status(401).json({ success: false, error: 'Unauthorized' });
-      return;
-    }
-
-    const validationResult = ExtractGoalsSchema.safeParse(req.body);
-    if (!validationResult.success) {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid request — provide a "text" field with the user\'s words',
-        details: validationResult.error.issues,
-      });
-      return;
-    }
-
-    const result = await extractGoalsFromText(validationResult.data.text);
-
-    res.json({
-      success: true,
-      data: result.goals,
-      message: `Extracted ${result.goals.length} goal(s). Review and confirm before saving.`,
-      processingNotes: result.processingNotes,
-    });
-  } catch (error) {
-    console.error('Goal extraction error:', error);
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to extract goals',
-    });
-  }
-});
-
-// POST /goals/extract-and-save - Extract goals from natural language AND save them immediately
-// Used during onboarding when user has already agreed to proceed.
-goalsRouter.post('/extract-and-save', async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).user;
-    if (!user) {
-      res.status(401).json({ success: false, error: 'Unauthorized' });
-      return;
-    }
-
-    const validationResult = ExtractGoalsSchema.safeParse(req.body);
-    if (!validationResult.success) {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid request — provide a "text" field with the user\'s words',
-        details: validationResult.error.issues,
-      });
-      return;
-    }
-
-    const result = await extractAndSaveGoals(user.id, validationResult.data.text);
-
-    res.status(201).json({
-      success: true,
-      data: {
-        extracted: result.extracted.goals,
-        saved: result.savedGoals,
-      },
-      message: `Extracted and saved ${result.savedGoals.length} goal(s).`,
-    });
-  } catch (error) {
-    console.error('Goal extract-and-save error:', error);
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to extract and save goals',
-    });
-  }
-});
-
-// POST /goals/synthesize - Run the FULL intelligence pipeline (ingestion + Cook 0)
-// on the onboarding answers and return the synthesized, evidence-grounded goals.
-// This is what the onboarding goals page calls (replaces the shallow extract-and-save).
-goalsRouter.post('/synthesize', async (req: Request, res: Response) => {
-  try {
-    const user = (req as any).user;
-    if (!user) {
-      res.status(401).json({ success: false, error: 'Unauthorized' });
-      return;
-    }
-
-    const validationResult = ExtractGoalsSchema.safeParse(req.body);
-    if (!validationResult.success) {
-      res.status(400).json({
-        success: false,
-        error: 'Invalid request — provide a "text" field with the user\'s onboarding answers',
-        details: validationResult.error.issues,
-      });
-      return;
-    }
-
-    const result = await synthesizeOnboardingGoals(user.id, validationResult.data.text);
-
-    res.status(201).json({
-      success: true,
-      data: {
-        extracted: result.extracted.goals,
-        saved: result.savedGoals,
-      },
-      processingNotes: result.extracted.processingNotes,
-      message: `Synthesized ${result.savedGoals.length} goal(s) from the pipeline.`,
-    });
-  } catch (error) {
-    console.error('Goal synthesize error:', error);
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Failed to synthesize goals',
-    });
-  }
-});
+// POST /goals/extract, /goals/extract-and-save and /goals/synthesize - RETIRED (TestFlight audit M3, 3 Dec). They
+// called OpenAI (and the brain) with no per-user cap, only the global IP limit. The live app never calls them: its
+// goals come through /v2 doors. 410 for any app version that still does, as /claude and /speech answer. The admin
+// dashboard keeps its own preview routes behind the admin secret.
+goalsRouter.post(['/extract', '/extract-and-save', '/synthesize'], retiredRoute);
 
 // DELETE /goals/:id - Delete a goal
 goalsRouter.delete('/:id', async (req: Request, res: Response) => {
