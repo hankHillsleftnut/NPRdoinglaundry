@@ -17,12 +17,13 @@ struct SettingsHubV0Page: View {
 
     /// The page's parts. Sign out is not a part: it sits at the foot, under all of them.
     enum Part: Equatable {
-        case report, legal, delete, appearance, pages, sounds
+        case report, legal, delete, appearance, pages, sounds, lock
     }
 
     /// The page, top to bottom (F354).
     /// F382: "interface sounds" (the session cues) sits under the pages, over the report rows.
-    static let order: [Part] = [.appearance, .pages, .sounds, .report, .legal, .delete]
+    /// LOCK (2 Dec): the Face ID lock sits under the sounds.
+    static let order: [Part] = [.appearance, .pages, .sounds, .lock, .report, .legal, .delete]
 
     /// The rows the body draws, in order. The body builds from this, so the constant and the screen cannot drift apart.
     static let rows: [SettingsRoute] = [.dailyBrief, .sources, .account]
@@ -48,6 +49,7 @@ struct SettingsHubV0Page: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(AppearancePreference.key) private var appearance = AppearancePreference.auto
     @AppStorage(RSessionSound.settingKey) private var interfaceSounds = true
+    @AppStorage(AppLock.settingKey) private var faceIDLock = AppLock.defaultEnabled
     @State private var signingOut = false
     /// Audit H2: the privacy policy or terms, open in the in-app browser sheet.
     @State private var legalPage: LegalPage?
@@ -98,7 +100,7 @@ struct SettingsHubV0Page: View {
             case .report: report
             case .legal: legal
             case .delete: delete
-            case .appearance, .pages, .sounds: true
+            case .appearance, .pages, .sounds, .lock: true
             }
         }
     }
@@ -138,6 +140,8 @@ struct SettingsHubV0Page: View {
                 SettingsSwitchRow(title: "interface sounds", subline: "a soft cue when an episode opens and closes", isOn: $interfaceSounds)
                     .accessibilityIdentifier("settings.interfaceSounds")
             }
+        case .lock:
+            lockGroup
         case .pages:
             RSettingsGroup(inset: .afterIcon) {
                 ForEach(Self.rows, id: \.self) { page in
@@ -166,6 +170,41 @@ struct SettingsHubV0Page: View {
                     .accessibilityIdentifier("settings.row.terms")
             }
         }
+    }
+
+    /// LOCK (2 Dec): the old app's Face ID setting, the one switch for the new root's lock. Its words follow how
+    /// this phone asks (Face ID, Touch ID, the passcode); with no passcode set the lock can't work, and the row
+    /// says so.
+    private var lockGroup: some View {
+        let method = AppLockModel.method
+        let secured = AppLockModel.deviceSecured
+        return RSettingsGroup {
+            SettingsSwitchRow(
+                title: AppLock.settingTitle(method),
+                subline: AppLock.settingSubline(method, deviceSecured: secured),
+                isOn: lockSwitch(deviceSecured: secured)
+            )
+            .accessibilityIdentifier("settings.faceIDLock")
+        }
+    }
+
+    /// Turning the lock on is immediate. Turning it off asks for Face ID or the passcode first, and the switch
+    /// stays on unless that passes: someone holding the open app can't quietly take the lock away.
+    private func lockSwitch(deviceSecured: Bool) -> Binding<Bool> {
+        Binding(
+            get: { faceIDLock },
+            set: { on in
+                guard AppLock.asksBeforeSetting(on, deviceSecured: deviceSecured) else {
+                    faceIDLock = on
+                    return
+                }
+                Task {
+                    if await AppLockModel.confirm(AppLock.turnOffReason) {
+                        faceIDLock = false
+                    }
+                }
+            }
+        )
     }
 
     /// Paper 6 · frame 1: the reassurance over a full-width ink pill, inside the margin, at the foot of the page.

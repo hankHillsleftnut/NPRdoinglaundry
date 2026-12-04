@@ -114,11 +114,15 @@ private struct BriefRouteSheet: View {
             RLoading(isLoading: true) {
                 EmptyView()
             } skeleton: {
-                RSkeleton(bars: [RDimension.layoutControlsWidth - RDimension.space16, nil, nil, nil, RDimension.layoutControlsWidth - RDimension.space8])
-                    .padding(.top, RDimension.space6)
+                // F514: on the sheet's own surface, like the episode sheet (P.load-box). It used to paint
+                // background.canvas here, a darker box inside the sheet's margins that the bars ran into.
+                RSkeleton(
+                    bars: [RDimension.layoutControlsWidth - RDimension.space16, nil, nil, nil, RDimension.layoutControlsWidth - RDimension.space8],
+                    surface: .raised
+                )
+                .padding(.top, RDimension.space6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(RColor.backgroundCanvas)
             .accessibilityIdentifier("brief.loading")
             .task {
                 // a brief that has to be fetched: its words go up the moment they are here, then its audio loads

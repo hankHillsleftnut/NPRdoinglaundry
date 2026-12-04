@@ -8,15 +8,15 @@ import Testing
 
 @MainActor
 struct SettingsOrderTests {
-    @Test("appearance at the top, then the pages, sounds, the report rows, privacy and terms, and delete account the last row (F354, F382, H2)")
+    @Test("appearance at the top, then the pages, sounds, the Face ID lock, the report rows, privacy and terms, and delete account the last row (F354, F382, H2)")
     func order() {
-        #expect(SettingsHubV0Page.order == [.appearance, .pages, .sounds, .report, .legal, .delete])
-        #expect(SettingsHubV0Page.parts(report: true, legal: true, delete: true) == [.appearance, .pages, .sounds, .report, .legal, .delete])
-        #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.appearance, .pages, .sounds, .report, .delete])
+        #expect(SettingsHubV0Page.order == [.appearance, .pages, .sounds, .lock, .report, .legal, .delete])
+        #expect(SettingsHubV0Page.parts(report: true, legal: true, delete: true) == [.appearance, .pages, .sounds, .lock, .report, .legal, .delete])
+        #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.appearance, .pages, .sounds, .lock, .report, .delete])
         #expect(SettingsHubV0Page.rows == [.dailyBrief, .sources, .account])
         // a part with nothing behind it is left out; the rest keep their order
-        #expect(SettingsHubV0Page.parts(report: true, delete: false) == [.appearance, .pages, .sounds, .report])
-        #expect(SettingsHubV0Page.parts(report: false, delete: false) == [.appearance, .pages, .sounds])
+        #expect(SettingsHubV0Page.parts(report: true, delete: false) == [.appearance, .pages, .sounds, .lock, .report])
+        #expect(SettingsHubV0Page.parts(report: false, delete: false) == [.appearance, .pages, .sounds, .lock])
     }
 
     @Test("the line over the big sign out names the provider, in the words the account page used")
