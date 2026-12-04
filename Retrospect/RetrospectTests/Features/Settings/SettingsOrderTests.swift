@@ -8,9 +8,10 @@ import Testing
 
 @MainActor
 struct SettingsOrderTests {
-    @Test("appearance at the top, then the pages, then sounds, then the report rows, and delete account the last row (F354, F382)")
+    @Test("appearance at the top, then the pages, sounds, the report rows, privacy and terms, and delete account the last row (F354, F382, H2)")
     func order() {
-        #expect(SettingsHubV0Page.order == [.appearance, .pages, .sounds, .report, .delete])
+        #expect(SettingsHubV0Page.order == [.appearance, .pages, .sounds, .report, .legal, .delete])
+        #expect(SettingsHubV0Page.parts(report: true, legal: true, delete: true) == [.appearance, .pages, .sounds, .report, .legal, .delete])
         #expect(SettingsHubV0Page.parts(report: true, delete: true) == [.appearance, .pages, .sounds, .report, .delete])
         #expect(SettingsHubV0Page.rows == [.dailyBrief, .sources, .account])
         // a part with nothing behind it is left out; the rest keep their order

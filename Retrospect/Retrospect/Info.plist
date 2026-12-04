@@ -117,9 +117,9 @@
 		<string>ExposureTrial-Plus80.otf</string>
 		<string>ExposureTrial-Plus90.otf</string>
 	</array>
-	<key>PrivacyPolicyURL</key>
-	<string></string>
-	<key>TermsURL</key>
+	<!-- TODO(founder, audit H2): the https site that hosts /privacy and /terms, e.g. https://example.com (no trailing
+	     path). Empty until the two pages are published; the app then leaves the links out. -->
+	<key>LegalSiteURL</key>
 	<string></string>
 	<key>UIBackgroundModes</key>
 	<array>

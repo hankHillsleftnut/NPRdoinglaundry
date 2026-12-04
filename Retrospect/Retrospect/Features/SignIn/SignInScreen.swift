@@ -215,9 +215,11 @@ struct SignInScreen: View {
             }
             #endif
             // the legal line ends both looks (founder 27 Oct: kept on welcome back too, over Paper's AC-1)
-            Text(SignInModel.legal)
+            // audit H2: "terms" and "privacy" open their pages once the site is set (LegalLinks)
+            Text(SignInModel.legalLine(LegalLinks.main))
                 .rText(.metaLine) // Paper `1F53-0`: Geist 12, leading snug, no tracking
                 .foregroundStyle(RColor.textLabel)
+                .tint(RColor.textLabel)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
