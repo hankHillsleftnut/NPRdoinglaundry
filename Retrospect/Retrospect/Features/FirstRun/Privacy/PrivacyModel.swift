@@ -178,7 +178,9 @@ final class PrivacyModel {
         Provider(name: "supadata", sees: "links to youtube videos you save, to read what is said in them"),
     ]
     static let policyLink = "read the privacy policy"
-    static let nextTitle = "next"
+    /// App Review 5.1.2(i) (5 Dec, before external TestFlight): moving on is the person's explicit yes to the
+    /// companies listed above, so the one button says so.
+    static let nextTitle = "i agree"
     /// Read when the page arrives: where you are, then the title.
     static let arrival = "privacy. \(title)"
     /// The VoiceOver action that moves on.

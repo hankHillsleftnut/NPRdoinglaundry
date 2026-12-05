@@ -157,7 +157,7 @@ struct PrivacyModelTests {
     func copy() {
         #expect(PrivacyModel.title == "what you tell me stays yours.")
         #expect(PrivacyModel.policyLink == "read the privacy policy")
-        #expect(PrivacyModel.nextTitle == "next")
+        #expect(PrivacyModel.nextTitle == "i agree")
         #expect(PrivacyModel.arrival == "privacy. what you tell me stays yours.")
     }
 
