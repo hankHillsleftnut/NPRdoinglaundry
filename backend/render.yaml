@@ -33,6 +33,10 @@ services:
       # the brain with /titles is deployed, this backend is deployed. On before 042, every new journal pays for a title
       # that cannot be stored (the log says "[entry-title] store_failed").
       # Not set here on purpose (unset means off). To turn it on, add JOURNAL_TITLES_ENABLED=true in the Render dashboard.
+      # Usage events: the door log also kept in usage_events (migration 048) for the tester dashboard, 90 days.
+      # Off unless this is exactly "true". Turn it on only AFTER migration 048_usage_events.sql is applied; before it,
+      # every write fails (reported to Sentry as usage.write, rows dropped, requests unaffected).
+      # Not set here on purpose (unset means off). To turn it on, add USAGE_EVENTS_ENABLED=true in the Render dashboard.
       - key: NODE_ENV
         value: production
       - key: PORT
