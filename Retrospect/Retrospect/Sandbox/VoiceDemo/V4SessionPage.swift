@@ -98,7 +98,7 @@ struct V4SessionPage: View {
     }
 
     private func begin(_ way: V4.Way) {
-        if DemoKeyStore.hasKey {
+        if DemoKeyStore.hasKey || DemoVoiceMock.isOn {
             run.start(way)
         } else {
             keyAsked = way

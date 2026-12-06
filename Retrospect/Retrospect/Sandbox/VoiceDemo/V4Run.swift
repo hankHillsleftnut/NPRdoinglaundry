@@ -65,6 +65,7 @@ final class V4Run {
             engineLabel = "preview · the phone’s voice"
             preview.play(session: session, way: way)
         } else {
+            live.mockScript = (session?.isNew == true && way == .read) ? V4.readyScript : nil
             live.start(V4.brief(session, way))
             engineLabel = nil
         }

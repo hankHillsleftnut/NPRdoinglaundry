@@ -67,17 +67,22 @@ final class DemoVoiceSession {
     enum Engine: Equatable {
         case live(model: String)
         case realtime(model: String)
+        /// The scripted, silent stand-in (DemoVoiceMock), launched with -DemoVoiceMock.
+        case mock
 
         var label: String {
             switch self {
             case let .live(model): model
             case let .realtime(model): "\(model) (fallback)"
+            case .mock: "gpt-live-1.1 · mock"
             }
         }
 
         var isLive: Bool {
-            if case .live = self { return true }
-            return false
+            switch self {
+            case .live, .mock: true
+            case .realtime: false
+            }
         }
 
         static let order: [Engine] = [
@@ -112,22 +117,25 @@ final class DemoVoiceSession {
     static let quietLimit: TimeInterval = 150
     static let lengthLimit: TimeInterval = 15 * 60
 
-    private(set) var phase: Phase = .idle
-    private(set) var lines: [Line] = []
+    var phase: Phase = .idle
+    var lines: [Line] = []
     /// Retro is reading the article out (the page washes the sentence being read).
-    private(set) var reading = false
+    var reading = false
     /// How far through the article the voice is, 0 to 1, by the audio actually heard.
-    private(set) var readFraction: Double = 0
-    private(set) var isPaused = false
-    private(set) var engine: Engine?
-    private(set) var notice: String?
+    var readFraction: Double = 0
+    var isPaused = false
+    var engine: Engine?
+    var notice: String?
     /// 0 to 1, for the orb.
-    private(set) var micLevel: Float = 0
-    private(set) var retroLevel: Float = 0
-    private(set) var startedAt: Date?
+    var micLevel: Float = 0
+    var retroLevel: Float = 0
+    var startedAt: Date?
     /// Engines that failed to start this time, with why (shown small, so the demo is honest about fallbacks).
     private(set) var skipped: [String] = []
 
+    /// The designed conversation the mock plays after the reading (the ready session only).
+    var mockScript: [V4.ScriptTurn]?
+    private(set) var mock: DemoVoiceMock?
     private let audio = DemoVoiceAudio()
     private let gate = DemoMicGate()
     private let route = DemoAudioRoute()
@@ -153,6 +161,17 @@ final class DemoVoiceSession {
     func start(_ brief: Brief) {
         guard !isRunning else { return }
         self.brief = brief
+        if DemoVoiceMock.isOn {
+            run += 1
+            notice = nil
+            lines = []
+            isPaused = false
+            phase = .connecting
+            let mock = DemoVoiceMock(session: self, brief: brief, script: mockScript)
+            self.mock = mock
+            mock.start()
+            return
+        }
         guard let key = DemoKeyStore.key else {
             notice = "paste an openai key first."
             return
@@ -197,6 +216,7 @@ final class DemoVoiceSession {
 
     func stop() {
         run += 1
+        mock?.cancel()
         work.forEach { $0.cancel() }
         work = []
         gate.set(open: false)
@@ -243,7 +263,7 @@ final class DemoVoiceSession {
         self.socket = socket
         let url: URL
         switch engine {
-        case .live:
+        case .live, .mock:
             route.set(socket, eventName: "session.input_audio.append")
             url = URL(string: "wss://api.openai.com/v1/live/sessions")!
         case let .realtime(model):
@@ -305,7 +325,7 @@ final class DemoVoiceSession {
                     "store": false,
                 ] as [String: Any],
             ])
-        case .realtime:
+        case .realtime, .mock:
             break // waits for session.created
         }
     }
@@ -335,7 +355,7 @@ final class DemoVoiceSession {
         switch engine {
         case .live: handleLive(type, event)
         case .realtime: handleRealtime(type, event)
-        case nil: break
+        case .mock, nil: break
         }
     }
 
@@ -532,7 +552,7 @@ final class DemoVoiceSession {
         guard isRunning, !isPaused else { return }
         isPaused = true
         gate.set(open: false)
-        audio.pause()
+        if mock == nil { audio.pause() }
     }
 
     func resume() {
