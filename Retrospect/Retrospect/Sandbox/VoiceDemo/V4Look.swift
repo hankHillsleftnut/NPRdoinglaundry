@@ -297,7 +297,8 @@ extension View {
     @ViewBuilder func v4TileSurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
         switch V4TileLook.current {
         case .skeu:
-            v4Physical(radius)
+            // N21: the app's own raised card (the podcast tiles, goal card, answer card), not N9's own gradient face
+            rRaised(radius)
         case .card:
             background(RColor.backgroundRaised, in: RShape.rect(radius))
                 .rBoxShadows(V4TileLook.cardStack, radius: radius)
@@ -319,14 +320,14 @@ extension View {
     /// play), in place of `rRaised`'s climbing shadow.
     @ViewBuilder func v4ReadySurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
         if V4TileLook.current == .skeu {
-            v4Physical(radius)
+            rRaised(radius) // N21: the app's own raised card
         } else {
             background(RColor.backgroundRaised, in: RShape.rect(radius))
                 .rBoxShadows(RElevation.boxShadowFirstHomeEpisodeCard, radius: radius)
         }
     }
 
-    /// N9's physical card (V4TileLook.skeu): the raised face, its convex light and shade, then the stack.
+    /// N9's convex face, now only on the N10 foot's wells and chips. The cards use `rRaised` (N21: he did not approve the gradient face on cards).
     func v4Physical(_ radius: CGFloat = V4Look.tileRadius) -> some View {
         background {
             ZStack {
