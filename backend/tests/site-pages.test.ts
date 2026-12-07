@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import express from 'express';
-import { createSitePagesRouter, SITE_CSP } from '../src/site/pages.js';
+import { contactEmail, createSitePagesRouter, DEFAULT_CONTACT_EMAIL, SITE_CSP, verificationTag } from '../src/site/pages.js';
 
 async function get(path: string) {
   const app = express();
@@ -42,4 +42,31 @@ test('the privacy page states Limited Use and that Gmail bodies are not read', a
 
 test('other paths are not served by the site router', async () => {
   assert.equal((await get('/nope')).status, 404);
+});
+
+test('the privacy page names every Google source the consent screen asks for, and the processors', async () => {
+  const { body } = await get('/privacy');
+  for (const word of ['Gmail', 'Google Calendar', 'Google Docs and Drive', 'YouTube', 'ElevenLabs', 'Sentry']) assert.match(body, new RegExp(word));
+});
+
+test('the contact address comes from SITE_CONTACT_EMAIL, else the default; junk falls back', () => {
+  assert.equal(contactEmail({}), DEFAULT_CONTACT_EMAIL);
+  assert.equal(contactEmail({ SITE_CONTACT_EMAIL: 'help@example.com' }), 'help@example.com');
+  assert.equal(contactEmail({ SITE_CONTACT_EMAIL: '"><script>@x.y' }), DEFAULT_CONTACT_EMAIL);
+});
+
+test('the Search Console tag is written only for a token-shaped value', () => {
+  assert.equal(verificationTag({}), '');
+  assert.equal(verificationTag({ GOOGLE_SITE_VERIFICATION: 'abcDEF123_-xyz' }), '<meta name="google-site-verification" content="abcDEF123_-xyz">');
+  assert.equal(verificationTag({ GOOGLE_SITE_VERIFICATION: '"><script>' }), '');
+});
+
+test('the home page carries the verification tag when it is set', async () => {
+  process.env.GOOGLE_SITE_VERIFICATION = 'tok_123456789';
+  try {
+    assert.match((await get('/')).body, /<meta name="google-site-verification" content="tok_123456789">/);
+    assert.doesNotMatch((await get('/privacy')).body, /google-site-verification/);
+  } finally {
+    delete process.env.GOOGLE_SITE_VERIFICATION;
+  }
 });
