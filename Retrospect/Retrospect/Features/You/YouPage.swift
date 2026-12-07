@@ -41,7 +41,6 @@ struct YouPage: View {
     @Environment(\.shellFootInput) private var foot
     @State private var footQuestion = ""
 
-
     var body: some View {
         VStack(spacing: RDimension.space0) {
             RTopBar(variant: .title(
@@ -150,7 +149,9 @@ struct YouPage: View {
         // O2 B: the ask is the shell's pill at the foot; a tap on the tab again goes back to the map
         .onAppear(perform: registerFootAsk)
         .onChange(of: shellTab.reselects) { _, _ in
-            if foot != nil, model.phase != .rest { model.query = "" }
+            if foot != nil, model.phase != .rest {
+                model.query = ""
+            }
         }
         .accessibilityIdentifier("screen.you")
     }

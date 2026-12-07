@@ -26,9 +26,14 @@ enum RInputLook: String, CaseIterable {
     case foot = "B"
 
     /// A and B both draw the one field; today draws the three old ones.
-    var usesOneField: Bool { self != .today }
+    var usesOneField: Bool {
+        self != .today
+    }
+
     /// B: the shell pins one pill to the foot of every page.
-    var pinsToFoot: Bool { self == .foot }
+    var pinsToFoot: Bool {
+        self == .foot
+    }
 
     static let flag = "-DemoInput"
 
@@ -57,7 +62,7 @@ struct RRetroField: View {
         case search
     }
 
-    // O2 standard row 1 (T1 as built). The pill is the well plus its inset above and below: 40 + 2 × 8 = 56.
+    /// O2 standard row 1 (T1 as built). The pill is the well plus its inset above and below: 40 + 2 × 8 = 56.
     /// The well: 40 (the send, or the mic).
     static let well = RDimension.sizeComposerWell
     /// The well sits 8 in from the pill's edge, so its 20 radius plus the 8 is the pill's 28 (concentric).
@@ -139,7 +144,9 @@ struct RRetroField: View {
     }
 
     static func wellTap(text: String, focused: Bool) -> WellTap {
-        if hasWords(text) { return .submit }
+        if hasWords(text) {
+            return .submit
+        }
         return focused ? .lower : .raise
     }
 
@@ -148,7 +155,9 @@ struct RRetroField: View {
         verb == .send
     }
 
-    private var hasWords: Bool { Self.hasWords(text) }
+    private var hasWords: Bool {
+        Self.hasWords(text)
+    }
 
     var body: some View {
         HStack(spacing: RDimension.space0) {
@@ -201,7 +210,11 @@ struct RRetroField: View {
         .contentShape(RShape.rect(Self.radius))
         // a tap anywhere on the pill raises the keyboard
         .onTapGesture {
-            if let opens { opens() } else { focused = true }
+            if let opens {
+                opens()
+            } else {
+                focused = true
+            }
         }
         .onChange(of: focused) { _, now in onFocus(now) }
         .onChange(of: lowerSignal) { _, _ in focused = false }

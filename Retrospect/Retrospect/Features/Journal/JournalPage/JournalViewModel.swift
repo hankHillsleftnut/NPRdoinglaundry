@@ -219,8 +219,7 @@ final class JournalViewModel {
     }
 
     /// Sends the draft and watches it land (M08 v1). Empty words are not sent and keep the draft.
-    /// `keepsDraft`: a line carried from another page (O2 B, goals) is sent without touching the journal's own
-    /// unfinished words.
+    /// `keepsDraft`: a line carried from another page (O2 B, goals) is sent without touching the journal's unfinished words.
     func send(_ text: String, keepsDraft: Bool = false) async {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }

@@ -203,10 +203,14 @@ private struct ShellFootReportsPushed: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: pushed, initial: true) { _, isPushed in
-                if let tab { foot?.report(tab, pushed: isPushed) }
+                if let tab {
+                    foot?.report(tab, pushed: isPushed)
+                }
             }
             .onDisappear {
-                if pushed, let tab { foot?.report(tab, pushed: false) }
+                if pushed, let tab {
+                    foot?.report(tab, pushed: false)
+                }
             }
     }
 }

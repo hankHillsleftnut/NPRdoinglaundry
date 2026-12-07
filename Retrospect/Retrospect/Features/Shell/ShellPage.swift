@@ -263,12 +263,7 @@ struct ShellPage: View {
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .modifier(ShellTouches(arbiter: arbiter, lifted: touchLifted))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardUp = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardUp = false
-        }
+        .shellWatchesKeyboard($keyboardUp)
         .accessibilityIdentifier("shell")
     }
 
@@ -579,5 +574,17 @@ struct ShellPage: View {
     /// Rises space3 and fades in (mini-player.md motion); Reduce Motion: the fade only.
     private var miniPlayerArrives: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: RDimension.space3))
+    }
+}
+
+private extension View {
+    /// The keyboard's rise and fall, kept as the shell's `keyboardUp`.
+    func shellWatchesKeyboard(_ up: Binding<Bool>) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            up.wrappedValue = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            up.wrappedValue = false
+        }
     }
 }

@@ -75,7 +75,9 @@ struct ShellPlayerSlot<Player: View>: View {
         // pill's room on the other tabs (O2 B; nothing without it), and in between while a swipe carries one page
         // to the next
         let lift = turn.lift(rest: rest) { tab in
-            if tab == .journal { return journalLifts ? motion.journalLift : RDimension.space0 }
+            if tab == .journal {
+                return journalLifts ? motion.journalLift : RDimension.space0
+            }
             return footRoom(tab)
         }
         return player
