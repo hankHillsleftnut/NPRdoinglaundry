@@ -44,6 +44,8 @@ struct TalkPage: View {
     @State private var blank: V4Session?
     @Environment(\.rShellTabEdge) private var shellTabEdge
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// O2 B: the shell's pill at the foot (nil under any other look).
+    @Environment(\.shellFootInput) private var foot
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -60,9 +62,16 @@ struct TalkPage: View {
         .overlay(alignment: .bottom) {
             V4ComposeBar(placeholder: "new journal", lit: "plus", jotting: $jotting) { openFresh() }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tileFrames.byID["fresh"] = $0 }
+                // O2 B: the shell's pill at the foot is this bar (it sits on the same frame). This one keeps its
+                // place, so a new journal with nothing in it still lands back in the bar, and steps out
+                .opacity(foot == nil ? 1 : 0)
+                .allowsHitTesting(foot == nil)
+                .accessibilityHidden(foot != nil)
                 .padding(.horizontal, V4Look.gutter)
                 .padding(.bottom, V4Look.barLift)
         }
+        .onAppear(perform: registerFoot)
+        .onChange(of: reduceMotion) { _, _ in registerFoot() }
         // C3 A: the page is its own layer over the grid (no system zoom): it opens out of its tile and is thrown back in
         .fullScreenCover(item: $opening, onDismiss: ended) { opening in
             V4ThrowHost(target: { target(opening.id) }, closing: { closing(opening) }, closeNow: $closeNow, caught: caught, landed: landed) { lifted, atTop in
@@ -105,6 +114,19 @@ struct TalkPage: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in tileFrames.scrolled = y }
         .rCollapsesTitle(titleCollapse)
         .rPageEdges(top: .milk)
+    }
+
+    /// O2 B: on the sessions page the shell's pill is a button reading "new journal" (N1.7: nothing is typed on
+    /// this page), with the lit plus beside it. Both start a new journal, as this page's own bar does.
+    private func registerFoot() {
+        foot?.set(ShellFootInput.Entry(
+            placeholder: "new journal",
+            label: "new journal",
+            text: .constant(""),
+            submit: { _ in },
+            opens: { openFresh() },
+            lit: { openFresh() }
+        ), for: .podcasts)
     }
 
     /// Every tile in "earlier": what was saved today first.

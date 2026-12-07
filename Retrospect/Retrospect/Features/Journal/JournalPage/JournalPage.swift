@@ -152,7 +152,7 @@ struct JournalPage: View {
                 .accessibilityHidden(model.isWriting)
                 // over the brief as well as the thread: the writing page takes them both
                 .overlay(alignment: .bottom) {
-                    composer(rows: items.count)
+                    JournalFoot(model: model, margin: margin) { composer(rows: items.count) } // O2 A, B: the one field
                         // F570: after the lock the box develops in place
                         .rLockArrival(.box)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in

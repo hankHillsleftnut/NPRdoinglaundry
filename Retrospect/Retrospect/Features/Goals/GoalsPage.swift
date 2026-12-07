@@ -41,6 +41,8 @@ struct GoalsPage: View {
                 }
             }
             .scrollIndicators(.hidden)
+            // O2 B: the last card rests clear of the pill at the foot
+            .shellFootRoom()
             // F659 (founder, 4 Dec: "the same kind of loading animation for the goals page and the you page"): the
             // cards whoosh in on load, on a swipe in and on coming back to the app, as the podcasts' do
             .rArrivalReplay(shown: shellTab.isShown, ready: model.overview != nil)

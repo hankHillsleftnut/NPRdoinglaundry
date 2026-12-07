@@ -202,6 +202,8 @@ struct AppRouteStack<Root: View>: View {
                 }
         }
         .appRoutePush { path.append($0) }
+        // O2 B: the pill at the foot steps out over a pushed page (an entry, settings)
+        .shellFootReportsPushed(!path.isEmpty)
     }
 
     private func context(for route: AppRoute) -> AppRouteContext {

@@ -176,22 +176,32 @@ struct V4SessionBar: View {
             }
             .font(.body)
             .focused($focused)
-            .padding(.leading, V4Look.fieldInset)
-            Button {
-                if hasWords { send() } else { focused = false }
-            } label: {
-                Image(systemName: hasWords ? "arrow.up" : "mic.fill")
-                    .font(V4Look.symbol(15, .semibold))
-                    .foregroundStyle(hasWords ? RColor.textOnAccent : V4Look.text)
-                    .frame(width: V4Look.sendWell, height: V4Look.sendWell)
-                    .background(hasWords ? V4Look.accent : V4Look.underlay, in: .circle)
-                    .contentTransition(.symbolEffect(.replace))
+            // O2 A, B: the words start where the one field's do (20 in); today's 18 otherwise
+            .padding(.leading, RInputLook.current.usesOneField ? RRetroField.wordsInset : V4Look.fieldInset)
+            if RInputLook.current.usesOneField {
+                // O2 A, B: the session's pill wears the one field's own well, so the mic and the lit send are the
+                // same control here, on the journal and on You
+                RRetroWell(lit: hasWords, label: hasWords ? "send" : "back to voice") {
+                    if hasWords { send() } else { focused = false }
+                }
+                .padding(.trailing, RRetroField.wellInset)
+            } else {
+                Button {
+                    if hasWords { send() } else { focused = false }
+                } label: {
+                    Image(systemName: hasWords ? "arrow.up" : "mic.fill")
+                        .font(V4Look.symbol(15, .semibold))
+                        .foregroundStyle(hasWords ? RColor.textOnAccent : V4Look.text)
+                        .frame(width: V4Look.sendWell, height: V4Look.sendWell)
+                        .background(hasWords ? V4Look.accent : V4Look.underlay, in: .circle)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                // E6: one haptic for the send beat, the line landing (sheetSnap); the press is silent
+                .rPress(haptic: hasWords ? nil : RHaptic.press)
+                .padding(.trailing, V4Look.pair)
+                .accessibilityLabel(hasWords ? "send" : "back to voice")
+                .animation(reduceMotion ? nil : RMotion.snappy, value: hasWords)
             }
-            // E6: one haptic for the send beat, the line landing (sheetSnap); the press is silent
-            .rPress(haptic: hasWords ? nil : RHaptic.press)
-            .padding(.trailing, V4Look.pair)
-            .accessibilityLabel(hasWords ? "send" : "back to voice")
-            .animation(reduceMotion ? nil : RMotion.snappy, value: hasWords)
         }
     }
 
