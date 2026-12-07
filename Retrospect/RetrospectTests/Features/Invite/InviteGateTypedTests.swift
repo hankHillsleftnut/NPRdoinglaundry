@@ -23,9 +23,9 @@ struct InviteGateTypedTests {
         #expect(model.offersWaitlist)
     }
 
-    @Test("founder 7 Dec: the ticket sits in one place in every phase")
-    func ticketNeverMoves() {
-        let top = InviteScreen.ticketTopPadding(compact: false, safeTop: 62)
+    @Test("typing keeps Paper's 104, clear of the keyboard")
+    func typingSitsHigh() {
+        let top = InviteScreen.ticketTopPadding(phase: .typed, compact: false, safeTop: 62, page: 778, ticket: 389)
         #expect(top == InviteScreen.ticketTop - 62, "Paper's 104 from the screen's top, less the safe area")
     }
 

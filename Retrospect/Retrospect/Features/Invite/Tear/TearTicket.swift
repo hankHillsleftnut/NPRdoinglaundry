@@ -54,6 +54,9 @@ struct TearTicket: View {
             // change 41 · F207/F208: the top piece holds still while the stub tears (no recoil, no lean)
             RTicketBody(geometry: geometry, face: face, hiddenHoles: frame.hiddenHoles)
                 .rTicketShadow(amount: apart)
+            // the holes still joined, whole, over both pieces (as TicketStage draws them at rest)
+            RTicketHoleRims(geometry: geometry, holes: .joined(frame.hiddenHoles))
+                .opacity(1 - apart)
         }
         .frame(width: width, height: geometry.height, alignment: .topLeading)
         .compositingGroup()

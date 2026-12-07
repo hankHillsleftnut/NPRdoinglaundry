@@ -139,10 +139,10 @@ struct TicketStage: View {
                         .opacity(stub == .fallen ? 1 : 0)
                 }
                 .rTicketShadow(enabled: !joined)
-            // founder 7 Dec: the joined holes' rims go all the way round; the stub's layer is cut away round
-            // them, so their lower halves are drawn here, over both pieces
+            // founder 7 Dec: the joined holes' rims go all the way round, drawn whole here over both pieces in one
+            // pass (the stub's layer is cut away round them), so every joined hole is the same circle
             if stub == .joined {
-                RTicketHoleRims(geometry: geometry, from: tearX, lowerHalf: true)
+                RTicketHoleRims(geometry: geometry, holes: .joined(hidden))
             }
         }
         .compositingGroup()

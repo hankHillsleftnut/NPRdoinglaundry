@@ -8,10 +8,19 @@ import Testing
 struct TicketPolishTests {
     private let geometry = TicketGeometry(width: 354, compact: false)
 
-    @Test("founder 7 Dec: one place in every phase, Paper's 104 (the keyboard needs room while typing)")
+    @Test("founder 7 Dec, round two: in the middle while it's torn, then up; Paper's 104 while typing")
     func whereItSits() {
-        #expect(InviteScreen.ticketTopPadding(compact: false, safeTop: 62) == InviteScreen.ticketTop - 62)
-        #expect(InviteScreen.ticketTopPadding(compact: true, safeTop: 20) == RDimension.space8)
+        func top(_ phase: InviteModel.Phase) -> CGFloat {
+            InviteScreen.ticketTopPadding(phase: phase, compact: false, safeTop: 62, page: 778, ticket: 389)
+        }
+        let middle: CGFloat = (778 - 389) / 2
+        #expect(abs(top(.ready) - middle) < 0.01, "centred while it waits to be torn, got \(top(.ready))")
+        #expect(top(.sealing) == top(.ready), "and while it's torn")
+        #expect(top(.printing) == top(.ready), "it prints where it will be torn")
+        #expect(top(.typed) == InviteScreen.ticketTop - 62, "Paper's 104 while typing")
+        #expect(top(.youreIn) == top(.typed), "up once accepted")
+        #expect(top(.torn) == top(.typed))
+        #expect(top(.ready) > top(.youreIn))
     }
 
     @Test("founder 7 Dec: the tag nudges 14 pt toward the tear, twice, then rests; never backwards, never past 14")

@@ -107,7 +107,9 @@ extension View {
                 // sinks into the canvas where its shadow can't show (TEAR.motion, founder 27 Oct)
                 shape.stroke(RTicketRim.color, lineWidth: RDimension.sizeBorderHairline)
             }
-            .mask { RTicketSeamGap(shape: shape, band: inset * 1.5) } // literal-ok: the strokes' reach either side of the edge
+            // founder 7 Dec: the gap covers the holes too (they reach past the strokes' band), so a hole's rim is only
+            // ever `RTicketHoleRims`, the same all the way round, never the outline's top light on its upper half
+            .mask { RTicketSeamGap(shape: shape, band: (RTicketShape.holeRadius + inset) * 2) }
         }
         .modifier(RTicketShadow(amount: shadowed ? 1 : 0))
     }

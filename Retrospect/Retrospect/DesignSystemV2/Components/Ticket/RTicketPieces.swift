@@ -132,12 +132,17 @@ struct RTicketHoles: View {
 /// piece's clip keeps it there), so joined the two halves make whole rims, and a torn half keeps a rimmed
 /// half-hole at every one: a scalloped edge.
 struct RTicketHoleRims: View {
+    enum Holes: Equatable {
+        /// The holes the tear has passed (index below the count): each half draws its own half of their rims, so a
+        /// torn edge keeps rimmed half-holes.
+        case torn(Int)
+        /// The holes still joined (index from the count on): drawn whole, in one pass over both halves, so every
+        /// joined hole is the same circle all the way round (founder 7 Dec: "a little bit more consistent").
+        case joined(Int)
+    }
+
     let geometry: TicketGeometry
-    /// Only the holes whose centre is past this point (the ones the tear hasn't reached).
-    var from: CGFloat = -.greatestFiniteMagnitude
-    /// Only the stub's half of each ring: the stage draws it over a joined stub, whose layer is cut away round
-    /// the joined holes (`StubJoinedCut`) and so can't keep its own half of their rims.
-    var lowerHalf = false
+    var holes: Holes = .torn(TearMath.holeCount)
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -145,21 +150,21 @@ struct RTicketHoleRims: View {
         let increased = contrast == .increased
         let seam = geometry.perforationY
         Canvas { context, size in
-            if lowerHalf {
-                // the stub's paper only: below the seam and outside every hole, as the piece's own clip would be
-                context.clip(to: Path(CGRect(x: 0, y: seam, width: size.width, height: size.height - seam)))
-                var paper = Path(CGRect(origin: .zero, size: size))
-                for x in RTicketShape.holeCentres(width: geometry.width) {
-                    paper.addEllipse(in: CGRect(x: x - radius, y: seam - radius, width: radius * 2, height: radius * 2))
-                }
-                context.clip(to: paper, style: FillStyle(eoFill: true))
+            // the paper only: never inside a hole, so what shows is the paper side of each stroke, the same on
+            // every hole and on both halves
+            var paper = Path(CGRect(origin: .zero, size: size))
+            for x in RTicketShape.holeCentres(width: geometry.width) {
+                paper.addEllipse(in: CGRect(x: x - radius, y: seam - radius, width: radius * 2, height: radius * 2))
             }
-            for x in RTicketShape.holeCentres(width: geometry.width) where x > from {
-                let ring = Path(ellipseIn: CGRect(
-                    x: x - radius, y: geometry.perforationY - radius, width: radius * 2, height: radius * 2
-                ))
-                // the paper's inner edge, as round the ticket's outline, then the rim; the hole's half is clipped
-                // away by the piece, so what shows is the paper side of each stroke
+            context.clip(to: paper, style: FillStyle(eoFill: true))
+            for (index, x) in RTicketShape.holeCentres(width: geometry.width).enumerated() {
+                switch holes {
+                case let .torn(count) where index >= count: continue
+                case let .joined(count) where index < count: continue
+                default: break
+                }
+                let ring = Path(ellipseIn: CGRect(x: x - radius, y: seam - radius, width: radius * 2, height: radius * 2))
+                // the paper's inner edge, then the rim, as round the ticket's own outline
                 context.stroke(ring, with: .color(RColor.depthStrokeInner), lineWidth: RDimension.sizeBorderDefault * 2)
                 context.stroke(
                     ring, with: .color(increased ? RColor.borderControl : RTicketRim.color),
@@ -191,7 +196,7 @@ struct RTicketBody: View {
             }
             RTicketHoles(hidden: hiddenHoles)
                 .offset(y: geometry.perforationY - TicketGeometry.holeRowHeight / 2)
-            RTicketHoleRims(geometry: geometry)
+            RTicketHoleRims(geometry: geometry, holes: .torn(hiddenHoles))
         }
         .frame(width: geometry.width, height: geometry.height, alignment: .topLeading)
         .clipShape(shape)
@@ -322,7 +327,7 @@ struct RTicketStubPiece: View {
         ZStack(alignment: .topLeading) {
             RTicketHoles(hidden: hiddenHoles)
                 .offset(y: geometry.perforationY - TicketGeometry.holeRowHeight / 2)
-            RTicketHoleRims(geometry: geometry)
+            RTicketHoleRims(geometry: geometry, holes: .torn(hiddenHoles))
             RTicketStubColumn(geometry: geometry, date: date, label: label, instruction: instruction) {
                 // the hand-over from the live tiles is a cut, in one frame: the same tiles in the same place
                 if liveTiles {

@@ -222,14 +222,20 @@ struct InviteScreen: View {
     }
 
     /// Founder 7 Dec (decided, layout C, "the ticket says it"): the ticket carries everything (who it's from, the
-    /// title, the instruction on the stub, the code, number and date) and nothing is written under it. It sits
-    /// in one place through every phase; only "you're in" comes under the fallen stub.
+    /// title, the instruction on the stub, the code, number and date) and nothing is written under it. Round two:
+    /// it waits in the middle while it's torn, then springs up for "you're in".
     private func ticketColumn(page: GeometryProxy) -> some View {
         let fallen = model.phase == .torn || model.phase == .youreIn
-        let underStub = TicketStage.wordsGap(geometry(page: page.size.width))
+        let ticket = geometry(page: page.size.width)
+        let underStub = TicketStage.wordsGap(ticket)
         return VStack(spacing: RDimension.space0) {
             ticketStage(width: page.size.width)
-                .padding(.top, Self.ticketTopPadding(compact: compact, safeTop: page.safeAreaInsets.top))
+                .padding(.top, Self.ticketTopPadding(
+                    phase: model.phase, compact: compact, safeTop: page.safeAreaInsets.top,
+                    page: page.size.height, ticket: ticket.height
+                ))
+                // the move up (and into the middle once printed) is one spring, never the page's cross-fade curve
+                .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: Self.centres(model.phase))
             if fallen {
                 youreInWords
                     .padding(.top, underStub)
