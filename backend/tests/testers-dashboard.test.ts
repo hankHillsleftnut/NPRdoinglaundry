@@ -103,7 +103,16 @@ const portraitAgent = (answer: unknown): AgentDoorClient => ({
   post: async () => { throw new Error('the dashboard never posts to the brain'); },
   put: async () => { throw new Error('the dashboard never puts to the brain'); },
 });
-const BRAIN = { builtAt: '2026-12-06T00:00:00Z', slots: {} };
+const EXCERPT = 'I keep planning at 1 AM and then hating myself at 7';
+const BRAIN = {
+  builtAt: '2026-12-06T00:00:00Z',
+  slots: {
+    live_tensions: { slot: 'live_tensions', populated: true, items: [{
+      kind: 'fact', id: '44444444-4444-4444-8444-444444444444', text: 'Says sleep matters, but plans after 1 AM.',
+      sources: [{ kind: 'entry', id: '55555555-5555-4555-8555-555555555555', contentType: 'text_entry', at: '2026-12-05T01:00:00Z', excerpt: EXCERPT }],
+    }] },
+  },
+};
 
 test('the person page never reads what someone wrote, a goal embedding, or every column', async () => {
   const { db, calls } = fakeDb(world());
@@ -123,7 +132,7 @@ test('every read on the person page is scoped to that person', async () => {
   await supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined }).person(ALICE);
   // Only the probe for whether usage_events exists reads no person's rows.
   for (const c of calls) {
-    if (c.table === 'usage_events' && c.head && c.filters.length === 0) continue;
+    if (c.table === 'usage_events' && !filterOf(c, 'user_id')) continue;
     const scope = filterOf(c, 'user_id') ?? filterOf(c, 'id') ?? filterOf(c, 'owner_user_id') ?? filterOf(c, 'used_by_user_id') ?? filterOf(c, 'connection_id');
     assert.ok(scope === ALICE || (c.table === 'integration_sync_states' && scope === 'c1'), `${c.table} is not scoped: ${JSON.stringify(c.filters)}`);
   }
@@ -145,7 +154,9 @@ test('the person page reads each stage of the pipeline', async () => {
   assert.deepEqual(page.goals.ok && page.goals.data.map((g) => [g.title, g.status]), [['Ship Kitchen Table', 'active']]);
   assert.deepEqual(page.understanding.ok && page.understanding.data, { version: 4, at: '2026-12-06T00:00:00Z' });
   assert.ok(page.portrait.ok);
-  assert.equal(page.portrait.data.empty.length, 7);
+  assert.equal(page.portrait.data.empty.length, 6);
+  assert.deepEqual(page.portrait.data.sections.map((x) => [x.slot, x.lines.map((l) => [l.text, l.evidence.map((e) => e.excerpt)])]),
+    [['tensions', [['Says sleep matters, but plans after 1 AM.', ['']]]]]);
   assert.deepEqual(page.gaveBack.ok && page.gaveBack.data.briefs, { ok: true, data: [{ date: '2026-12-06', kind: 'brief', audio: 'ready' }] });
   assert.deepEqual(page.spend, { ok: true, data: { last30Usd: 0.4, totalUsd: 2.4, ledgerByKind: { brief: 0.4, episode: 1 }, ledgerRows: 2, ledgerCapped: false } });
   assert.equal(page.usage, null, 'no usage part before migration 048');
@@ -173,7 +184,7 @@ test('goals fall back to the app columns when the brain columns are not there', 
 
 test('usage shows once usage_events exists', async () => {
   const { db } = fakeDb(world({
-    usage_events: (c) => (c.head ? { data: null, error: null, count: 2 } : rowsOf(filterOf(c, 'user_id') === ALICE ? [
+    usage_events: (c) => (!filterOf(c, 'user_id') ? rowsOf([{ id: 1 }]) : rowsOf(filterOf(c, 'user_id') === ALICE ? [
       { name: 'you.portrait', kind: 'track', source: 'server', session_id: null, occurred_at: '2026-12-06T10:00:00Z' },
       { name: 'home', kind: 'screen', source: 'app', session_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', occurred_at: '2026-12-06T09:00:00Z' },
     ] : [])),
@@ -316,4 +327,34 @@ test('the people list pages past 1000 accounts, and a failed devices read is nam
   assert.equal(list.length, 1500);
   assert.deepEqual(calls.filter((c) => c.table === 'users').map((c) => c.range), [[0, 999], [1000, 1999]]);
   assert.deepEqual(list[0]!.unread, ['devices']);
+});
+
+test('the person answer never carries a portrait excerpt, is not cached, and leaves a content-free trace', async () => {
+  const { db } = fakeDb(world());
+  const v = await server(supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined }));
+  const log = console.log;
+  const logged: string[] = [];
+  console.log = (line: string) => logged.push(line);
+  try {
+    const res = await v.get(`/admin/testers/${ALICE}`);
+    const body = await res.text();
+    assert.equal(res.status, 200);
+    assert.ok(body.includes('Says sleep matters'), 'the portrait line is there');
+    assert.equal(body.includes(EXCERPT), false, 'the excerpt is not');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal((await v.get('/admin/testers')).headers.get('cache-control'), 'no-store');
+    assert.deepEqual(logged, [`[admin] testers person page opened user=${ALICE}`]);
+  } finally {
+    console.log = log;
+    await v.close();
+  }
+});
+
+test('an empty usage_events table (048 applied, flag still off) keeps usage off, and the probe never counts', async () => {
+  const { db, calls } = fakeDb(world({ usage_events: () => rowsOf([]) }));
+  const page = await supabaseTesterReader({ db, now: () => NOW, report: () => undefined }).person(ALICE);
+  assert.equal(page?.usage, null);
+  const probes = calls.filter((c) => c.table === 'usage_events');
+  assert.equal(probes.length, 1);
+  assert.equal(probes[0]!.head, false);
 });

@@ -186,7 +186,8 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
 
   /** Pages a read past PostgREST's 1000-row answer, newest first, up to `max` rows. */
   async function paged(table: string, cols: string, userId: string, orderBy: string, max: number): Promise<Row[]> {
-    return pages(table, max, (from, to) => db.from(table).select(cols).eq('user_id', userId).order(orderBy, { ascending: false }).range(from, to));
+    // The id breaks ties: rows from one import share a timestamp, and a tie at a page boundary would skip or repeat rows.
+    return pages(table, max, (from, to) => db.from(table).select(cols).eq('user_id', userId).order(orderBy, { ascending: false }).order('id', { ascending: true }).range(from, to));
   }
   async function pages(table: string, max: number, page: (from: number, to: number) => TesterFilter): Promise<Row[]> {
     const out: Row[] = [];
@@ -199,9 +200,11 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
   }
   /** Whether usage_events exists yet (migration 048); asked once a page load. */
   async function usageTable(): Promise<boolean> {
-    const r = await db.from('usage_events').select('id', { count: 'exact', head: true }).limit(1);
-    // 42P01: no such table (PostgREST answers PGRST205 for a table missing from its cache).
-    return !(r.error && ['42P01', 'PGRST205'].includes(r.error.code ?? ''));
+    // One row, no count: a count would scan the whole table on every load. Empty (048 applied, flag not on yet) counts as
+    // off, so the page keeps its note rather than "0 events". 42P01 / PGRST205: no such table yet.
+    const r = await db.from('usage_events').select('id').limit(1);
+    if (r.error) return !['42P01', 'PGRST205'].includes(r.error.code ?? '');
+    return Array.isArray(r.data) && r.data.length > 0;
   }
 
   /**
@@ -212,16 +215,17 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
     const unread: string[] = [];
     const soft = (table: string, q: Promise<Row[]>) => q.catch((e) => { report(e); unread.push(table); return [] as Row[]; });
     const scoped = (q: TesterFilter, col: string) => (userId ? q.eq(col, userId) : q);
-    const read = (table: string, cols: string, col: string, orderBy: string, extra?: (q: TesterFilter) => TesterFilter) =>
+    const read = (table: string, cols: string, col: string, orderBy: string, tiebreak: string, extra?: (q: TesterFilter) => TesterFilter) =>
       pages(table, MAX_BASE_ROWS, (from, to) => {
         const q = scoped(db.from(table).select(cols), col);
-        return (extra ? extra(q) : q).order(orderBy, { ascending: false }).range(from, to);
+        return (extra ? extra(q) : q).order(orderBy, { ascending: false }).order(tiebreak, { ascending: true }).range(from, to);
       });
     const [users, used, devices, connections] = await Promise.all([
-      read('users', 'id,email,first_name,access,created_at', 'id', 'created_at'),
-      read('invites', 'kind,owner_user_id,used_by_user_id,used_at', 'used_by_user_id', 'used_at', (q) => q.not('used_by_user_id', 'is', null)),
-      soft('devices', read('devices', 'user_id,app_version,last_seen_at', 'user_id', 'last_seen_at')),
-      soft('integration_connections', read('integration_connections', 'user_id,provider_id,status', 'user_id', 'connected_at')),
+      read('users', 'id,email,first_name,access,created_at', 'id', 'created_at', 'id'),
+      read('invites', 'kind,owner_user_id,used_by_user_id,used_at', 'used_by_user_id', 'used_at', 'id', (q) => q.not('used_by_user_id', 'is', null)),
+      // devices has no id; (token, environment) is its key, and the token alone is unique enough to order by.
+      soft('devices', read('devices', 'user_id,app_version,last_seen_at', 'user_id', 'last_seen_at', 'token')),
+      soft('integration_connections', read('integration_connections', 'user_id,provider_id,status', 'user_id', 'connected_at', 'id')),
     ]);
     const profile = (u: Row): TesterPage['profile'] => {
       const id = String(u.id);
@@ -334,7 +338,10 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
         if (!deps.agent) throw new Error('no brain client');
         const brain = BrainPortrait.safeParse(await deps.agent.get<unknown>(`/portrait/${userId}`, AGENT));
         if (!brain.success) throw new ReadError('portrait', 'unexpected shape');
-        return mapPortrait(brain.data).portrait;
+        const { portrait } = mapPortrait(brain.data);
+        // The excerpts are the person's own words (contract 05 §1). The page shows only how many sources and where from,
+        // so they never leave the server in this answer.
+        return { ...portrait, sections: portrait.sections.map((sec) => ({ ...sec, lines: sec.lines.map((l) => ({ ...l, evidence: l.evidence.map((e) => ({ ...e, excerpt: '' })) })) })) };
       }, report);
 
       const gaveBack = part(async () => {

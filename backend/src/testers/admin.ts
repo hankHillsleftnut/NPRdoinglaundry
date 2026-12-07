@@ -19,6 +19,8 @@ export function createAdminTesterRouter(reader: TesterReader): Router {
   };
   router.get('/', async (_req: Request, res: Response) => {
     try {
+      // Every tester's email: never cached.
+      res.set('Cache-Control', 'no-store');
       res.json({ success: true, data: await reader.list() });
     } catch (err) {
       failed(res, err);
@@ -30,6 +32,9 @@ export function createAdminTesterRouter(reader: TesterReader): Router {
     try {
       const page = await reader.person(id);
       if (!page) { res.status(404).json({ success: false, error: 'No such person' }); return; }
+      // One person's goals and portrait: never cached, and opening it leaves a content-free trace (the user id only).
+      res.set('Cache-Control', 'no-store');
+      console.log(`[admin] testers person page opened user=${id}`);
       res.json({ success: true, data: page });
     } catch (err) {
       failed(res, err);
