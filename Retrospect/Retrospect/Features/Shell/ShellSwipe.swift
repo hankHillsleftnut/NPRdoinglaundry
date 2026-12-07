@@ -328,6 +328,8 @@ private struct ShellReportsPushed: ViewModifier {
 extension View {
     func shellReportsPushed(_ tab: RTab, _ pushed: Bool) -> some View {
         modifier(ShellReportsPushed(tab: tab, pushed: pushed))
+            // O2 B: the pill at the foot steps out over a pushed page
+            .shellFootReportsPushed(pushed)
     }
 }
 

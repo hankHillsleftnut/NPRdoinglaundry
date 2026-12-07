@@ -176,6 +176,8 @@ struct ShellPage: View {
     @State private var drawerFootRow: ShellDrawerFootRow?
     @State private var arbiter = ShellSwipeArbiter()
     @State private var trace = ShellSwipeTrace()
+    /// O2 B (`-DemoInput B`): what the one pill at the foot is on each page; the pages write it, the pill reads it.
+    @State private var footInput = ShellFootInput()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -210,6 +212,7 @@ struct ShellPage: View {
             pages
                 .environment(\.rShellTabEdge, .tabBarBlend)
                 .environment(\.shellSwipe, arbiter)
+                .environment(\.shellFootInput, RInputLook.current.pinsToFoot ? footInput : nil)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 // F568: the strip itself takes a swipe, so one can start while the last is still landing
                 .contentShape(Rectangle())
@@ -222,6 +225,8 @@ struct ShellPage: View {
                 .modifier(pageWords(bottomInset: bottomInset))
                 .modifier(ShellNeighbours(model: model, arbiter: arbiter, motion: motion, busy: heldPull != 0 || keyboardUp))
                 .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight) }
+                // O2 B: the one pill at the foot of every page; the pages move under it, it stays
+                .overlay(alignment: .bottom) { footPill(centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
                 .onChange(of: model.selection) { _, tab in
                     // F568: a tab change from outside while a landing is on its way (the landing's own change comes
@@ -303,6 +308,14 @@ struct ShellPage: View {
         }
     }
 
+    /// O2 B: the pill over the pages' end, 16 above the bar (and above the keyboard while it types).
+    @ViewBuilder
+    private func footPill(centreAbove: CGFloat) -> some View {
+        if RInputLook.current.pinsToFoot {
+            ShellFootPill(motion: motion, input: footInput, turn: restTurn, rides: rides, keyboardUp: keyboardUp, centreAbove: centreAbove)
+        }
+    }
+
     /// The tabs' pages, every visited one kept and only the selected one shown.
     private var pages: some View {
         ZStack {
@@ -322,6 +335,7 @@ struct ShellPage: View {
                             }
                         }
                         .environment(\.shellTab, context)
+                        .environment(\.shellFootTab, tab)
                         // the shell's host draws the page's sheets (over the bar); pages present AppSheets here
                         .environment(\.rSheetHostAbove, true)
                         .appSheetPresent(motion.present)
