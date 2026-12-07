@@ -220,8 +220,10 @@ struct V4ThreadLands: ViewModifier {
 /// VoiceOver: one element a card, its kind said first.
 struct V4CardFace: View {
     let card: V4Card
-    var look = V4PrintLook.current
+    var asked = V4PrintLook.current
     @Environment(\.colorScheme) private var scheme
+    /// N44: the look in this mode (E is bare in dark only)
+    private var look: V4PrintLook { asked.resolved(dark: scheme == .dark) }
 
     private var dark: Bool { scheme == .dark }
     private var ink: V4PrintLook.Words { look.words(dark: dark, onPage: false) }
@@ -230,7 +232,7 @@ struct V4CardFace: View {
     var body: some View {
         Group {
             if let show = card.show {
-                V4ShowPrint(show: show, look: look)
+                V4ShowPrint(show: show, asked: look)
             } else {
                 paper
             }

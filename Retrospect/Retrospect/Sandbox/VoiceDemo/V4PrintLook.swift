@@ -25,6 +25,9 @@ enum V4PrintLook: String, CaseIterable {
     /// with the words on the page under it (as C). The tiles' fanned prints lose their paper border; the ready
     /// card's picture runs to the card's edges. Cards that are only words keep their surface (A's dark mat in dark).
     case bare = "D"
+    /// N44 ("the no frames was not a universal rule. It was just for that interaction"): D1 was the prints in dark,
+    /// so the frame comes off in dark only (D's bare there) and light keeps its paper frame (A's light, today's).
+    case bareInDark = "E"
 
     static let flag = "-DemoPrint"
 
@@ -39,6 +42,12 @@ enum V4PrintLook: String, CaseIterable {
         }
         let asked = args[index + 1].lowercased()
         return allCases.first { $0.rawValue.lowercased() == asked } ?? .today
+    }
+
+    /// N44: the look a print draws in this mode. E is D in dark and A (today's paper, light does not move) in light;
+    /// every other look is itself.
+    func resolved(dark: Bool) -> V4PrintLook {
+        self == .bareInDark ? (dark ? .bare : .mat) : self
     }
 
     /// Today the thread's prints are drawn as if the phone were in light. No new way does that (03).
@@ -67,7 +76,7 @@ enum V4PrintLook: String, CaseIterable {
     func paper(dark: Bool) -> Color {
         switch self {
         case .today: V4Look.paper
-        case .mat, .bare: dark ? V4Look.raised : V4Look.paper
+        case .mat, .bare, .bareInDark: dark ? V4Look.raised : V4Look.paper
         case .dimmed, .edge: dark ? V4Look.paperDim : V4Look.paper
         }
     }

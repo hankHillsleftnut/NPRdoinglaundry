@@ -886,8 +886,10 @@ struct V4RetroReply: View {
 /// (`V4PrintLook`): today, A a dark mat, B dimmed paper, C a thin paper edge with the words on the page.
 struct V4ShowPrint: View {
     let show: V4Show
-    var look = V4PrintLook.current
+    var asked = V4PrintLook.current
     @Environment(\.colorScheme) private var scheme
+    /// N44: the look in this mode (E is bare in dark only)
+    private var look: V4PrintLook { asked.resolved(dark: scheme == .dark) }
 
     private var dark: Bool { scheme == .dark }
     private var picture: Bool { show.kind == .image || show.kind == .clip }
@@ -962,7 +964,7 @@ struct V4ShowPrint: View {
         VStack(alignment: .leading, spacing: RDimension.space0) {
             if show.kind == .episode, let scene = show.scene {
                 HStack(spacing: RDimension.space0) {
-                    V4Print(episode: true, look: look) { V4Picture(scene: scene) }
+                    V4Print(episode: true, asked: look) { V4Picture(scene: scene) }
                         .frame(width: V4Look.figureThumb, height: V4Look.figureThumb)
                     VStack(alignment: .leading, spacing: RDimension.space0) { kindAndTitle }
                         .padding(.horizontal, V4Look.item)
@@ -973,7 +975,7 @@ struct V4ShowPrint: View {
             } else if let scene = show.scene {
                 // the picture keeps its 200 inside the 6 edge, as on today's paper
                 let height = V4Look.figurePanel + (look.framed ? 2 * V4Look.printEdge : 0)
-                V4Print(look: look) {
+                V4Print(asked: look) {
                     V4Picture(scene: scene)
                         .overlay { if show.kind == .clip { well(onPicture: true) } }
                 }

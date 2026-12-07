@@ -402,9 +402,11 @@ struct V4Print<Content: View>: View {
     var small = false
     /// D1 C: the episode's small print (a 3 edge on a 6 corner), with the small print's shadow.
     var episode = false
-    var look = V4PrintLook.current
+    var asked = V4PrintLook.current
     @ViewBuilder var content: Content
     @Environment(\.colorScheme) private var scheme
+    /// N44: the look in this mode (E is bare in dark only)
+    private var look: V4PrintLook { asked.resolved(dark: scheme == .dark) }
 
     var body: some View {
         // N38: no frame, the picture alone at the print's own corner

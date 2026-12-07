@@ -349,7 +349,9 @@ enum V4ReadySave: String {
 /// The new session, ready: the media card at 180.
 struct V4ReadyCard: View {
     /// N38: the picture has no frame of card around it.
-    static var bare: Bool { V4PrintLook.current == .bare }
+    /// N44: under E only in dark.
+    @Environment(\.colorScheme) private var scheme
+    private var bare: Bool { V4PrintLook.current.resolved(dark: scheme == .dark) == .bare }
     let session: V4Session
     /// S1 A: its session was saved, so the card says what's next (placeholder copy until "next" is designed).
     var done = false
@@ -402,21 +404,21 @@ struct V4ReadyCard: View {
                     .foregroundStyle(RColor.textOnAccent)
                     .shadow(color: V4Look.scrim.opacity(0.18), radius: 1, y: 1)
                     // the eyebrow sits 16 in and 12 down from the card's edge (COMPOSITION 7.1), with the card's 8 frame
-                    .padding(.leading, V4Look.pair + (Self.bare ? V4Look.pair : 0))
-                    .padding(.top, V4Look.inside + (Self.bare ? V4Look.pair : 0))
+                    .padding(.leading, V4Look.pair + (bare ? V4Look.pair : 0))
+                    .padding(.top, V4Look.inside + (bare ? V4Look.pair : 0))
                 }
                 // N38: no frame, the picture runs to the card's top and sides (the card's own top corners)
-                .frame(height: V4Look.readyPicture + (Self.bare ? V4Look.pair : 0))
-                .clipShape(Self.bare
+                .frame(height: V4Look.readyPicture + (bare ? V4Look.pair : 0))
+                .clipShape(bare
                     ? AnyShape(UnevenRoundedRectangle(topLeadingRadius: V4Look.tileRadius, topTrailingRadius: V4Look.tileRadius, style: .continuous))
                     : AnyShape(RShape.rect(V4Look.panelRadius)))
-                .padding([.top, .horizontal], Self.bare ? -V4Look.pair : 0)
+                .padding([.top, .horizontal], bare ? -V4Look.pair : 0)
                 // turned over, the picture rests at the "dimmed" level: a session that's done, not one that's off
                 .opacity(done ? RNumber.opacityPending : 1)
                 .overlay(alignment: .bottomTrailing) {
                     V4Well(size: V4Look.playWell, lit: true) { Image(systemName: "play.fill").font(V4Look.symbol(15)) }
                         .overlay { if mark == .arc, let progress { V4ReadyArc(progress: progress) } }
-                        .offset(x: -16 - (Self.bare ? V4Look.pair : 0), y: 22)
+                        .offset(x: -16 - (bare ? V4Look.pair : 0), y: 22)
                         .opacity(done ? 0 : 1)
                 }
                 ZStack(alignment: .topLeading) {
@@ -615,8 +617,10 @@ struct V4Tile: View {
 struct V4Fan: View {
     let session: V4Session
     /// D1: the fanned prints' paper borders follow `-DemoPrint` (today: white in both modes).
-    var look = V4PrintLook.current
+    var asked = V4PrintLook.current
     @Environment(\.colorScheme) private var scheme
+    /// N44: the look in this mode (E is bare in dark only)
+    private var look: V4PrintLook { asked.resolved(dark: scheme == .dark) }
 
     var body: some View {
         let prints = session.prints
