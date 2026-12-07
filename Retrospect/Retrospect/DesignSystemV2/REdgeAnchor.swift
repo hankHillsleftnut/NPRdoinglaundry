@@ -225,6 +225,17 @@ extension RProgressiveBlurStyle {
                 style.tint?.endOpacity = 1
             case .plain:
                 return pageBottom(tint: surface, foot: .plain)
+            case .milk, .milkLight, .milkFirm:
+                // N47: a milky veil over the blur, never solid. The colour waits for the blur (it starts 12% in),
+                // the steps are at full strength 70% down, and the veil eases to its peak at the screen's edge.
+                let milk = surface == RColor.backgroundCanvas ? RColor.backgroundMilk : surface
+                style.tint = RBlurTint(
+                    start: milk, startOpacity: 0, end: milk,
+                    endOpacity: RGlassFootFirmness.current.peak,
+                    from: .fraction(0.12), solidFrom: .fraction(1), // literal-ok: N47 demo
+                    curve: .glass(peak: RGlassFootFirmness.current.peak)
+                )
+                style.blurLead = 0.7 // literal-ok: N47 demo
             }
         }
         return style
@@ -312,5 +323,14 @@ extension View {
 /// C: the plain edge every other page has (0.94 over the 64 pt ramp, no glass).
 enum RGlassFootFirmness: String {
     case today, firm = "A", solidUnderBar = "B", plain = "C"
+    /// N47: milk glass over the blur, peaking at 93% (D), 90% (E) or 96% (F) at the screen's edge.
+    case milk = "D", milkLight = "E", milkFirm = "F"
+    var peak: Double {
+        switch self {
+        case .milkLight: 0.9 // literal-ok: N47 demo
+        case .milkFirm: 0.96 // literal-ok: N47 demo
+        default: 0.93 // literal-ok: N47 demo
+        }
+    }
     static var current: Self { Self(rawValue: UserDefaults.standard.string(forKey: "DemoFootGlass") ?? "") ?? .today }
 }

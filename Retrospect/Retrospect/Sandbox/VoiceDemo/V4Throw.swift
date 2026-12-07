@@ -86,6 +86,12 @@ enum V4ThrowRule {
 /// `-DemoOpen today|ios`; today keeps C3's 0.38 s critically damped open.
 enum V4OpenLook: String {
     case today, ios
+    /// N47 (founder, 7 Dec: "the effect should be a genie effect"): the page pours out of its tile and back into it
+    /// (V4Genie.metal), with the ios veil behind. `-DemoOpen genie`.
+    case genie
+    /// N47: one critically damped move for the whole pour (designed: about macOS's half second).
+    static let genieMove: Animation = .spring(response: 0.46, dampingFraction: 1)
+    static var veils: Bool { current == .ios || current == .genie }
     static let current = Self(rawValue: UserDefaults.standard.string(forKey: "DemoOpen") ?? "") ?? .today
     /// M: the fitted spring (response 0.28 s, damping 0.96).
     static let spring: Animation = .spring(response: 0.28, dampingFraction: 0.96)
@@ -151,6 +157,12 @@ struct V4ThrowHost<Content: View>: View {
     /// app opening. Only the open drives it; once the page covers the screen it drops (unseen), so drags and the
     /// throw home keep C3's clear grid.
     @State private var veil: CGFloat = 0
+    /// N47 genie: a still of the page while it pours (nil the rest of the time), how far into the tile it is
+    /// (0 open, 1 in the tile), and the live page hidden under it.
+    @State private var genie: UIImage?
+    @State private var genieG: CGFloat = 0
+    @State private var genieHidden = false
+    @State private var hostBox = V4HostBox()
     @Environment(\.colorScheme) private var veilScheme
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -170,6 +182,24 @@ struct V4ThrowHost<Content: View>: View {
                 }
             }
                 .background { openVeil }
+                .overlay {
+                    // N47: the tile's face holds its place while the still of the page is taken
+                    if genie == nil, genieHidden, let spot {
+                        spot.face
+                            .frame(width: spot.frame.width, height: spot.frame.height)
+                            .clipShape(RShape.rect(V4Look.tileRadius))
+                            .position(x: spot.frame.midX, y: spot.frame.midY)
+                            .allowsHitTesting(false)
+                    }
+                    if let genie, let spot {
+                        Image(uiImage: genie)
+                            .resizable()
+                            .frame(width: size.width, height: size.height)
+                            .clipShape(RShape.rect(Self.screenRadius))
+                            .modifier(V4GenieEffect(g: genieG, size: size, tile: spot.frame, face: spot.face))
+                            .allowsHitTesting(false)
+                    }
+                }
                 .onAppear { open(in: size) }
                 .onChange(of: size) { _, now in full = now }
         }
@@ -261,7 +291,8 @@ struct V4ThrowHost<Content: View>: View {
             content(lifted, $atTop)
                 .safeAreaPadding(.top, insets.top)
                 .safeAreaPadding(.bottom, V4BarMove.current == .host ? max(keyboardHeight, insets.bottom) : (keyboardUp ? 0 : insets.bottom))
-                .environment(\.v4KeyboardHeight, V4BarMove.current == .host ? keyboardHeight : 0)
+                .environment(\.v4KeyboardHeight, V4BarMove.current == .host ? keyboardHeight : 0),
+            box: hostBox
         )
             .frame(width: full.width, height: full.height)
             // in flight the page's controls rest under a clear shield (a touch on it still catches the card)
@@ -269,7 +300,7 @@ struct V4ThrowHost<Content: View>: View {
             .modifier(V4ThrowCardGeometry(dx: dx, dy: dy, shrink: shrink, tilt: tilt, full: full, tile: target.frame.size, tileRadius: target.radius,
                                           face: target.face, raised: lifted || flying, lift: lift, probe: probe))
             .simultaneousGesture(drag(full))
-            .opacity(gone ? 0 : appear)
+            .opacity(gone || genieHidden ? 0 : appear)
     }
 
     // MARK: The touch
@@ -322,6 +353,10 @@ struct V4ThrowHost<Content: View>: View {
             withAnimation(RMotion.standard(RNumber.motionDurationFast)) { appear = 1 }
             return
         }
+        if V4OpenLook.current == .genie, V4Corner.one {
+            openGenie()
+            return
+        }
         dx = target.frame.midX - size.width / 2
         dy = target.frame.midY - size.height / 2
         shrink = 1
@@ -330,7 +365,7 @@ struct V4ThrowHost<Content: View>: View {
         // N28 (76 A): "fit onto the screen in one smooth move", not up and then down. Today the place rides a
         // bouncy flight (0.84) that overshoots past rest while the size settles faster; under 76 A the place and
         // the size share the size's critically damped spring, so every edge travels one way and stops.
-        let ios = V4OpenLook.current == .ios
+        let ios = V4OpenLook.veils
         let ride = ios ? V4OpenLook.spring : V4Corner.one ? RMotion.throwShrink : RMotion.throwFlight
         let grow = ios ? V4OpenLook.spring : RMotion.throwShrink
         withAnimation(ride) { dx = 0 }
@@ -351,9 +386,49 @@ struct V4ThrowHost<Content: View>: View {
         }
     }
 
+    /// N47: the page is laid out open but hidden, a still of it is taken, and the still pours out of the tile.
+    private func openGenie() {
+        let id = flight
+        Self.still { dx = 0; dy = 0; shrink = 0; appear = 1; genieHidden = true }
+        moving = true
+        Task { @MainActor in
+            // two frames for the hidden page to lay out at its full size (and the shader ready)
+            await V4GenieEffect.warm()
+            try? await Task.sleep(for: .milliseconds(34))
+            guard id == flight, let shot = hostBox.snapshot() else {
+                if id == flight { genieHidden = false; moving = false }
+                return
+            }
+            Self.still { genie = shot; genieG = 1; veil = 0 }
+            withAnimation(V4OpenLook.spring) { veil = 1 }
+            withAnimation(V4OpenLook.genieMove, completionCriteria: .removed) { genieG = 0 } completion: {
+                guard id == flight else { return }
+                Self.still { genieHidden = false; genie = nil; veil = 0 }
+                moving = false
+            }
+        }
+    }
+
+    /// N47: a still of the page as it is, poured into its tile; the live page is hidden under it.
+    private func closeGenie() -> Bool {
+        guard V4OpenLook.current == .genie, V4Corner.one, !reduceMotion, let shot = hostBox.snapshot(afterUpdates: false) else {
+            return false
+        }
+        flight += 1
+        let id = flight
+        Self.still { genie = shot; genieG = 0; genieHidden = true; veil = 1 }
+        withAnimation(V4OpenLook.genieMove) { veil = 0 }
+        withAnimation(V4OpenLook.genieMove, completionCriteria: .logicallyComplete) { genieG = 1 } completion: {
+            guard id == flight else { return }
+            land(id)
+            Self.still { genie = nil; genieHidden = false }
+        }
+        return true
+    }
+
     /// N46: the grid under the opening page, blurred and dimmed by how far the open has come.
     @ViewBuilder private var openVeil: some View {
-        if V4OpenLook.current == .ios {
+        if V4OpenLook.veils {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
                 Color.black.opacity(veilScheme == .dark ? V4OpenLook.dimDark : V4OpenLook.dimLight)
@@ -378,6 +453,7 @@ struct V4ThrowHost<Content: View>: View {
         // S1 A: stop can be pressed while typing. The keyboard goes down as the page leaves, and the page grows back
         // to the window's height under it, so the landing is measured from the window's middle, not today's height.
         if keyboardUp { V4SessionPage.lowerKeyboard() }
+        if byButton, closeGenie() { return }
         let window = Self.windowSize ?? full
         let to = CGPoint(x: target.frame.midX - window.width / 2, y: target.frame.midY - window.height / 2)
         let v = V4ThrowRule.capped(velocity: velocity, from: CGPoint(x: dx, y: dy), to: to)
@@ -590,12 +666,17 @@ extension EnvironmentValues {
 /// (scaled, moved) never changes how it lays out. The view brings its own insets with `safeAreaPadding`.
 struct V4NoWindowSafeArea<Content: View>: UIViewControllerRepresentable {
     let content: Content
-    init(_ content: Content) { self.content = content }
+    var box: V4HostBox?
+    init(_ content: Content, box: V4HostBox? = nil) {
+        self.content = content
+        self.box = box
+    }
 
     func makeUIViewController(context: Context) -> UIHostingController<Content> {
         let host = UIHostingController(rootView: content)
         host.safeAreaRegions = []
         host.view.backgroundColor = .clear
+        box?.view = host.view
         return host
     }
 
@@ -609,3 +690,60 @@ struct V4NoWindowSafeArea<Content: View>: UIViewControllerRepresentable {
     static var height: CGFloat = 0
 }
 
+
+
+/// N47 genie: holds the page's own view, so a still of it can be taken (a shader can't draw UIKit views live).
+@MainActor final class V4HostBox {
+    weak var view: UIView?
+
+    func snapshot(afterUpdates: Bool = true) -> UIImage? {
+        guard let view, view.bounds.width > 0, view.bounds.height > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat(for: view.traitCollection)
+        return UIGraphicsImageRenderer(bounds: view.bounds, format: format).image { _ in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: afterUpdates)
+        }
+    }
+}
+
+/// N47 genie: the still poured by V4Genie.metal at progress `g`, the tile's face coming in over the last 30%.
+struct V4GenieEffect: ViewModifier, Animatable {
+    var g: CGFloat
+    let size: CGSize
+    let tile: CGRect
+    let face: AnyView
+
+    var animatableData: CGFloat {
+        get { g }
+        set { g = newValue }
+    }
+
+    /// Compiles the shader ahead of the first pour, so the first open doesn't wait on it.
+    static func warm() async {
+        _ = try? await ShaderLibrary.v4Genie(.float2(CGSize(width: 1, height: 1)), .float4(0, 0, 0, 0), .float(0), .float(0)).compile(as: .layerEffect)
+    }
+
+    func body(content: Content) -> some View {
+        // the shader works with the tile below the far edge: a tile in the top half is mirrored
+        let flip = tile.midY < size.height / 2
+        let worked = flip
+            ? CGRect(x: tile.minX, y: size.height - tile.maxY, width: tile.width, height: tile.height)
+            : tile
+        let t = min(max((g - 0.7) / 0.3, 0), 1) // literal-ok: N47 face timing
+        let faceIn = t * t * (3 - 2 * t) // literal-ok: smoothstep
+        return content
+            .layerEffect(
+                ShaderLibrary.v4Genie(
+                    .float2(size), .float4(worked.minX, worked.minY, worked.maxX, worked.maxY),
+                    .float(g), .float(flip ? 1 : 0)
+                ),
+                maxSampleOffset: size
+            )
+            .overlay(alignment: .topLeading) {
+                face
+                    .frame(width: tile.width, height: tile.height)
+                    .clipShape(RShape.rect(V4Look.tileRadius))
+                    .offset(x: tile.minX, y: tile.minY)
+                    .opacity(Double(faceIn))
+            }
+    }
+}

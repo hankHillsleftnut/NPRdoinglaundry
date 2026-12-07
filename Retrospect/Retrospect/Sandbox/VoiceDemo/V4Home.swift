@@ -132,6 +132,8 @@ struct TalkPage: View {
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in tileFrames.scrolled = y }
         .rCollapsesTitle(titleCollapse)
         .rPageEdges(top: .milk)
+        // N47: the genie's shader is compiled before the first journal opens
+        .task { if V4OpenLook.current == .genie { await V4GenieEffect.warm() } }
     }
 
     /// O2 B: on the sessions page the shell's pill is a button reading "new journal" (N1.7: nothing is typed on

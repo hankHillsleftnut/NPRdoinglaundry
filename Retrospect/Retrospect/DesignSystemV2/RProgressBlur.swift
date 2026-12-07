@@ -54,6 +54,10 @@ enum RTintCurve: Hashable, Sendable {
     case fadeToCanvas
     /// F276 Edge Lab: `fadeToCanvas` bent by this power (under 1 the colour rises sooner, over 1 later).
     case shaped(Double)
+    /// N47 milk glass foot: an even fall in what shows through, eased at both ends. The share of the content
+    /// left visible goes (1 - peak)^S(t), S being smootherstep, so each step down the foot takes away the same
+    /// share of what is left (the eye reads contrast as a ratio), with no slope at either end and no line.
+    case glass(peak: Double)
 
     /// The opacity at each stop, 0 at the start to 1 at the end, evenly spaced.
     var stops: [Double] {
@@ -64,6 +68,18 @@ enum RTintCurve: Hashable, Sendable {
             Self.fadeToCanvasStops
         case let .shaped(power):
             Self.fadeToCanvasStops.map { pow($0, max(power, 0.05)) }
+        case let .glass(peak):
+            Self.glassStops(peak: peak)
+        }
+    }
+
+    /// N47: 25 stops of 1 - (1 - peak)^smootherstep(t), as a share of `peak` (the gradient scales it back).
+    static func glassStops(peak: Double) -> [Double] {
+        let p = min(max(peak, 0.01), 0.999) // literal-ok: keeps the log finite
+        return (0...24).map { index in // literal-ok: stop count
+            let t = Double(index) / 24 // literal-ok: stop count
+            let eased = t * t * t * (t * (t * 6 - 15) + 10) // literal-ok: smootherstep
+            return (1 - pow(1 - p, eased)) / p
         }
     }
 
@@ -107,6 +123,9 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     var colourOnlyTint: Color?
     /// N1.2 (V1 A, podcasts only, `pageBottom(foot: .glass)`): the foot ramps over its whole height. Off elsewhere.
     var glassFoot = false
+    /// N47 milk foot: the share of the band, from its inner side, the material steps reach full strength over,
+    /// so the blur leads the colour and text softens before it is veiled. Nil: the colour's own solid point.
+    var blurLead: CGFloat?
 
     /// Increase Contrast: the milk top and the glass foot step back to the plain page edges (no lighter, thinner veil).
     var plainEdge: Self {
@@ -122,6 +141,7 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     /// How much of the band the blur covers, from its inner edge: up to where the colour ramp turns
     /// solid, as nothing shows through past that. A ramp that never turns solid leaves the whole band.
     func blurZone(in band: CGFloat) -> CGFloat {
+        if let blurLead { return blurLead }
         guard let tint else { return 1 }
         return max(tint.from.resolved(in: band), tint.solidFrom.resolved(in: band))
     }
