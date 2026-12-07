@@ -353,7 +353,8 @@ struct V4ReadyCard: View {
     /// N38: the picture has no frame of card around it.
     /// N44: under E only in dark.
     @Environment(\.colorScheme) private var scheme
-    private var bare: Bool { V4PrintLook.current.resolved(dark: scheme == .dark) == .bare }
+    /// N48: `-DemoReadyBare` takes only this card's frame off (the prints in the tiles keep theirs).
+    private var bare: Bool { V4PrintLook.current.resolved(dark: scheme == .dark) == .bare || V4ReadyEyebrow.bareCard }
     let session: V4Session
     /// S1 A: its session was saved, so the card says what's next (placeholder copy until "next" is designed).
     var done = false
@@ -406,8 +407,8 @@ struct V4ReadyCard: View {
                     .foregroundStyle(RColor.textOnAccent)
                     .shadow(color: V4Look.scrim.opacity(0.18), radius: 1, y: 1)
                     // the eyebrow sits 16 in and 12 down from the card's edge (COMPOSITION 7.1), with the card's 8 frame
-                    .padding(.leading, V4Look.pair + (bare ? V4Look.pair : 0))
-                    .padding(.top, V4Look.inside + (bare ? V4Look.pair : 0))
+                    .padding(.leading, V4ReadyEyebrow.current.leading(bare: bare))
+                    .padding(.top, V4ReadyEyebrow.current.top(bare: bare))
                 }
                 // N38: no frame, the picture runs to the card's top and sides (the card's own top corners)
                 .frame(height: V4Look.readyPicture + (bare ? V4Look.pair : 0))
@@ -459,6 +460,35 @@ struct V4ReadyCard: View {
         .accessibilityRemoveTraits(done ? .isButton : [])
         .accessibilityLabel(done ? "next: tomorrow’s session. retro makes it from what you said today" : progress != nil ? "\(session.title), ready, started. \(session.sub ?? "")" : "\(session.title), new, ready. \(session.sub ?? "")")
         .accessibilityHint(done ? Text(verbatim: "") : Text("retro reads it to you, and you can talk"))
+    }
+}
+
+/// N48 ("this is too far at the top left of this card ... we need to be more aware of spacing within that"): where
+/// "new · ready" sits in the picture's corner. `-DemoReadyEyebrow today|A|B`.
+/// A: mirrors the play button, 16 in from the picture's side and 14 down, clear of the corner's curve.
+/// B: on the title's column (8 in from the picture, 16 from the card), dropped to 12 down so it leaves the curve.
+enum V4ReadyEyebrow: String {
+    case today, mirror = "A", column = "B"
+    static let current = Self(rawValue: UserDefaults.standard.string(forKey: "DemoReadyEyebrow") ?? "") ?? .today
+    /// N48: the frameless ready card as an alternative (`-DemoReadyBare`), prints keep their frames.
+    static let bareCard = ProcessInfo.processInfo.arguments.contains("-DemoReadyBare")
+
+    func leading(bare: Bool) -> CGFloat {
+        let frame = bare ? V4Look.pair : 0
+        switch self {
+        case .today: return V4Look.pair + frame
+        case .mirror: return 16 + frame // literal-ok: N48, the play well's own inset from the picture's side
+        case .column: return V4Look.pair + frame
+        }
+    }
+
+    func top(bare: Bool) -> CGFloat {
+        let frame = bare ? V4Look.pair : 0
+        switch self {
+        case .today: return V4Look.inside + frame
+        case .mirror: return 14 + frame // literal-ok: N48, clear of the corner's curve with the cap height
+        case .column: return V4Look.item + frame
+        }
     }
 }
 
