@@ -25,6 +25,8 @@ struct TicketStage: View {
     var tiles: String
     var date: String
     var label: RTicketStubLabel = .admitsOne
+    /// Founder 7 Dec, "the ticket says it": the instruction (or a failure) printed on the stub.
+    var instruction: RTicketInstruction?
     /// The typed ticket: the page draws the tiles live over the stub (`InviteCodeEntry`), so typing never
     /// redraws the paper, its bend or its shadow. `tiles` is empty then.
     var liveTiles = false
@@ -117,7 +119,8 @@ struct TicketStage: View {
     @ViewBuilder private var ticket: some View {
         if let physical {
             TearTicket(
-                geometry: geometry, frame: physical, face: face, tiles: tiles, date: date, label: label, liveTiles: liveTiles
+                geometry: geometry, frame: physical, face: face, tiles: tiles, date: date, label: label,
+                instruction: instruction, liveTiles: liveTiles
             )
         } else {
             drawnTicket
@@ -136,6 +139,11 @@ struct TicketStage: View {
                         .opacity(stub == .fallen ? 1 : 0)
                 }
                 .rTicketShadow(enabled: !joined)
+            // founder 7 Dec: the joined holes' rims go all the way round; the stub's layer is cut away round
+            // them, so their lower halves are drawn here, over both pieces
+            if stub == .joined {
+                RTicketHoleRims(geometry: geometry, from: tearX, lowerHalf: true)
+            }
         }
         .compositingGroup()
         .rTicketShadow(enabled: joined)
@@ -208,11 +216,13 @@ struct TicketStage: View {
 
     private var stubLayers: some View {
         let live = RTicketStubPiece(
-            geometry: geometry, tiles: tiles, date: date, label: label, liveTiles: liveTiles, hiddenHoles: hidden
+            geometry: geometry, tiles: tiles, date: date, label: label, instruction: instruction, liveTiles: liveTiles,
+            hiddenHoles: hidden
         )
         // the piece is flattened to one picture once (per look), so each strip only places that picture
         let picture = StubPicture.image(
-            for: live.environment(\.colorScheme, scheme), key: "\(tiles)|\(date)|\(label)|\(liveTiles)|\(geometry.width)|\(scheme)|\(contrast)",
+            for: live.environment(\.colorScheme, scheme),
+            key: "\(tiles)|\(date)|\(label)|\(instruction?.words ?? "")|\(liveTiles)|\(geometry.width)|\(scheme)|\(contrast)",
             scale: displayScale
         )
         let piece = ZStack(alignment: .topLeading) {
@@ -227,25 +237,38 @@ struct TicketStage: View {
                 .opacity(stub == .fallen ? 1 : 0)
         }
         // F319: the strips take their poses from the tear point and the fall as two animated numbers, so the
-        // sheet is whole at every frame of the peel, the spring back and the fall
-        return StubStrips(geometry: geometry, piece: piece, tearX: tearX, fall: stub == .fallen ? 1 : 0)
-            .compositingGroup()
-            // the torn length's soft shade, and the stub's own shadow once it lies apart
-            .shadow(color: RColor.depthShadowCast.opacity(stub == .fallen ? 0 : min(tearProgress * 2, 0.6)), radius: 3, y: 3) // literal-ok: torn-edge shade
-            .rTicketShadow(enabled: stub == .fallen)
-            // F212 B: a slightly firmer contact shadow under the torn stub, so its holes cast a visible edge
-            .shadow(color: RColor.depthShadowContact.opacity(stub == .fallen && StubTornEdge.strength == .firm && scheme == .dark ? 1 : 0), radius: 1, y: 1)
-            // F319: the torn length's shade belongs under the torn length only. Where the stub is still joined it
-            // showed through the holes (grey half-holes) and through the hairline where the two pieces meet (a thin
-            // seam line), so right of the tear point it is cut away along the perforation, holes included
-            .mask {
-                StubJoinedCut(geometry: geometry, tearX: stub == .fallen ? geometry.width : tearX)
+        // sheet is whole at every frame of the peel, the spring back and the fall. Flat and joined, every strip's
+        // pose is the identity, so the stub is drawn live, once: its printed words hand over as they change
+        // (founder 7 Dec, "the ticket says it") instead of cutting with each new picture
+        let flat = tearX <= 0 && stub == .joined
+        // a cut, never a fade: the two branches draw the same pixels at the hand-over
+        return ZStack(alignment: .topLeading) {
+            if flat {
+                live.transition(.identity)
+            } else {
+                StubStrips(geometry: geometry, piece: piece, tearX: tearX, fall: stub == .fallen ? 1 : 0)
+                    .transition(.identity)
             }
+        }
+        .compositingGroup()
+        // the torn length's soft shade, and the stub's own shadow once it lies apart
+        .shadow(color: RColor.depthShadowCast.opacity(stub == .fallen ? 0 : min(tearProgress * 2, 0.6)), radius: 3, y: 3) // literal-ok: torn-edge shade
+        .rTicketShadow(enabled: stub == .fallen)
+        // F212 B: a slightly firmer contact shadow under the torn stub, so its holes cast a visible edge
+        .shadow(color: RColor.depthShadowContact.opacity(stub == .fallen && StubTornEdge.strength == .firm && scheme == .dark ? 1 : 0), radius: 1, y: 1)
+        // F319: the torn length's shade belongs under the torn length only. Where the stub is still joined it
+        // showed through the holes (grey half-holes) and through the hairline where the two pieces meet (a thin
+        // seam line), so right of the tear point it is cut away along the perforation, holes included
+        .mask {
+            StubJoinedCut(geometry: geometry, tearX: stub == .fallen ? geometry.width : tearX)
+        }
     }
 
     private var accessibilityLabel: String {
         let from = face?.from.map { "invitation from \($0)" } ?? "invitation"
-        return liveTiles ? "\(from), admits one" : "\(from), admits one, code \(TicketCode.spelled(tiles))"
+        let base = liveTiles ? "\(from), admits one" : "\(from), admits one, code \(TicketCode.spelled(tiles))"
+        // founder 7 Dec: the ticket says it, so VoiceOver reads what the stub says too
+        return instruction.map { "\(base). \($0.words.replacingOccurrences(of: " →", with: ""))" } ?? base
     }
 }
 

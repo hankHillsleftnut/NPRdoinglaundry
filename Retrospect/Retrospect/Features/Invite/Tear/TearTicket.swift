@@ -18,6 +18,7 @@ struct TearTicket: View {
     var tiles: String
     var date: String
     var label: RTicketStubLabel = .admitsOne
+    var instruction: RTicketInstruction?
     /// The typed ticket: the tiles are drawn live over the stub, not in it.
     var liveTiles = false
 
@@ -33,7 +34,8 @@ struct TearTicket: View {
         let apart = frame.apart
         return ZStack(alignment: .topLeading) {
             RTicketStubPiece(
-                geometry: geometry, tiles: tiles, date: date, label: label, liveTiles: liveTiles, hiddenHoles: frame.hiddenHoles
+                geometry: geometry, tiles: tiles, date: date, label: label, instruction: instruction, liveTiles: liveTiles,
+                hiddenHoles: frame.hiddenHoles
             )
             .frame(width: width, height: padded, alignment: .top)
             .distortionEffect(

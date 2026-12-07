@@ -824,6 +824,8 @@ public enum RDimension {
     public static let motionScrollLagMaxOffset: CGFloat = 6
     /// The finger may wander this far off the perforation before the drag ends as a release.
     public static let motionTearWander: CGFloat = 44
+    /// How far the tear handle slides along the perforation, toward the tear, when it nudges.
+    public static let motionTearNudgeDistance: CGFloat = 14
     /// While a bridge holds, the ticket leans this far toward the finger.
     public static let motionTearLeanMax: CGFloat = 1.5
     /// How far the hanging stub pulls the body down while the redeem seals.
@@ -1104,6 +1106,10 @@ public enum RNumber {
     public static let motionTearThreshold: Double = 0.62
     /// A rightward flick faster than this (points a second) commits the tear.
     public static let motionTearFlickVelocity: Double = 800
+    /// One nudge: out along the line and back.
+    public static let motionTearNudgeBeat: Double = 0.52
+    /// The rest after the two nudges, before they repeat.
+    public static let motionTearNudgeRest: Double = 1.6
     /// At most one hole click per this long on a fast tear.
     public static let motionTearTickGap: Double = 0.04
     /// Degrees: the end angle of a fully torn flap (the tip's tangent; the flap curves to it).

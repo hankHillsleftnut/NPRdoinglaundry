@@ -34,7 +34,6 @@ extension InviteModel {
 
     // MARK: Under the ticket
 
-    /// The line under the ticket (SF 17, secondary).
     /// F240: the real remaining wait, in words: "a minute", "12 minutes", "an hour", "3 hours" (rounded up).
     static func wait(seconds: Int) -> String {
         let minutes = max(1, (seconds + 59) / 60)
@@ -60,7 +59,7 @@ extension InviteModel {
         }
     }
 
-    /// Only what went wrong, or that the person is on the list: the resting line is the pill (`hint`).
+    /// Only what went wrong, or that the person is on the list.
     private var typedCaption: String? {
         if waitlist == .joined {
             return "you're on the list."
@@ -100,7 +99,8 @@ extension InviteModel {
     var spokenFailure: String? {
         switch phase {
         case .promise where notice == .signInFailed, .waiting: promiseLine
-        case .typed where notice != nil, .ready where notice != nil, .refused: caption
+        // the same words the stub shows
+        case .typed where notice != nil, .ready where notice != nil, .refused: stubInstruction()?.words
         default: nil
         }
     }
@@ -112,34 +112,62 @@ extension InviteModel {
         }
     }
 
-    /// The second line under the ticket, when there is one.
-    var subcaption: String? {
-        if phase == .typed, waitlist == .joined {
-            return "if a friend sends you a link first, open it and you're in."
-        }
-        return nil
-    }
-
-    /// The pill under the caption (board `2ISG-0`): not pressable. On the typed ticket it carries the
-    /// resting line (founder, 26 Oct: "type it in" in the pill's small type; "the tear unlocks" is gone);
-    /// whenever the caption has words (a failure, "you're on the list.") they take its place.
-    var hint: String? {
+    /// Founder 7 Dec (decided, layout C, "the ticket says it"): the one line printed on the stub, under the
+    /// perforation: what to do next, or what went wrong in its place. Nothing is written under the ticket.
+    func stubInstruction(reduceMotion: Bool = false) -> RTicketInstruction? {
         switch phase {
-        // f192: nobody signed in and no link: most people never had one
-        case .typed where typedCaption == nil: signedOut ? "have an invite code? type it in." : "the link didn't bring the code? type it in."
-        case .ready where !keepGoing && notice == nil: "swipe along the line to tear →"
-        default: nil
+        case .typed: typedInstruction
+        case .printing: RTicketInstruction(words: "printing…", tone: .quiet)
+        case .ready: readyInstruction(reduceMotion: reduceMotion)
+        // the line stays put while the paper peels: it is printed on the stub that curls
+        case .sealing where notice == .sealing: RTicketInstruction(words: "sealing it…", tone: .quiet)
+        case .sealing: tearInstruction(reduceMotion: reduceMotion)
+        case .torn, .youreIn: RTicketInstruction(words: "it's yours.", tone: .quiet)
+        case let .refused(reason): refusedInstruction(reason)
+        case .promise, .signingIn, .waiting, .suspended, .alreadyIn: nil
         }
     }
 
-    /// The small line where the sign-in buttons were.
-    var footer: String? {
-        switch phase {
-        case .printing, .ready, .sealing: "one use · once it's torn, it's yours"
-        case .torn: "the stub stays with you"
-        case .refused: "one use · yours alone"
-        default: nil // the typed ticket's foot is the waitlist button (founder, 26 Oct)
+    private var typedInstruction: RTicketInstruction {
+        if waitlist == .joined {
+            return RTicketInstruction(words: "you're on the list. a friend's link still works.", tone: .quiet)
         }
+        switch notice {
+        case .wrongCode: return Self.warning("that code didn't work. check it, or ask for another.")
+        case .unconfirmed: return Self.warning("we couldn't check that code yet. sign in to check it.")
+        case .rateLimited: return Self.warning("too many tries. try again in \(Self.wait(seconds: lockSeconds)).")
+        case .typeOffline: return Self.warning("no connection. nothing was used; try again.")
+        case .typeFailed: return Self.warning("that didn't go through. try again.")
+        default: return RTicketInstruction(words: "type your code here", tone: .lead)
+        }
+    }
+
+    private func readyInstruction(reduceMotion: Bool) -> RTicketInstruction {
+        switch notice {
+        case .sealOffline: Self.warning("waiting for a connection. nothing was used.")
+        case .sealFailed: Self.warning("that didn't go through. nothing was used; try again.")
+        case .rateLimited: Self.warning("too many tries. try again in \(Self.wait(seconds: lockSeconds)).")
+        default: tearInstruction(reduceMotion: reduceMotion)
+        }
+    }
+
+    private func tearInstruction(reduceMotion: Bool) -> RTicketInstruction {
+        RTicketInstruction(words: reduceMotion ? "hold the tag to tear" : "tear along here →", tone: .lead)
+    }
+
+    private func refusedInstruction(_ reason: Session.Refusal) -> RTicketInstruction {
+        if notice == .justUsed {
+            return Self.warning("someone else used this one just now.")
+        }
+        switch reason {
+        // the stub's own label already says "already used" or "expired"
+        case .used, .expired: return RTicketInstruction(words: "ask for another code.", tone: .quiet)
+        case .invalid: return Self.warning("that code didn't work. ask for another.")
+        }
+    }
+
+    private static func warning(_ words: String) -> RTicketInstruction {
+        RTicketInstruction(words: words, tone: .warning)
     }
 
     /// Where the waitlist is offered.
@@ -152,12 +180,15 @@ extension InviteModel {
 
     static let waitlistAction = "no invitation? join the waitlist"
 
-    /// F178: how an existing member gets in on a new phone, a quiet link under the code boxes.
+    /// F178: how an existing member gets in on a new phone.
     static let memberAction = "already a member? sign in"
-    /// #39: beside the system Paste button, when a link or a code may be on the pasteboard.
-    static let pasteLead = "got your invite link?"
-    /// The Paste button's spoken name (its own label is the system's "Paste").
-    static let pasteSpoken = "paste invite"
+
+    /// Founder 7 Dec (decided): everything auxiliary is one quiet centred line at the foot,
+    /// "paste link · waitlist · sign in". Each item's spoken name says the whole thing.
+    static let footPaste = "paste link"
+    static let footPasteSpoken = "paste your invite link"
+    static let footWaitlist = "waitlist"
+    static let footSignIn = "sign in"
 
     /// Only on the signed-out ticket (change 39): signed in there is nobody to sign in, and the promise has its own button.
     var offersMemberSignIn: Bool {

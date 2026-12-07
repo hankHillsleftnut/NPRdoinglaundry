@@ -8,14 +8,32 @@ import Testing
 struct TicketPolishTests {
     private let geometry = TicketGeometry(width: 354, compact: false)
 
-    @Test("centred while it waits to be torn; at the top once torn; Paper's 104 while typing (the keyboard needs room)")
+    @Test("founder 7 Dec: one place in every phase, Paper's 104 (the keyboard needs room while typing)")
     func whereItSits() {
-        let ready = InviteScreen.ticketTopPadding(phase: .ready, fallen: false, compact: false, safeTop: 62, spare: 800 - 389)
-        let typed = InviteScreen.ticketTopPadding(phase: .typed, fallen: false, compact: false, safeTop: 62, spare: 800 - 389)
-        let torn = InviteScreen.ticketTopPadding(phase: .youreIn, fallen: true, compact: false, safeTop: 62, spare: 800 - 389)
-        #expect(ready > typed, "centred sits lower than the typing position")
-        #expect(typed == InviteScreen.ticketTop - 62, "Paper's 104 from the screen's top, less the safe area")
-        #expect(torn == RDimension.space8, "risen")
+        #expect(InviteScreen.ticketTopPadding(compact: false, safeTop: 62) == InviteScreen.ticketTop - 62)
+        #expect(InviteScreen.ticketTopPadding(compact: true, safeTop: 20) == RDimension.space8)
+    }
+
+    @Test("founder 7 Dec: the tag nudges 14 pt toward the tear, twice, then rests; never backwards, never past 14")
+    func nudge() {
+        let beat = RNumber.motionTearNudgeBeat
+        let rest = RNumber.motionTearNudgeRest
+        #expect(RTicketNudge.offset(at: 0) == 0, "it starts at rest")
+        #expect(RTicketNudge.offset(at: rest / 2) == 0)
+        let peak = rest + beat * RTicketNudge.outShare
+        #expect(abs(RTicketNudge.offset(at: peak) - RDimension.motionTearNudgeDistance) < 0.01)
+        #expect(abs(RTicketNudge.offset(at: peak + beat) - RDimension.motionTearNudgeDistance) < 0.01, "a second nudge")
+        #expect(RTicketNudge.offset(at: rest + beat * 2 + rest / 2) == 0, "then a rest")
+        let samples = stride(from: 0.0, through: (rest + beat * 2) * 2, by: 0.01).map(RTicketNudge.offset(at:))
+        #expect(samples.allSatisfy { $0 >= 0 && $0 <= RDimension.motionTearNudgeDistance + 0.001 })
+    }
+
+    @Test("founder 7 Dec: the ticket says it: the tear's instruction is on the stub, a hold under Reduce Motion")
+    func ticketSaysIt() {
+        let source = ScriptedInviteSource()
+        let model = InviteModel(phase: .ready, source: source, signIn: source, face: SampleInvite.face, firstName: "sam", sleep: { _ in })
+        #expect(model.stubInstruction() == RTicketInstruction(words: "tear along here →", tone: .lead))
+        #expect(model.stubInstruction(reduceMotion: true)?.words == "hold the tag to tear")
     }
 
     @Test("the perforation is real holes: 21 along the seam, inside the notches, cut from the paper")

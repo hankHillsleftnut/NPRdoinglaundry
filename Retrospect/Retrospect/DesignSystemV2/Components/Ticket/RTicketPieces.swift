@@ -66,6 +66,23 @@ enum TicketText {
     }
 }
 
+/// Founder 7 Dec (decided, layout C, "the ticket says it"): what the ticket tells the person, printed on the stub
+/// just under the perforation, where the finger goes. A failure takes the instruction's place; nothing is
+/// written under the ticket.
+struct RTicketInstruction: Equatable {
+    enum Tone: Equatable {
+        /// What to do next ("tear along here →"), beside "admits one".
+        case lead
+        /// A state the person waits on ("printing your ticket…"), beside "admits one".
+        case quiet
+        /// Something went wrong: the whole line, in place of "admits one".
+        case warning
+    }
+
+    var words: String
+    var tone: Tone = .lead
+}
+
 /// What the stub's top line says.
 enum RTicketStubLabel: Equatable {
     case admitsOne, used, expired
@@ -110,6 +127,52 @@ struct RTicketHoles: View {
     }
 }
 
+/// Founder 7 Dec (decided, round two): every hole is a complete punched circle with its rim drawn all the way
+/// round (before, only the top light edge read). Each half draws the half of every ring on its own side (the
+/// piece's clip keeps it there), so joined the two halves make whole rims, and a torn half keeps a rimmed
+/// half-hole at every one: a scalloped edge.
+struct RTicketHoleRims: View {
+    let geometry: TicketGeometry
+    /// Only the holes whose centre is past this point (the ones the tear hasn't reached).
+    var from: CGFloat = -.greatestFiniteMagnitude
+    /// Only the stub's half of each ring: the stage draws it over a joined stub, whose layer is cut away round
+    /// the joined holes (`StubJoinedCut`) and so can't keep its own half of their rims.
+    var lowerHalf = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let radius = RTicketShape.holeRadius
+        let increased = contrast == .increased
+        let seam = geometry.perforationY
+        Canvas { context, size in
+            if lowerHalf {
+                // the stub's paper only: below the seam and outside every hole, as the piece's own clip would be
+                context.clip(to: Path(CGRect(x: 0, y: seam, width: size.width, height: size.height - seam)))
+                var paper = Path(CGRect(origin: .zero, size: size))
+                for x in RTicketShape.holeCentres(width: geometry.width) {
+                    paper.addEllipse(in: CGRect(x: x - radius, y: seam - radius, width: radius * 2, height: radius * 2))
+                }
+                context.clip(to: paper, style: FillStyle(eoFill: true))
+            }
+            for x in RTicketShape.holeCentres(width: geometry.width) where x > from {
+                let ring = Path(ellipseIn: CGRect(
+                    x: x - radius, y: geometry.perforationY - radius, width: radius * 2, height: radius * 2
+                ))
+                // the paper's inner edge, as round the ticket's outline, then the rim; the hole's half is clipped
+                // away by the piece, so what shows is the paper side of each stroke
+                context.stroke(ring, with: .color(RColor.depthStrokeInner), lineWidth: RDimension.sizeBorderDefault * 2)
+                context.stroke(
+                    ring, with: .color(increased ? RColor.borderControl : RTicketRim.color),
+                    lineWidth: (increased ? RDimension.sizeBorderDefault : RDimension.sizeBorderHairline) * 2
+                )
+            }
+        }
+        .frame(width: geometry.width, height: geometry.height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Body
 
 /// The gift band and the words, in the ticket's full frame, clipped to the body's cut.
@@ -128,6 +191,7 @@ struct RTicketBody: View {
             }
             RTicketHoles(hidden: hiddenHoles)
                 .offset(y: geometry.perforationY - TicketGeometry.holeRowHeight / 2)
+            RTicketHoleRims(geometry: geometry)
         }
         .frame(width: geometry.width, height: geometry.height, alignment: .topLeading)
         .clipShape(shape)
@@ -166,6 +230,8 @@ struct RTicketStubColumn<Tiles: View>: View {
     let geometry: TicketGeometry
     var date: String
     var label: RTicketStubLabel = .admitsOne
+    /// What the ticket says on its stub (nil: the printed "one use · yours alone").
+    var instruction: RTicketInstruction?
     /// False for the live layer: the words keep their room and draw nothing.
     var words = true
     @ViewBuilder var tiles: Tiles
@@ -177,13 +243,8 @@ struct RTicketStubColumn<Tiles: View>: View {
 
     var body: some View {
         VStack(spacing: RDimension.space3) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(label.words).rText(.labelMedium).foregroundStyle(RColor.textPrimary)
-                    .rBlurReplace()
-                Spacer(minLength: RDimension.space2)
-                Text("one use · yours alone").rText(.ticketSmall).foregroundStyle(RColor.textLabel)
-            }
-            .opacity(words ? 1 : 0)
+            topLine
+                .opacity(words ? 1 : 0)
             tiles
             HStack(alignment: .firstTextBaseline) {
                 Text(date).rText(.ticketFigure).foregroundStyle(RColor.textTertiary)
@@ -199,6 +260,50 @@ struct RTicketStubColumn<Tiles: View>: View {
         .frame(width: geometry.width, alignment: .top)
         .offset(y: geometry.perforationY + TicketGeometry.holeRowHeight / 2)
     }
+
+    /// One line, always one line tall, so the tiles and the date never move when the words change.
+    private var topLine: some View {
+        HStack(alignment: .firstTextBaseline) {
+            if instruction?.tone != .warning {
+                Text(label.words).rText(.labelMedium).foregroundStyle(RColor.textPrimary)
+                    .rBlurReplace()
+                Spacer(minLength: RDimension.space2)
+            }
+            ZStack(alignment: instruction?.tone == .warning ? .leading : .trailing) {
+                switch instruction?.tone {
+                case nil:
+                    Text("one use · yours alone").rText(.ticketSmall).foregroundStyle(RColor.textLabel)
+                case .lead?:
+                    instructionText(.ticketSmallMedium, RColor.textLink)
+                case .quiet?:
+                    instructionText(.ticketSmall, RColor.textSecondary)
+                case .warning?:
+                    instructionText(.ticketSmallMedium, RColor.textPrimary)
+                }
+            }
+            .frame(maxWidth: instruction?.tone == .warning ? .infinity : nil, alignment: .leading)
+            .animation(RMotion.standard(RNumber.motionDurationBase), value: instruction)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75) // literal-ok: the printed line is fixed in height; a long failure shrinks a little, never wraps
+        .accessibilityIdentifier("ticket.instruction")
+    }
+
+    private func instructionText(_ style: RTextStyle, _ color: Color) -> some View {
+        Text(instruction?.words ?? "")
+            .rText(style)
+            .foregroundStyle(color)
+            .id(instruction?.words)
+            .transition(RTicketWords.handOver)
+    }
+}
+
+/// The ticket's printed words hand over as the page's did: the old line leaves before the new one comes.
+enum RTicketWords {
+    static let handOver = AnyTransition.asymmetric(
+        insertion: AnyTransition(.blurReplace).animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationFast)),
+        removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationFast))
+    )
 }
 
 struct RTicketStubPiece: View {
@@ -206,6 +311,7 @@ struct RTicketStubPiece: View {
     var tiles: String
     var date: String
     var label: RTicketStubLabel = .admitsOne
+    var instruction: RTicketInstruction?
     /// The typed ticket: the tiles are drawn live over the stub (`InviteCodeEntry`), so a keystroke never
     /// redraws the paper or its shadow. The stub keeps the row's room and draws nothing in it.
     var liveTiles = false
@@ -216,7 +322,8 @@ struct RTicketStubPiece: View {
         ZStack(alignment: .topLeading) {
             RTicketHoles(hidden: hiddenHoles)
                 .offset(y: geometry.perforationY - TicketGeometry.holeRowHeight / 2)
-            RTicketStubColumn(geometry: geometry, date: date, label: label) {
+            RTicketHoleRims(geometry: geometry)
+            RTicketStubColumn(geometry: geometry, date: date, label: label, instruction: instruction) {
                 // the hand-over from the live tiles is a cut, in one frame: the same tiles in the same place
                 if liveTiles {
                     Color.clear.frame(height: RTicketTileRow.height)
@@ -260,5 +367,54 @@ struct RTicketHandle: View {
             .frame(width: RDimension.sizeTouchTarget, height: RDimension.sizeTouchTarget)
             .contentShape(Rectangle())
             .accessibilityIdentifier("ticket.handle")
+    }
+}
+
+// MARK: - Nudge
+
+/// Founder 7 Dec (decided, round two): the tag nudges. A short slide along the perforation toward the tear
+/// (`motion.tear.nudgeDistance`), out and back, twice, then a rest (`nudgeRest`), repeating until it's touched.
+/// A slide only: no pulse, no breathe, no scale. Off under Reduce Motion (the hold has its own fill).
+struct RTicketNudge: ViewModifier {
+    var active: Bool
+    @State private var start = Date.now
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !active)) { context in
+            content.offset(x: active ? Self.offset(at: context.date.timeIntervalSince(start)) : 0)
+        }
+        // caught mid-slide, it settles home on the house spring rather than jumping
+        .animation(RMotion.settle, value: active)
+        .onChange(of: active) { _, now in
+            if now {
+                start = .now
+            }
+        }
+    }
+
+    /// The slide at `seconds` into the loop: a rest first (the ticket has only just printed), then two nudges.
+    /// Each nudge goes out quickly (ease-out over the first share of its beat) and comes back softly
+    /// (ease-in-out over the rest), so it reads as "this way", never as a bounce.
+    static func offset(at seconds: Double) -> CGFloat {
+        let beat = RNumber.motionTearNudgeBeat
+        let rest = RNumber.motionTearNudgeRest
+        let local = max(seconds, 0).truncatingRemainder(dividingBy: rest + beat * 2)
+        guard local >= rest else { return 0 }
+        let progress = (local - rest).truncatingRemainder(dividingBy: beat) / beat
+        let out = Self.outShare
+        let shaped: Double = if progress < out {
+            1 - pow(1 - progress / out, 3) // literal-ok: cubic ease-out
+        } else {
+            1 - Self.smoothstep((progress - out) / (1 - out))
+        }
+        return RDimension.motionTearNudgeDistance * CGFloat(shaped)
+    }
+
+    /// The share of a beat spent going out.
+    static let outShare = 0.38 // literal-ok: out fast, back slow (founder 7 Dec: a nudge, not a pulse)
+
+    private static func smoothstep(_ value: Double) -> Double {
+        let clamped = min(max(value, 0), 1)
+        return clamped * clamped * (3 - 2 * clamped) // literal-ok: smoothstep
     }
 }

@@ -105,10 +105,10 @@ struct InviteFirstTests {
         #expect(model.caption == "too many tries. try again in 3 hours.")
     }
 
-    @Test("f192: signed out with no link, the pill doesn't mention a link")
+    @Test("f192, founder 7 Dec: signed in or out, the stub's line never mentions a link")
     func pillWithoutALink() {
-        #expect(gate(ScriptedInviteSource()).hint == "have an invite code? type it in.")
-        #expect(gate(ScriptedInviteSource(), signedOut: false).hint == "the link didn't bring the code? type it in.")
+        #expect(gate(ScriptedInviteSource()).stubInstruction()?.words == "type your code here")
+        #expect(gate(ScriptedInviteSource(), signedOut: false).stubInstruction()?.words == "type your code here")
     }
 
     @Test("F240: the lockout says the real remaining wait", arguments: [
