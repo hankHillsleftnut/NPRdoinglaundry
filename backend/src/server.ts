@@ -44,7 +44,7 @@ const account = createAccountDeletion({
 // Usage events (migration 048): the door log also kept in usage_events for the tester dashboard. Off unless
 // USAGE_EVENTS_ENABLED is exactly "true"; turn it on only after 048 is applied, or every write fails (reported, dropped).
 const usage = usageEventsEnabled(process.env.USAGE_EVENTS_ENABLED)
-  ? createUsageWriter({ insert: supabaseUsageInsert(supabaseAdmin), report: (err) => captureException(err, { job: 'usage.write' }) })
+  ? createUsageWriter({ insert: supabaseUsageInsert(supabaseAdmin), report: (err, dropped) => captureException(err, { job: 'usage.write', dropped }) })
   : null;
 
 /** The real server: real dependencies, then listen. `npm start` reaches this through index.ts. */

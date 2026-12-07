@@ -7,7 +7,7 @@ import test from 'node:test';
 import { createLog, type DoorLogLine } from '../src/utils/log.js';
 import { EventEmitter } from 'node:events';
 import { createUsageWriter, flushOnShutdown, rowFromDoorLine, startUsagePurge, usageEventsEnabled, withUsage, USAGE_PURGE_BATCH, USAGE_RETENTION_DAYS, type UsageRow } from '../src/usage/events.js';
-import { asServiceRole, freshDatabase, insertUser } from './support/database.js';
+import { applyMigration, asServiceRole, freshDatabase, insertUser } from './support/database.js';
 
 const USER = '9c1d6c0e-3f7a-4b8e-9d2a-1b2c3d4e5f60';
 const ENTRY_TEXT = 'went for a long walk and thought about the move';
@@ -66,7 +66,7 @@ test('the writer batches, keeps the newest rows when full, and counts what a fai
   const reported: unknown[] = [];
   const writer = createUsageWriter({
     insert: async (rows) => { if (fail) throw new Error('usage insert failed (42P01)'); written.push(rows); },
-    report: (err) => reported.push(err), batchSize: 3, maxQueue: 4, every: timer.every,
+    report: (err) => reported.push(err), batchSize: 3, maxQueue: 4, every: timer.every, now: () => NOW,
   });
   const row = (i: number): UsageRow => ({ user_id: USER, source: 'server', kind: 'track', name: `door.${i}`, properties: {}, app_version: null, occurred_at: new Date(NOW).toISOString() });
   writer.record(row(1));
@@ -82,6 +82,30 @@ test('the writer batches, keeps the newest rows when full, and counts what a fai
   assert.equal(writer.dropped(), 2);
   assert.equal(reported.length, 1);
   writer.stop();
+});
+
+test('a failure no single row can fix (missing table, outage) is not retried row by row, and reports are throttled', async () => {
+  let calls = 0;
+  let clock = NOW;
+  const reported: number[] = [];
+  const timer = manual();
+  const writer = createUsageWriter({
+    insert: async () => { calls += 1; throw new Error('usage insert failed (42P01)'); },
+    report: (_err, dropped) => reported.push(dropped), batchSize: 5, every: timer.every, now: () => clock,
+  });
+  const row = (n: string): UsageRow => ({ user_id: USER, source: 'server', kind: 'track', name: n, properties: {}, app_version: null, occurred_at: new Date(NOW).toISOString() });
+  for (const n of ['a', 'b', 'c']) writer.record(row(n));
+  await writer.flush();
+  assert.equal(calls, 1, 'one call for the batch, no row-at-a-time retry');
+  writer.record(row('d'));
+  clock += 10_000;
+  await writer.flush();
+  assert.deepEqual(reported, [3], 'the second failure within a minute is not reported');
+  writer.record(row('e'));
+  clock += 60_000;
+  await writer.flush();
+  assert.deepEqual(reported, [3, 5]);
+  assert.equal(writer.dropped(), 5);
 });
 
 test('the queue drops the oldest rows past its cap', async () => {
@@ -142,7 +166,7 @@ test('on SIGTERM the queue is written before the signal ends the process', async
   assert.equal(proc.listenerCount('SIGTERM'), 0, 'the second signal takes the default path');
 });
 
-test('migration 048: service_role writes and purges; rows go with the user; anon sees nothing; text and big rows are refused', async () => {
+test('migration 048: service_role writes and purges; rows go with the user; text and big rows are refused', async () => {
   const db = await freshDatabase();
   const userId = await insertUser(db);
   const row = rowFromDoorLine({ door: 'entries.create', userId, status: 201, ms: 34, appVersion: '1.0 (42)' }, NOW);
@@ -157,11 +181,26 @@ test('migration 048: service_role writes and purges; rows go with the user; anon
     const purged = await db.query<{ n: number }>(`SELECT purge_usage_events('2026-09-07T23:00:00Z') AS n`);
     assert.equal(purged.rows[0]?.n, 1);
   });
-  await db.exec('SET ROLE anon');
-  await assert.rejects(db.query('SELECT * FROM usage_events'));
-  await db.exec('RESET ROLE');
   await db.query('DELETE FROM users WHERE id = $1', [userId]);
   const left = await db.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM usage_events');
   assert.equal(left.rows[0]?.n, 0);
+  await db.close();
+});
+
+// Supabase's default privileges also grant anon and authenticated every new table, so 048's REVOKE is what keeps
+// them out. Granted the way Supabase grants first, then checked after 048.
+test('migration 048: anon and authenticated have no access, even with Supabase\'s default grants', async () => {
+  const db = await freshDatabase({ before: '048_usage_events.sql' });
+  await db.exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated');
+  await db.exec('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated');
+  await applyMigration(db, '048_usage_events.sql');
+  for (const role of ['anon', 'authenticated']) {
+    for (const priv of ['SELECT', 'INSERT', 'DELETE']) {
+      const { rows } = await db.query<{ ok: boolean }>(`SELECT has_table_privilege($1, 'usage_events', $2) AS ok`, [role, priv]);
+      assert.equal(rows[0]?.ok, false, `${role} ${priv}`);
+    }
+    const fn = await db.query<{ ok: boolean }>(`SELECT has_function_privilege($1, 'purge_usage_events(timestamptz, integer)', 'EXECUTE') AS ok`, [role]);
+    assert.equal(fn.rows[0]?.ok, false, `${role} purge`);
+  }
   await db.close();
 });

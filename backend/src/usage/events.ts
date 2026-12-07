@@ -29,6 +29,8 @@ export interface UsageRow {
 export const SKIPPED_DOORS: ReadonlySet<string> = new Set(['meta']);
 
 const NAME = /^[a-z][a-z0-9._-]{0,63}$/;
+/** A store error whose code (utils: `<what> failed (<code>)`) is a refusal of one row: classes 22 and 23. */
+const ROW_LEVEL = /failed \((2[23][0-9A-Z]{3})\)$/;
 
 /** The row for one door log line, or null when the line isn't kept. */
 export function rowFromDoorLine(entry: DoorLogLine, nowMs: number): UsageRow | null {
@@ -49,7 +51,10 @@ export function rowFromDoorLine(entry: DoorLogLine, nowMs: number): UsageRow | n
 
 export interface UsageWriterOptions {
   insert: (rows: UsageRow[]) => Promise<void>;
-  report: (err: unknown) => void;
+  /** Told about failed writes at most once per `reportEveryMs`, with the rows lost so far. */
+  report: (err: unknown, dropped: number) => void;
+  reportEveryMs?: number;
+  now?: () => number;
   /** How often queued rows are written; 5 s by default. */
   flushEveryMs?: number;
   /** Rows written per insert; 200 by default. */
@@ -73,6 +78,16 @@ export function createUsageWriter(opts: UsageWriterOptions): UsageWriter {
   let queue: UsageRow[] = [];
   let lost = 0;
   let flushing: Promise<void> | null = null;
+  const now = opts.now ?? Date.now;
+  const reportEveryMs = opts.reportEveryMs ?? 60_000;
+  let lastReport = -Infinity;
+  // At most one report a minute, with the running count of lost rows, so an outage is one alert, not thousands.
+  const reportThrottled = (err: unknown) => {
+    const t = now();
+    if (t - lastReport < reportEveryMs) return;
+    lastReport = t;
+    opts.report(err, lost);
+  };
 
   const flushOnce = async () => {
     while (queue.length > 0) {
@@ -81,11 +96,12 @@ export function createUsageWriter(opts: UsageWriterOptions): UsageWriter {
       try {
         await opts.insert(batch);
       } catch (err) {
-        opts.report(err);
-        // One bad row (say, a person deleted before the flush: the user foreign key) must not cost the others
-        // theirs, so a failed batch is tried a row at a time and only the rows that still fail are lost.
-        if (batch.length === 1) {
-          lost += 1;
+        // Only a row-level refusal (22xxx bad value, 23xxx foreign key or check, say a person deleted before the
+        // flush) is worth a row-at-a-time retry. A missing table (42P01), an outage or a timeout would fail every
+        // row again: 200 calls every 5 s.
+        if (batch.length === 1 || !ROW_LEVEL.test(err instanceof Error ? err.message : '')) {
+          lost += batch.length;
+          reportThrottled(err);
           return;
         }
         let failed = 0;
@@ -97,6 +113,7 @@ export function createUsageWriter(opts: UsageWriterOptions): UsageWriter {
           }
         }
         lost += failed;
+        if (failed > 0) reportThrottled(err);
         if (failed === batch.length) return;
       }
     }

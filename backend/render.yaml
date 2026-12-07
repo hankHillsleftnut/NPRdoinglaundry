@@ -35,7 +35,7 @@ services:
       # Not set here on purpose (unset means off). To turn it on, add JOURNAL_TITLES_ENABLED=true in the Render dashboard.
       # Usage events: the door log also kept in usage_events (migration 048) for the tester dashboard, 90 days.
       # Off unless this is exactly "true". Turn it on only AFTER migration 048_usage_events.sql is applied; before it,
-      # every write fails (reported to Sentry as usage.write, rows dropped, requests unaffected).
+      # every write fails (rows dropped, requests unaffected; Sentry gets one usage.write report a minute with the count lost).
       # Not set here on purpose (unset means off). To turn it on, add USAGE_EVENTS_ENABLED=true in the Render dashboard.
       - key: NODE_ENV
         value: production

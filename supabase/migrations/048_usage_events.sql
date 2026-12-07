@@ -19,7 +19,8 @@
 -- Content-free by construction: the server side copies only the door log's
 -- checked fields; properties is capped at 2 KB per row.
 -- Kept 90 days (purge_usage_events, called by the backend daily). Rows cascade
--- with the user.
+-- with the user; delete-my-data (DELETE /v2/account/data, not built yet) must
+-- delete them too (contract 06 section 8).
 --
 -- Additive. RLS on; nothing for anon/authenticated; service_role only.
 -- Files only: never applied to production by an agent.
