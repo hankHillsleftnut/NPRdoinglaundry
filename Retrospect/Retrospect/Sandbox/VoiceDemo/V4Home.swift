@@ -406,6 +406,9 @@ struct V4Tile: View {
 /// Up to three prints, fanned: the first in front, the others turned out behind it (fanSpec: centre 64, 52; 56 × 70).
 struct V4Fan: View {
     let session: V4Session
+    /// D1: the fanned prints' paper borders follow `-DemoPrint` (today: white in both modes).
+    var look = V4PrintLook.current
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let prints = session.prints
@@ -428,7 +431,7 @@ struct V4Fan: View {
                 }
                 .frame(width: V4Look.printSize.width, height: V4Look.printSize.height)
                 .clipShape(RShape.rect(V4Look.printRadius))
-                .overlay(RShape.rect(V4Look.printRadius).stroke(V4Look.paper, lineWidth: V4Look.printFrame).clipShape(RShape.rect(V4Look.printRadius)))
+                .overlay(RShape.rect(V4Look.printRadius).stroke(look.paper(dark: scheme == .dark), lineWidth: V4Look.printFrame).clipShape(RShape.rect(V4Look.printRadius)))
                 .shadow(color: V4Look.printShadow, radius: 3.5, y: 2.5)
                 .rotationEffect(.degrees(turn))
                 .offset(x: dx - left - 28, y: 52 + dy - 35)

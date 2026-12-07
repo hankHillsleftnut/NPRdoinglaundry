@@ -728,17 +728,30 @@ struct V4RetroReply: View {
 
 /// What Retro shows (F636): one family of prints. Paper, a 6 frame, radius 10, the picture at 4 inside; the kind
 /// in a 12 label, the title in 16 ink, Retro's why in 14. Play is a white well. Images and clips have the wash.
+/// D1 (prints are the brightest thing in dark): the paper and where the words sit follow `-DemoPrint`
+/// (`V4PrintLook`): today, A a dark mat, B dimmed paper, C a thin paper edge with the words on the page.
 struct V4ShowPrint: View {
     let show: V4Show
+    var look = V4PrintLook.current
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
+    private var picture: Bool { show.kind == .image || show.kind == .clip }
+    private var onPage: Bool { look.wordsOnPage(show) }
+    private var ink: V4PrintLook.Words { look.words(dark: dark, onPage: onPage) }
 
     var body: some View {
-        let picture = show.kind == .image || show.kind == .clip
+        if onPage { pagePrint } else { paperPrint }
+    }
+
+    /// Today, D1 A and D1 B: the words on the paper, under or beside the picture.
+    private var paperPrint: some View {
         VStack(alignment: .leading, spacing: RDimension.space0) {
             if picture, let scene = show.scene {
                 V4Picture(scene: scene)
                     .frame(height: V4Look.figurePanel)
                     .clipShape(RShape.rect(V4Look.printRadius))
-                    .overlay { if show.kind == .clip { whiteWell } }
+                    .overlay { if show.kind == .clip { well(onPicture: true) } }
                     .padding([.top, .horizontal], V4Look.inside + V4Look.optical)
                 words.padding(EdgeInsets(top: V4Look.item, leading: V4Look.tileInset, bottom: V4Look.tileInset, trailing: V4Look.tileInset))
             } else if show.kind == .episode {
@@ -749,7 +762,7 @@ struct V4ShowPrint: View {
                     VStack(alignment: .leading, spacing: RDimension.space0) { kindAndTitle }
                         .padding(.horizontal, V4Look.item)
                     Spacer(minLength: 0)
-                    whiteWell
+                    well(onPicture: false)
                 }
                 .padding(EdgeInsets(top: V4Look.inside + V4Look.optical, leading: V4Look.inside + V4Look.optical, bottom: RDimension.space0, trailing: V4Look.tileInset))
                 why.padding(EdgeInsets(top: V4Look.inside, leading: V4Look.tileInset, bottom: V4Look.tileInset, trailing: V4Look.tileInset))
@@ -758,26 +771,61 @@ struct V4ShowPrint: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(V4Look.paper, in: RShape.rect(V4Look.figureRadius))
-        .overlay(RShape.rect(V4Look.figureRadius).stroke(V4Look.strokeOuter, lineWidth: RDimension.sizeBorderHairline))
+        .v4Paper(V4Look.figureRadius, look: look, dark: dark)
         .shadow(color: V4Look.contact, radius: 0.75, y: 1)
         .shadow(color: V4Look.cast, radius: 7, y: 6)
         .background(alignment: .top) {
             if picture, let scene = show.scene { V4Wash(scene: scene).offset(y: 180) }
         }
-        .environment(\.colorScheme, .light)
+        // today the print is drawn as if in light; D1's ways follow the phone (03: nothing is forced light)
+        .environment(\.colorScheme, look.forcedLight ? .light : scheme)
+    }
+
+    /// D1 C: the print is the picture and its paper edge (the essay figure's own `V4Print`); the kind, title and why
+    /// sit on the page under it, a pair below, like a figure's caption. The episode is a small print beside its
+    /// title, the play well at the row's end, the why under the row.
+    private var pagePrint: some View {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
+            if show.kind == .episode, let scene = show.scene {
+                HStack(spacing: RDimension.space0) {
+                    V4Print(episode: true, look: look) { V4Picture(scene: scene) }
+                        .frame(width: V4Look.figureThumb, height: V4Look.figureThumb)
+                    VStack(alignment: .leading, spacing: RDimension.space0) { kindAndTitle }
+                        .padding(.horizontal, V4Look.item)
+                    Spacer(minLength: 0)
+                    well(onPicture: false)
+                }
+                why.padding(.top, V4Look.pair)
+            } else if let scene = show.scene {
+                // the picture keeps its 200 inside the 6 edge, as on today's paper
+                let height = V4Look.figurePanel + 2 * V4Look.printEdge
+                V4Print(look: look) {
+                    V4Picture(scene: scene)
+                        .overlay { if show.kind == .clip { well(onPicture: true) } }
+                }
+                .frame(height: height)
+                .background(alignment: .top) {
+                    V4Wash(scene: scene).offset(y: height - V4Look.washTuck)
+                }
+                // the words start on the picture's edge inside the paper edge, not on the paper's own edge
+                words.padding(EdgeInsets(top: V4Look.pair, leading: V4Look.optical, bottom: RDimension.space0, trailing: V4Look.optical))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // one element for VoiceOver, as the paper print reads: kind, title, why
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var kindAndTitle: some View {
         Text(show.label)
             .font(V4Look.geist(12, .medium))
             .tracking(0.2)
-            .foregroundStyle(V4Look.printLabel)
+            .foregroundStyle(ink.label)
         if let title = show.title {
             Text(title)
                 .font(V4Look.ink(16))
                 .tracking(-0.1)
-                .foregroundStyle(V4Look.printInk)
+                .foregroundStyle(ink.title)
                 .padding(.top, V4Look.inside)
         }
     }
@@ -786,7 +834,7 @@ struct V4ShowPrint: View {
         Text(show.why)
             .font(V4Look.geist(14))
             .lineSpacing(3)
-            .foregroundStyle(V4Look.printInk)
+            .foregroundStyle(ink.why)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -797,14 +845,26 @@ struct V4ShowPrint: View {
         }
     }
 
-    private var whiteWell: some View {
-        Image(systemName: "play.fill")
+    /// The play well. White on paper and over a picture; in dark, D1 A and C set the episode's well in the control
+    /// surface with a top light and the hairline, so it is not a lit disc on a dark page.
+    @ViewBuilder private func well(onPicture: Bool) -> some View {
+        let sunk = look.darkWell(dark: dark, onPicture: onPicture)
+        let glyph = Image(systemName: "play.fill")
             .font(V4Look.symbol(15))
-            .foregroundStyle(V4Look.printInk)
             .frame(width: V4Look.playWell, height: V4Look.playWell)
-            .background(V4Look.paper.opacity(0.94), in: .circle)
-            .shadow(color: V4Look.scrim.opacity(0.14), radius: 1, y: 1)
-            .shadow(color: V4Look.scrim.opacity(0.2), radius: 7, y: 6)
+        if sunk {
+            glyph
+                .foregroundStyle(V4Look.text)
+                .background(RColor.surfaceControl, in: .circle)
+                .rBoxShadows(RElevation.boxShadowStrokeInnerTop + RElevation.boxShadowStrokeOuter, radius: V4Look.playWell / 2)
+                .shadow(color: V4Look.scrim.opacity(0.2), radius: 7, y: 6)
+        } else {
+            glyph
+                .foregroundStyle(V4Look.printInk)
+                .background(V4Look.paper.opacity(0.94), in: .circle)
+                .shadow(color: V4Look.scrim.opacity(0.14), radius: 1, y: 1)
+                .shadow(color: V4Look.scrim.opacity(0.2), radius: 7, y: 6)
+        }
     }
 }
 #endif
