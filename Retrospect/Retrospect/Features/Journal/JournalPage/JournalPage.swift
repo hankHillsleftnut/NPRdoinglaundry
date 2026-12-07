@@ -251,7 +251,9 @@ struct JournalPage: View {
         // change 55: the brief stays docked while the keyboard is up for the box
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
-        .modifier(JournalHeaderFollow(target: model.titleCollapsed, drawn: $headerCollapsed))
+        .modifier(JournalHeaderFollow(
+            target: model.titleCollapsed, focused: model.boxFocused, draftEmpty: model.draft.isEmpty, drawn: $headerCollapsed
+        ))
         .accessibilityIdentifier("screen.JR-1")
     }
 

@@ -99,6 +99,12 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     /// that floats there, ramps over `blur.edge.ramp` from clear to its strongest and holds that
     /// to the screen's edge. Its height comes from the screen, not from `band`.
     var anchorsToScreen = false
+    /// HD edge B (N4.9, the milk glass): a top edge that grows in with the content passing under it over
+    /// `blur.edge.wakeTop`, reaching `blur.edge.reachTop` further below the title once awake. Off for every other edge.
+    var milkGlass = false
+    /// What carries the edge alone under Reduce Transparency, when the tint is not the page's own colour (the milk):
+    /// the page colour, opaque at the outer edge. Nil keeps the tint's colour.
+    var colourOnlyTint: Color?
 
     /// How much of the band the blur covers, from its inner edge: up to where the colour ramp turns
     /// solid, as nothing shows through past that. A ramp that never turns solid leaves the whole band.
@@ -181,24 +187,29 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     )
 
     /// A page's top edge (Soft Edge `pageTop`, interaction-patterns.md). Anchored to the screen's
-    /// top: strongest at the status bar (`blur.tab.max`, the page's surface at `blur.edge.peak`),
-    /// ramping over `blur.edge.ramp` to clear `blur.edge.clearTop` below the title, where the first
-    /// row rests, so a page at rest is crisp. Rows pass under the title: the page draws its title
-    /// above its scroll view and leaves the scroll unclipped. Pass `tint: nil` for a page whose
-    /// surface is not one colour (a wash), so no mismatched strip shows.
+    /// top: strongest at the status bar, ramping over `blur.edge.ramp` to clear `blur.edge.clearTop` below the title,
+    /// where the first row rests, so a page at rest is crisp. Rows pass under the title: the page draws its title
+    /// above its scroll view and leaves the scroll unclipped. Pass `tint: nil` for a page whose surface is not one
+    /// colour (a wash), so no mismatched strip shows.
+    /// HD edge B (N4.9, founder 7 Dec: "9. B"): on the page's own canvas the edge is milk glass: `background.milk` at
+    /// `blur.edge.peakMilk` over `blur.edge.maxTop` of blur, waking over `blur.edge.wakeTop` of content and reaching
+    /// `blur.edge.reachTop` further once awake. Another surface (the drawer's) keeps its own colour, as before.
     static func pageTop(tint surface: Color? = RColor.backgroundCanvas) -> Self {
-        Self(
+        let milk = surface == RColor.backgroundCanvas
+        let colour = milk ? RColor.backgroundMilk : surface
+        var style = Self(
             edge: .top,
             band: RDimension.blurEdgeRamp,
             bandCompact: nil,
-            maxRadius: RDimension.blurTabMax,
+            maxRadius: milk ? RDimension.blurEdgeMaxTop : RDimension.blurTabMax,
             saturation: 1,
-            tint: surface.map {
+            tint: colour.map {
                 RBlurTint(
                     start: $0,
                     startOpacity: 0,
                     end: $0,
-                    endOpacity: RNumber.blurEdgePeakBottom, // F553: as strong as the bottom edge, no harsher
+                    // F553: as strong as the bottom edge, no harsher; the milk a touch lighter so it reads as glass
+                    endOpacity: milk ? RNumber.blurEdgePeakMilk : RNumber.blurEdgePeakBottom,
                     from: .fraction(0),
                     solidFrom: .fraction(1),
                     curve: .fadeToCanvas
@@ -206,6 +217,9 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
             },
             anchorsToScreen: true
         )
+        style.milkGlass = milk
+        style.colourOnlyTint = milk ? surface : nil
+        return style
     }
 
     /// Transcript fade geometry. TranscriptColumn applies a per-line alpha mask, without blur or tint.
@@ -493,7 +507,14 @@ struct RBlurBand: View {
     /// Carrying the edge alone, the tint must end fully opaque.
     private var tintForBand: RBlurTint? {
         guard colourOnly else { return style.tint }
-        var tint = style.tint ?? RBlurTint(
+        var tint = style.tint.map { tint in
+            // HD edge B: Reduce Transparency draws the page's own colour, not the milk
+            guard let page = style.colourOnlyTint else { return tint }
+            var plain = tint
+            plain.start = page
+            plain.end = page
+            return plain
+        } ?? RBlurTint(
             start: RColor.backgroundCanvas,
             startOpacity: 0,
             end: RColor.backgroundCanvas,

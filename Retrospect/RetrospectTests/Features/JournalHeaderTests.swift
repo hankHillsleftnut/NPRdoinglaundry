@@ -58,7 +58,26 @@ struct JournalHeaderTests {
         #expect(top.height(.top) == 103 + RDimension.blurEdgeClearTop, "F556: clear where the first row rests")
         // nothing about the band takes the title's state: there is one height and one style
         let rest = try #require(top.style(from: .pageTop()).tint)
-        #expect(rest.endOpacity == RNumber.blurEdgePeakBottom)
+        #expect(rest.endOpacity == RNumber.blurEdgePeakMilk, "HD edge B: milk glass")
         #expect(rest.endOpacity < 1, "never solid (F241)")
+    }
+
+    @Test("HD title A: the title moves on its own critically damped spring")
+    func titleSpring() throws {
+        let source = try String(
+            contentsOf: ReleaseRouteTableTests.appRoot.appendingPathComponent("Features/Journal/JournalPage/JournalPage+Header.swift"),
+            encoding: .utf8
+        )
+        #expect(source.contains("RMotion.gated(RMotion.titleFollow, reduceMotion: reduceMotion)"))
+        #expect(!source.contains("RMotion.sheet"))
+        #expect(RNumber.motionSpringTitleFollowResponse == 0.38)
+        #expect(RNumber.motionSpringTitleFollowDamping == 1)
+    }
+
+    @Test("HD title A: the box's keyboard leaving with nothing written starts the title back at once")
+    func keyboardLeaving() {
+        #expect(JournalHeaderFollow.onKeyboardLeaving(focused: true, draftEmpty: true) == false)
+        #expect(JournalHeaderFollow.onKeyboardLeaving(focused: true, draftEmpty: false) == nil, "F503: a kept draft stays small")
+        #expect(JournalHeaderFollow.onKeyboardLeaving(focused: false, draftEmpty: true) == nil, "another field's keyboard")
     }
 }

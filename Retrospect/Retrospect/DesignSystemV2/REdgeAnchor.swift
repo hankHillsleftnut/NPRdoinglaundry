@@ -76,6 +76,8 @@ struct REdgeAnchoredModifier: ViewModifier {
     @State private var anchor = REdgeAnchor()
     /// Whether rows are, or can come, under the band; nil until the scroll view inside says (or with none inside).
     @State private var rowsUnder: Bool?
+    /// HD edge B: how far content has passed under a milk top edge, up to `blur.edge.wakeTop` (then it holds still).
+    @State private var milkTravel: CGFloat = 0
 
     /// F555 (founder, 3 Dec: "goals and You and journaling … should have a blur as well as the fade, not just the
     /// fade"): the material is laid whenever something is, or can come, under the band: the rows run past their room,
@@ -101,13 +103,25 @@ struct REdgeAnchoredModifier: ViewModifier {
         return overflow || abs(offset) > RDimension.sizeBorderHairline
     }
 
+    /// HD edge B: 0 asleep to 1 awake, in step with the content passing under the edge.
+    static func milkWake(travel: CGFloat) -> CGFloat {
+        min(max((travel.isNaN ? 0 : travel) / RDimension.blurEdgeWakeTop, 0), 1)
+    }
+
+    /// HD edge B: the clear end below the title, reaching `blur.edge.reachTop` further as the edge wakes.
+    static func milkClear(wake: CGFloat) -> CGFloat {
+        RDimension.blurEdgeClearTop + RDimension.blurEdgeReachTop * min(max(wake, 0), 1)
+    }
+
     func body(content: Content) -> some View {
         let edge = style.edge
+        let milk = style.milkGlass && edge == .top && tuning == nil
+        let milkWake = Self.milkWake(travel: milkTravel)
         let colourOnly = reduceTransparency || forceFallback
         let screen = REdgeAnchor.screenHeight
         let given = max(0, bottomInset ?? 0)
         let tuned = tuning?.edge(edge)
-        let clear = tuned.map { CGFloat($0.reach) }
+        let clear = tuned.map { CGFloat($0.reach) } ?? (milk ? Self.milkClear(wake: milkWake) : nil)
         // N1.2: the foot ramps over its whole height (to the screen's edge), the top over `blur.edge.ramp`
         let ramp = tuned.map { CGFloat($0.ramp) } ?? REdgeAnchor.ramp(edge)
         content
@@ -123,13 +137,19 @@ struct REdgeAnchoredModifier: ViewModifier {
             } action: { _, now in
                 rowsUnder = now
             }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                milk ? min(max(geometry.contentOffset.y + geometry.contentInsets.top, 0), RDimension.blurEdgeWakeTop) : 0
+            } action: { _, now in
+                milkTravel = now
+            }
             .overlay(alignment: edge == .top ? .top : .bottom) {
                 RBlurBand(
                     style: anchor.style(from: tuned.map { style.tuned($0) } ?? style, clear: clear, ramp: ramp),
                     band: anchor.height(edge, clear: clear),
                     blur: Self.blurs(active: active, colourOnly: colourOnly, rowsUnder: rowsUnder),
                     colourOnly: colourOnly,
-                    wake: 1
+                    // the milk grows in with what passes under it; the colour-only edge has nothing to wake for
+                    wake: milk && !colourOnly ? milkWake : 1
                 )
                 .offset(y: edge == .top ? -anchor.offset : anchor.offset)
                 .allowsHitTesting(false)

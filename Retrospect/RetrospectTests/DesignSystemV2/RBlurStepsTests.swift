@@ -185,7 +185,7 @@ struct RBlurStepsTests {
         let topTint = try #require(topStyle.tint)
         let height = top.height(.top)
         #expect(topStyle.band == height)
-        #expect(topTint.endOpacity == RNumber.blurEdgePeakBottom)
+        #expect(topTint.endOpacity == RNumber.blurEdgePeakMilk, "HD edge B: the page's top is milk glass")
         #expect(topTint.from.resolved(in: height) == 0, "clear where the first row rests")
         #expect(abs(topTint.solidFrom.resolved(in: height) * height - RDimension.blurEdgeRamp) < 0.001, "strongest 64 points in")
         #expect(abs(topStyle.blurZone(in: height) * height - RDimension.blurEdgeRamp) < 0.001, "the blur ramps over the same 64")
