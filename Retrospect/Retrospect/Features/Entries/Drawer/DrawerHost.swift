@@ -337,18 +337,24 @@ private struct DrawerTurnHost<Drawer: View, Journal: View>: View {
                 still.disablesAnimations = true
                 let slop = grip.slop ?? value.translation.width
                 grip.slop = slop
-                withTransaction(still) { drag = ShellSwipeRule.caught(value.translation.width, slop: slop) }
+                // C1 B: on a touch that began with the keyboard up, the first 64 pt only leans the drawer's pages
+                let caught = ShellSwipeRule.caught(value.translation.width, slop: slop)
+                withTransaction(still) { drag = arbiter?.followed(caught) ?? caught }
             }
             .onEnded { value in
                 guard owns(value, fromEdgeOnly: fromEdgeOnly) else { return }
                 let from = Host.position(isOpen: shownOpen, drag: drag, travel: travel)
                 // judged on the frame the person sees: the projected travel, less what the drawer never followed (the
                 // grip is let go when the contact lifts, after this)
-                let projected = ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: grip.slop ?? 0)
+                let ahead = ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: grip.slop ?? 0)
+                let projected = arbiter?.followed(ahead) ?? ahead
+                // C1 B: a lift inside the keyboard's turn carries the pages' own speed, not the finger's
+                let caught = ShellSwipeRule.caught(value.translation.width, slop: grip.slop ?? 0)
+                let velocity = arbiter?.followedSpeed(value.velocity.width, caught: caught) ?? value.velocity.width
                 let opens = Host.opensAfterRelease(isOpen: shownOpen, projected: projected, travel: travel)
                 // the finger's speed toward where the drawer will rest, capped so it settles inside the stop (F204)
                 let target = opens ? travel : 0
-                let toGo = DrawerTurn.releaseSpeed(velocity: (target >= from ? 1 : -1) * value.velocity.width, distance: target - from)
+                let toGo = DrawerTurn.releaseSpeed(velocity: (target >= from ? 1 : -1) * velocity, distance: target - from)
                 settle(open: opens, animation: RMotion.sheetReleased(velocity: toGo))
                 isOpen = opens
             }

@@ -29,6 +29,11 @@ extension RMotion {
         .linear(duration: duration)
     }
 
+    /// C1 (7 Dec): the system keyboard going down, measured (Spotted in Prod 84 and 1039: 0.36 · 0.88, rms 0.5%,
+    /// gone in about 270 ms). For what rides the keyboard down beside it (the tab bar coming back after a swipe
+    /// lowered the keys); the keyboard itself is the system's.
+    static let keyboardFall: Animation = .spring(response: 0.36, dampingFraction: 0.88)
+
     /// F507: wet ink thins in-out over its settle (the stream prototype's ease-in-out), read as a unit curve.
     static let inkSettle = UnitCurve.easeInOut
 }
