@@ -199,7 +199,8 @@ final class V4Run {
 
     /// S4 A (T1's open gap): words still on the page when he stops are his, so they are kept as his last line, with
     /// no answer owed; the tile's line and the saved thread both have them.
-    private func keepDraft() {
+    /// Also called as a throw or the quiet stop starts home, so unsent typed words are saved with the session (TOGETHER 1).
+    func keepDraft() {
         let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         draft = ""
         guard !line.isEmpty else { return }

@@ -179,6 +179,9 @@ struct TalkPage: View {
     /// An earlier session goes back into its own tile; with nothing said, back where it came from.
     private func closing(_ opening: Opening) {
         let run = opening.run
+        // a throw or the quiet stop closes before stop() runs: his unsent typed words go in first, so they count
+        // as something said and are in the saved tile ("a throw closes and saves the session")
+        run.keepDraft()
         guard saving == nil, run.heSaidSomething, opening.id == V4.ready.id || opening.id == "fresh" || opening.id == blank?.id else { return }
         let session = V4.saved(from: run, index: shelf.count)
         // S4 A: a new journal was born in its own blank tile, so it lands there and the tile becomes the saved session

@@ -24,6 +24,22 @@ struct V4SaveTests {
         #expect(run.heSaidSomething)
     }
 
+    /// TOGETHER 1 (7 Dec): a throw or the quiet stop closes before stop() runs, so the unsent words he typed are kept
+    /// first and the session counts as said and is saved with them.
+    @Test func unsentTypedWordsAreKeptOnAThrow() throws {
+        let run = V4Run(session: nil)
+        run.draft = "shoes by the door"
+        #expect(!run.heSaidSomething)
+        run.keepDraft()
+        #expect(run.heSaidSomething)
+        #expect(run.draft.isEmpty)
+        #expect(V4.saved(from: run, index: 0).recap == "shoes by the door")
+        let home = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Retrospect/Sandbox/VoiceDemo/V4Home.swift"), encoding: .utf8)
+        #expect(home.contains("run.keepDraft()\n        guard saving == nil, run.heSaidSomething"))
+    }
+
     @Test func aNewJournalIsSavedWithHisWordsAndTheirRecap() {
         let run = V4Run(session: nil)
         run.send("cooked for the first time in weeks")
@@ -87,7 +103,7 @@ struct V4SaveTests {
         let page = try String(contentsOf: root.appendingPathComponent("V4SessionPage.swift"), encoding: .utf8)
         // blank paper takes the touch that keeps a quiet session going
         #expect(page.contains(".contentShape(Rectangle())"))
-        #expect(page.contains("if run.quietEndsAt != nil { run.keepGoing() }"))
+        #expect(page.contains("if run.quietEndsAt != nil || run.settled { run.keepGoing() }"))
         #expect(page.contains(".onChange(of: run.endedQuiet)"))
         let throwHost = try String(contentsOf: root.appendingPathComponent("V4Throw.swift"), encoding: .utf8)
         // landed: the card is drawn no more, so the cover's system dismissal carries no ghost across the grid
