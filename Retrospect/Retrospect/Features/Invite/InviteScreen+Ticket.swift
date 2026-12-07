@@ -1,32 +1,27 @@
 //
 //  InviteScreen+Ticket.swift
-//  Change 41 (F187, F201): where the ticket sits, and how the words under it hand over. Kept out of the
-//  screen's body so each can be tested on its own.
+//  Change 41 (F187, F201): where the ticket sits (founder 7 Dec: in the middle while it's torn, then up). Kept out
+//  of the screen's body so it can be tested on its own.
 //
 import SwiftUI
 
 extension InviteScreen {
-    /// A printed ticket waiting to be torn sits in the middle of the page (with its caption and the hint under
-    /// it); once torn it rises to the top for "you're in". While typing it keeps Paper's 104 from the top, so the
-    /// keyboard never covers the stub. `spare` is the page's height less the ticket's.
+    /// Founder 7 Dec, round two ("the ticket should be in the middle as it's swiped on. And then it should move up"):
+    /// a printed ticket waiting to be torn sits in the middle of the page (nothing is written under it, so the middle
+    /// is the ticket's own); once torn it springs up to Paper's 104, where "you're in" comes under it. Typing (and a
+    /// refused code, which keeps the keyboard's place) stays at 104 so the keyboard never covers the stub.
+    /// `page` is the page's height inside the safe area; `ticket` the ticket's.
     static func ticketTopPadding(
-        phase: InviteModel.Phase, fallen: Bool, compact: Bool, safeTop: CGFloat, spare: CGFloat
+        phase: InviteModel.Phase, compact: Bool, safeTop: CGFloat, page: CGFloat, ticket: CGFloat
     ) -> CGFloat {
         let top = compact ? RDimension.space8 : max(ticketTop - safeTop, RDimension.space8)
-        switch phase {
-        case .printing, .ready, .sealing:
-            let words = RDimension.space6 + RDimension.space16 + RDimension.space5 // the caption and the hint under the ticket
-            return max(top, (spare - words) / 2)
-        default:
-            return fallen ? RDimension.space8 : top
-        }
+        return centres(phase) ? max(top, (page - ticket) / 2) : top
     }
 
-    /// The outgoing words leave quickly; the incoming ones wait until they have gone (never printed over each other).
-    static let handOver = AnyTransition.asymmetric(
-        insertion: AnyTransition(.blurReplace).animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationFast)),
-        removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationFast))
-    )
+    /// The phases in which the ticket waits in the middle: printed, and being torn.
+    static func centres(_ phase: InviteModel.Phase) -> Bool {
+        phase == .printing || phase == .ready || phase == .sealing
+    }
 
     /// The line under the slot, on the leading margin (F363).
     var promiseLineView: some View {

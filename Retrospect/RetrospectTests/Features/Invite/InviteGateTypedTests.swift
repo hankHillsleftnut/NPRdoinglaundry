@@ -14,30 +14,27 @@ struct InviteGateTypedTests {
         InviteModel(phase: .typed, source: source, signIn: source, face: face, firstName: "sam", sleep: Self.quickly)
     }
 
-    @Test("at rest: the pill says 'type it in', no caption, no footer, the waitlist at the foot")
+    @Test("at rest: the stub says 'type your code here', no caption, the waitlist in the foot row")
     func resting() {
         let model = typed(ScriptedInviteSource())
-        #expect(model.hint == "the link didn't bring the code? type it in.")
+        #expect(model.stubInstruction() == RTicketInstruction(words: "type your code here", tone: .lead))
         #expect(model.caption == nil)
-        #expect(model.footer == nil)
         #expect(model.waitlistPlace == .foot)
         #expect(model.offersWaitlist)
     }
 
-    @Test("the waitlist foot gives way to the keyboard and returns when it goes; a refusal never has one")
-    func footGivesWayToTheKeyboard() {
-        #expect(InviteScreen.showsWaitlistFoot(.foot, typing: false))
-        #expect(!InviteScreen.showsWaitlistFoot(.foot, typing: true))
-        #expect(!InviteScreen.showsWaitlistFoot(.link, typing: false))
-        #expect(!InviteScreen.showsWaitlistFoot(nil, typing: false))
+    @Test("typing keeps Paper's 104, clear of the keyboard")
+    func typingSitsHigh() {
+        let top = InviteScreen.ticketTopPadding(phase: .typed, compact: false, safeTop: 62, page: 778, ticket: 389)
+        #expect(top == InviteScreen.ticketTop - 62, "Paper's 104 from the screen's top, less the safe area")
     }
 
-    @Test("a notice with no words of its own never blanks both lines: the pill stays")
+    @Test("a notice with no words of its own never blanks the stub's line")
     func pillAndCaptionExclusive() {
         let model = typed(ScriptedInviteSource())
         model.applySample(InviteSetup(phase: .typed, face: nil, notice: .signInFailed, hasCode: false))
         #expect(model.caption == nil)
-        #expect(model.hint == "the link didn't bring the code? type it in.")
+        #expect(model.stubInstruction()?.words == "type your code here")
     }
 
     @Test("'the tear unlocks when it's filled' is never shown on the typed ticket")
@@ -45,13 +42,13 @@ struct InviteGateTypedTests {
         let source = ScriptedInviteSource()
         source.typed = .refused(nil, .invalid)
         let model = typed(source)
-        #expect(model.hint != "the tear unlocks when it's filled")
+        #expect(model.stubInstruction()?.words != "the tear unlocks when it's filled")
         model.setCode(SampleInvite.code)
         await model.submitTyped()
-        #expect(model.hint != "the tear unlocks when it's filled")
+        #expect(model.stubInstruction()?.words != "the tear unlocks when it's filled")
     }
 
-    @Test("a wrong code: its words take the caption, the pill steps aside, the waitlist stays at the foot")
+    @Test("a wrong code: its words take the stub's line in the instruction's place, the waitlist stays in the foot row")
     func wrongCode() async {
         let source = ScriptedInviteSource()
         source.typed = .refused(nil, .invalid)
@@ -59,9 +56,9 @@ struct InviteGateTypedTests {
         model.setCode(SampleInvite.code)
         await model.submitTyped()
         #expect(model.caption == "that code didn't work. check it, or ask for a new one.")
-        #expect(model.hint == nil)
+        #expect(model.stubInstruction() == RTicketInstruction(words: "that code didn't work. check it, or ask for another.", tone: .warning))
+        #expect(model.spokenFailure == model.stubInstruction()?.words, "VoiceOver hears the words the stub shows")
         #expect(model.waitlistPlace == .foot)
-        #expect(model.footer == nil)
     }
 
     @Test("joined: no waitlist offered, the words say so")
@@ -71,11 +68,11 @@ struct InviteGateTypedTests {
         await model.join(reason: nil)
         #expect(model.waitlistPlace == nil)
         #expect(!model.offersWaitlist)
-        #expect(model.hint == nil)
         #expect(model.caption == "you're on the list.")
+        #expect(model.stubInstruction()?.tone == .quiet)
     }
 
-    @Test("a refused code keeps the text link and 'one use · yours alone' as before")
+    @Test("a refused code: the stub says 'already used' and asks for another; the waitlist stays offered")
     func refusedUnchanged() async {
         let source = ScriptedInviteSource()
         source.typed = .refused(SampleInvite.face, .used)
@@ -84,7 +81,8 @@ struct InviteGateTypedTests {
         await model.submitTyped()
         #expect(model.phase == .refused(.used))
         #expect(model.waitlistPlace == .link)
-        #expect(model.footer == "one use · yours alone")
+        #expect(model.stubLabel == .used)
+        #expect(model.stubInstruction()?.words == "ask for another code.")
     }
 
     @Test("live path unchanged: signed in with no code, the ticket has no header until the check")

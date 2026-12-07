@@ -23,6 +23,8 @@ struct InviteScreen: View {
     @State private var whoosh = TicketWhoosh()
     /// The page's bottom safe-area inset as laid out (see `bottomPadding`).
     @State private var bottomInset: CGFloat = 0
+    /// The tear tag has been touched on this ticket: it stops nudging.
+    @State private var touched = false
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.rCompactHeight) private var compact
@@ -219,25 +221,21 @@ struct InviteScreen: View {
         TicketGeometry(width: min(ticketWidth(page: page), RDimension.layoutSheetMaxWidth), compact: compact)
     }
 
+    /// Founder 7 Dec (decided, layout C, "the ticket says it"): the ticket carries everything (who it's from, the
+    /// title, the instruction on the stub, the code, number and date) and nothing is written under it. Round two:
+    /// it waits in the middle while it's torn, then springs up for "you're in".
     private func ticketColumn(page: GeometryProxy) -> some View {
         let fallen = model.phase == .torn || model.phase == .youreIn
-        let underStub = TicketStage.wordsGap(geometry(page: page.size.width))
+        let ticket = geometry(page: page.size.width)
+        let underStub = TicketStage.wordsGap(ticket)
         return VStack(spacing: RDimension.space0) {
             ticketStage(width: page.size.width)
                 .padding(.top, Self.ticketTopPadding(
-                    phase: model.phase, fallen: fallen, compact: compact, safeTop: page.safeAreaInsets.top,
-                    spare: page.size.height - geometry(page: page.size.width).height
+                    phase: model.phase, compact: compact, safeTop: page.safeAreaInsets.top,
+                    page: page.size.height, ticket: ticket.height
                 ))
-            // #39: the system Paste button, offered when the pasteboard may hold the invite link or code
-            InvitePasteOffer(model: model)
-            if hasCaption {
-                // under a fallen stub ("it's yours.") the words start where "you're in" will: clear of its low corner
-                captionBlock
-                    .padding(.top, fallen ? underStub : RDimension.space6)
-                    // change 41: the words make way for the curling stub (transform only), never under the paper
-                    .offset(y: model.phase == .ready || model.phase == .sealing
-                        ? TicketStage.hang(geometry(page: page.size.width), progress: stage.tearProgress) : 0)
-            }
+                // the move up (and into the middle once printed) is one spring, never the page's cross-fade curve
+                .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: Self.centres(model.phase))
             if fallen {
                 youreInWords
                     .padding(.top, underStub)
@@ -297,6 +295,9 @@ struct InviteScreen: View {
     @ViewBuilder private func handleLayer(_ geometry: TicketGeometry) -> some View {
         let available = model.phase == .ready || model.phase == .sealing
         RTicketHandle(held: stage.held)
+            // founder 7 Dec: the tag nudges along the line toward the tear until it's first touched
+            .modifier(RTicketNudge(active: available && model.phase == .ready && !stage.held && !touched && !reduceMotion
+                    && stage.tearProgress == 0))
             .offset(x: stage.handleX(width: geometry.width) - RDimension.sizeTouchTarget / 2, y: geometry.perforationY - RDimension.sizeTouchTarget / 2)
             .gesture(reduceMotion ? nil : tearDrag(geometry))
             .simultaneousGesture(reduceMotion ? holdGesture : nil)
@@ -304,6 +305,11 @@ struct InviteScreen: View {
             .allowsHitTesting(model.phase == .ready)
             .accessibilityHidden(true)
             .animation(RMotion.standard(RNumber.motionDurationBase), value: available)
+            .onChange(of: stage.held) { _, held in
+                if held {
+                    touched = true // nothing teaches twice: once touched, the tag stays still
+                }
+            }
     }
 
     /// The typed ticket's live tiles and the hidden field under them: its own view, so a keystroke redraws
@@ -315,57 +321,7 @@ struct InviteScreen: View {
         }
     }
 
-    // MARK: Words under the ticket
-
-    private var captionBlock: some View {
-        VStack(alignment: .leading, spacing: RDimension.space1) {
-            // change 41: one slot for the caption, the old line gone before the new one comes ("it's yours
-            // to take" and "keep going." no longer print over each other as the tear starts)
-            ZStack(alignment: .leading) {
-                if let caption = model.caption {
-                    Text(caption)
-                        .rText(.body)
-                        .foregroundStyle(RColor.textSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .id(caption)
-                        .transition(Self.handOver)
-                        .accessibilityIdentifier("invite.caption")
-                }
-            }
-            if let sub = model.subcaption {
-                Text(sub)
-                    .rText(.body)
-                    .foregroundStyle(RColor.textSecondary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .rBlurReplace()
-            }
-            if let hint = model.hint {
-                // Paper T-alt `2ISF-0`: caption and hint 4 apart (the block's own gap)
-                hintPill(hint)
-                    .transition(Self.handOver)
-            }
-            if model.offersCheckBySignIn {
-                // f190: the code stays on the tiles; signing in lets the real check decide
-                RButton(title: InviteModel.checkBySignInAction, variant: .text) { Task { await model.checkBySignIn() } }
-                    .padding(.leading, -RDimension.space3) // F363: the link's words on the leading edge, not its padding
-                    .accessibilityIdentifier("invite.checkBySignIn")
-            }
-            if model.waitlistPlace == .link {
-                RButton(title: InviteModel.waitlistAction, variant: .text) { model.openWaitlist() }
-                    .padding(.leading, -RDimension.space3) // F363: the link's words on the leading edge, not its padding
-                    .accessibilityIdentifier("invite.waitlist")
-            }
-            if model.offersMemberSignIn {
-                // F178: quiet, under the code boxes; the existing text link (as a refusal's waitlist link)
-                RButton(title: InviteModel.memberAction, variant: .text) { model.memberSignIn() }
-                    .padding(.leading, -RDimension.space3) // F363: the link's words on the leading edge, not its padding
-                    .accessibilityIdentifier("invite.member")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    // MARK: You're in
 
     private var youreInWords: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -456,19 +412,11 @@ struct InviteScreen: View {
                 .padding(.bottom, bottomPadding)
                 .transition(.blurReplace)
                 .accessibilityIdentifier("invite.begin")
-        } else if Self.showsWaitlistFoot(model.waitlistPlace, typing: typing) {
-            // founder, 26 Oct: the waitlist is a secondary button at the foot, where "one use · yours alone" was
-            waitlistFoot
-        } else if let footer = model.footer, !typing { // the footer gives way to the keyboard: above it, it would sit on the caption
-            Text(footer)
-                .rText(.metaLine) // Paper `2IRU-0`: Geist 12, leading snug, no tracking
-                .foregroundStyle(RColor.textLabel)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // founder 7 Dec: the one quiet line, "paste link · waitlist · sign in"; it rides above the keyboard
+            InviteFootRow(model: model)
                 .padding(.horizontal, margin)
-                .padding(.bottom, bottomPadding)
-                .id(footer)
-                .rBlurReplace()
+                .padding(.bottom, typing ? RDimension.space2 : bottomPadding)
         }
     }
 
@@ -493,44 +441,6 @@ extension InviteScreen {
     /// none). Never a fixed number standing in for the inset (plan-screens §10).
     var bottomPadding: CGFloat {
         compact ? RDimension.space4 : max(RDimension.space10 - bottomInset, RDimension.space1)
-    }
-
-    /// The foot gives way to the keyboard, as the footer always did on main: above it, it would sit on the
-    /// pill and on a wrong code's words. It comes back when the keyboard goes (a scroll or a tap away).
-    static func showsWaitlistFoot(_ place: InviteModel.WaitlistPlace?, typing: Bool) -> Bool {
-        place == .foot && !typing
-    }
-
-    /// Paper T5 draws nothing between the fallen stub and "you're in": an empty caption block takes no room.
-    var hasCaption: Bool {
-        model.caption != nil || model.subcaption != nil || model.hint != nil || model.waitlistPlace == .link
-            || model.offersMemberSignIn || model.offersCheckBySignIn
-    }
-}
-
-/// The typed ticket's small words and its foot, kept out of the struct body.
-extension InviteScreen {
-    private func hintPill(_ text: String) -> some View {
-        Text(text)
-            .rText(.pillAction) // Paper `2ISJ-0`: Geist 12 medium, leading snug, no tracking
-            .foregroundStyle(RColor.textSecondary)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, RDimension.space3)
-            .padding(.vertical, RDimension.space1) // only shows when large text wraps it (one line sits inside 32)
-            .frame(minHeight: RDimension.sizeControlSmall)
-            .rWash()
-            .id(text)
-    }
-
-    private var waitlistFoot: some View {
-        RButton(title: InviteModel.waitlistAction, variant: .secondary) { model.openWaitlist() }
-            // the shared pill holds one line: at the largest text sizes the words shrink to fit, never cut ("join t…" at AX3)
-            .minimumScaleFactor(0.6) // literal-ok: the smallest the label may shrink, accessibility sizes only
-            .padding(.horizontal, margin)
-            .padding(.bottom, bottomPadding)
-            .transition(.blurReplace)
-            .accessibilityIdentifier("invite.waitlist")
     }
 }
 
@@ -579,6 +489,7 @@ extension InviteScreen {
             tiles: model.phase == .typed ? "" : model.shownTiles,
             date: model.stubDate,
             label: model.stubLabel,
+            instruction: model.stubInstruction(reduceMotion: reduceMotion),
             liveTiles: model.phase == .typed,
             tearProgress: stage.holdProgress > 0 && reduceMotion ? 0 : stage.tearProgress,
             stub: fallen ? .fallen : .joined,

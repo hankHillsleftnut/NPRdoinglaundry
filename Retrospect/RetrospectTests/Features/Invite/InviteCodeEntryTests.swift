@@ -189,7 +189,8 @@ struct InviteCodeEntryTests {
         await observedUntil { model.quietRefusals == 1 }
         #expect(model.wrongCodes == 0)
         #expect(model.warnings == 0)
-        #expect(model.spokenFailure == "that code didn't work. check it, or ask for a new one.")
+        #expect(model.spokenFailure == model.stubInstruction()?.words, "the words the stub shows")
+        #expect(model.spokenFailure == "that code didn't work. check it, or ask for another.")
     }
 
     @Test("return checks 8 characters at once and means it: a wrong code shakes and clears")

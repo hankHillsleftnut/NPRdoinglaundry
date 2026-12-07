@@ -106,7 +106,8 @@ struct InviteSpokenFailureTests {
     func spoken(_ scenario: InviteScenario, _ speaks: Bool) {
         let model = InviteModel.sample(scenario)
         if speaks {
-            let shown = model.phase == .promise || model.isRefusedOrWaiting && model.caption == nil ? model.promiseLine : model.caption
+            // founder 7 Dec, "the ticket says it": a failure's words are the stub's line, or the promise line on the promise
+            let shown = model.phase == .promise || model.isRefusedOrWaiting && model.stubInstruction() == nil ? model.promiseLine : model.stubInstruction()?.words
             #expect(model.spokenFailure != nil)
             #expect(model.spokenFailure == shown)
         } else {
