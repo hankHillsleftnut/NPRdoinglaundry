@@ -1,11 +1,12 @@
 //
 //  RGuessLook.swift
-//  O1 (7 Dec): the launch flag that picks the guess card (`-DemoGuess today|A|B`, today until he picks), and the
-//  numbers and the type the one shared card (RGuessOne.swift) runs on.
+//  O1 (7 Dec): the guess card. A (the dashed guess everywhere) was graded 8 (N28) and is the app's card now; a
+//  Debug launch can still ask for today's three cards or B (`-DemoGuess today|B`) to compare. Also the numbers
+//  and the type the one shared card (RGuessOne.swift) runs on.
 //
 import SwiftUI
 
-/// O1: which guess card the three places draw. `-DemoGuess today|A|B`; today until he picks.
+/// O1: which guess card the three places draw. A everywhere; `-DemoGuess today|B` in Debug, to compare.
 enum RGuessLook: String, CaseIterable {
     /// Today: the dashed RGuessCard on the journal, the grey GoalGuessCard on the goals tab and a goal's page.
     case today
@@ -16,20 +17,20 @@ enum RGuessLook: String, CaseIterable {
 
     static let flag = "-DemoGuess"
 
-    /// Read once from the launch arguments. A release build always draws today's cards.
+    /// Read once from the launch arguments. A release build always draws A.
     static let current: RGuessLook = {
         #if DEBUG
         return read(ProcessInfo.processInfo.arguments)
         #else
-        return .today
+        return .dashed
         #endif
     }()
 
-    /// The look the arguments ask for; a missing or unknown value is today.
+    /// The look the arguments ask for; a missing or unknown value is A, the picked card.
     static func read(_ arguments: [String]) -> RGuessLook {
-        guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return .today }
+        guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return .dashed }
         let value = arguments[index + 1]
-        return allCases.first { $0.rawValue.caseInsensitiveCompare(value) == .orderedSame } ?? .today
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(value) == .orderedSame } ?? .dashed
     }
 
     /// A and B draw the one shared card; today keeps its three.

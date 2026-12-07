@@ -2,8 +2,8 @@
 //  RGuessOne.swift
 //  O1 (7 Dec, canvas test "one way per job": "the same guess card, the same yes/not quite"): one guess card for
 //  the journal, the goals tab and a goal's page, in place of today's three (the dashed RGuessCard, the grey
-//  GoalGuessCard, the grey compact one). Not picked yet, so it sits behind a launch flag and today stays the
-//  default: `-DemoGuess today|A|B`.
+//  GoalGuessCard, the grey compact one). A was graded 8 (N28) and is the default; Debug can still draw today or
+//  B to compare: `-DemoGuess today|B`.
 //
 //  One anatomy in both options (batch 3 GO's compact card): the question (Hedvig 17 / 22), 12, then
 //  [yes] [not quite] with "a guess" at the row's end; padding 16 / 20, radius.card.
@@ -496,10 +496,17 @@ struct RGuessFold: ViewModifier, Animatable {
         content
             .blur(radius: RGuessRule.foldBlur * shut)
             .opacity(1 - shut)
+            // the mask overhangs the card by the raised shadow's reach, so a kept card (never folded) keeps its whole
+            // shadow and its round corners: a mask the card's own size cut the shadow square at its foot (N24, O1 A)
             .mask(alignment: .top) {
-                Rectangle().scaleEffect(x: 1, y: 1 - shut, anchor: .top)
+                Rectangle()
+                    .padding(-Self.shadowReach)
+                    .scaleEffect(x: 1, y: 1 - shut, anchor: .top)
             }
     }
+
+    /// How far `rRaised`'s ambient shadow reaches past the card: its 30 blur and 24 drop.
+    static let shadowReach: CGFloat = 54 // literal-ok: RDepth rRaised ambient, radius 30 + y 24
 }
 
 /// O1 B, not quite: the thrown card's flight, down and a little across, leaning, fading over the end of the fall.

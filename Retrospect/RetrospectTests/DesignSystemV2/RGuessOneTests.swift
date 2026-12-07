@@ -2,20 +2,20 @@ import CoreGraphics
 @testable import Retrospect
 import Testing
 
-/// O1 (7 Dec): one guess card in three places behind `-DemoGuess today|A|B`. Today stays the default until he
-/// picks; these hold the flag, the options and the numbers the two options run on (batch4-7dec/O/NOTES.md §4).
+/// O1 (7 Dec): one guess card in three places. A (the dashed guess) was graded 8 and is the default; Debug can
+/// still ask for today or B with `-DemoGuess`. These hold the flag, the options and the numbers (batch4-7dec/O §4).
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct RGuessOneTests {
-    @Test("no flag, or a value it doesn't know: today's three cards")
-    func todayIsTheDefault() {
-        #expect(RGuessLook.read([]) == .today)
-        #expect(RGuessLook.read(["Retro", "-DemoGuess"]) == .today)
-        #expect(RGuessLook.read(["-DemoGuess", "C"]) == .today)
+    @Test("no flag, or a value it doesn't know: A, the dashed guess (graded 8, N28)")
+    func aIsTheDefault() {
+        #expect(RGuessLook.read([]) == .dashed)
+        #expect(RGuessLook.read(["Retro", "-DemoGuess"]) == .dashed)
+        #expect(RGuessLook.read(["-DemoGuess", "C"]) == .dashed)
         #expect(RGuessLook.read(["-DemoGuess", "today"]) == .today)
         #expect(!RGuessLook.today.isOne)
         // the test host is launched without the flag
-        #expect(RGuessLook.current == .today)
+        #expect(RGuessLook.current == .dashed)
     }
 
     @Test("the options: A the dashed guess, B the paper card, either case")

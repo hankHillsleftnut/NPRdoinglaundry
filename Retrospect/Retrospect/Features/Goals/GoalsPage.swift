@@ -59,7 +59,6 @@ struct GoalsPage: View {
                         AccessibilityNotification.Announcement("guess removed").post()
                     }
                 }
-                .rLockArrival(.piece(0))
             } else if let guess = overview.guess {
                 GoalGuessCard(guess: guess) { accepted in
                     Task { await answer(guess, accepted: accepted) }
