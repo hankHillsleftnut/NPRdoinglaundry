@@ -1054,6 +1054,10 @@ public enum RNumber {
     public static let motionDurationFollowResume: Double = 4
     /// Play becoming pause and back (the two bars and the triangle morph, never a swap).
     public static let motionDurationPlayMorph: Double = 0.18
+    /// G1: a goal card's month starts filling this long after the card itself starts to arrive.
+    public static let motionDurationGoalFillLead: Double = 0.12
+    /// G1: the gap between one day of a goal card's month filling and the next, oldest day first, ending on today.
+    public static let motionDurationGoalFillStep: Double = 0.01
     /// The time bubble appearing above the thumb while scrubbing.
     public static let motionDurationScrubPreview: Double = 0.12
     /// A menu closing back into its source: faster than it opened, ease-in.

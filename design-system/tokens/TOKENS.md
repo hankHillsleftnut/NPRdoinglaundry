@@ -590,6 +590,8 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `motion.duration.transcriptFollow` | The transcript gliding to keep the spoken line in place. | 420ms |  | to set: choreography |
 | `motion.duration.followResume` | After you scroll the transcript yourself, how long before it follows the voice again (or tap "back to now"). | 4000ms |  | to set: choreography |
 | `motion.duration.playMorph` | Play becoming pause and back (the two bars and the triangle morph, never a swap). | 180ms |  | to set: choreography |
+| `motion.duration.goalFillLead` | G1: a goal card's month starts filling this long after the card itself starts to arrive. | 120ms |  | G1 round 2 (batch2-7dec/G1), picked A on 7 Dec (N4.1: '1. A'); designed so the fill is under way before the card is sharp |
+| `motion.duration.goalFillStep` | G1: the gap between one day of a goal card's month filling and the next, oldest day first, ending on today. | 10ms |  | G1 round 1 B, his pick (trial-6dec), kept in round 2; N4.1 |
 | `motion.duration.scrubPreview` | The time bubble appearing above the thumb while scrubbing. | 120ms |  | to set: choreography |
 | `motion.duration.popoverExit` | A menu closing back into its source: faster than it opened, ease-in. | 110ms |  | to set: from the title-menu recording (20 Oct) |
 | `motion.duration.sourceDim` | The tapped title dims before the menu appears, so the press registers first. | 66ms |  | to set: from the title-menu recording (20 Oct) |

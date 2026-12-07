@@ -46,6 +46,8 @@ struct GoalRingCard: View {
     let ring: GoalRing
     /// Opens the goal somewhere else (GL-2 on the demo's stack); nil opens the card in place.
     var opens: (() -> Void)?
+    /// G1 (N4.1): where this card comes in the page's arrival (`LockArrivalRole.piece`), so its month fills after it.
+    var arrivalOrder = 0
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -106,7 +108,7 @@ struct GoalRingCard: View {
                         .lineLimit(Self.lineLimits(for: ring, open: open, typeSize: typeSize).status)
                 }
             }
-            GoalWeeksGrid(weeks: ring.weeks)
+            GoalWeeksGrid(weeks: ring.weeks, arrivalOrder: arrivalOrder)
             if open {
                 VStack(alignment: .leading, spacing: RDimension.space3) {
                     ForEach(ring.details.indices, id: \.self) { index in
@@ -152,9 +154,18 @@ struct GoalRingCard: View {
 /// strengths (opacity.goalDayLight, opacity.goalDayMid, full). The colour is goal.did; this week's row alone turns
 /// text.secondary once the week cools, so the weeks before keep their record. Today is ringed in ink; days after
 /// today, and days before the goal was named, keep their place and draw nothing.
+///
+/// G1 (N4.1, 7 Dec: "1. A"): as the card arrives with its page (the lock's arrival, or its replay once per opening,
+/// F659), its month fills in colour only, oldest day first and ending on today, `goalFillStep` apart, starting
+/// `goalFillLead` after the card. Nothing moves or scales and today's ring stays. It reads the same arrival as the
+/// card, so it plays exactly when the card does: once per opening, never on a scroll or a swipe back, and a card
+/// the lazy column builds later is simply full. Reduce Motion and the quick path: the month is simply full.
 struct GoalWeeksGrid: View {
     let weeks: GoalWeeks
+    var arrivalOrder = 0
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.lockArrival) private var arrival
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let letters = ["M", "T", "W", "T", "F", "S", "S"]
     /// How far today's ring stands off its day: the ring's gap, then the ring's own line.
@@ -196,10 +207,35 @@ struct GoalWeeksGrid: View {
         }
     }
 
+    /// The month is filled unless the card is at its arrival's start (and the arrival is staged, not a dissolve).
+    private var filled: Bool {
+        !(arrival.hidden && arrival.staged) || reduceMotion || arrival.pace == .short
+    }
+
+    /// When day `index` fills: after the card starts, oldest first. A touch's hurry finishes it with everything else.
+    private func fillAnimation(_ index: Int) -> Animation? {
+        if arrival.hidden || reduceMotion || arrival.pace == .short {
+            return nil
+        }
+        if arrival.hurried {
+            return RMotion.lockArrivalHurry
+        }
+        let start = arrival.delay + LockArrivalRole.piece(arrivalOrder).delay + RNumber.motionDurationGoalFillLead
+        return RMotion.standard(RNumber.motionDurationFast).delay(start + RNumber.motionDurationGoalFillStep * Double(index))
+    }
+
     private func day(_ index: Int, cooled: Bool) -> some View {
-        RShape.rect(RDimension.radiusSmall)
-            .fill(fill(weeks.days[index], cooled: cooled))
-            .aspectRatio(1, contentMode: .fit)
+        let shade = fill(weeks.days[index], cooled: cooled)
+        let active = weeks.days[index].isActive
+        return ZStack {
+            // an active day starts as the empty track and takes its colour; colour only, nothing moves
+            if active {
+                RShape.rect(RDimension.radiusSmall).fill(RColor.surfaceTrack).opacity(filled ? 0 : 1)
+            }
+            RShape.rect(RDimension.radiusSmall).fill(shade).opacity(!active || filled ? 1 : 0)
+        }
+        .animation(fillAnimation(index), value: filled)
+        .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .overlay {
                 if index == weeks.today {

@@ -74,7 +74,7 @@ struct GoalsPage: View {
             // F614: after the lock the cards settle in from the top, one after another
             let first = overview.guess == nil ? 0 : 1
             ForEach(Array(overview.goals.enumerated()), id: \.element.id) { index, goal in
-                GoalRingCard(ring: GoalRing(goal), opens: canOpen(goal) ? openGoal.map { open in { open(goal) } } : nil)
+                GoalRingCard(ring: GoalRing(goal), opens: canOpen(goal) ? openGoal.map { open in { open(goal) } } : nil, arrivalOrder: first + index)
                     .transition(.opacity)
                     .rLockArrival(.piece(first + index))
             }
