@@ -28,7 +28,7 @@ struct JournalGuessVisit: Equatable {
 }
 
 struct JournalGuess: View {
-    let guess: Journal.Guess
+    let guess: Flows.Journal.Guess
     let model: JournalViewModel
     @Binding var visit: JournalGuessVisit
 
