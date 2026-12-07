@@ -7,41 +7,96 @@
 <meta name="color-scheme" content="light dark">
 <title>Testers</title>
 <style>
-  :root { --bg: light-dark(#ffffff, #071a2e); --ink: light-dark(#0a2540, #e8f3fb); --mut: light-dark(#566b7e, #9db4c7); --rule: light-dark(#dfe8ee, #1d3a55);
-    --pane: light-dark(#f3f8fb, #0d2440); --sky: light-dark(#3a9fdc, #8fd3ff); --bad: light-dark(#b3261e, #ff8a80); --ok: light-dark(#1d7f5a, #6fd6a8); --warn: light-dark(#a15c00, #ffc56b); }
-  * { box-sizing: border-box; }
-  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
-  header { display: flex; gap: 20px; align-items: baseline; padding: 16px 24px; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--bg); z-index: 1; }
-  header h1 { font-size: 18px; margin: 0; } header a { color: var(--mut); text-decoration: none; } header a.on { color: var(--ink); font-weight: 600; }
-  main { padding: 20px 24px 60px; max-width: 1280px; }
-  h2 { font-size: 20px; margin: 0 0 4px; } h3 { font-size: 15px; margin: 28px 0 8px; }
-  .mut { color: var(--mut); } .bad { color: var(--bad); } .ok { color: var(--ok); } .warn { color: var(--warn); }
-  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
-  th { color: var(--mut); font-weight: 500; white-space: nowrap; } tr.click { cursor: pointer; } tr.click:hover td { background: var(--pane); }
-  .scroll { overflow-x: auto; } .num { text-align: right; font-variant-numeric: tabular-nums; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
-  .tile { background: var(--pane); border-radius: 10px; padding: 12px 14px; } .tile b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; } .tile span { color: var(--mut); font-size: 12px; }
-  .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 10px 0 4px; }
-  @media (max-width: 900px) { .pipe { grid-template-columns: repeat(2, 1fr); } }
-  .stage { background: var(--pane); border-radius: 10px; padding: 12px; position: relative; }
-  .stage .k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mut); } .stage b { display: block; font-size: 22px; margin: 2px 0; font-variant-numeric: tabular-nums; }
-  .stage small { color: var(--mut); display: block; } .stage.fail { outline: 1px solid var(--bad); }
-  .goal { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; margin: 6px 0; } .goal .t { font-weight: 600; }
-  .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--pane); color: var(--mut); margin: 0 4px 4px 0; }
-  .bars { display: flex; align-items: flex-end; gap: 2px; height: 70px; border-bottom: 1px solid var(--rule); } .bars div { flex: 1; background: var(--sky); min-height: 1px; border-radius: 2px 2px 0 0; }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; } @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
-  .slot { margin: 10px 0; } .slot .n { font-size: 12px; text-transform: uppercase; color: var(--mut); letter-spacing: .04em; } .slot ul { margin: 4px 0; padding-left: 18px; }
-  .note { border: 1px dashed var(--rule); border-radius: 10px; padding: 10px 12px; color: var(--mut); }
-  input, button { font: inherit; padding: 5px 10px; } .error { color: var(--bad); }
-  a { color: var(--sky); }
+  /* Test V0 UI design system (Figma "Test V0 UI"): its light tokens, by name. Red and orange tag text, background and
+     border are not in the token set read; they follow the red icon token (rose) and the orange icon token. */
+  :root {
+    --bg-base: #ffffff; --bg-subtle: #fafafa; --bg-subtle-hover: #f4f4f5; --bg-disabled: #f4f4f5;
+    --fg-base: #18181b; --fg-subtle: #52525b; --fg-muted: #71717a; --border-subtle: #efeff0; --alpha-24: #18181b3d;
+    --tag-neutral-bg: #f4f4f5; --tag-neutral-border: #d4d4d8; --tag-neutral-text: #52525b; --tag-neutral-icon: #71717a;
+    --tag-green-bg: #ebfaf4; --tag-green-border: #ace6c7; --tag-green-text: #1a752b; --tag-green-icon: #47c163;
+    --tag-blue-bg: #dbeafe; --tag-blue-border: #93c5fd; --tag-blue-text: #1e40af; --tag-blue-icon: #3b82f6;
+    --tag-purple-bg: #ede9fe; --tag-purple-border: #c4b5fd; --tag-purple-text: #5b21b6; --tag-purple-icon: #8b5cf6;
+    --tag-orange-bg: #fff7ed; --tag-orange-border: #fed7aa; --tag-orange-text: #9a3412; --tag-orange-icon: #f97316;
+    --tag-red-bg: #fff1f2; --tag-red-border: #fecdd3; --tag-red-text: #9f1239; --tag-red-icon: #f43f5e;
+    --shadow-base: 0 0 0 1px #00000014, 0 1px 2px 0 #0000001f;
+    --s-1: 4px; --s-1-5: 6px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px;
+    --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
+    --font-ui: Inter, -apple-system, system-ui, sans-serif; --font-display: "Inter Display", Inter, -apple-system, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; } [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg-subtle); color: var(--fg-base); font: 500 13px/20px var(--font-ui); display: flex; min-height: 100vh; }
+  /* Sidebar (type=main) */
+  .sidebar { width: 220px; flex: none; padding: var(--s-3) var(--s-2); position: sticky; top: 0; height: 100vh; }
+  .brand { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1-5) var(--s-2); margin-bottom: var(--s-3); font-weight: 600; }
+  .brand i { width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--fg-base); box-shadow: var(--shadow-base); }
+  .sidebar a { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1-5) var(--s-2); border-radius: var(--r-md); color: var(--fg-subtle); text-decoration: none; }
+  .sidebar a:hover { background: var(--bg-subtle-hover); } .sidebar a.on { background: var(--bg-subtle-hover); color: var(--fg-base); }
+  .sidebar .group { color: var(--fg-muted); font-size: 12px; padding: var(--s-3) var(--s-2) var(--s-1); }
+  /* Main body: margin spacing-2, 1px border-subtle, rounded-lg, bg-base */
+  .main { flex: 1; min-width: 0; margin: var(--s-2) var(--s-2) var(--s-2) 0; background: var(--bg-base); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); }
+  .topbar { display: flex; align-items: center; gap: var(--s-3); height: 48px; padding: 0 var(--s-6); border-bottom: 1px solid var(--border-subtle); position: sticky; top: 0; background: var(--bg-base); border-radius: var(--r-lg) var(--r-lg) 0 0; z-index: 1; }
+  .topbar .title { font: 600 15px/18px var(--font-display); } .topbar .crumb { color: var(--fg-muted); text-decoration: none; } .topbar .sep { color: var(--fg-muted); }
+  .secondary { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; padding: var(--s-2) var(--s-6); border-bottom: 1px solid var(--border-subtle); color: var(--fg-subtle); }
+  .inner { padding: var(--s-4) var(--s-6) var(--s-8); display: flex; flex-direction: column; gap: var(--s-3); }
+  h2 { font: 600 20px/24px var(--font-display); margin: 0; } h3 { font: 600 15px/18px var(--font-display); margin: var(--s-4) 0 0; }
+  p { margin: 0; } .mut { color: var(--fg-muted); } .sub { color: var(--fg-subtle); } .bad { color: var(--tag-red-text); } .ok { color: var(--tag-green-text); }
+  /* Stats: three per row, graphs two */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s-3); }
+  .tile, .stage { border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); background: var(--bg-base); }
+  .tile span, .stage .k { display: block; color: var(--fg-subtle); }
+  .tile b, .stage b { display: block; font: 600 20px/24px var(--font-display); margin-top: var(--s-2); font-variant-numeric: tabular-nums; }
+  .stage small { display: block; color: var(--fg-muted); font-size: 12px; line-height: 18px; margin-top: var(--s-1); }
+  .stage.fail { border-color: var(--tag-red-border); background: var(--tag-red-bg); }
+  .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--s-3); }
+  @media (max-width: 1100px) { .pipe { grid-template-columns: repeat(3, 1fr); } }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-6); align-items: start; } .cols > div { display: flex; flex-direction: column; gap: var(--s-3); }
+  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+  .card { border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); }
+  /* Table (contained): th 32px bg-subtle 12px fg-subtle; td 48px 13px; first column fg-base, padded 24 */
+  .scroll { overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+  table { border-collapse: collapse; width: 100%; }
+  th { height: 32px; padding: 0 var(--s-3); background: var(--bg-subtle); color: var(--fg-subtle); font-size: 12px; line-height: 12px; font-weight: 500; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-subtle); }
+  td { height: 48px; padding: var(--s-2) var(--s-3); color: var(--fg-subtle); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  th:first-child, td:first-child { padding-left: var(--s-6); } td:first-child { color: var(--fg-base); }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--bg-subtle-hover); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  /* Badge and status badge: 18px, radius 4, 0.5px border, 12px medium */
+  .badge { display: inline-flex; align-items: center; gap: var(--s-1); height: 18px; padding: 0 var(--s-1-5); border-radius: var(--r-sm); border: .5px solid var(--tag-neutral-border); background: var(--tag-neutral-bg); color: var(--tag-neutral-text); font-size: 12px; line-height: 18px; white-space: nowrap; margin: 0 var(--s-1) var(--s-1) 0; }
+  .badge.dot::before { content: ""; width: 8px; height: 8px; border-radius: 2px; border: .5px solid var(--alpha-24); background: var(--tag-neutral-icon); }
+  .badge.green { background: var(--tag-green-bg); border-color: var(--tag-green-border); color: var(--tag-green-text); } .badge.green::before { background: var(--tag-green-icon); }
+  .badge.red { background: var(--tag-red-bg); border-color: var(--tag-red-border); color: var(--tag-red-text); } .badge.red::before { background: var(--tag-red-icon); }
+  .badge.orange { background: var(--tag-orange-bg); border-color: var(--tag-orange-border); color: var(--tag-orange-text); } .badge.orange::before { background: var(--tag-orange-icon); }
+  .badge.blue { background: var(--tag-blue-bg); border-color: var(--tag-blue-border); color: var(--tag-blue-text); } .badge.blue::before { background: var(--tag-blue-icon); }
+  .badge.purple { background: var(--tag-purple-bg); border-color: var(--tag-purple-border); color: var(--tag-purple-text); } .badge.purple::before { background: var(--tag-purple-icon); }
+  .goal { border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); }
+  .goal .t { color: var(--fg-base); font-weight: 600; margin-right: var(--s-2); }
+  .bars { display: flex; align-items: flex-end; gap: 2px; height: 72px; border-bottom: 1px solid var(--border-subtle); }
+  .bars div { flex: 1; background: var(--tag-purple-icon); min-height: 1px; border-radius: 2px 2px 0 0; }
+  .slot { display: flex; flex-direction: column; gap: var(--s-1); } .slot .n { color: var(--fg-muted); font-size: 12px; } .slot ul { margin: 0; padding-left: var(--s-5); color: var(--fg-base); } .slot li { margin: var(--s-1) 0; }
+  .note { border: 1px dashed var(--tag-neutral-border); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); color: var(--fg-subtle); background: var(--bg-subtle); }
+  /* Input (small) and neutral button */
+  input { font: inherit; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); }
+  button { font: inherit; height: 28px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); cursor: pointer; }
+  a { color: var(--fg-base); } .error { color: var(--tag-red-text); }
+  #auth { display: flex; gap: var(--s-2); align-items: center; }
 </style>
 </head>
 <body>
-<header><h1>Retrospect testers</h1><a href="#people" id="navPeople" class="on">People</a><a href="/dashboard/invites">Invites</a><a href="/dashboard/diagnostics">Reports</a></header>
-<main>
-  <form id="auth"><input id="secret" type="password" placeholder="admin secret" autocomplete="off" aria-label="admin secret"> <button>open</button> <span id="authError" class="error"></span></form>
-  <div id="app" hidden></div>
-</main>
+<nav class="sidebar" aria-label="Dashboard">
+  <div class="brand"><i></i>Retrospect</div>
+  <div class="group">Testers</div>
+  <a href="#people" id="navPeople" class="on">People</a>
+  <a href="/dashboard/invites">Invites</a>
+  <a href="/dashboard/diagnostics">Reports</a>
+</nav>
+<div class="main">
+  <div class="topbar" id="topbar"><span class="title">People</span></div>
+  <div class="inner">
+    <form id="auth"><input id="secret" type="password" placeholder="Admin secret" autocomplete="off" aria-label="admin secret"> <button>Open</button> <span id="authError" class="error"></span></form>
+    <div id="app" hidden></div>
+  </div>
+</div>
 <script>
   // Every value goes on the page as text, never as HTML.
   let SECRET = sessionStorage.getItem('adminSecret') || '';
@@ -78,7 +133,17 @@
     rows.forEach((r, i) => { const tr = el('tr'); if (onClick) { tr.className = 'click'; tr.onclick = () => onClick(i); } r.forEach((c, j) => { const td = c instanceof Node ? kids(el('td'), c) : el('td', c); if (head[j][1]) td.classList.add(head[j][1]); tr.append(td); }); tb.append(tr); });
     t.append(tb); return kids(el('div', null, 'scroll'), t);
   }
-  const tile = (n, label) => kids(el('div', null, 'tile'), el('b', n), el('span', label));
+  const tile = (n, label) => kids(el('div', null, 'tile'), el('span', label), el('b', n));
+  // Badge and status badge (design system): tone is neutral, green, red, orange, blue or purple.
+  const badge = (text, tone, dot) => el('span', text, 'badge' + (dot ? ' dot' : '') + (tone && tone !== 'neutral' ? ' ' + tone : ''));
+  const toneOf = (status) => ({ connected: 'green', active: 'green', live: 'green', achieved: 'blue', ready: 'green', confirmed: 'green',
+    error: 'red', failed: 'red', expired: 'orange', action_required: 'orange', candidate: 'purple' }[status] || 'neutral');
+  // The top bar: the page title, with People as a link back on a person's page.
+  function topbar(name) {
+    const t = $('topbar');
+    if (!name) { t.replaceChildren(el('span', 'People', 'title')); return; }
+    t.replaceChildren(Object.assign(el('a', 'People', 'crumb'), { href: '#people' }), el('span', '/', 'sep'), el('span', name, 'title'));
+  }
 
   // Each navigation gets a number; a slower answer from an earlier one is dropped, never drawn over the current page.
   let nav = 0;
@@ -93,19 +158,19 @@
     const noSource = list.filter((p) => p.sources.length === 0).length;
     if (stale()) return;
     const unread = [...new Set(list.flatMap((p) => p.unread))];
-    app.replaceChildren(
-      el('h2', 'People'),
+    topbar(null);
+    app.replaceChildren(...[
       unread.length ? el('p', "Couldn't read " + unread.join(', ') + ', so app versions, last seen or sources may be missing.', 'bad') : null,
       el('p', list.length + ' accounts. "Last active" is the newest of: the phone checking in, something coming in, or a usage event.', 'mut'),
-      kids(el('div', null, 'tiles'), tile(list.length, 'accounts'), tile(active7, 'active in the last 7 days'), tile(items, 'items brought in'), tile(failedItems, 'items Retro failed to read'), tile(noSource, 'with no source connected')),
+      kids(el('div', null, 'tiles'), tile(list.length, 'Accounts'), tile(active7, 'Active in the last 7 days'), tile(items, 'Items brought in'), tile(failedItems, 'Items Retro failed to read'), tile(noSource, 'No source connected')),
       table([['Person'], ['Joined'], ['Invite'], ['App'], ['Last active'], ['Sources'], ['Items', 'num'], ['Failed', 'num'], ['Goals', 'num']],
         list.map((p) => [
           kids(el('div'), el('div', who(p)), p.name && p.email ? el('div', p.email, 'mut') : null),
           date(p.joinedAt), p.invite ? (p.invite.kind || '') + ' ' + date(p.invite.usedAt) : '',
-          p.appVersion || '', ago(lastAny(p)), p.sources.join(', '),
-          p.items.ok ? p.items.data.total : '?', p.items.ok ? (p.items.data.failed || '') : '?', p.goals.ok ? p.goals.data : '?',
+          p.appVersion || '', ago(lastAny(p)), p.sources.length ? kids(el('span'), ...p.sources.map((x) => badge(typeName(x)))) : '',
+          p.items.ok ? p.items.data.total : badge('?', 'red'), p.items.ok ? (p.items.data.failed ? badge(p.items.data.failed, 'red') : '') : badge('?', 'red'), p.goals.ok ? p.goals.data : badge('?', 'red'),
         ]), (i) => { location.hash = '#person/' + list[i].userId; }),
-    );
+    ].filter(Boolean));
   }
 
   function stage(k, n, sub, bad) { return kids(el('div', null, 'stage' + (bad ? ' fail' : '')), el('div', k, 'k'), el('b', n), el('small', sub)); }
@@ -115,7 +180,8 @@
     const d = await api('/testers/' + id);
     if (stale()) return;
     const p = d.profile;
-    const out = [kids(el('p'), Object.assign(el('a', '← People'), { href: '#people' })), el('h2', who(p))];
+    topbar(who(p));
+    const out = [el('h2', who(p))];
     if (p.unread.length) out.push(el('p', "Couldn't read " + p.unread.join(', ') + ', so app version, last seen or sources may be missing.', 'bad'));
     out.push(el('p', [p.email, 'joined ' + date(p.joinedAt), p.invite ? 'invite: ' + (p.invite.kind || '') + ', used ' + date(p.invite.usedAt) : 'no invite on record', p.appVersion ? 'app ' + p.appVersion : null, p.lastSeenAt ? 'phone seen ' + ago(p.lastSeenAt) : null, p.access ? 'access: ' + p.access : null].filter(Boolean).join(' · '), 'mut'));
 
@@ -126,7 +192,7 @@
     else {
       const order = { active: 0, achieved: 1 };
       d.goals.data.slice().sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2)).forEach((g) => out.push(kids(el('div', null, 'goal'),
-        kids(el('div'), el('span', g.title, 't'), ' ', el('span', g.status, 'pill')),
+        kids(el('div'), el('span', g.title, 't'), ' ', badge(g.status, toneOf(g.status), true)),
         g.description ? el('div', g.description) : null,
         el('div', ['set ' + date(g.createdAt), g.lastMentionedAt ? 'last mentioned ' + ago(g.lastMentionedAt) : null].filter(Boolean).join(' · '), 'mut'))));
     }
@@ -160,9 +226,9 @@
     if (!d.sources.ok) left.append(failed(d.sources));
     else if (src.length === 0) left.append(el('p', 'Nothing connected. Everything they have comes from the app itself (journal, voice, onboarding).', 'mut'));
     else left.append(table([['Source'], ['How'], ['State'], ['Connected'], ['Last good sync'], ['Fails in a row', 'num']],
-      src.map((s) => [s.provider, (s.mode || '').replace('_', ' '), kids(el('span', s.status, s.status === 'connected' ? 'ok' : 'bad')), date(s.connectedAt),
-        s.sync.ok ? (s.sync.data ? ago(s.sync.data.lastSuccessAt) : 'never synced') : el('span', "couldn't read", 'bad'),
-        s.sync.ok ? (s.sync.data && s.sync.data.failuresInARow ? s.sync.data.failuresInARow : '') : el('span', '?', 'bad')])));
+      src.map((s) => [typeName(s.provider), ({ oauth_api: 'Signed in', native_ios: 'On the phone', data_export: 'Upload' })[s.mode] || s.mode || '', badge(s.status, toneOf(s.status), true), date(s.connectedAt),
+        s.sync.ok ? (s.sync.data ? ago(s.sync.data.lastSuccessAt) : 'never synced') : badge("couldn't read", 'red'),
+        s.sync.ok ? (s.sync.data && s.sync.data.failuresInARow ? badge(s.sync.data.failuresInARow, 'red') : '') : badge('?', 'red')])));
     // 2-3. Intake
     left.append(el('h3', '2 · What came in, and 3 · what Retro read'));
     if (!intake) left.append(failed(d.intake));
@@ -171,14 +237,14 @@
       left.append(kids(el('div', null, 'bars'), ...intake.perDay.map((x) => { const b = el('div'); b.style.height = Math.round((x.n / max) * 100) + '%'; b.title = x.day + ': ' + x.n; return b; })));
       left.append(el('p', 'Items per day, last 30 days. Hover a bar for the day.', 'mut'));
       left.append(table([['Kind'], ['Items', 'num'], ['Read', 'num'], ['Waiting', 'num'], ['Failed', 'num'], ['First'], ['Latest']],
-        intake.byType.map((r) => [typeName(r.type), r.total, r.done, r.waiting || '', kids(el('span', r.failed || '', r.failed ? 'bad' : '')), date(r.firstAt), ago(r.lastAt)])));
+        intake.byType.map((r) => [typeName(r.type), r.total, r.done, r.waiting || '', r.failed ? badge(r.failed, 'red') : '', date(r.firstAt), ago(r.lastAt)])));
     }
     // 4. Learned
     left.append(el('h3', '4 · What Retro learned'));
     if (!L) left.append(failed(d.learned));
     else {
       left.append(el('p', 'Facts: ' + (Object.entries(L.facts).map(([k, v]) => v + ' ' + k).join(', ') || 'none') + '. Answers to its questions: ' + L.answers + '. Guesses: ' + (Object.entries(L.guesses).map(([k, v]) => v + ' ' + k).join(', ') || 'none') + '.'));
-      if (L.patterns.length) left.append(kids(el('div'), el('div', 'Patterns', 'mut'), ...L.patterns.map((x) => el('span', x.label + (x.status === 'live' ? '' : ' (' + x.status + ')'), 'pill'))));
+      if (L.patterns.length) left.append(kids(el('div'), el('div', 'Patterns', 'mut'), ...L.patterns.map((x) => badge(x.label + (x.status === 'live' ? '' : ' (' + x.status + ')'), x.status === 'live' ? 'purple' : 'neutral', true))));
     }
     // 5. Believes
     right.append(el('h3', '5 · What Retro believes about them'));
@@ -199,7 +265,7 @@
       const given = [
         ...(gb.briefs.ok ? gb.briefs.data : []).map((b) => [b.date ? b.date + 'T12:00:00Z' : '', b.kind === 'quiet' ? 'Quiet day (no brief)' : 'Daily brief', b.audio === 'ready' ? 'audio ready' : b.audio || '']),
         ...gb.episodes.map((e) => [e.at || '', 'Episode: ' + e.title, e.status || '']),
-      ].sort((a, b) => b[0].localeCompare(a[0])).map((r) => [date(r[0]), r[1], r[2]]);
+      ].sort((a, b) => b[0].localeCompare(a[0])).map((r) => [date(r[0]), r[1], r[2] ? badge(r[2], r[2] === 'audio ready' ? 'green' : toneOf(r[2]), true) : '']);
       if (!gb.briefs.ok) right.append(failed(gb.briefs));
       right.append(given.length ? table([['When'], ['What'], ['State']], given) : el('p', 'Nothing yet.', 'mut'));
     }
@@ -211,7 +277,7 @@
     else if (!d.usage.ok) out.push(failed(d.usage));
     else {
       const U = d.usage.data;
-      out.push(kids(el('div', null, 'tiles'), tile(U.events.length, 'recent events'), tile(U.sessions, 'sessions with an id'), tile(Object.keys(U.byName).length, 'different actions')));
+      out.push(kids(el('div', null, 'tiles'), tile(U.events.length, 'Recent events'), tile(U.sessions, 'Sessions'), tile(Object.keys(U.byName).length, 'Different actions')));
       out.push(table([['When'], ['What'], ['Kind'], ['From']], U.events.slice(0, 60).map((e) => [new Date(e.at).toLocaleString(), e.name, e.kind, e.source])));
     }
     out.push(el('h3', 'AI cost'));
@@ -225,7 +291,7 @@
     out.push(el('h3', 'Invites they made'));
     if (!d.invitesMade.ok) out.push(failed(d.invitesMade));
     else if (d.invitesMade.data.length === 0) out.push(el('p', 'None.', 'mut'));
-    else out.push(table([['Made'], ['Kind'], ['State']], d.invitesMade.data.map((i) => [date(i.createdAt), i.kind || '', i.revokedAt ? 'revoked' : i.usedAt ? 'used ' + date(i.usedAt) : 'unused'])));
+    else out.push(table([['Made'], ['Kind'], ['State']], d.invitesMade.data.map((i) => [date(i.createdAt), i.kind || '', i.revokedAt ? badge('revoked', 'red', true) : i.usedAt ? badge('used ' + date(i.usedAt), 'green', true) : badge('unused', 'neutral', true)])));
     out.push(el('p', 'User id ' + p.userId, 'mut'));
     app.replaceChildren(...out);
     window.scrollTo(0, 0);
