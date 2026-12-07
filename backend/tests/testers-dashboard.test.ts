@@ -17,11 +17,16 @@ const NOW = Date.parse('2026-12-07T12:00:00Z');
 
 interface Call { table: string; cols: string; head: boolean; filters: Array<[string, string, unknown]>; range?: [number, number] }
 type Answer = (c: Call) => QueryResult;
+type RpcAnswer = (args: { p_user: string; p_since: string }) => QueryResult;
+/** thread_spend_since for Alice: $2.40 in all, $0.40 since 30 days ago. */
+const spendSince: RpcAnswer = (a) => ({ data: a.p_user === ALICE ? (Date.parse(a.p_since) >= NOW - 31 * 86_400_000 ? 0.4 : 2.4) : 0, error: null });
 
 /** A recording stand-in for the supabase-js builder: every call is kept, and `answer` decides each result. */
-function fakeDb(answer: Answer) {
+function fakeDb(answer: Answer, rpc: RpcAnswer = spendSince) {
   const calls: Call[] = [];
+  const rpcs: Array<{ p_user: string; p_since: string }> = [];
   const db: TesterDb = {
+    rpc: (_fn, args) => { rpcs.push(args); return Promise.resolve(rpc(args)); },
     from(table) {
       return {
         select(cols, options) {
@@ -41,7 +46,7 @@ function fakeDb(answer: Answer) {
       };
     },
   };
-  return { db, calls };
+  return { db, calls, rpcs };
 }
 
 const rowsOf = (data: unknown[]): QueryResult => ({ data, error: null, count: data.length });
@@ -57,10 +62,17 @@ function world(over: Partial<Record<string, (c: Call) => QueryResult>> = {}): An
       const id = filterOf(c, 'id');
       return rowsOf(id ? all.filter((u) => u.id === id) : all);
     },
-    invites: (c) => (filterOf(c, 'owner_user_id') ? rowsOf([]) : rowsOf([{ kind: 'founder', owner_user_id: null, used_by_user_id: ALICE, used_at: '2026-12-01T00:00:00Z' }])),
-    devices: () => rowsOf([{ user_id: ALICE, app_version: '1.0 (2612051800)', last_seen_at: '2026-12-06T00:00:00Z' }]),
-    integration_connections: (c) => (filterOf(c, 'user_id') ? mine(c, [{ id: 'c1', provider_id: 'google_calendar', collection_mode: 'oauth_api', status: 'connected', connected_at: '2026-12-02T00:00:00Z' }])
-      : rowsOf([{ user_id: ALICE, provider_id: 'google_calendar', status: 'connected' }])),
+    invites: (c) => {
+      if (filterOf(c, 'owner_user_id')) return rowsOf([]);
+      const used = [{ kind: 'founder', owner_user_id: null, used_by_user_id: ALICE, used_at: '2026-12-01T00:00:00Z' }];
+      const who = filterOf(c, 'used_by_user_id');
+      return rowsOf(who ? used.filter((i) => i.used_by_user_id === who) : used);
+    },
+    devices: (c) => rowsOf([{ user_id: ALICE, app_version: '1.0 (2612051800)', last_seen_at: '2026-12-06T00:00:00Z' }].filter((d) => !filterOf(c, 'user_id') || d.user_id === filterOf(c, 'user_id'))),
+    integration_connections: (c) => {
+      const all = [{ id: 'c1', user_id: ALICE, provider_id: 'google_calendar', collection_mode: 'oauth_api', status: 'connected', connected_at: '2026-12-02T00:00:00Z' }];
+      return filterOf(c, 'user_id') ? mine(c, all) : rowsOf(all);
+    },
     integration_sync_states: () => rowsOf([{ connection_id: 'c1', last_success_at: '2026-12-06T00:00:00Z', consecutive_failures: 0 }]),
     raw_content: (c) => {
       const rs = [
@@ -109,15 +121,10 @@ test('the person page never reads what someone wrote, a goal embedding, or every
 test('every read on the person page is scoped to that person', async () => {
   const { db, calls } = fakeDb(world());
   await supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined }).person(ALICE);
-  // The shared base reads (the people list's profile columns) are the only unscoped ones.
-  const shared = new Set(['devices', 'invites:used', 'integration_connections:all', 'users:all', 'usage_events:probe']);
+  // Only the probe for whether usage_events exists reads no person's rows.
   for (const c of calls) {
-    const key = c.table === 'invites' && !filterOf(c, 'owner_user_id') ? 'invites:used'
-      : c.table === 'integration_connections' && !filterOf(c, 'user_id') ? 'integration_connections:all'
-        : c.table === 'users' && !filterOf(c, 'id') ? 'users:all'
-          : c.table === 'usage_events' && c.head ? 'usage_events:probe' : c.table;
-    if (shared.has(key)) continue;
-    const scope = filterOf(c, 'user_id') ?? filterOf(c, 'id') ?? filterOf(c, 'owner_user_id') ?? filterOf(c, 'connection_id');
+    if (c.table === 'usage_events' && c.head && c.filters.length === 0) continue;
+    const scope = filterOf(c, 'user_id') ?? filterOf(c, 'id') ?? filterOf(c, 'owner_user_id') ?? filterOf(c, 'used_by_user_id') ?? filterOf(c, 'connection_id');
     assert.ok(scope === ALICE || (c.table === 'integration_sync_states' && scope === 'c1'), `${c.table} is not scoped: ${JSON.stringify(c.filters)}`);
   }
 });
@@ -129,7 +136,8 @@ test('the person page reads each stage of the pipeline', async () => {
   assert.equal(page.profile.name, 'Alice');
   assert.deepEqual(page.profile.invite, { kind: 'founder', usedAt: '2026-12-01T00:00:00Z', fromUserId: null });
   assert.equal(page.profile.appVersion, '1.0 (2612051800)');
-  assert.deepEqual(page.sources.ok && page.sources.data.map((s) => [s.provider, s.status, s.lastSuccessAt]), [['google_calendar', 'connected', '2026-12-06T00:00:00Z']]);
+  assert.deepEqual(page.sources.ok && page.sources.data.map((s) => [s.provider, s.status, s.sync]), [['google_calendar', 'connected', { ok: true, data: { lastSuccessAt: '2026-12-06T00:00:00Z', failuresInARow: 0 } }]]);
+  assert.deepEqual(page.profile.unread, []);
   assert.ok(page.intake.ok);
   assert.equal(page.intake.data.total, 3);
   assert.deepEqual(page.intake.data.byType.map((r) => [r.type, r.total, r.done, r.waiting, r.failed]), [['text_entry', 2, 1, 0, 1], ['google_calendar', 1, 0, 1, 0]]);
@@ -138,10 +146,8 @@ test('the person page reads each stage of the pipeline', async () => {
   assert.deepEqual(page.understanding.ok && page.understanding.data, { version: 4, at: '2026-12-06T00:00:00Z' });
   assert.ok(page.portrait.ok);
   assert.equal(page.portrait.data.empty.length, 7);
-  assert.deepEqual(page.gaveBack.ok && page.gaveBack.data.briefs, [{ date: '2026-12-06', kind: 'brief', audio: 'ready' }]);
-  assert.ok(page.spend.ok);
-  assert.equal(page.spend.data.last30Usd, 0.4);
-  assert.equal(page.spend.data.totalUsd, 1.4);
+  assert.deepEqual(page.gaveBack.ok && page.gaveBack.data.briefs, { ok: true, data: [{ date: '2026-12-06', kind: 'brief', audio: 'ready' }] });
+  assert.deepEqual(page.spend, { ok: true, data: { last30Usd: 0.4, totalUsd: 2.4, ledgerByKind: { brief: 0.4, episode: 1 }, ledgerRows: 2, ledgerCapped: false } });
   assert.equal(page.usage, null, 'no usage part before migration 048');
 });
 
@@ -276,4 +282,38 @@ test('the list answers a generic 500 when the base read fails, without the detai
 test('the page puts every value on as text, never as HTML', () => {
   const html = readFileSync(join(PUBLIC_DIR, 'testers.html'), 'utf8');
   assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(html), false);
+});
+
+test('cost totals come from the SQL sum over all three spend sources, for this person, with no row cap', async () => {
+  const { db, rpcs } = fakeDb(world());
+  const page = await supabaseTesterReader({ db, now: () => NOW, report: () => undefined }).person(ALICE);
+  assert.deepEqual(rpcs.map((r) => r.p_user), [ALICE, ALICE]);
+  assert.deepEqual(rpcs.map((r) => r.p_since).sort(), ['1970-01-01T00:00:00.000Z', new Date(NOW - 30 * 86_400_000).toISOString()]);
+  assert.ok(page?.spend.ok);
+  const failing = fakeDb(world(), () => ({ data: null, error: { code: '42883' } }));
+  const p2 = await supabaseTesterReader({ db: failing.db, now: () => NOW, report: () => undefined }).person(ALICE);
+  assert.deepEqual(p2?.spend, { ok: false, error: 'thread_spend_since: 42883' });
+});
+
+test('a failed sync-state or brief read shows as failed, never as zero failures or no briefs', async () => {
+  const { db } = fakeDb(world({ integration_sync_states: () => missing('42501'), daily_briefs: () => missing('42P01') }));
+  const page = await supabaseTesterReader({ db, now: () => NOW, report: () => undefined }).person(ALICE);
+  assert.ok(page?.sources.ok);
+  assert.deepEqual(page.sources.data[0]!.sync, { ok: false, error: 'integration_sync_states: 42501' });
+  assert.ok(page.gaveBack.ok);
+  assert.deepEqual(page.gaveBack.data.briefs, { ok: false, error: 'daily_briefs: 42P01' });
+});
+
+test('the people list pages past 1000 accounts, and a failed devices read is named, not hidden', async () => {
+  const many = Array.from({ length: 1500 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, email: null, first_name: null, access: null, created_at: '2026-12-01T00:00:00Z' }));
+  const { db, calls } = fakeDb(world({
+    users: (c) => rowsOf(many.slice(c.range![0], c.range![1] + 1)),
+    devices: () => missing('42501'),
+    raw_content: () => ({ data: [], error: null, count: 0 }),
+    goals: () => ({ data: [], error: null, count: 0 }),
+  }));
+  const list = await supabaseTesterReader({ db, now: () => NOW, report: () => undefined }).list();
+  assert.equal(list.length, 1500);
+  assert.deepEqual(calls.filter((c) => c.table === 'users').map((c) => c.range), [[0, 999], [1000, 1999]]);
+  assert.deepEqual(list[0]!.unread, ['devices']);
 });

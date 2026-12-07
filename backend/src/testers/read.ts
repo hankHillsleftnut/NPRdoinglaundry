@@ -32,6 +32,8 @@ export interface TesterFilter extends PromiseLike<QueryResult> {
 }
 export interface TesterDb {
   from(table: string): { select(columns: string, options?: { count?: 'exact'; head?: boolean }): TesterFilter };
+  /** thread_spend_since (migration 041): the brain's three spend sources summed in SQL, with no row limit. */
+  rpc(fn: 'thread_spend_since', args: { p_user: string; p_since: string }): PromiseLike<QueryResult>;
 }
 
 type Row = Record<string, unknown>;
@@ -40,6 +42,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 1000;
 /** A person's intake is summarized from at most this many rows (the newest); the total is still exact. */
 const MAX_INTAKE_ROWS = 20_000;
+/** The people list's shared reads (users, used invites, devices, connections) page up to this many rows each. */
+const MAX_BASE_ROWS = 50_000;
 const LIST_CONCURRENCY = 6;
 const AGENT = { timeoutMs: 10_000, retry: 'read' } as const;
 const DAY = 86_400_000;
@@ -94,6 +98,8 @@ export interface TesterSummary {
   appVersion: string | null;
   lastSeenAt: string | null;
   sources: string[];
+  /** Tables whose read failed, so app version, last seen or sources may be missing rather than empty. */
+  unread: string[];
   items: Part<{ total: number; lastAt: string | null; failed: number }>;
   goals: Part<number>;
   lastEventAt: Part<string | null> | null;
@@ -104,14 +110,16 @@ export interface Intake { total: number; read: number; byType: IntakeRow[]; perD
 
 export interface TesterPage {
   profile: Omit<TesterSummary, 'items' | 'goals' | 'lastEventAt'>;
-  sources: Part<Array<{ provider: string; mode: string | null; status: string | null; connectedAt: string | null; lastVerifiedAt: string | null; disconnectedAt: string | null; lastSuccessAt: string | null; failuresInARow: number }>>;
+  /** `sync` is the connection's sync state; a failed read of it is shown as failed, never as zero failures. */
+  sources: Part<Array<{ provider: string; mode: string | null; status: string | null; connectedAt: string | null; lastVerifiedAt: string | null; disconnectedAt: string | null; sync: Part<{ lastSuccessAt: string | null; failuresInARow: number } | null> }>>;
   intake: Part<Intake>;
   learned: Part<{ facts: Record<string, number>; answers: number; guesses: Record<string, number>; patterns: Array<{ label: string; status: string | null }> }>;
   goals: Part<Array<{ id: string; title: string; description: string | null; status: string; lastMentionedAt: string | null; createdAt: string | null }>>;
   understanding: Part<{ version: number | null; at: string | null }>;
   portrait: Part<Portrait>;
-  gaveBack: Part<{ briefs: Array<{ date: string | null; kind: string | null; audio: string | null }>; episodes: Array<{ title: string; status: string | null; at: string | null }> }>;
-  spend: Part<{ last30Usd: number; totalUsd: number; byKind: Record<string, number> }>;
+  gaveBack: Part<{ briefs: Part<Array<{ date: string | null; kind: string | null; audio: string | null }>>; episodes: Array<{ title: string; status: string | null; at: string | null }> }>;
+  /** Totals over all three of the brain's spend sources, summed in SQL; `ledgerByKind` is spend_ledger alone, newest rows. */
+  spend: Part<{ last30Usd: number; totalUsd: number; ledgerByKind: Record<string, number>; ledgerRows: number; ledgerCapped: boolean }>;
   usage: Part<{ events: Array<{ name: string; kind: string; source: string; at: string; sessionId: string | null }>; byName: Record<string, number>; sessions: number }> | null;
   invitesMade: Part<Array<{ kind: string | null; createdAt: string | null; usedAt: string | null; revokedAt: string | null }>>;
 }
@@ -178,15 +186,17 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
 
   /** Pages a read past PostgREST's 1000-row answer, newest first, up to `max` rows. */
   async function paged(table: string, cols: string, userId: string, orderBy: string, max: number): Promise<Row[]> {
+    return pages(table, max, (from, to) => db.from(table).select(cols).eq('user_id', userId).order(orderBy, { ascending: false }).range(from, to));
+  }
+  async function pages(table: string, max: number, page: (from: number, to: number) => TesterFilter): Promise<Row[]> {
     const out: Row[] = [];
     for (let from = 0; from < max; from += PAGE) {
-      const page = await rows(table, db.from(table).select(cols).eq('user_id', userId).order(orderBy, { ascending: false }).range(from, Math.min(from + PAGE, max) - 1));
-      out.push(...page);
-      if (page.length < PAGE) break;
+      const page_ = await rows(table, page(from, Math.min(from + PAGE, max) - 1));
+      out.push(...page_);
+      if (page_.length < PAGE) break;
     }
     return out;
   }
-
   /** Whether usage_events exists yet (migration 048); asked once a page load. */
   async function usageTable(): Promise<boolean> {
     const r = await db.from('usage_events').select('id', { count: 'exact', head: true }).limit(1);
@@ -194,12 +204,24 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
     return !(r.error && ['42P01', 'PGRST205'].includes(r.error.code ?? ''));
   }
 
-  async function base() {
+  /**
+   * The profile columns: for everyone (paged past 1000 rows, in a stable order), or for one person (scoped reads).
+   * A failed devices or connections read leaves the profile up and names the table in `unread`.
+   */
+  async function base(userId?: string) {
+    const unread: string[] = [];
+    const soft = (table: string, q: Promise<Row[]>) => q.catch((e) => { report(e); unread.push(table); return [] as Row[]; });
+    const scoped = (q: TesterFilter, col: string) => (userId ? q.eq(col, userId) : q);
+    const read = (table: string, cols: string, col: string, orderBy: string, extra?: (q: TesterFilter) => TesterFilter) =>
+      pages(table, MAX_BASE_ROWS, (from, to) => {
+        const q = scoped(db.from(table).select(cols), col);
+        return (extra ? extra(q) : q).order(orderBy, { ascending: false }).range(from, to);
+      });
     const [users, used, devices, connections] = await Promise.all([
-      rows('users', db.from('users').select('id,email,first_name,access,created_at').order('created_at', { ascending: false }).range(0, PAGE - 1)),
-      rows('invites', db.from('invites').select('kind,owner_user_id,used_by_user_id,used_at').not('used_by_user_id', 'is', null).range(0, PAGE - 1)),
-      rows('devices', db.from('devices').select('user_id,app_version,last_seen_at').range(0, PAGE - 1)).catch((e) => { report(e); return [] as Row[]; }),
-      rows('integration_connections', db.from('integration_connections').select('user_id,provider_id,status').range(0, PAGE - 1)).catch((e) => { report(e); return [] as Row[]; }),
+      read('users', 'id,email,first_name,access,created_at', 'id', 'created_at'),
+      read('invites', 'kind,owner_user_id,used_by_user_id,used_at', 'used_by_user_id', 'used_at', (q) => q.not('used_by_user_id', 'is', null)),
+      soft('devices', read('devices', 'user_id,app_version,last_seen_at', 'user_id', 'last_seen_at')),
+      soft('integration_connections', read('integration_connections', 'user_id,provider_id,status', 'user_id', 'connected_at')),
     ]);
     const profile = (u: Row): TesterPage['profile'] => {
       const id = String(u.id);
@@ -220,6 +242,7 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
         appVersion,
         lastSeenAt,
         sources: connections.filter((c) => c.user_id === id && c.status !== 'disconnected').map((c) => String(c.provider_id)).sort(),
+        unread,
       };
     };
     return { users, profile };
@@ -250,18 +273,20 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
 
     async person(userId) {
       if (!UUID.test(userId)) return null;
-      const user = await rows('users', db.from('users').select('id,email,first_name,access,created_at').eq('id', userId).limit(1));
+      const [{ users: user, profile }, hasUsage] = await Promise.all([base(userId), usageTable()]);
       if (user.length === 0) return null;
-      const [{ profile }, hasUsage] = await Promise.all([base(), usageTable()]);
       const t = now();
 
       const sources = part(async () => {
         const cs = await rows('integration_connections', db.from('integration_connections').select('id,provider_id,collection_mode,status,connected_at,last_verified_at,disconnected_at').eq('user_id', userId).order('connected_at', { ascending: false }));
-        const states = await Promise.all(cs.map((c) => rows('integration_sync_states', db.from('integration_sync_states').select('connection_id,last_success_at,consecutive_failures').eq('connection_id', c.id).limit(1)).catch(() => [] as Row[])));
+        const states = await Promise.all(cs.map((c) => part(async () => {
+          const st = (await rows('integration_sync_states', db.from('integration_sync_states').select('connection_id,last_success_at,consecutive_failures').eq('connection_id', c.id).limit(1)))[0];
+          return st ? { lastSuccessAt: str(st.last_success_at), failuresInARow: num(st.consecutive_failures) } : null;
+        }, report)));
         return cs.map((c, i) => ({
           provider: String(c.provider_id), mode: str(c.collection_mode), status: str(c.status),
           connectedAt: str(c.connected_at), lastVerifiedAt: str(c.last_verified_at), disconnectedAt: str(c.disconnected_at),
-          lastSuccessAt: str(states[i]?.[0]?.last_success_at), failuresInARow: num(states[i]?.[0]?.consecutive_failures),
+          sync: states[i]!,
         }));
       }, report);
 
@@ -314,25 +339,31 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
 
       const gaveBack = part(async () => {
         const [briefs, episodes] = await Promise.all([
-          rows('daily_briefs', db.from('daily_briefs').select('brief_date,kind,audio_status').eq('user_id', userId).order('brief_date', { ascending: false }).limit(30)).catch((e) => { report(e); return [] as Row[]; }),
+          part(async () => (await rows('daily_briefs', db.from('daily_briefs').select('brief_date,kind,audio_status').eq('user_id', userId).order('brief_date', { ascending: false }).limit(30)))
+            .map((b) => ({ date: str(b.brief_date), kind: str(b.kind), audio: str(b.audio_status) })), report),
           rows('podcast_episodes', db.from('podcast_episodes').select('title,status,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(30)),
         ]);
         return {
-          briefs: briefs.map((b) => ({ date: str(b.brief_date), kind: str(b.kind), audio: str(b.audio_status) })),
+          briefs,
           episodes: episodes.map((e) => ({ title: String(e.title ?? ''), status: str(e.status), at: str(e.created_at) })),
         };
       }, report);
 
       const spend = part(async () => {
-        const rs = await paged('spend_ledger', 'at,kind,usd', userId, 'at', MAX_INTAKE_ROWS);
-        const byKind: Record<string, number> = {};
-        let totalUsd = 0; let last30Usd = 0;
-        for (const r of rs) {
-          const usd = num(r.usd); const k = str(r.kind) ?? 'unknown';
-          totalUsd += usd; byKind[k] = (byKind[k] ?? 0) + usd;
-          const at = str(r.at); if (at && Date.parse(at) >= t - 30 * DAY) last30Usd += usd;
-        }
-        return { last30Usd, totalUsd, byKind };
+        // Totals: the same SQL sum the spend cap uses (spend_ledger, pipeline_run_traces, question_research_log), no row cap.
+        const since = async (iso: string) => {
+          const r = await db.rpc('thread_spend_since', { p_user: userId, p_since: iso });
+          if (r.error) throw new ReadError('thread_spend_since', r.error.code ?? 'unknown');
+          return num(r.data);
+        };
+        const [last30Usd, totalUsd, rs] = await Promise.all([
+          since(new Date(t - 30 * DAY).toISOString()),
+          since('1970-01-01T00:00:00.000Z'),
+          paged('spend_ledger', 'at,kind,usd', userId, 'at', MAX_INTAKE_ROWS),
+        ]);
+        const ledgerByKind: Record<string, number> = {};
+        for (const r of rs) { const k = str(r.kind) ?? 'unknown'; ledgerByKind[k] = (ledgerByKind[k] ?? 0) + num(r.usd); }
+        return { last30Usd, totalUsd, ledgerByKind, ledgerRows: rs.length, ledgerCapped: rs.length >= MAX_INTAKE_ROWS };
       }, report);
 
       const usage = hasUsage

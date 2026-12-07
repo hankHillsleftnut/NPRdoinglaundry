@@ -80,7 +80,9 @@
   }
   const tile = (n, label) => kids(el('div', null, 'tile'), el('b', n), el('span', label));
 
-  async function people() {
+  // Each navigation gets a number; a slower answer from an earlier one is dropped, never drawn over the current page.
+  let nav = 0;
+  async function people(stale) {
     const app = $('app'); app.replaceChildren(el('p', 'Loading every tester…', 'mut'));
     const list = await api('/testers');
     const weekAgo = Date.now() - 7 * DAY;
@@ -89,8 +91,11 @@
     const items = list.reduce((n, p) => n + (p.items.ok ? p.items.data.total : 0), 0);
     const failedItems = list.reduce((n, p) => n + (p.items.ok ? p.items.data.failed : 0), 0);
     const noSource = list.filter((p) => p.sources.length === 0).length;
+    if (stale()) return;
+    const unread = [...new Set(list.flatMap((p) => p.unread))];
     app.replaceChildren(
       el('h2', 'People'),
+      unread.length ? el('p', "Couldn't read " + unread.join(', ') + ', so app versions, last seen or sources may be missing.', 'bad') : null,
       el('p', list.length + ' accounts. "Last active" is the newest of: the phone checking in, something coming in, or a usage event.', 'mut'),
       kids(el('div', null, 'tiles'), tile(list.length, 'accounts'), tile(active7, 'active in the last 7 days'), tile(items, 'items brought in'), tile(failedItems, 'items Retro failed to read'), tile(noSource, 'with no source connected')),
       table([['Person'], ['Joined'], ['Invite'], ['App'], ['Last active'], ['Sources'], ['Items', 'num'], ['Failed', 'num'], ['Goals', 'num']],
@@ -105,11 +110,13 @@
 
   function stage(k, n, sub, bad) { return kids(el('div', null, 'stage' + (bad ? ' fail' : '')), el('div', k, 'k'), el('b', n), el('small', sub)); }
 
-  async function person(id) {
+  async function person(id, stale) {
     const app = $('app'); app.replaceChildren(el('p', 'Loading…', 'mut'));
     const d = await api('/testers/' + id);
+    if (stale()) return;
     const p = d.profile;
     const out = [kids(el('p'), Object.assign(el('a', '← People'), { href: '#people' })), el('h2', who(p))];
+    if (p.unread.length) out.push(el('p', "Couldn't read " + p.unread.join(', ') + ', so app version, last seen or sources may be missing.', 'bad'));
     out.push(el('p', [p.email, 'joined ' + date(p.joinedAt), p.invite ? 'invite: ' + (p.invite.kind || '') + ', used ' + date(p.invite.usedAt) : 'no invite on record', p.appVersion ? 'app ' + p.appVersion : null, p.lastSeenAt ? 'phone seen ' + ago(p.lastSeenAt) : null, p.access ? 'access: ' + p.access : null].filter(Boolean).join(' · '), 'mut'));
 
     // Goals first: what they are trying to do.
@@ -143,7 +150,7 @@
       stage('3 · Read by Retro', intake ? done : '?', intake ? (bad ? bad + ' failed, ' : '') + (wait ? wait + ' waiting' : 'none waiting') : '', !intake || bad > 0),
       stage('4 · Learned', L ? facts : '?', L ? 'facts, ' + livePatterns + ' patterns, ' + L.answers + ' answers' : 'not readable', !L),
       stage('5 · Believes', lines === null ? '?' : lines, lines === null ? 'portrait not readable' : 'portrait lines, ' + (d.portrait.data.empty.length) + ' of 7 areas empty', lines === null),
-      stage('6 · Gave back', gb ? gb.briefs.length + gb.episodes.length : '?', gb ? gb.briefs.length + ' briefs, ' + gb.episodes.length + ' episodes (latest 30)' : 'not readable', !gb),
+      stage('6 · Gave back', gb ? (gb.briefs.ok ? gb.briefs.data.length : 0) + gb.episodes.length : '?', gb ? (gb.briefs.ok ? gb.briefs.data.length + ' briefs, ' : 'briefs not readable, ') + gb.episodes.length + ' episodes (latest 30)' : 'not readable', !gb || !gb.briefs.ok),
     ));
     if (intake && intake.read < intake.total) out.push(el('p', 'Counts by kind cover the newest ' + intake.read + ' of ' + intake.total + ' items.', 'mut'));
 
@@ -153,7 +160,9 @@
     if (!d.sources.ok) left.append(failed(d.sources));
     else if (src.length === 0) left.append(el('p', 'Nothing connected. Everything they have comes from the app itself (journal, voice, onboarding).', 'mut'));
     else left.append(table([['Source'], ['How'], ['State'], ['Connected'], ['Last good sync'], ['Fails in a row', 'num']],
-      src.map((s) => [s.provider, (s.mode || '').replace('_', ' '), kids(el('span', s.status, s.status === 'connected' ? 'ok' : 'bad')), date(s.connectedAt), ago(s.lastSuccessAt), s.failuresInARow || ''])));
+      src.map((s) => [s.provider, (s.mode || '').replace('_', ' '), kids(el('span', s.status, s.status === 'connected' ? 'ok' : 'bad')), date(s.connectedAt),
+        s.sync.ok ? (s.sync.data ? ago(s.sync.data.lastSuccessAt) : 'never synced') : el('span', "couldn't read", 'bad'),
+        s.sync.ok ? (s.sync.data && s.sync.data.failuresInARow ? s.sync.data.failuresInARow : '') : el('span', '?', 'bad')])));
     // 2-3. Intake
     left.append(el('h3', '2 · What came in, and 3 · what Retro read'));
     if (!intake) left.append(failed(d.intake));
@@ -188,9 +197,10 @@
     if (!gb) right.append(failed(d.gaveBack));
     else {
       const given = [
-        ...gb.briefs.map((b) => [b.date ? b.date + 'T12:00:00Z' : '', b.kind === 'quiet' ? 'Quiet day (no brief)' : 'Daily brief', b.audio === 'ready' ? 'audio ready' : b.audio || '']),
+        ...(gb.briefs.ok ? gb.briefs.data : []).map((b) => [b.date ? b.date + 'T12:00:00Z' : '', b.kind === 'quiet' ? 'Quiet day (no brief)' : 'Daily brief', b.audio === 'ready' ? 'audio ready' : b.audio || '']),
         ...gb.episodes.map((e) => [e.at || '', 'Episode: ' + e.title, e.status || '']),
       ].sort((a, b) => b[0].localeCompare(a[0])).map((r) => [date(r[0]), r[1], r[2]]);
+      if (!gb.briefs.ok) right.append(failed(gb.briefs));
       right.append(given.length ? table([['When'], ['What'], ['State']], given) : el('p', 'Nothing yet.', 'mut'));
     }
     out.push(kids(el('div', null, 'cols'), left, right));
@@ -206,7 +216,12 @@
     }
     out.push(el('h3', 'AI cost'));
     if (!d.spend.ok) out.push(failed(d.spend));
-    else out.push(el('p', money(d.spend.data.last30Usd) + ' in the last 30 days, ' + money(d.spend.data.totalUsd) + ' in all. ' + Object.entries(d.spend.data.byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => k.replace(/_/g, ' ') + ' ' + money(v)).join(', ')));
+    else {
+      const S = d.spend.data;
+      out.push(el('p', money(S.last30Usd) + ' in the last 30 days, ' + money(S.totalUsd) + ' in all. These totals are the same sum the daily spend cap uses: the ledger, pipeline runs and question research.'));
+      const kinds = Object.entries(S.ledgerByKind).sort((a, b) => b[1] - a[1]);
+      if (kinds.length) out.push(el('p', 'Ledger alone, by kind' + (S.ledgerCapped ? ' (newest ' + S.ledgerRows + ' rows only)' : '') + ': ' + kinds.map(([k, v]) => k.replace(/_/g, ' ') + ' ' + money(v)).join(', ') + '.', 'mut'));
+    }
     out.push(el('h3', 'Invites they made'));
     if (!d.invitesMade.ok) out.push(failed(d.invitesMade));
     else if (d.invitesMade.data.length === 0) out.push(el('p', 'None.', 'mut'));
@@ -217,9 +232,11 @@
   }
 
   async function route() {
+    const mine = ++nav;
+    const stale = () => mine !== nav;
     const m = /^#person\/([0-9a-f-]{36})$/i.exec(location.hash);
-    try { if (m) await person(m[1]); else await people(); }
-    catch (e) { if (e.status === 401 || e.status === 403) throw e; $('app').replaceChildren(el('p', 'Could not load: ' + e.message, 'bad')); }
+    try { if (m) await person(m[1], stale); else await people(stale); }
+    catch (e) { if (e.status === 401 || e.status === 403) throw e; if (mine === nav) $('app').replaceChildren(el('p', 'Could not load: ' + e.message, 'bad')); }
   }
   window.addEventListener('hashchange', () => { if (SECRET) route().catch(() => undefined); });
   async function open() {
