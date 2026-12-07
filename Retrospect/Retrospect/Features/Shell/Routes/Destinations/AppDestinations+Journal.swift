@@ -23,6 +23,8 @@ extension EnvironmentValues {
 struct BriefSheetSource {
     let playback: any Flows.Playback
     let content: BriefSheetContent
+    /// S5 B (the demo's `-DemoBriefOpen B`): the play button pulses once when the sheet opens paused. Off by default.
+    var pulsesPlay = false
 }
 
 extension AppDestinations {
@@ -107,7 +109,7 @@ private struct BriefRouteSheet: View {
         // on the sheet's first frame. Before, every open made its model in a task after the sheet had appeared,
         // and waited for the audio to load first: the sheet stood blank for about 300 ms, then the words popped in.
         if let model = model ?? readyModel() {
-            BriefSheet(model: model)
+            BriefSheet(model: model, pulsesPlay: source?.pulsesPlay ?? false)
                 .task { await playKept() }
         } else {
             // a quick open shows nothing new (RLoading's delay); a slow one the brief's bars, never a blank sheet
