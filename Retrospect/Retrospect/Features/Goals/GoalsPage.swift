@@ -66,7 +66,17 @@ struct GoalsPage: View {
 
     private func column(_ overview: GoalsOverview) -> some View {
         LazyVStack(alignment: .leading, spacing: RDimension.space5) {
-            if let guess = overview.guess {
+            if RGuessLook.current.isOne {
+                // O1 A / B: the one shared guess card; a "yes" stays as "kept", a "not quite" folds or is thrown
+                GoalGuessOne(guess: overview.guess, kept: "kept · added to your goals") { guess, accepted in
+                    await model.answer(guess, accepted: accepted)
+                    // the card says "kept" itself; a guess that left says so here
+                    if !accepted {
+                        AccessibilityNotification.Announcement("guess removed").post()
+                    }
+                }
+                .rLockArrival(.piece(0))
+            } else if let guess = overview.guess {
                 GoalGuessCard(guess: guess) { accepted in
                     Task { await answer(guess, accepted: accepted) }
                 }
