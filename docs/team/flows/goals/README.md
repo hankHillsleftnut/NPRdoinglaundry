@@ -1,5 +1,7 @@
 # Goals: the plan, every piece to PR level
 
+> **7 Dec 2026:** a new direction, goals as a compass (horizons, goals, milestones, tasks; goals Retro notices, not only ones you said), is planned in [compass-plan.md](./compass-plan.md). Where it differs from this plan, see its §3. Nothing here changes until that plan is agreed.
+
 Area slug `goals`, contract [04](../../contracts/04-goals.md), flow test T05b, ship gate G4. Phase 4, after Beta 1 (first-ship.md: goals stay on the current screens until then). Written 21 Oct to the journal's standard. Cards: [backend.md](./backend.md), [platform.md](./platform.md), [views.md](./views.md). Tree for the board: [tree.json](./tree.json).
 
 **Paper was not running while this was planned.** Every node id comes from `reference/paper-inventory.md` and every value from `reference/design-reference.md` §C28, §C29, §C32 and §E P16/P17. Each views card says "read with `get_jsx` / `get_computed_styles` before building"; nothing here was measured from a screenshot. The one picture read was the old mid-fi `docs/design/core-screens/4-goals.png`, used only to understand intent.
