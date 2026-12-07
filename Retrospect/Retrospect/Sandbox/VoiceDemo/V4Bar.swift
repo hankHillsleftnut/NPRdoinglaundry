@@ -408,69 +408,27 @@ struct V4ComposeBar: View {
         self.talk = talk
     }
 
-    /// N34: the plus beside "new journal" (`-DemoPlus today|A|B|C`); the mic on an earlier page is untouched.
-    private var plusLook: V4PlusLook { lit == "plus" ? .current : .today }
+    /// N35: the glyph in the lit circle beside "new journal" (`-DemoPlus today|A|B|C`); the circle stays as it is,
+    /// and the mic on an earlier page is untouched.
+    private var litSymbol: String { lit == "plus" ? V4PlusLook.current.symbol : "mic.fill" }
 
     var body: some View {
         HStack(spacing: V4Look.pair) {
-            if plusLook == .inPill {
-                // N34 B: no second button. The pill is the one control: "new journal" and a plus well inside it
-                Button(action: talk) {
-                    HStack(spacing: V4Look.pair) {
-                        Text(placeholder).font(.body).foregroundStyle(V4Look.label)
-                        Spacer(minLength: 0)
-                        V4PlusMark(size: V4PlusLook.mark)
-                            .foregroundStyle(RColor.textPrimary)
-                            .frame(width: V4Look.sendWell, height: V4Look.sendWell)
-                            .background(RColor.backgroundCanvas, in: .circle)
-                    }
-                    .padding(.leading, V4Look.fieldInset)
-                    .padding(.trailing, V4Look.pair)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .v4ComposeSurface()
-                    .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .rPress(haptic: RHaptic.press)
-                .accessibilityLabel("new journal, by voice")
-            } else {
-                field
-                Button(action: talk) {
-                    litFace
-                }
-                .rPress(haptic: RHaptic.press)
-                .accessibilityLabel(lit == "plus" ? "new journal, by voice" : "talk")
+            field
+            Button(action: talk) {
+                Image(systemName: litSymbol)
+                    .font(V4Look.symbol(20, .semibold))
+                    .frame(width: V4Look.barHeight, height: V4Look.barHeight)
+                    .rLit(V4Look.barRadius)
             }
+            .rPress(haptic: RHaptic.press)
+            .accessibilityLabel(lit == "plus" ? "new journal, by voice" : "talk")
         }
         .frame(height: V4Look.barHeight)
         // N22: Return drops focus for a moment before send() takes it back; only a real lowering ends jotting
         .onChange(of: focused) { _, now in
             if now { jotting = true; return }
             Task { @MainActor in if !focused { jotting = false } }
-        }
-    }
-
-    /// The button beside the field: today's lit circle, or one of N34's plus faces.
-    @ViewBuilder private var litFace: some View {
-        switch plusLook {
-        case .today, .inPill:
-            Image(systemName: lit == "plus" ? "plus" : "mic.fill")
-                .font(V4Look.symbol(20, .semibold))
-                .frame(width: V4Look.barHeight, height: V4Look.barHeight)
-                .rLit(V4Look.barRadius)
-        case .cream:
-            // N34 A: the pill's own raised cream, an ink plus drawn thin; nothing glows
-            V4PlusMark(size: V4PlusLook.mark)
-                .foregroundStyle(RColor.textPrimary)
-                .frame(width: V4Look.barHeight, height: V4Look.barHeight)
-                .v4ComposeSurface()
-        case .ink:
-            // N34 C: a solid ink disc (cream in dark), the plus cut out in the canvas colour; no glow, no blue
-            V4PlusMark(size: V4PlusLook.mark)
-                .foregroundStyle(RColor.backgroundCanvas)
-                .frame(width: V4Look.barHeight, height: V4Look.barHeight)
-                .background(RColor.textPrimary, in: .circle)
-                .rBoxShadows(RElevation.boxShadowComposerRest, radius: V4Look.barRadius)
         }
     }
 
@@ -635,39 +593,31 @@ struct V4BarGroup: ViewModifier {
 }
 
 
-/// N34 ("The plus icon in the sessions area is just ugly and needs to change"): the plus beside "new journal".
-/// `-DemoPlus today|A|B|C`, read once at launch; today's lit blue circle stays the default.
+/// N35 ("we want the blue lit circle with a different icon inside it"): the glyph that starts a new journal says
+/// what happens next, a talk, in place of the plus (which reads as "add a file"). The lit circle is unchanged.
+/// `-DemoPlus today|A|B|C`, read once at launch; today's plus stays the default.
 enum V4PlusLook: String {
-    /// Today: the lit blue circle with a heavy SF plus and its glow.
+    /// Today: the plus.
     case today
-    /// A: a cream raised circle, the pill's own surface, with a thin ink plus.
-    case cream = "A"
-    /// B: no separate button; the plus is a well inside the "new journal" pill.
-    case inPill = "B"
-    /// C: a solid ink disc (cream in dark) with the plus in the canvas colour.
-    case ink = "C"
+    /// A: a voice waveform: you are about to talk.
+    case wave = "A"
+    /// B: a chat bubble with three dots: a conversation is about to start.
+    case bubble = "B"
+    /// C: two bubbles: you and Retro, back and forth.
+    case talk = "C"
 
-    /// The plus mark's arm length, drawn (not the SF symbol): 18 across, 1.75 stroke, round ends.
-    static let mark: CGFloat = 18
-    static let stroke: CGFloat = 1.75
+    var symbol: String {
+        switch self {
+        case .today: "plus"
+        case .wave: "waveform"
+        case .bubble: "ellipsis.bubble.fill"
+        case .talk: "bubble.left.and.bubble.right.fill"
+        }
+    }
 
     static let current: V4PlusLook = {
         let args = ProcessInfo.processInfo.arguments
         guard let index = args.firstIndex(of: "-DemoPlus"), index + 1 < args.count else { return .today }
         return V4PlusLook(rawValue: args[index + 1]) ?? .today
     }()
-}
-
-/// N34: a drawn plus, thinner and rounder than SF Symbols' semibold plus, at one weight in every face.
-struct V4PlusMark: View {
-    let size: CGFloat
-    var body: some View {
-        Path { path in
-            path.move(to: CGPoint(x: size / 2, y: 0)); path.addLine(to: CGPoint(x: size / 2, y: size))
-            path.move(to: CGPoint(x: 0, y: size / 2)); path.addLine(to: CGPoint(x: size, y: size / 2))
-        }
-        .stroke(style: StrokeStyle(lineWidth: V4PlusLook.stroke, lineCap: .round))
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
 }
