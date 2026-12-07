@@ -242,7 +242,7 @@ struct V4ReadyCard: View {
             .padding(8)
             .frame(height: V4Look.readyHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .rRaised(V4Look.tileRadius)
+            .v4ReadySurface()
         }
         .buttonStyle(.plain)
         .rPress(haptic: RHaptic.press)
@@ -292,10 +292,10 @@ struct V4Tile: View {
                     .padding(.top, V4Look.inside)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, V4TileLook.current.inset)
             .frame(height: V4Look.tileHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .rRaised(V4Look.tileRadius)
+            .v4TileSurface()
         }
         .buttonStyle(.plain)
         .rPress(haptic: RHaptic.press)
@@ -314,6 +314,8 @@ struct V4Fan: View {
         case 2: [(10, 0, 6), (-10, 3, -9)]
         default: [(0, 0, -3), (-20, 4, -13), (20, 5, 10)]
         }
+        // P3, one text edge (7 Dec): the fan's leftmost turned print starts on the words' edge, not 2–8 pt outside it
+        let left = slots.map { $0.0 - Self.halfWidth($0.2) }.min() ?? 0
         ZStack(alignment: .topLeading) {
             ForEach(Array(slots.indices.reversed()), id: \.self) { index in
                 let (dx, dy, turn) = slots[index]
@@ -329,10 +331,16 @@ struct V4Fan: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(V4Look.paper, lineWidth: 5).clipShape(.rect(cornerRadius: 4)))
                 .shadow(color: Color(red: 40 / 255, green: 30 / 255, blue: 20 / 255).opacity(0.24), radius: 3.5, y: 2.5)
                 .rotationEffect(.degrees(turn))
-                .offset(x: 64 - 16 + dx - 28, y: 52 + dy - 35)
+                .offset(x: dx - left - 28, y: 52 + dy - 35)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// Half the width a 56 × 70 print takes once turned.
+    static func halfWidth(_ degrees: Double) -> CGFloat {
+        let turn = abs(degrees) * .pi / 180
+        return (56 * cos(turn) + 70 * sin(turn)) / 2
     }
 }
 #endif

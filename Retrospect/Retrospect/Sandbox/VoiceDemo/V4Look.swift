@@ -16,6 +16,8 @@ enum V4Look {
     static let tileHeight: CGFloat = 196
     static let tileHero: CGFloat = 118
     static let tileRadius: CGFloat = 20
+    /// The words' inset inside a tile (the prototype's 16: fanSpec and the title both start on it).
+    static let tileInset: CGFloat = 16
     static let panelRadius: CGFloat = 12
     static let readyHeight: CGFloat = 180
     static let pageTop: CGFloat = 126
@@ -97,6 +99,52 @@ enum V4Look {
         case "weeklyLibrary": RArtworkRecipes.weeklyLibrary
         default: RArtworkRecipes.calls
         }
+    }
+}
+
+/// The tiles' surface (7 Dec, N8: "The sessions page UI has like a weird treatment for the cards. Fix that.").
+/// They were `rRaised`: the grab-height recipe (level 2) with the old shadows that climb above the top edge and a wide
+/// ambient layer, so a grid of them read as pillows in a grey haze. surfaces.md puts cards you open at level 1.
+/// Three looks to compare, chosen only by `-DemoTileLook card|page|wash` (default card):
+/// - card: level 1, the box-shadow look: top light, inner ring, outer hairline, contact and the card cast pulled in by its spread
+/// - page: no surface; the prints and words sit on the page (wash before raise, content lives on the page)
+/// - wash: level 0.5, the warm tint, no shadow, no stroke
+enum V4TileLook: String {
+    case card, page, wash
+
+    static let current: V4TileLook = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoTileLook"), index + 1 < args.count else { return .card }
+        return V4TileLook(rawValue: args[index + 1]) ?? .card
+    }()
+
+    /// The card stack: the three strokes over the level-1 shadows (all existing tokens).
+    static let cardStack: [RShadowLayer] = RElevation.boxShadowStrokeInnerTop + RElevation.boxShadowStrokeInner
+        + RElevation.boxShadowStrokeOuter + RElevation.tierCard
+
+    /// The words start on the card's inset, or on the page's gutter line when there is no card.
+    var inset: CGFloat { self == .page ? 0 : V4Look.tileInset }
+}
+
+extension View {
+    /// An earlier session's tile, in the chosen look.
+    @ViewBuilder func v4TileSurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
+        switch V4TileLook.current {
+        case .card:
+            background(RColor.backgroundRaised, in: RShape.rect(radius))
+                .rBoxShadows(V4TileLook.cardStack, radius: radius)
+        case .page:
+            contentShape(RShape.rect(radius))
+        case .wash:
+            background(RColor.surfaceWash, in: RShape.rect(radius))
+        }
+    }
+
+    /// The ready session's media card: the first-home episode card's stack (the same job: the one session ready to
+    /// play), in place of `rRaised`'s climbing shadow.
+    func v4ReadySurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
+        background(RColor.backgroundRaised, in: RShape.rect(radius))
+            .rBoxShadows(RElevation.boxShadowFirstHomeEpisodeCard, radius: radius)
     }
 }
 
