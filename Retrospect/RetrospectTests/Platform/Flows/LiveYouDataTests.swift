@@ -16,7 +16,9 @@ extension LiveYouDataTests {
         let rest = try #require(await data.atRest().value)
         #expect(rest.questionAbout == nil)
         #expect(rest.sources.count == 1)
-        #expect(StubProtocol.requests(on: session).map { $0.url?.path } == ["/v2/you/portrait", "/v2/sources"])
+        // A7 asks for the portrait and the sources side by side, so they can reach the stub in either order:
+        // the test holds that both were asked for, once each, and nothing else
+        #expect(StubProtocol.requests(on: session).compactMap { $0.url?.path }.sorted() == ["/v2/sources", "/v2/you/portrait"])
         network.set(online: false)
         #expect(await data.atRest() == .offline(rest))
     }

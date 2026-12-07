@@ -85,20 +85,35 @@ struct GoalPage: View {
                     .foregroundStyle(RColor.textLabel)
                     .accessibilityAddTraits(.isHeader)
             }
-            if let pattern = detail.pattern {
-                GoalGuessCard(guess: pattern, padding: .compact) { accepted in
-                    Task {
-                        await model.answer(pattern, accepted: accepted)
-                        AccessibilityNotification.Announcement("guess answered").post()
-                    }
-                }
-                .transition(.opacity)
-            }
+            patternGuess(detail.pattern)
         }
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.top, REdgeAnchor.firstRowRest) // F563: the one resting line under every bar (REdgeAnchor.firstRowRest)
         .padding(.bottom, RDimension.space6)
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: detail)
+    }
+
+    /// The pattern guess. O1 (`-DemoGuess`): today's grey card, or (A / B) the one shared guess card, as on the
+    /// journal and the goals tab.
+    @ViewBuilder
+    private func patternGuess(_ pattern: GoalGuess?) -> some View {
+        if RGuessLook.current.isOne {
+            GoalGuessOne(guess: pattern, kept: "kept") { pattern, accepted in
+                await model.answer(pattern, accepted: accepted)
+                // the card says "kept" itself; a guess that left says so here
+                if !accepted {
+                    AccessibilityNotification.Announcement("guess removed").post()
+                }
+            }
+        } else if let pattern {
+            GoalGuessCard(guess: pattern, padding: .compact) { accepted in
+                Task {
+                    await model.answer(pattern, accepted: accepted)
+                    AccessibilityNotification.Announcement("guess answered").post()
+                }
+            }
+            .transition(.opacity)
+        }
     }
 
     private func destination(for evidence: GoalEvidence) -> (() -> Void)? {
