@@ -64,14 +64,20 @@ struct ShellPlayerSlot<Player: View>: View {
     let journalLifts: Bool
     let rides: Bool
     let centreAbove: CGFloat
+    /// O2 B: the room the foot pill takes on a tab other than the journal (the journal reports its own box).
+    var footRoom: (RTab) -> CGFloat = { _ in RDimension.space0 }
 
     var body: some View {
         shellPerfBody("ShellPlayerSlot")
         var turn = turn
         turn.pull += motion.pull
-        // F308: how far above the bar's own gap the mini-player rests: the journal's box on the journal, nothing on
-        // the other tabs, and in between while a swipe carries one page to the next
-        let lift = turn.lift(rest: rest) { $0 == .journal && journalLifts ? motion.journalLift : RDimension.space0 }
+        // F308: how far above the bar's own gap the mini-player rests: the journal's box on the journal, the foot
+        // pill's room on the other tabs (O2 B; nothing without it), and in between while a swipe carries one page
+        // to the next
+        let lift = turn.lift(rest: rest) { tab in
+            if tab == .journal { return journalLifts ? motion.journalLift : RDimension.space0 }
+            return footRoom(tab)
+        }
         return player
             // the page's edge runs under the player's room: it floats over the dissolving content
             .padding(.bottom, RDimension.space3 + lift)

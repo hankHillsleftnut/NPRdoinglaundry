@@ -175,6 +175,14 @@ struct JournalViewModelTests {
         #expect(model.draft.isEmpty)
     }
 
+    @Test("a line carried from another page (O2 B) leaves the journal's own unfinished words alone")
+    func aCarriedLineKeepsTheDraft() async {
+        let model = await model(.full)
+        model.draft = "half a thought"
+        await model.send("from the goals page", keepsDraft: true)
+        #expect(model.draft == "half a thought")
+    }
+
     @Test("the unfinished words survive an app kill, and go on done or discard (J3)")
     func draftKept() async {
         let store = MemoryDraftStore()

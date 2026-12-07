@@ -53,6 +53,25 @@ struct RInputLookTests {
         #expect(RRetroField.wordsLag == 0.05)
     }
 
+    @Test("the mini-player rests above the pill where it shows, and nowhere else")
+    func thePlayerClearsThePill() {
+        #expect(ShellFootInput.playerRoom(look: .foot, pushed: false, keyboardUp: false) == ShellFootPill.room)
+        #expect(ShellFootInput.playerRoom(look: .foot, pushed: true, keyboardUp: false) == 0)
+        #expect(ShellFootInput.playerRoom(look: .foot, pushed: false, keyboardUp: true) == 0)
+        #expect(ShellFootInput.playerRoom(look: .today, pushed: false, keyboardUp: false) == 0)
+        #expect(ShellFootInput.playerRoom(look: .one, pushed: false, keyboardUp: false) == 0)
+    }
+
+    @Test("a tap outside asks the pill to lower only while it has the keyboard")
+    func aTapOutsideLowers() {
+        let input = ShellFootInput()
+        input.lowerIfFocused()
+        #expect(input.lowers == 0)
+        input.focused = true
+        input.lowerIfFocused()
+        #expect(input.lowers == 1)
+    }
+
     @Test("B's pill sits on the page's own frame: 24 margins, 16 above the tabs")
     func thePillLines() {
         #expect(ShellFootPill.lift == RDimension.space4)

@@ -9,7 +9,9 @@
 //  A page that says nothing (goals) gets "message retro…": the line is handed to the journal, where Retro's answers
 //  live, and the shell turns there (a stand-in: O2's notes leave "a home for Retro's answers" on goals open).
 //
-//  Only with `-DemoInput B` (`RInputLook.foot`). Otherwise the shell hands its pages no foot input and draws nothing.
+//  B is the default (graded 8, 7 Dec). Under `-DemoInput today|A` (debug only) the shell hands its pages no foot
+//  input and draws nothing. The mini-player rests above the pill on every tab; a tap on the page outside the pill
+//  lowers its keyboard.
 //  The pill steps out while a page is pushed over the tab (an entry, a goal, settings: those pages have no words for
 //  it) and while the keyboard is up for another field. It rides aside with the journal as the drawer opens.
 //
@@ -51,6 +53,19 @@ final class ShellFootInput {
     var plainDraft = ""
     /// The pill's own field has the keyboard.
     var focused = false
+    /// Goes up by one to ask the pill's field to lower its keyboard (a tap on the page outside it).
+    private(set) var lowers = 0
+
+    func lowerIfFocused() {
+        guard focused else { return }
+        lowers += 1
+    }
+
+    /// The room the mini-player keeps above the bar on a tab other than the journal: the pill's, while it shows
+    /// there with the keyboard down. Nothing under another look.
+    static func playerRoom(look: RInputLook, pushed: Bool, keyboardUp: Bool) -> CGFloat {
+        look.pinsToFoot && !pushed && !keyboardUp ? ShellFootPill.room : RDimension.space0
+    }
 
     func set(_ entry: Entry, for tab: RTab) {
         entries[tab] = entry
@@ -115,6 +130,7 @@ struct ShellFootPill: View {
                 placeholder: entry.placeholder, label: entry.label, text: entry.text, verb: entry.verb,
                 opens: entry.opens, onSubmit: entry.submit
             )
+            .lowers(on: input.lowers)
             .reportsFocus { now in
                 input.focused = now
                 entry.focus(now)

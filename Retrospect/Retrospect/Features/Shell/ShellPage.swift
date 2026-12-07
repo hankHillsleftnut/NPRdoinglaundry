@@ -217,6 +217,8 @@ struct ShellPage: View {
                 // F568: the strip itself takes a swipe, so one can start while the last is still landing
                 .contentShape(Rectangle())
                 .simultaneousGesture(pager)
+                // O2 B: a tap on the page outside the pill lowers its keyboard; the words typed stay
+                .simultaneousGesture(TapGesture().onEnded { footInput.lowerIfFocused() })
                 .sensoryFeedback(RHaptic.tab, trigger: landings)
                 // F315: the pages a tap turns through are built by now; the strip slides to the tapped tab
                 .onChange(of: tapTurn) { _, ask in slide(ask) }
@@ -302,7 +304,10 @@ struct ShellPage: View {
                 rest: playerTab ?? model.selection,
                 journalLifts: !keyboardUp,
                 rides: rides,
-                centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)
+                centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight),
+                footRoom: { [footInput, keyboardUp] tab in
+                    ShellFootInput.playerRoom(look: .current, pushed: footInput.pushed.contains(tab), keyboardUp: keyboardUp)
+                }
             )
             .transition(miniPlayerArrives)
         }

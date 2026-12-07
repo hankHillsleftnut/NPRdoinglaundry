@@ -86,6 +86,14 @@ struct RRetroField: View {
     var onMic: () -> Void = {}
     /// Told when this field takes or loses focus (the journal's title follows it, F541).
     var onFocus: (Bool) -> Void = { _ in }
+    /// O2 B: when this changes, the field lowers its keyboard (a tap outside the pill). The words stay.
+    var lowerSignal = 0
+
+    func lowers(on signal: Int) -> Self {
+        var field = self
+        field.lowerSignal = signal
+        return field
+    }
 
     func reportsFocus(_ report: @escaping (Bool) -> Void) -> Self {
         var field = self
@@ -196,6 +204,7 @@ struct RRetroField: View {
             if let opens { opens() } else { focused = true }
         }
         .onChange(of: focused) { _, now in onFocus(now) }
+        .onChange(of: lowerSignal) { _, _ in focused = false }
         // the page under the pill changed (O2 B): the keyboard never follows it to the next page
         .onChange(of: placeholder) { _, _ in focused = false }
         .onChange(of: opens == nil) { _, _ in focused = false }

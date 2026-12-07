@@ -64,7 +64,8 @@ struct JournalOneField: View {
         .onChange(of: foot?.carried, initial: true) { _, words in
             guard let words, let foot else { return }
             foot.carried = nil
-            Task { await model.send(words) }
+            // the journal's own unfinished words stay as they are
+            Task { await model.send(words, keepsDraft: true) }
         }
     }
 
