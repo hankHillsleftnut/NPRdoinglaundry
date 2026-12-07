@@ -36,6 +36,10 @@ struct D1W1LookTests {
         #expect(V4PrintLook.read(["-DemoPrint", "B"]) == .dimmed)
         #expect(V4PrintLook.read(["-DemoPrint", "C"]) == .edge)
         #expect(V4PrintLook.read(["-DemoPrint", "c"]) == .edge)
+        // N25: 76 A with no D1 asked draws dark paper in dark (the mat); an asked D1 still wins
+        #expect(V4PrintLook.read(["-DemoContainer", "A"]) == .mat)
+        #expect(V4PrintLook.read(["-DemoContainer", "A", "-DemoPrint", "B"]) == .dimmed)
+        #expect(V4PrintLook.read(["-DemoContainer", "today"]) == .today)
     }
 
     /// Today is untouched: white paper in both modes, forced light, the print's own ink, the words on the paper.

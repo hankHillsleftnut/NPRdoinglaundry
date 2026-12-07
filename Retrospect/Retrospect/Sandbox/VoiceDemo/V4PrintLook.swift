@@ -27,7 +27,11 @@ enum V4PrintLook: String, CaseIterable {
 
     /// The look a launch asked for; anything missing or unknown is today.
     static func read(_ args: [String]) -> V4PrintLook {
-        guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return .today }
+        // N25 ("the dark elements should be dark. The white elements should be white"): with 76 A and no D1 asked,
+        // the session's paper is the dark mat in dark and white in light
+        guard let index = args.firstIndex(of: flag), index + 1 < args.count else {
+            return V4Container.read(args) == .cards ? .mat : .today
+        }
         let asked = args[index + 1].lowercased()
         return allCases.first { $0.rawValue.lowercased() == asked } ?? .today
     }

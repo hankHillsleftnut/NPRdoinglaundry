@@ -176,5 +176,14 @@ struct V4ContainerTests {
         run.stop()
         #expect(!run.isWriting("written-0"))
     }
+
+    /// N25: one radius in the session, the top image's; what sits inside a card is concentric with it.
+    @Test func cornersAreConcentricWithTheTopImage() {
+        #expect(V4Corner.surface == V4Look.tileRadius)
+        #expect(V4Corner.surface == RDimension.radiusCard) // the app's card radius: one number, two names
+        #expect(V4Corner.concentric(20, inset: 6) == 14)
+        #expect(V4Corner.concentric(20, inset: 16) == V4Corner.floor)
+        #expect(V4Corner.concentric(20, inset: 40) == V4Corner.floor)
+    }
 }
 #endif

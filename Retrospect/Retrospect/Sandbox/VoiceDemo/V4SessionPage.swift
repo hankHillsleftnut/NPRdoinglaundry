@@ -901,14 +901,16 @@ struct V4ShowPrint: View {
             if picture, let scene = show.scene {
                 V4Picture(scene: scene)
                     .frame(height: V4Look.figurePanel)
-                    .clipShape(RShape.rect(V4Look.printRadius))
+                    // N25: concentric with the card it is inset in (76 A)
+                    .clipShape(RShape.rect(V4Corner.inner(V4Look.printRadius, inset: V4Look.inside + V4Look.optical)))
                     .overlay { if show.kind == .clip { well(onPicture: true) } }
                     .padding([.top, .horizontal], V4Look.inside + V4Look.optical)
                 words.padding(EdgeInsets(top: V4Look.item, leading: V4Look.tileInset, bottom: V4Look.tileInset, trailing: V4Look.tileInset))
             } else if show.kind == .episode {
                 HStack(spacing: RDimension.space0) {
                     if let scene = show.scene {
-                        V4Picture(scene: scene).frame(width: V4Look.figureThumb, height: V4Look.figureThumb).clipShape(RShape.rect(V4Look.printRadius))
+                        V4Picture(scene: scene).frame(width: V4Look.figureThumb, height: V4Look.figureThumb)
+                            .clipShape(RShape.rect(V4Corner.inner(V4Look.printRadius, inset: V4Look.inside + V4Look.optical)))
                     }
                     VStack(alignment: .leading, spacing: RDimension.space0) { kindAndTitle }
                         .padding(.horizontal, V4Look.item)
@@ -922,7 +924,7 @@ struct V4ShowPrint: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .v4Paper(V4Look.figureRadius, look: look, dark: dark)
+        .v4Paper(V4Corner.card(V4Look.figureRadius), look: look, dark: dark)
         .shadow(color: V4Look.contact, radius: 0.75, y: 1)
         .shadow(color: V4Look.cast, radius: 7, y: 6)
         .background(alignment: .top) {

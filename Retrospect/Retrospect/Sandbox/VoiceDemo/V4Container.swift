@@ -108,6 +108,37 @@ extension V4Look {
     static let cardCastDrop: CGFloat = 6 // literal-ok: the thread print's cast shadow
 }
 
+/// N25 (7 Dec, "they should all have the same corner radius as the top image at the top of the session"): in 76 A
+/// every card-sized surface in the session takes the top image's radius, and what sits inside a card at an inset
+/// takes the concentric radius (outer minus inset). Today keeps its radii. pipeline/RADIUS-AND-SURFACES.md.
+enum V4Corner {
+    /// Whether the session draws with one radius (76 A only).
+    static let one = V4Container.current == .cards
+
+    /// The session's one surface radius: the top image's (`V4Look.tileRadius`, 20).
+    static let surface = V4Look.tileRadius
+
+    /// The smallest corner a nested shape keeps, so an inset as deep as the radius never goes square (the
+    /// demo's print corner, 4).
+    static let floor = V4Look.printRadius
+
+    /// A card-sized surface: the session's one radius in 76 A, `today` otherwise.
+    static func card(_ today: CGFloat) -> CGFloat {
+        one ? surface : today
+    }
+
+    /// A shape inset `inset` inside a card: concentric with it in 76 A (outer minus inset, never under `floor`),
+    /// `today` otherwise.
+    static func inner(_ today: CGFloat, inset: CGFloat) -> CGFloat {
+        one ? concentric(surface, inset: inset) : today
+    }
+
+    /// The corner of a shape `inset` inside one with corner `outer`: outer minus inset, never under `floor`.
+    static func concentric(_ outer: CGFloat, inset: CGFloat) -> CGFloat {
+        max(outer - inset, floor)
+    }
+}
+
 // MARK: - Arrivals (Card arrival and Whoosh, 02 loved moments)
 
 /// The lock's line arrival (F570: from 0.8 and a 7 blur, one critically damped 0.57 s spring; Reduce Motion: a
@@ -213,7 +244,7 @@ struct V4CardFace: View {
         }
         .padding(V4Look.tileInset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .v4Paper(V4Look.figureRadius, look: look, dark: dark)
+        .v4Paper(V4Corner.card(V4Look.figureRadius), look: look, dark: dark)
         .shadow(color: V4Look.contact, radius: V4Look.cardContactBlur, y: V4Look.cardContactDrop)
         .shadow(color: V4Look.cast, radius: V4Look.cardCastBlur, y: V4Look.cardCastDrop)
         // today the print is drawn as if in light; D1's ways follow the phone (as V4ShowPrint)
