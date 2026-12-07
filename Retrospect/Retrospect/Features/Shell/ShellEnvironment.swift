@@ -270,9 +270,20 @@ struct ShellPageSlot<Page: View>: View {
         return page
             // A18: a page out of sight stops its self-writing placeholder's clock; both run through a swipe
             .environment(\.rTypingPromptsRun, runsPrompts || motion.turning)
+            // C4 (7 Dec): what a tab's stack moves on its own clock (a goal's back move) stays in the tab's own
+            // slot and never shows in the next tab's place. Sideways only: above and below the page nothing is
+            // cut, so the journal box's shadow at the bar (f281) still falls past the page's foot.
+            .clipShape(ShellSideClip())
             .modifier(ShellPagePlace(place: place, pull: motion.pull + held, width: width))
             .allowsHitTesting(takes)
             .accessibilityHidden(!takes)
+    }
+}
+
+/// C4: a page's own width, and every height: the slot cuts a page at its sides only.
+struct ShellSideClip: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: RDimension.space0, dy: -rect.height))
     }
 }
 
