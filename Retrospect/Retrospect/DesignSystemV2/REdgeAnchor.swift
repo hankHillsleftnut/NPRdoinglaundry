@@ -208,10 +208,12 @@ extension View {
     /// bar to the status bar and under its foot to the screen's bottom, softening, strongest at the
     /// screens' edges (`pageTop`, `pageBottom`). The page draws its top bar above the scroll view
     /// (`zIndex`), as podcasts does. `surface` is the page's colour; nil for a page on a wash.
-    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas) -> some View {
+    /// `bottomInset`: room the page runs on through below its own end (podcasts under the shell's tab bar, N1.2),
+    /// so the foot's band still starts its clear line above the mini-player.
+    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas, bottomInset: CGFloat? = nil) -> some View {
         scrollClipDisabled()
             .rProgressiveBlur(.pageTop(tint: surface), active: active)
-            .rProgressiveBlur(.pageBottom(tint: surface ?? RColor.backgroundCanvas), active: active)
+            .rProgressiveBlur(.pageBottom(tint: surface ?? RColor.backgroundCanvas), active: active, bottomInset: bottomInset)
     }
 
     /// A clipped scroll view's two edges (F244): a sheet's list, or a page's list between fixed

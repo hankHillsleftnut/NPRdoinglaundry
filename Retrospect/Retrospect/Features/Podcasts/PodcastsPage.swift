@@ -188,10 +188,11 @@ struct PodcastsPage: View {
                     .padding(.top, REdgeAnchor.firstRowRest) // F556: the one resting line on every tab page
                     .padding(.bottom, RDimension.space8)
             }
-            .modifier(OwnBottomInset(length: inShell ? nil : proxy.safeAreaInsets.bottom))
             // N1.2 (founder 7 Dec, V1 A): in the shell the scroll runs on under the tab bar to the screen's
             // foot, so the grid draws the rows that sit behind the glass foot instead of popping them in where
-            // the page used to end. The room under the bar joins the scroll's safe area: rows rest where they did.
+            // the page used to end. Its rest margin takes that room back (with the edge's clear reach, which an
+            // inner margin replaces), and the edge is told it, so rows rest and the band starts where they did.
+            .modifier(OwnBottomInset(length: inShell ? barRoom + REdgeAnchor.clear(.bottom) : proxy.safeAreaInsets.bottom))
             .padding(.bottom, inShell ? -barRoom : RDimension.space0)
             // the cards' shadows may spill sideways past the margins, and the cards run on under the
             // title and the tabs, where the page's edges soften them
@@ -203,7 +204,7 @@ struct PodcastsPage: View {
             // F241 page edges, the bottom anchored to the screen's foot behind the tabs, in or out of the shell
             // (one rule on all four tab pages: the edge is always on, and lays its material only while something
             // is under it, REdgeAnchoredModifier.blurs; this page used to switch its whole edge off by its own test)
-            .rPageEdges()
+            .rPageEdges(bottomInset: inShell ? barRoom : nil)
             .ignoresSafeArea(.container, edges: inShell ? [] : .bottom)
         }
     }

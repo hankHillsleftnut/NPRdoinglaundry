@@ -136,4 +136,22 @@ struct ShellTabBlendTests {
         #expect(edge != .tabBarBlend)
         #expect(EnvironmentValues().rShellTabEdge == nil)
     }
+
+    @Test("N1.2 glass foot: clear above the mini-player, then one ramp over the whole foot to peakFoot at the screen's edge")
+    func glassFoot() throws {
+        // podcasts in the shell: the page runs on under the bar (given), the mini-player's room is the safe area
+        let miniPlayerRoom = RDimension.sizeTouchTarget + RDimension.space8
+        let barRoom = RDimension.space12 + RDimension.space8
+        let anchor = REdgeAnchor(outside: 0, inset: miniPlayerRoom + barRoom)
+        let height = anchor.height(.bottom)
+        #expect(height == miniPlayerRoom + barRoom + RDimension.blurEdgeClearBottom)
+        let style = anchor.style(from: .tabBarBlend, ramp: REdgeAnchor.ramp(.bottom))
+        let tint = try #require(style.tint)
+        // never held: strongest only at the screen's very edge, and never solid
+        #expect(tint.solidFrom.resolved(in: height) == 1)
+        #expect(tint.endOpacity == RNumber.blurEdgePeakFoot)
+        #expect(RNumber.blurEdgePeakFoot < RNumber.blurEdgePeakBottom)
+        // the top keeps its 64 ramp
+        #expect(REdgeAnchor.ramp(.top) == RDimension.blurEdgeRamp)
+    }
 }
