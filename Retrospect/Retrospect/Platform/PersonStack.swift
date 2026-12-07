@@ -175,6 +175,8 @@ extension Platform {
                 firstRun: firstRun, mediaSource: source, playback: playback
             )
             stack.register(podcasts)
+            // registered after the podcasts, so it closes first: it watches the first episode
+            stack.register(Callback.open(episode: podcasts.firstEpisode, flags: personFlags))
             stack.register(You.open(client: client, outbox: outbox))
             stack.register(Goals.open(client: client))
             stack.register(Connect.open(client: client, reachability: reachability, outbox: outbox))

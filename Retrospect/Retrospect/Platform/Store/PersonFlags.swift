@@ -34,6 +34,10 @@ extension Store {
             /// B20: the first-run page the person is on (the value is the step's name), so a relaunch, or the root
             /// rebuilding the first run under them, resumes exactly there.
             case firstRunStep = "first_run_step"
+            /// Getting ready's "call me back": the person asked to be called back when the first story is ready.
+            case callbackArmed = "callback_armed"
+            /// That call back went (one local notification): never a second.
+            case callbackSent = "callback_sent"
         }
 
         fileprivate let database: LocalDatabase
@@ -183,6 +187,26 @@ extension Store.PersonFlags: Flows.JournalDraftStore {
         try? database.writer.write { db in
             try db.execute(sql: "DELETE FROM flags WHERE key = ?", arguments: [Key.journalDraft.rawValue])
         }
+    }
+}
+
+/// Getting ready's "call me back" (`LiveStoryCallback`): asked for, and sent. A closed or unreadable store reads as
+/// "asked for" false and "sent" true, so nothing is ever sent from a store that is going away.
+extension Store.PersonFlags: Flows.CallbackMarks {
+    func callbackArmed() -> Bool {
+        (try? isSet(.callbackArmed)) ?? false
+    }
+
+    func markCallbackArmed() {
+        try? set(.callbackArmed)
+    }
+
+    func callbackSent() -> Bool {
+        (try? isSet(.callbackSent)) ?? true
+    }
+
+    func markCallbackSent() -> Bool {
+        (try? set(.callbackSent)) != nil
     }
 }
 

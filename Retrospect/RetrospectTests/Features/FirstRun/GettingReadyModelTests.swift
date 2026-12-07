@@ -127,13 +127,13 @@ struct GettingReadyModelTests {
         firstRun: RecordingFirstRun? = nil,
         listening: HeldListening? = nil,
         kept: String? = nil,
-        secondsIn: TimeInterval = 66
+        secondsIn: TimeInterval = 66,
+        staying: Bool = true
     ) -> GettingReadyModel {
         let now = start.addingTimeInterval(secondsIn)
         let model = GettingReadyModel(
             firstRun: firstRun ?? RecordingFirstRun(),
             episode: episode,
-            dreaming: NoDreaming(),
             listening: listening ?? HeldListening(),
             kept: kept,
             clock: clock,
@@ -142,6 +142,10 @@ struct GettingReadyModelTests {
         let calls = calls
         model.onAnswered = { _, words in calls.answered.append(words) }
         model.onReady = { calls.ready += 1 }
+        // the conversation's tests start where the person chose "or stay, and keep talking" (the mic opens only then)
+        if staying {
+            model.stayTapped()
+        }
         return model
     }
 
@@ -404,7 +408,8 @@ struct GettingReadyModelTests {
     func readyWaitsForSave() async {
         let firstRun = SuspendingFirstRun()
         let episode = waiting
-        let model = GettingReadyModel(firstRun: firstRun, episode: episode, dreaming: NoDreaming(), listening: HeldListening(), clock: clock, now: { start })
+        let model = GettingReadyModel(firstRun: firstRun, episode: episode, listening: HeldListening(), clock: clock, now: { start })
+        model.stayTapped()
         var ready = 0
         model.onReady = { ready += 1 }
         await model.heard(.partial(["pottery"]))
@@ -425,7 +430,8 @@ struct GettingReadyModelTests {
         for outcome in outcomes {
             let firstRun = SuspendingFirstRun()
             let listening = HeldListening()
-            let model = GettingReadyModel(firstRun: firstRun, episode: waiting, dreaming: NoDreaming(), listening: listening, clock: clock, now: { start })
+            let model = GettingReadyModel(firstRun: firstRun, episode: waiting, listening: listening, clock: clock, now: { start })
+            model.stayTapped()
             let run = Task { await model.run() }
             await settle { listening.listens == 1 }
             await model.heard(.partial(["first"]))
@@ -449,7 +455,8 @@ struct GettingReadyModelTests {
     @Test("sends that finish out of order: only the newest decides the chip, the kept answer and the field")
     func newestSendWins() async {
         let firstRun = SuspendingFirstRun()
-        let model = GettingReadyModel(firstRun: firstRun, episode: waiting, dreaming: NoDreaming(), listening: HeldListening(), clock: clock, now: { start })
+        let model = GettingReadyModel(firstRun: firstRun, episode: waiting, listening: HeldListening(), clock: clock, now: { start })
+        model.stayTapped()
         var answered: [String] = []
         model.onAnswered = { _, words in answered.append(words) }
         await model.heard(.partial(["the", "investor", "call"]))
@@ -468,7 +475,39 @@ struct GettingReadyModelTests {
         #expect(!model.isFailing)
     }
 
-    @Test("on screen it listens; back to talking after typing listens again; off screen it stops")
+    @Test("F021: the mic never opens on arrival; only staying opens it")
+    func noMicOnArrival() async {
+        let listening = HeldListening()
+        let model = make(episode: waiting, listening: listening, staying: false)
+        #expect(model.composerMode == .muted)
+        #expect(!model.isStaying)
+        let page = Task { await model.run() }
+        await settle { clock.pendingSleeps >= 1 }
+        #expect(listening.listens == 0)
+        // the tease covering and uncovering the page never opens it either
+        model.setListeningPaused(true)
+        model.setListeningPaused(false)
+        #expect(listening.listens == 0)
+        model.stayTapped()
+        #expect(model.isStaying)
+        #expect(model.composerMode == .listening)
+        #expect(listening.listens == 1)
+        model.stayTapped()
+        #expect(listening.listens == 1)
+        model.pageLeft()
+        page.cancel()
+    }
+
+    @Test("staying without an ear opens the typed field, never a mic")
+    func stayWithoutEar() {
+        let model = GettingReadyModel(firstRun: RecordingFirstRun(), episode: waiting, listening: nil, clock: clock, now: { start })
+        model.stayTapped()
+        #expect(model.isStaying)
+        #expect(model.composerMode == .muted)
+        #expect(!model.hasEar)
+    }
+
+    @Test("once staying: on screen it listens; back to talking after typing listens again; off screen it stops")
     func listensWhileOnScreen() async {
         let listening = HeldListening()
         let model = make(episode: waiting, listening: listening)
@@ -584,6 +623,26 @@ struct GettingReadyModelTests {
         #expect(model.words.allSatisfy { !$0.isPending })
     }
 
+    @Test("the dreaming callback's words, verbatim: lowercase, no em dashes")
+    func callbackCopy() {
+        #expect(GettingReadyModel.title == "i'm dreaming about you.")
+        #expect(
+            GettingReadyModel.body == "this takes a few minutes. go live your day, and i'll call you back when your first story is ready."
+        )
+        #expect(GettingReadyModel.thinkingLabel == "what i'm thinking about")
+        #expect(GettingReadyModel.callMeBack == "call me back")
+        #expect(GettingReadyModel.stay == "or stay, and keep talking")
+        #expect(GettingReadyModel.arrival == "\(GettingReadyModel.title) \(GettingReadyModel.body)")
+        let words = [
+            GettingReadyModel.title, GettingReadyModel.body, GettingReadyModel.thinkingLabel, GettingReadyModel.callMeBack,
+            GettingReadyModel.stay, LiveStoryCallback.title, LiveStoryCallback.fallbackBody,
+        ] + GettingReadyModel.neutralThoughts
+        for line in words {
+            #expect(line == line.lowercased())
+            #expect(!line.contains("\u{2014}"))
+        }
+    }
+
     @Test("Paper's words, verbatim")
     func copy() {
         #expect(GettingReadyModel.question == "while i get your first episode ready: what's one thing you want this week to go well?")
@@ -636,17 +695,19 @@ struct GettingReadyModelTests {
         #expect(after == nil)
     }
 
-    // MARK: Slow, quiet and the way out (FR.b4.ready)
+    // MARK: Call me back, quiet and the way out
 
     private func makeLeaving(
         episode: any Flows.FirstEpisode,
         firstRun: RecordingFirstRun? = nil,
         listening: HeldListening? = nil,
+        callback: RecordingCallback? = nil,
         leaves: LeaveCount
     ) -> GettingReadyModel {
-        let now = start.addingTimeInterval(GettingReadyModel.slowAfter)
+        let now = start.addingTimeInterval(66)
         let model = GettingReadyModel(
-            firstRun: firstRun ?? RecordingFirstRun(), episode: episode, dreaming: NoDreaming(), listening: listening, clock: clock, now: { now }
+            firstRun: firstRun ?? RecordingFirstRun(), episode: episode, listening: listening, callback: callback ?? RecordingCallback(),
+            clock: clock, now: { now }
         )
         let calls = calls
         model.onReady = { calls.ready += 1 }
@@ -659,27 +720,48 @@ struct GettingReadyModelTests {
         var count = 0
     }
 
-    @Test("15 minutes of waiting turns the page slow; the pill leaves once")
-    func slowThenLeave() {
+    @Test("call me back, never asked: iOS is asked once, the callback is armed, and the person leaves once, at once")
+    func callMeBackAsksThenLeaves() async {
+        let callback = RecordingCallback(permission: .notDetermined)
         let leaves = LeaveCount()
-        let model = makeLeaving(episode: waiting, listening: HeldListening(), leaves: leaves)
-        #expect(model.phase == .slow)
-        #expect(model.canLeave)
-        model.leaveTapped()
-        model.leaveTapped()
+        let listening = HeldListening()
+        let model = makeLeaving(episode: waiting, listening: listening, callback: callback, leaves: leaves)
+        #expect(model.phase == .making, "no time gate: the way out is there from the first frame")
+        #expect(model.leaveTitle == GettingReadyModel.callMeBack)
+        await model.callMeBackTapped()
+        await model.callMeBackTapped()
+        #expect(callback.requests == 1)
+        #expect(callback.arms == 1)
         #expect(leaves.count == 1)
+        #expect(listening.listens == 0, "leaving never opened the mic")
         #expect(calls.ready == 0)
     }
 
-    @Test("the wait is not slow before 15 minutes, and there is no pill then")
-    func notSlowYet() {
-        let model = make(episode: waiting, secondsIn: GettingReadyModel.slowAfter - 1)
-        #expect(model.phase == .making)
-        #expect(!model.canLeave)
-        var leaves = 0
-        model.onLeave = { leaves += 1 }
-        model.leaveTapped()
-        #expect(leaves == 0)
+    @Test("call me back, already allowed or refused: nothing is asked, and the person just leaves")
+    func callMeBackAskedBefore() async {
+        for permission in [Flows.NotificationPermission.granted, .denied] {
+            let callback = RecordingCallback(permission: permission)
+            let leaves = LeaveCount()
+            let model = makeLeaving(episode: waiting, callback: callback, leaves: leaves)
+            await model.callMeBackTapped()
+            #expect(callback.requests == 0)
+            #expect(callback.arms == 1)
+            #expect(leaves.count == 1)
+        }
+    }
+
+    @Test("call me back while staying: the mic closes as the person leaves")
+    func callMeBackWhileStaying() async {
+        let listening = HeldListening()
+        let leaves = LeaveCount()
+        let model = makeLeaving(episode: waiting, listening: listening, leaves: leaves)
+        let page = Task { await model.run() }
+        model.stayTapped()
+        await settle { listening.listens == 1 }
+        await model.callMeBackTapped()
+        #expect(listening.stops >= 1)
+        #expect(leaves.count == 1)
+        page.cancel()
     }
 
     @Test("a seam answering quiet gives the quiet look with the server's line, stops asking, and never calls ready")
@@ -691,6 +773,7 @@ struct GettingReadyModelTests {
         await tick(10) { early.phase != .making }
         #expect(early.phase == .quiet(line: "a quiet week."))
         #expect(early.cardLine == "a quiet week.")
+        #expect(early.thought?.text == "a quiet week.")
         #expect(early.episodeProgress == 0)
         let asked = episode.refreshes
         clock.advance(by: .seconds(60))
@@ -698,13 +781,21 @@ struct GettingReadyModelTests {
         #expect(episode.refreshes == asked)
         #expect(calls.ready == 0)
         page.cancel()
-        var leaves = 0
-        early.onLeave = { leaves += 1 }
-        early.leaveTapped()
-        #expect(leaves == 1)
     }
 
-    @Test("without an ear the page is typed: muted on arrival, listening is a no-op, and answers still go in, also slow and quiet")
+    @Test("a quiet week has nothing to call back about: the button goes to the journal, asks nothing, arms nothing")
+    func quietJustLeaves() async {
+        let callback = RecordingCallback(permission: .notDetermined)
+        let leaves = LeaveCount()
+        let model = makeLeaving(episode: HeldEpisode(.quiet(line: "a quiet week.")), callback: callback, leaves: leaves)
+        #expect(model.leaveTitle == GettingReadyModel.journalPill)
+        await model.callMeBackTapped()
+        #expect(callback.requests == 0)
+        #expect(callback.arms == 0)
+        #expect(leaves.count == 1)
+    }
+
+    @Test("without an ear the page is typed: muted on arrival, listening is a no-op, and answers still go in")
     func typedPage() async {
         let firstRun = RecordingFirstRun()
         let leaves = LeaveCount()
@@ -712,10 +803,11 @@ struct GettingReadyModelTests {
         #expect(model.composerMode == .muted)
         #expect(!model.hasEar)
         let page = Task { await model.run() }
+        model.stayTapped()
         model.setComposerMode(.listening)
         model.setComposerMode(.muted)
         await model.sendTyped("the investor call")
-        #expect(model.phase == .slow)
+        #expect(model.phase == .making)
         #expect(firstRun.sent.map(\.key) == [.thisWeek])
         #expect(firstRun.sent.map(\.given) == [.typed])
         page.cancel()
@@ -725,7 +817,7 @@ struct GettingReadyModelTests {
     func quietKeepsAnswers() async {
         let firstRun = RecordingFirstRun()
         let model = GettingReadyModel(
-            firstRun: firstRun, episode: HeldEpisode(.quiet(line: "a quiet week.")), dreaming: NoDreaming(), listening: nil, clock: clock, now: { start }
+            firstRun: firstRun, episode: HeldEpisode(.quiet(line: "a quiet week.")), listening: nil, clock: clock, now: { start }
         )
         #expect(model.phase == .quiet(line: "a quiet week."))
         await model.sendTyped("a slow week")
@@ -733,20 +825,21 @@ struct GettingReadyModelTests {
         #expect(firstRun.sent.first?.given == .typed)
     }
 
-    @Test("ready after slow hands off once: onReady once, onLeave never")
-    func readyAfterSlow() async {
+    @Test("ready hands off once: onReady once, and call me back after it does nothing")
+    func readyThenCallMeBack() async {
         let episode = waiting
+        let callback = RecordingCallback(permission: .notDetermined)
         let leaves = LeaveCount()
-        let model = makeLeaving(episode: episode, listening: HeldListening(), leaves: leaves)
-        #expect(model.phase == .slow)
+        let model = makeLeaving(episode: episode, listening: HeldListening(), callback: callback, leaves: leaves)
         let page = Task { await model.run() }
         episode.state = SampleFirstEpisode.readyState
         await tick(10) { model.phase == .ready }
         #expect(model.phase == .ready)
         #expect(calls.ready == 1)
-        model.leaveTapped()
+        await model.callMeBackTapped()
         #expect(leaves.count == 0)
-        #expect(!model.canLeave)
+        #expect(callback.requests == 0)
+        #expect(callback.arms == 0)
         page.cancel()
     }
 
@@ -755,7 +848,7 @@ struct GettingReadyModelTests {
         let episode = waiting
         let leaves = LeaveCount()
         let model = makeLeaving(episode: episode, listening: HeldListening(), leaves: leaves)
-        model.leaveTapped()
+        await model.callMeBackTapped()
         let page = Task { await model.run() }
         episode.state = SampleFirstEpisode.readyState
         await tick(10) { episode.refreshes >= 1 }
@@ -765,17 +858,32 @@ struct GettingReadyModelTests {
     }
 }
 
-// MARK: - Change 48 (F243 E1, F260): the thinking-aloud lines. The page shows only lines the read gave it.
-
+/// A call back that records what the page asked of it.
 @MainActor
-@Observable
-private final class ScriptedDreaming: Flows.Dreaming {
-    var state = Flows.DreamingState()
-    var asks = 0
-    func refresh() async {
-        asks += 1
+private final class RecordingCallback: Flows.StoryCallback {
+    var granted: Flows.NotificationPermission
+    private(set) var requests = 0
+    private(set) var arms = 0
+
+    init(permission: Flows.NotificationPermission = .granted) {
+        granted = permission
+    }
+
+    func permission() async -> Flows.NotificationPermission {
+        granted
+    }
+
+    func requestPermission() async {
+        requests += 1
+        granted = .granted
+    }
+
+    func arm() {
+        arms += 1
     }
 }
+
+// MARK: - The thoughts (dreaming callback): from the person's own answers; and the read's seam (change 48), kept for now.
 
 @MainActor
 struct DreamingTests {
@@ -799,161 +907,81 @@ struct DreamingTests {
         #expect(GettingReadyModel.nextThought(after: "a", in: [line("a")]) == line("a"))
     }
 
-    @Test("the page shows no line until the read gives one, then the read's lines one at a time")
-    func pageShowsOnlyReadLines() {
-        let dreaming = ScriptedDreaming()
-        let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
-        )
-        model.showNextThought()
-        #expect(model.thought == nil)
-        dreaming.state.lines = [line("a"), line("b")]
-        model.showNextThought()
-        #expect(model.thought == line("a"))
-        model.showNextThought()
-        #expect(model.thought == line("b"))
-        model.showNextThought()
-        #expect(model.thought == line("a"))
+    @Test("thoughts come from the person's answers: what it was about, then a short quote of their words, in order")
+    func thoughtsFromAnswers() {
+        let thoughts = GettingReadyModel.thoughts(from: [
+            .namePlace: "London, for now",
+            .workingOn: "A small studio's first app and deciding when to show it to people",
+            .struggle: "sleep, mostly",
+        ])
+        #expect(thoughts.map(\.text) == [
+            "what you said about what you're working on",
+            "\u{201C}a small studio's first app and\u{2026}\u{201D}",
+            "what you said about what you're carrying",
+            "what you said about where you are",
+            "\u{201C}london\u{201D}",
+        ])
+        #expect(Set(thoughts.map(\.id)).count == thoughts.count)
+        #expect(!thoughts.contains { $0.text.contains("sleep") }, "what they struggle with is named, never quoted")
     }
 
-    @Test("a quiet week shows the server's own line, not a read line")
-    func quietWeek() {
-        let dreaming = ScriptedDreaming()
-        dreaming.state.lines = [line("a")]
-        let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.quiet(line: "a quiet week.")), dreaming: dreaming, listening: nil
-        )
+    @Test("a quote is the first clause, at most six words, lowercase; blank answers give nothing")
+    func fragments() {
+        #expect(GettingReadyModel.fragment(of: "The investor call. Then the board") == "the investor call")
+        #expect(GettingReadyModel.fragment(of: "one two three four five six seven") == "one two three four five six\u{2026}")
+        #expect(GettingReadyModel.fragment(of: "  ...  sleep\u{2014}mostly") == "sleep")
+        #expect(GettingReadyModel.fragment(of: "  ") == nil)
+        #expect(GettingReadyModel.thoughts(from: [.workingOn: "   "]).map(\.text) == GettingReadyModel.neutralThoughts)
+    }
+
+    @Test("no answers: the neutral thoughts, and the first one is on screen from the first frame")
+    func neutralThoughts() {
+        #expect(GettingReadyModel.neutralThoughts == ["how your days usually go", "what you come back to", "what you want more of"])
+        let model = GettingReadyModel(firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), listening: nil)
+        #expect(model.thoughts.map(\.text) == GettingReadyModel.neutralThoughts)
+        #expect(model.thought?.text == "how your days usually go")
         model.showNextThought()
-        #expect(model.thought?.text == "a quiet week.")
+        #expect(model.thought?.text == "what you come back to")
     }
 
-    // MARK: F370 (founder: "I don't see any text for the dreaming part right now"): the page's own line is always there
-
-    @Test("F370: the calm line is there from the first frame, before anything is asked, in the founder's lowercase voice")
-    func waitLineAtOnce() {
-        let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: NoDreaming(), listening: nil
-        )
-        #expect(model.waitLine == "this takes a few minutes. feel free to close the app, we'll ping you when it's ready.")
-        #expect(GettingReadyModel.waitLine == GettingReadyModel.waitLine.lowercased())
-        #expect(GettingReadyModel.arrival.contains(GettingReadyModel.waitLine))
-    }
-
-    @Test("F370: no lines ever come (the read answers empty): the calm line stays, and no read line is made up")
-    func waitLineWithNoLines() async {
-        let dreaming = LiveDreaming(fetch: { .init(lines: [], sources: [], reading: true) })
-        let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
-        )
-        for _ in 0 ..< 3 {
-            await dreaming.refresh()
-            model.showNextThought()
-            #expect(model.waitLine == GettingReadyModel.waitLine)
-            #expect(model.thought == nil)
-        }
-    }
-
-    @Test("F370: the ask fails (the brain's route answered 404 on his phone): the calm line stays through the page's own loop")
-    func waitLineWhenTheAskFails() async {
-        // a 404 reaches the seam as a thrown send, which `LiveDreaming(client:)` turns into no answer
-        var asks = 0
-        let dreaming = LiveDreaming(fetch: {
-            asks += 1
-            return nil
-        })
+    @Test("one thought at a time: each held lineHold, then the next, round again")
+    func thinkCycles() async {
         let clock = TestClock()
         let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil, clock: clock
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), listening: nil, clock: clock
         )
-        let task = Task { await model.dream() }
-        for _ in 0 ..< 4 {
+        let task = Task { await model.think() }
+        for expected in ["how your days usually go", "what you come back to", "what you want more of", "how your days usually go"] {
             for _ in 0 ..< 50 {
                 await Task.yield()
             }
-            #expect(model.waitLine == GettingReadyModel.waitLine)
-            #expect(model.thought == nil)
+            #expect(model.thought?.text == expected)
             clock.advance(by: GettingReadyModel.lineHold)
         }
-        #expect(asks >= 1)
-        #expect(!dreaming.state.hasAnswered)
         task.cancel()
     }
 
-    @Test("F370: read lines arriving take their own place; the calm line is not removed or replaced by them")
-    func waitLineBesideReadLines() {
-        let dreaming = ScriptedDreaming()
+    @Test("an answer kept here (this week) joins the thoughts; the one on screen keeps its place")
+    func thisWeekJoins() async {
         let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
+            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), listening: nil, answers: [.workingOn: "the app"]
         )
-        model.showNextThought()
-        #expect(model.thought == nil)
-        #expect(model.waitLine == GettingReadyModel.waitLine)
-        dreaming.state.lines = [line("a"), line("b")]
-        for expected in ["a", "b", "a"] {
-            model.showNextThought()
-            #expect(model.thought == line(expected))
-            #expect(model.waitLine == GettingReadyModel.waitLine)
-        }
+        let before = model.thought
+        await model.sendTyped("the investor call")
+        #expect(model.thoughts.map(\.text).contains("what you said about this week"))
+        #expect(model.thoughts.map(\.text).contains("\u{201C}the investor call\u{201D}"))
+        #expect(model.thought == before)
     }
 
-    @Test("F370: a quiet week has no episode to ping about, so only the server's own line shows")
-    func waitLineQuietWeek() {
-        let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.quiet(line: "a quiet week.")), dreaming: NoDreaming(), listening: nil
-        )
-        model.showNextThought()
-        #expect(model.waitLine == nil)
-        #expect(model.thought?.text == "a quiet week.")
-    }
-
-    @Test("F263 + pick A: a slow read (or a read with no sources) shows no line at all, only the dot and the field")
-    func slowReadShowsNoLine() {
-        let dreaming = ScriptedDreaming()
-        dreaming.state = Flows.DreamingState(lines: [], hasSources: false, reading: false, hasAnswered: true)
-        let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil
-        )
-        for _ in 0 ..< 3 {
-            model.showNextThought()
-            #expect(model.thought == nil)
-        }
-        dreaming.state.reading = true
-        model.showNextThought()
-        #expect(model.thought == nil)
+    @Test("the scenarios' names stay for the films; the slow read thinks the neutral thoughts")
+    func scenarios() {
         #expect(GettingReadyScenario.allCases.map(\.rawValue) == ["getting-ready", "getting-ready-still", "getting-ready-slow-read"])
-        #expect(GettingReadyScenario.slowRead.dreamLines.isEmpty)
-    }
-
-    @Test("review L1: the page asks for lines on arrival and then every 10 s, never more often")
-    func asksEveryTenSeconds() async {
-        let dreaming = ScriptedDreaming()
-        dreaming.state.reading = true
-        let clock = TestClock()
-        let model = GettingReadyModel(
-            firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: dreaming, listening: nil, clock: clock
-        )
-        #expect(GettingReadyModel.dreamAskEvery == .seconds(10))
-        let task = Task { await model.dream() }
-        for _ in 0 ..< 50 {
-            await Task.yield()
-        }
-        #expect(dreaming.asks == 1)
-        // three holds (9.6 s): no new ask; the fourth (12.8 s) asks once
-        for expected in [1, 1, 1, 2] {
-            clock.advance(by: GettingReadyModel.lineHold)
-            for _ in 0 ..< 50 {
-                await Task.yield()
-            }
-            #expect(dreaming.asks == expected)
-        }
-        task.cancel()
+        #expect(GettingReadyScenario.slowRead.answers.isEmpty)
+        #expect(!GettingReadyScenario.gettingReady.answers.isEmpty)
     }
 
     @Test("no dreaming seam: never a line")
     func noDreaming() async {
-        let model = GettingReadyModel(firstRun: RecordingFirstRun(), episode: HeldEpisode(.waiting(since: Date())), dreaming: NoDreaming(), listening: nil)
-        model.showNextThought()
-        #expect(model.thought == nil)
         let none = NoDreaming()
         await none.refresh()
         #expect(none.state.lines.isEmpty)
