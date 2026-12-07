@@ -38,6 +38,7 @@ struct V4SessionPage: View {
     /// Retro's first lines never nudge his words. Both in screen points.
     @State private var blankBottom: CGFloat = 0
     @State private var footTop: CGFloat = .infinity
+    @Environment(\.v4KeyboardHeight) private var keyboardHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(run: V4Run, startWith: V4.Way? = nil, lifted: Bool = false, atTop: Binding<Bool>? = nil, close: @escaping () -> Void) {
@@ -159,11 +160,28 @@ struct V4SessionPage: View {
                     startPoint: .top, endPoint: .bottom)
                     .frame(height: run.isRunning || !(V4FootLook.current == .today || V4FootLook.current == .chips) ? V4Look.footFadeLive : V4Look.footFadeRest)
             }
-            // T1 A: the paper rides the keyboard with the bar, so words never show under the field
+            // T1 A: the paper rides the keyboard with the bar, so words never show under the field (N23 `host`: the
+            // keyboard is the host's own lift now, which this paper would run under, so it stands on it)
+            .padding(.bottom, keyboardHeight)
             .ignoresSafeArea(.container)
             .allowsHitTesting(false)
         }
-        .overlay(alignment: .bottom) { foot.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { footTop = $0 }.opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted) }
+        .overlay {
+            if V4BarMove.current == .host {
+                // N23: the bar rides the keyboard as one piece. Laid out once, on the screen's own floor, and moved by
+                // an offset (a move of the whole, never a new layout), so the wells' faces, their shadows and the
+                // quiet ring can't leave their glyphs behind
+                Color.clear
+                    .overlay(alignment: .bottom) {
+                        footLaidOut
+                            .padding(.bottom, Self.homeInset)
+                            .offset(y: -max(keyboardHeight - Self.homeInset, 0))
+                    }
+                    .ignoresSafeArea(.container, edges: .bottom)
+            } else {
+                footLaidOut.frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
         .sheet(item: $keyAsked) { way in
             V4KeySheet { usePreview in
                 keyAsked = nil
@@ -441,6 +459,16 @@ struct V4SessionPage: View {
 
     // MARK: The foot: the bar, and the way back into an earlier session
 
+    private var footLaidOut: some View {
+        foot.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { footTop = $0 }
+            .opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted)
+    }
+
+    /// The home bar's inset (the host runs edge to edge, so it's read from the window).
+    private static var homeInset: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.bottom ?? 0
+    }
+
     @ViewBuilder private var foot: some View {
         VStack(spacing: V4Look.pair) {
             if run.quietEndsAt != nil {
@@ -458,6 +486,8 @@ struct V4SessionPage: View {
             }
             if run.isRunning {
                 V4SessionBar(run: run, title: session?.title ?? "new journal", onPage: session == nil) {
+                    // N23: stop with the keys up lowers them first, before the foot swaps the bar for the compose bar
+                    if run.typing { Self.lowerKeyboard() }
                     run.stop()
                     close()
                 }

@@ -8,6 +8,7 @@
 #if DEBUG
 import AVFoundation
 import Observation
+import SwiftUI
 
 @MainActor @Observable
 final class V4Run {
@@ -157,7 +158,7 @@ final class V4Run {
     /// Keyboard up: Retro holds. Called when the pill turns into the field.
     func beginTyping() {
         guard !typing else { return }
-        typing = true
+        fold { typing = true }
         if isRunning, !isPaused {
             heldForTyping = true
             togglePause()
@@ -165,9 +166,18 @@ final class V4Run {
     }
 
     /// Keyboard down (the mic, tapping out, a scroll, Return on an empty field): back to voice, Retro listens.
+    /// N23 `scoped`: the fold (pill widens, pause folds in) runs in its own transaction; the keyboard brings its own.
+    private func fold(_ change: () -> Void) {
+        if V4BarMove.current != .today, !UIAccessibility.isReduceMotionEnabled {
+            withAnimation(RMotion.sheet, change)
+        } else {
+            change()
+        }
+    }
+
     func endTyping() {
         guard typing else { return }
-        typing = false
+        fold { typing = false }
         if heldForTyping, isRunning, isPaused { togglePause() }
         heldForTyping = false
     }

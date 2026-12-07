@@ -38,6 +38,10 @@ struct V4KeepField: UIViewRepresentable {
         field.placeholder = placeholder
         field.textColor = UIColor(V4Look.text)
         if focused, !field.isFirstResponder {
+            // N23 `host`: the page starts its lift now, a beat before the keyboard, so the bar is never under it
+            if V4BarMove.current == .host {
+                DispatchQueue.main.async { NotificationCenter.default.post(name: V4BarMove.keyboardComing, object: nil) }
+            }
             DispatchQueue.main.async { if context.coordinator.parent.focused { field.becomeFirstResponder() } }
         } else if !focused, field.isFirstResponder {
             DispatchQueue.main.async { if !context.coordinator.parent.focused { field.resignFirstResponder() } }
@@ -131,7 +135,12 @@ struct V4SessionBar: View {
             .accessibilityAction(named: "keep going") { run.keepGoing() }
         }
         .frame(height: V4Look.barHeight)
-        .animation(merge, value: run.typing)
+        // N23: the bar's parts take their place as one group, so a move of the bar (the keyboard's, or the fold's)
+        // carries the wells' faces, shadows and rings with their glyphs instead of each settling on its own
+        .modifier(V4BarGroup())
+        // N23: `-DemoBarMove today` animates the fold on the whole bar; `scoped` gives the fold its own transaction
+        // (V4Run), so the keyboard's move is never mixed into the bar's spring
+        .animation(V4BarMove.current == .today ? merge : nil, value: run.typing)
         // keyboard down by any cause (a scroll, tapping out, the mic): back to voice
         .onChange(of: focused) { _, now in
             if onPage, pageFocused != now { pageFocused = now }
@@ -162,7 +171,7 @@ struct V4SessionBar: View {
                 .accessibilityHidden(run.typing)
             field
                 .opacity(run.typing ? 1 : 0)
-                .animation(RMotion.standard(RNumber.motionDurationFast).delay(run.typing ? V4Look.fieldLag : 0), value: run.typing)
+                .animation(RMotion.standard(RNumber.motionDurationFast).delay(run.typing ? (V4BarMove.current == .host ? V4Look.fieldLagRiding : V4Look.fieldLag) : 0), value: run.typing)
                 .allowsHitTesting(run.typing)
                 .accessibilityHidden(!run.typing)
         }
@@ -340,20 +349,35 @@ struct V4QuietRing: View {
 
     var body: some View {
         if let endsAt {
-            TimelineView(.animation) { context in
-                let left = endsAt.timeIntervalSince(context.date)
-                let filled = min(max(1 - left / DemoVoiceSession.quietWarning, 0), 1)
-                Circle()
-                    .trim(from: 0, to: filled)
-                    .stroke(V4Look.accent, style: StrokeStyle(lineWidth: RDimension.sizeBorderRing, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    // just outside the well's own edge
-                    .padding(-RDimension.sizeBorderDefault)
-            }
-            .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
+            // N23 ("the blue ring floats for a second. It's not anchored to the component"): the ring was drawn by a
+            // TimelineView, which redraws each frame at the button's final place, so while the bar moved with the
+            // keyboard it hung where the bar was going. Now the fill is one linear animation on the ring itself,
+            // so it rides with the stop button wherever the bar goes.
+            V4QuietRingFill(endsAt: endsAt)
+                .id(endsAt)
+                .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
         }
+    }
+}
+
+private struct V4QuietRingFill: View {
+    let endsAt: Date
+    @State private var filled: Double = 0
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: filled)
+            .stroke(V4Look.accent, style: StrokeStyle(lineWidth: RDimension.sizeBorderRing, lineCap: .round))
+            .rotationEffect(.degrees(-90))
+            // just outside the well's own edge
+            .padding(-RDimension.sizeBorderDefault)
+            .onAppear {
+                let left = max(endsAt.timeIntervalSinceNow, 0)
+                filled = min(max(1 - left / DemoVoiceSession.quietWarning, 0), 1)
+                withAnimation(.linear(duration: left)) { filled = 1 }
+            }
     }
 }
 
@@ -533,3 +557,33 @@ struct V4KeySheet: View {
     }
 }
 #endif
+
+
+/// N23 ("the blue ring ... floats for a second. It's not anchored to the component"): how the bar's fold is animated.
+enum V4BarMove: String {
+    /// today (the default, with the bar grouped by `V4BarGroup`): the bar's spring on the whole bar, the system moves
+    /// it with the keyboard.
+    /// scoped: the fold has its own transaction. host: scoped, and the page's host keeps one size and lifts the page
+    /// by the keyboard's height itself, in one SwiftUI transaction.
+    case today, scoped, host
+
+    /// N23 `host`: posted as the field asks for the keyboard, before UIKit raises it.
+    static let keyboardComing = Notification.Name("V4BarMove.keyboardComing")
+
+    static let current: V4BarMove = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoBarMove"), index + 1 < args.count else { return .today }
+        return V4BarMove(rawValue: args[index + 1]) ?? .today
+    }()
+}
+
+/// N23: `.geometryGroup()` on the bar unless `-DemoBarGroup off`.
+struct V4BarGroup: ViewModifier {
+    static let on = !(ProcessInfo.processInfo.arguments.firstIndex(of: "-DemoBarGroup").map {
+        ProcessInfo.processInfo.arguments.indices.contains($0 + 1) && ProcessInfo.processInfo.arguments[$0 + 1] == "off"
+    } ?? false)
+
+    func body(content: Content) -> some View {
+        if Self.on { content.geometryGroup() } else { content }
+    }
+}

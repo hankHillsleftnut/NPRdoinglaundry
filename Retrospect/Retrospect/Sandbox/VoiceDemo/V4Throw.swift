@@ -105,6 +105,10 @@ struct V4ThrowHost<Content: View>: View {
     @State private var flying = false
     @State private var atTop = true
     @State private var keyboardUp = false
+    /// N23 `host`: the keyboard's height over the page. The host no longer shrinks with the keyboard (its size, the
+    /// card's frame and its clip changed a frame apart from what's inside, so the wells' faces jumped ahead of their
+    /// glyphs); the page's bottom safe area grows by this instead, with the keyboard's own curve.
+    @State private var keyboardHeight: CGFloat = 0
     /// Decided at 8 pt for the whole touch: nil not yet, true the close has it, false the page scrolls.
     @State private var owns: Bool?
     @State private var grip: CGPoint = .zero
@@ -138,8 +142,8 @@ struct V4ThrowHost<Content: View>: View {
                 .onAppear { open(in: size) }
                 .onChange(of: size) { _, now in full = now }
         }
-        // the page runs edge to edge; the keyboard still lifts it (T1)
-        .ignoresSafeArea(.container)
+        // the page runs edge to edge; the keyboard still lifts it (T1). N23 `host`: by keyboardHeight, not by the size
+        .ignoresSafeArea(V4BarMove.current == .host ? [.container, .keyboard] : .container)
         .onChange(of: closeNow) { _, now in
             if now { fly(velocity: .zero, byButton: true) }
         }
@@ -154,6 +158,23 @@ struct V4ThrowHost<Content: View>: View {
         .accessibilityAction(.escape) { closeNow = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onReceive(NotificationCenter.default.publisher(for: V4BarMove.keyboardComing)) { _ in
+            // the last keyboard's height, so the lift starts with the ask and leads the keys (the first time, the
+            // keyboard's own notice starts it)
+            guard keyboardHeight == 0 else { return }
+            // before any keyboard has been up: the usual share of the screen (the keyboard's notice then corrects it)
+            let height = Self.lastKeyboard > 0 ? Self.lastKeyboard : (Self.windowSize?.height ?? 0) * V4Look.keyboardShare
+            withAnimation(reduceMotion ? nil : V4Look.keyboardMove) { keyboardHeight = height }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard V4BarMove.current == .host, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let height = max(0, (Self.windowSize?.height ?? end.maxY) - end.minY)
+            if height > 0 { Self.lastKeyboard = height }
+            guard height != keyboardHeight else { return }
+            // the keyboard's own move, measured from the film (its top: 19% of the way at 23 ms, 64% at 83 ms, 93% at
+            // 178 ms), which SwiftUI carries through every layer of the page at once
+            withAnimation(reduceMotion ? nil : V4Look.keyboardMove) { keyboardHeight = height }
+        }
         .sensoryFeedback(RHaptic.sheetSnap, trigger: landings)
     }
 
@@ -170,7 +191,8 @@ struct V4ThrowHost<Content: View>: View {
         return content(lifted, $atTop)
             // the page's own safe area, given back inside the edge-to-edge card
             .safeAreaPadding(.top, insets.top)
-            .safeAreaPadding(.bottom, keyboardUp ? 0 : insets.bottom)
+            .safeAreaPadding(.bottom, V4BarMove.current == .host ? max(keyboardHeight, insets.bottom) : (keyboardUp ? 0 : insets.bottom))
+            .environment(\.v4KeyboardHeight, V4BarMove.current == .host ? keyboardHeight : 0)
             .frame(width: full.width, height: full.height)
             // in flight the page's own controls rest; the card itself still takes a touch, to be caught
             .allowsHitTesting(!flying && !moving)
@@ -334,6 +356,12 @@ struct V4ThrowHost<Content: View>: View {
         }
     }
 
+    /// N23: the last keyboard's height (0 until one has been up).
+    @MainActor static var lastKeyboard: CGFloat {
+        get { V4KeyboardMemory.height }
+        set { V4KeyboardMemory.height = newValue }
+    }
+
     static func still(_ change: () -> Void) {
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -401,3 +429,14 @@ private struct V4ThrowProbeEffect: ViewModifier, Animatable {
     }
 }
 #endif
+
+
+/// N23 `host`: the keyboard's height over the page, for what runs past the safe area (the paper under the bar).
+extension EnvironmentValues {
+    @Entry var v4KeyboardHeight: CGFloat = 0
+}
+
+/// N23: the last keyboard's height, kept across pages (a generic host can't hold a static).
+@MainActor enum V4KeyboardMemory {
+    static var height: CGFloat = 0
+}

@@ -58,6 +58,8 @@ enum V4Look {
     static let heatRowWidth = RDimension.space16 + RDimension.space8 - RDimension.space1
     /// T1 A: the field comes in 50 ms after the voice words start to leave, so the two are never both at full.
     static let fieldLag = 0.05
+    /// N23 `host`: the field (UIKit's own, which takes its new place at once) comes in once the bar has landed.
+    static let fieldLagRiding = 0.24
     /// The grid's foot: the page fades to the canvas over the last 110 above the bar, and the bar rests 16 above the tabs.
     static let gridFootFade: CGFloat = 110
     static let barLift: CGFloat = 16
@@ -607,3 +609,14 @@ enum V4HeatLook: String {
         return V4HeatLook(rawValue: args[index + 1]) ?? .glow
     }()
 }
+
+
+extension V4Look {
+    /// N23: the keyboard's own move, measured (ours) from the simulator film: it starts at full speed and eases out
+    /// (a curve fitted to its top: 0.2, 0.6, 0.2, 1 over 0.35 s; 0.3 s here). The bar starts it as the field asks
+    /// for the keys, a few frames before UIKit raises them, so it is never under them.
+    static let keyboardMove = Animation.timingCurve(0.2, 0.6, 0.2, 1, duration: 0.3)
+    /// N23: the keyboard's usual height as a share of the screen (335 of 874 on this phone), for its first rise.
+    static let keyboardShare: CGFloat = 0.38
+}
+
