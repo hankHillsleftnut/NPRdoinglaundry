@@ -20,6 +20,8 @@ final class V4Run {
         var show: V4Show?
         var showShown = false
         var began: Date
+        /// Typed into the bar (his line) or written back (Retro's answer, in bursts that land wet): T1 A.
+        var written = false
     }
 
     let session: V4Session?
@@ -35,11 +37,21 @@ final class V4Run {
     private(set) var elapsed: TimeInterval = 0
     private(set) var notice: String?
     private(set) var engineLabel: String?
+    /// T1 A: the keyboard is up in the bar. Retro holds (its voice paused) until he goes back to voice.
+    private(set) var typing = false
+    /// What he has typed and not sent. Kept when the keyboard goes down ("draft kept · listening").
+    var draft = ""
 
     private let live = DemoVoiceSession()
     private var preview: V4Preview?
     private var ticking: Task<Void, Never>?
     private var lastTick = Date()
+    /// Typing paused the voice, so going back to voice resumes it (a pause he made himself stays).
+    private var heldForTyping = false
+    /// His typed lines and Retro's written answers. The live engine rebuilds `turns` from its own lines on every
+    /// tick, so these are kept apart and merged in by time.
+    private var written: [Turn] = []
+    private var writing: Task<Void, Never>?
 
     init(session: V4Session?) {
         self.session = session
@@ -53,7 +65,8 @@ final class V4Run {
     func start(_ way: V4.Way, preview wantsPreview: Bool = false) {
         guard !isRunning else { return }
         self.way = way
-        turns = []
+        // what he wrote on the saved page stays in the thread when a session starts on it
+        turns = written
         readIndex = nil
         elapsed = 0
         notice = nil
@@ -93,6 +106,8 @@ final class V4Run {
     var isPaused: Bool { isPreview ? (preview?.isPaused ?? false) : live.isPaused }
 
     func stop() {
+        typing = false
+        heldForTyping = false
         guard isRunning || ticking != nil else { return }
         preview?.stop()
         preview = nil
@@ -104,6 +119,92 @@ final class V4Run {
         retroLevel = 0
         micLevel = 0
         pill = .ended
+    }
+
+    // MARK: Typing in the session (T1 A: the pill becomes the field)
+
+    /// Keyboard up: Retro holds. Called when the pill turns into the field.
+    func beginTyping() {
+        guard !typing else { return }
+        typing = true
+        if isRunning, !isPaused {
+            heldForTyping = true
+            togglePause()
+        }
+    }
+
+    /// Keyboard down (the mic, tapping out, a scroll, Return on an empty field): back to voice, Retro listens.
+    func endTyping() {
+        guard typing else { return }
+        typing = false
+        if heldForTyping, isRunning, isPaused { togglePause() }
+        heldForTyping = false
+    }
+
+    /// His typed line goes into the thread as the same bubble his spoken words use; Retro writes back 0.6 s later.
+    func send(_ text: String) {
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return }
+        let count = written.filter { !$0.isRetro }.count
+        append(Turn(id: "typed-\(count)", isRetro: false, paragraphs: [line], began: Date(), written: true))
+        let reply = Self.writtenReply(count, live: isRunning)
+        writing?.cancel()
+        writing = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.answerDelay))
+            guard let self, !Task.isCancelled else { return }
+            let id = "written-\(count)"
+            self.append(Turn(id: id, isRetro: true, paragraphs: [""], began: Date(), written: true))
+            for burst in Self.bursts(reply) {
+                guard !Task.isCancelled else { return }
+                self.rewrite(id, burst)
+                try? await Task.sleep(for: .milliseconds(Self.burstStep))
+            }
+        }
+    }
+
+    /// T1 standard 13: Retro answers 0.6 s after the line lands (designed; the mock's gap is 0.3–0.8 s).
+    static let answerDelay = 0.6
+    /// T1 standard 12: three words a burst, one burst every 120 ms (designed).
+    static let burstWords = 3
+    static let burstStep = 120
+
+    /// The answer as it grows: three more words each burst.
+    static func bursts(_ text: String) -> [String] {
+        let words = text.split(separator: " ").map(String.init)
+        return stride(from: burstWords, through: words.count + burstWords - 1, by: burstWords).map {
+            words.prefix(min($0, words.count)).joined(separator: " ")
+        }
+    }
+
+    /// The demo has no text path to the live engine yet: Retro's written answers are designed lines.
+    static func writtenReply(_ index: Int, live: Bool) -> String {
+        let replies = live ? [
+            "Kept, in your words. Shorter how: less of it, or did it go by faster?",
+            "That's on the page now. Say the next part out loud when you're ready, or keep writing.",
+            "Noted. I'll hold onto that for tonight's read.",
+        ] : [
+            "Added to this journal. I'll read it back with the rest tonight.",
+            "Kept. That sits under today's walk now.",
+        ]
+        return replies[index % replies.count]
+    }
+
+    /// The engine's turns and the written ones, in the order they began. Equal times keep the engine's first.
+    static func merged(_ engine: [Turn], _ written: [Turn]) -> [Turn] {
+        guard !written.isEmpty else { return engine }
+        return (engine.enumerated().map { ($0.element, 0, $0.offset) } + written.enumerated().map { ($0.element, 1, $0.offset) })
+            .sorted { ($0.0.began, $0.1, $0.2) < ($1.0.began, $1.1, $1.2) }
+            .map(\.0)
+    }
+
+    private func append(_ turn: Turn) {
+        written.append(turn)
+        turns.append(turn)
+    }
+
+    private func rewrite(_ id: String, _ text: String) {
+        if let index = written.firstIndex(where: { $0.id == id }) { written[index].paragraphs = [text] }
+        if let index = turns.firstIndex(where: { $0.id == id }) { turns[index].paragraphs = [text] }
     }
 
     // MARK: Fed by the preview
@@ -179,6 +280,7 @@ final class V4Run {
                 next.append(Turn(id: id, isRetro: false, paragraphs: [line.text.trimmingCharacters(in: .whitespaces)], began: line.began))
             }
         }
+        next = Self.merged(next, written)
         if next != turns { turns = next }
     }
 

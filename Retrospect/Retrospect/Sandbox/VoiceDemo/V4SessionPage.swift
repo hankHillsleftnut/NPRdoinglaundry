@@ -49,15 +49,24 @@ struct V4SessionPage: View {
                 .padding(.top, V4Look.pageTop)
             }
             .scrollIndicators(.hidden)
+            // T1 A: a scroll lowers the keyboard with the finger, and with it the field becomes the pill again
+            .scrollDismissesKeyboard(.interactively)
             .ignoresSafeArea(edges: .top)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { frames.viewport = $0 }
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in lastDrag = Date() })
+            // tapping out of the field lowers the keyboard from that frame
+            .simultaneousGesture(TapGesture().onEnded { if run.typing || jotting { Self.lowerKeyboard() } })
             .onChange(of: run.readIndex) { _, index in
                 guard let index, let session, Date().timeIntervalSince(lastDrag) > 4 else { return }
                 let target = V4Article.paragraphID(for: index, in: session)
                 // the page follows the voice once the line being read is past 55% of the screen
                 guard let frame = frames.byID[target], frame.midY > frames.viewport * 0.55 || frame.minY < 0 else { return }
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.3)) }
+            }
+            // the keyboard coming up keeps the thread's end in view above the field
+            .onChange(of: run.typing || jotting) { _, now in
+                guard now else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.31)) { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: run.turns.count) { _, _ in
                 guard Date().timeIntervalSince(lastDrag) > 4 else { return }
@@ -81,7 +90,8 @@ struct V4SessionPage: View {
                 LinearGradient(stops: [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.92), location: 0.55), .init(color: V4Look.canvas, location: 1)], startPoint: .top, endPoint: .bottom)
                     .frame(height: run.isRunning ? 150 : 210)
             }
-            .ignoresSafeArea()
+            // T1 A: the paper rides the keyboard with the bar, so words never show under the field
+            .ignoresSafeArea(.container)
             .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) { foot }
@@ -95,6 +105,14 @@ struct V4SessionPage: View {
         .onAppear {
             if let startWith, !run.isRunning { begin(startWith) }
         }
+        // a drag never closes the session while the keyboard is up (T1 standard 17)
+        .interactiveDismissDisabled(run.typing || jotting)
+        // one soft tap as his typed line lands in the thread (F504)
+        .sensoryFeedback(RHaptic.sheetSnap, trigger: run.turns.filter { $0.written && !$0.isRetro }.count) { _, now in now > 0 }
+    }
+
+    static func lowerKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func begin(_ way: V4.Way) {
@@ -179,7 +197,7 @@ struct V4SessionPage: View {
                 let first = index == 0 && past.isEmpty
                 Group {
                     if turn.isRetro {
-                        V4RetroReply(paragraphs: turn.paragraphs, show: turn.show, showShown: turn.showShown)
+                        V4RetroReply(paragraphs: turn.paragraphs, show: turn.show, showShown: turn.showShown, wet: turn.written)
                     } else {
                         V4HisWords(text: turn.paragraphs.first ?? "")
                     }
@@ -237,10 +255,13 @@ struct V4SessionPage: View {
                     close()
                 }
             } else {
-                if session != nil {
+                if session != nil, !jotting {
+                    // the carry-on row steps aside while he types (140 ms)
                     carryOn
+                        .transition(.opacity.animation(.easeOut(duration: RNumber.motionDurationFast)))
                 }
-                V4ComposeBar(placeholder: session == nil ? "new journal" : "add to this journal…", lit: "mic", jotting: $jotting) {
+                V4ComposeBar(placeholder: session == nil ? "new journal" : "add to this journal…", lit: "mic", jotting: $jotting,
+                             writes: session == nil ? nil : { run.send($0) }) {
                     begin(session == nil ? .fresh : .talk)
                 }
             }
@@ -248,6 +269,7 @@ struct V4SessionPage: View {
         .padding(.horizontal, V4Look.gutter)
         .padding(.bottom, V4Look.pair)
         .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.86), value: run.isRunning)
+        .animation(reduceMotion ? nil : .easeOut(duration: RNumber.motionDurationFast), value: jotting)
     }
 
     private var carryOn: some View {
@@ -440,6 +462,9 @@ struct V4RetroReply: View {
     let paragraphs: [String]
     let show: V4Show?
     let showShown: Bool
+    /// A written answer (T1 A): each burst of words fades in as it lands, over the ink bleed's 560 ms.
+    var wet = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -455,6 +480,8 @@ struct V4RetroReply: View {
             }
         }
         .animation(.easeOut(duration: 0.4), value: showShown)
+        .contentTransition(.opacity)
+        .animation(wet && !reduceMotion ? .easeOut(duration: 0.56) : nil, value: paragraphs)
     }
 }
 
