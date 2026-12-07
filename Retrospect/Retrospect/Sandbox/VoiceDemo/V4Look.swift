@@ -560,10 +560,19 @@ struct V4Well<Content: View>: View {
     var ring = false
     /// N9 ("we need the play button to be blue as well"): the lit well, the same blue as the + (`rLit`).
     var lit = false
+    /// N45 ("the stop button should be the same style of component as the new journal area ... the only thing
+    /// that's convex is the blue buttons"): the well wears the pill's own flat composer surface, not a raised face.
+    var flat = false
     @ViewBuilder var content: Content
 
     var body: some View {
-        if lit {
+        if flat {
+            content
+                .foregroundStyle(V4Look.text)
+                .frame(width: size, height: size)
+                .v4ComposeSurface(size / 2)
+                .contentShape(.circle)
+        } else if lit {
             content
                 .foregroundStyle(RColor.glowPrimaryForeground)
                 .frame(width: size, height: size)

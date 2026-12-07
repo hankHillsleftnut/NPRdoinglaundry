@@ -126,7 +126,8 @@ struct V4SessionBar: View {
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
             }
             Button(action: stop) {
-                V4Well(ring: true) {
+                // N45: under one start/stop the stop is the pill's kind of surface (only blue buttons are convex)
+                V4Well(ring: true, flat: talkButton != .today) {
                     RShape.rect(V4Look.stopGlyphRadius).frame(width: V4Look.stopGlyph, height: V4Look.stopGlyph)
                 }
                 .overlay { V4QuietRing(endsAt: run.quietEndsAt) }
