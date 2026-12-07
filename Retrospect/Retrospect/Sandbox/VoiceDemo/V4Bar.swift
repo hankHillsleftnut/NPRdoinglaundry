@@ -12,6 +12,56 @@
 import SwiftUI
 import UIKit
 
+/// N22: the session pill's field. Return is handed to `onReturn` and the keyboard stays up; the field reports its own
+/// focus both ways, so a scroll or a tap out (which lower the keyboard) still turns the pill back to voice.
+struct V4KeepField: UIViewRepresentable {
+    let placeholder: String
+    @Binding var text: String
+    @Binding var focused: Bool
+    let onReturn: () -> Void
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.delegate = context.coordinator
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.returnKeyType = .send
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if field.text != text { field.text = text }
+        field.placeholder = placeholder
+        field.textColor = UIColor(V4Look.text)
+        if focused, !field.isFirstResponder {
+            DispatchQueue.main.async { if context.coordinator.parent.focused { field.becomeFirstResponder() } }
+        } else if !focused, field.isFirstResponder {
+            DispatchQueue.main.async { if !context.coordinator.parent.focused { field.resignFirstResponder() } }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: V4KeepField
+        init(_ parent: V4KeepField) { self.parent = parent }
+
+        @objc func changed(_ field: UITextField) { parent.text = field.text ?? "" }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            parent.onReturn()
+            return false
+        }
+
+        func textFieldDidBeginEditing(_ field: UITextField) { if !parent.focused { parent.focused = true } }
+        func textFieldDidEndEditing(_ field: UITextField) { if parent.focused { parent.focused = false } }
+    }
+}
+
 struct V4SessionBar: View {
     let run: V4Run
     let title: String
@@ -20,7 +70,10 @@ struct V4SessionBar: View {
     var onPage = false
     let stop: () -> Void
 
-    @FocusState private var focused: Bool
+    /// N22: the field's keyboard, kept by `V4KeepField` (UIKit), so Return never lowers it.
+    @State private var focused = false
+    /// S4 A: the blank page's field (today's SwiftUI one, its Return is a new line), kept in step with `focused`.
+    @FocusState private var pageFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// T1 A: the pill widens over the pause slot (217 → 281) on the sheet spring.
@@ -81,7 +134,14 @@ struct V4SessionBar: View {
         .animation(merge, value: run.typing)
         // keyboard down by any cause (a scroll, tapping out, the mic): back to voice
         .onChange(of: focused) { _, now in
+            if onPage, pageFocused != now { pageFocused = now }
             if !now { run.endTyping() }
+        }
+        .onChange(of: pageFocused) { _, now in
+            guard onPage else { return }
+            if now { focused = true; return }
+            // Return on the page drops focus for a moment before onSubmit takes it back
+            Task { @MainActor in if !pageFocused { focused = false } }
         }
         .onChange(of: run.typing) { _, now in
             if !now { focused = false }
@@ -162,20 +222,20 @@ struct V4SessionBar: View {
                     TextField("", text: Binding(get: { run.draft }, set: { run.draft = $0 }))
                         .onSubmit {
                             run.draft += "\n"
-                            focused = true
+                            pageFocused = true
                         }
                         .foregroundStyle(.clear)
                         .tint(.clear)
                         .overlay(alignment: .leading) { writingLabel }
+                        .focused($pageFocused)
                 } else {
-                    TextField("add to this journal…", text: Binding(get: { run.draft }, set: { run.draft = $0 }))
-                        .foregroundStyle(V4Look.text)
-                        .submitLabel(.send)
-                        .onSubmit(send)
+                    // N22: the field is UIKit's own, so Return sends and the keyboard never moves (SwiftUI's
+                    // TextField gives up the keyboard on Return, and taking it back made the keys drop, the page
+                    // jump and the bubble fade)
+                    V4KeepField(placeholder: "add to this journal…", text: Binding(get: { run.draft }, set: { run.draft = $0 }),
+                                focused: $focused, onReturn: send)
                 }
             }
-            .font(.body)
-            .focused($focused)
             // O2 A, B: the words start where the one field's do (20 in); today's 18 otherwise
             .padding(.leading, RInputLook.current.usesOneField ? RRetroField.wordsInset : V4Look.fieldInset)
             if RInputLook.current.usesOneField {
@@ -337,7 +397,11 @@ struct V4ComposeBar: View {
             .accessibilityLabel(lit == "plus" ? "new journal, by voice" : "talk")
         }
         .frame(height: V4Look.barHeight)
-        .onChange(of: focused) { _, now in jotting = now }
+        // N22: Return drops focus for a moment before send() takes it back; only a real lowering ends jotting
+        .onChange(of: focused) { _, now in
+            if now { jotting = true; return }
+            Task { @MainActor in if !focused { jotting = false } }
+        }
     }
 
     @ViewBuilder private var field: some View {

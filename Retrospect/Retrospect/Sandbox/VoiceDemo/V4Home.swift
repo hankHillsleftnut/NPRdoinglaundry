@@ -204,7 +204,11 @@ struct TalkPage: View {
         // a throw or the quiet stop closes before stop() runs: his unsent typed words go in first, so they count
         // as something said and are in the saved tile ("a throw closes and saves the session")
         run.keepDraft()
-        guard saving == nil, run.heSaidSomething, opening.id == V4.ready.id || opening.id == "fresh" || opening.id == blank?.id else { return }
+        // N22: talking to the session made for him adds to that session; it is not a new one. The page goes back
+        // into the ready card and what was said stays with it (ended() keeps it). -DemoReadySave tile: S1 A as graded
+        let readyMakesTile = V4ReadySave.current == .tile
+        guard saving == nil, run.heSaidSomething,
+              (readyMakesTile && opening.id == V4.ready.id) || opening.id == "fresh" || opening.id == blank?.id else { return }
         let session = V4.saved(from: run, index: shelf.count)
         // S4 A: a new journal was born in its own blank tile, so it lands there and the tile becomes the saved session
         // in place (nothing moves; the slot stays a wash until the page lands)
@@ -280,11 +284,23 @@ struct TalkPage: View {
     private func ended() {
         lastRun?.stop()
         // what he typed into an earlier session stays with it (stop has written out Retro's answers first)
-        if let run = lastRun, let id = run.session?.id, id != V4.ready.id, !run.written.isEmpty {
+        if let run = lastRun, let id = run.session?.id, id != V4.ready.id || V4ReadySave.current == .keep, !run.written.isEmpty {
             added[id] = run.written
         }
         lastRun = nil
     }
+}
+
+/// N22: what talking to the ready session does when it ends. keep (default): it is added to that session and the
+/// page goes back into the ready card. tile: S1 A as first built (a new tile at the top, the card turns to tomorrow).
+enum V4ReadySave: String {
+    case keep, tile
+
+    static let current: V4ReadySave = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoReadySave"), index + 1 < args.count else { return .keep }
+        return V4ReadySave(rawValue: args[index + 1]) ?? .keep
+    }()
 }
 
 /// The new session, ready: the media card at 180.
