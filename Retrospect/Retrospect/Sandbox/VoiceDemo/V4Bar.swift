@@ -85,6 +85,8 @@ struct V4SessionBar: View {
     private var merge: Animation? { reduceMotion ? nil : RMotion.sheet }
 
     private let heatLook = V4HeatLook.current
+    /// N39 (13B, "talk only"): one start/stop button; the mute lives inside the pill.
+    private let talkButton = V4TalkButton.current
     /// N11 A: the heat glow is up while it's his turn to talk, the same moments today's glow is (S3's settle lowers
     /// it by itself: with no voice the heat glow is only its quiet halo).
     private var heatGlows: Bool {
@@ -110,7 +112,7 @@ struct V4SessionBar: View {
                         // S1 A: the glow falls in 140 ms when the quiet stop is coming
                         .animation(RMotion.standard(RNumber.motionDurationFast), value: run.quietEndsAt == nil)
                 }
-            if !run.typing {
+            if !run.typing && talkButton == .today {
                 Button(action: run.togglePause) {
                     V4Well {
                         Image(systemName: run.isPaused ? "play.fill" : "pause.fill").font(V4Look.symbol(16))
@@ -179,8 +181,51 @@ struct V4SessionBar: View {
         .v4ComposeSurface()
     }
 
+    /// N39: the mute inside the pill (A a mic at its trailing end, B the wave itself, C the word "mute").
+    @ViewBuilder private var muteInPill: some View {
+        switch talkButton {
+        case .today, .wave: EmptyView()
+        case .mic:
+            Button(action: run.togglePause) {
+                Image(systemName: run.isPaused ? "mic.slash.fill" : "mic.fill")
+                    .font(V4Look.symbol(15, .semibold))
+                    .foregroundStyle(run.isPaused ? V4Look.accent : V4Look.label)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: V4Look.sendWell, height: V4Look.sendWell)
+                    .background(run.isPaused ? V4Look.accent.opacity(0.14) : .clear, in: .circle)
+                    .frame(width: 44, height: 44) // literal-ok: the 44 pt hit area
+                    .contentShape(.circle)
+            }
+            .rPress(haptic: RHaptic.press)
+            .padding(.trailing, V4Look.pair)
+            .accessibilityLabel(run.isPaused ? "unmute" : "mute")
+        case .word:
+            Button(action: run.togglePause) {
+                Text(run.isPaused ? "unmute" : "mute")
+                    .font(V4Look.geist(13).weight(.medium))
+                    .foregroundStyle(run.isPaused ? V4Look.accent : V4Look.label)
+                    .contentTransition(.opacity)
+                    .padding(.horizontal, V4Look.tileInset)
+                    .frame(height: 32) // literal-ok: the chip sits inside the 56 pill
+                    .background(V4Look.underlay, in: .capsule)
+                    .frame(minHeight: 44) // literal-ok: hit area
+                    .contentShape(.rect)
+            }
+            .rPress(haptic: RHaptic.press)
+            .padding(.trailing, V4Look.pair)
+        }
+    }
+
     /// The pill while voice runs. A tap turns it into the field.
     private var voice: some View {
+        HStack(spacing: 0) {
+            voiceMain
+            muteInPill
+        }
+        .animation(RMotion.snappy, value: run.isPaused)
+    }
+
+    private var voiceMain: some View {
         Button {
             run.beginTyping()
             focused = true
@@ -196,7 +241,21 @@ struct V4SessionBar: View {
                     }
                 }
                 .frame(width: heatLook == .row && run.pill == .listening ? V4Look.heatRowWidth : V4Look.group)
-                .padding(.leading, V4Look.fieldInset)
+                // N39 B: the wave is the mute: muted, it is a struck mic in the wave's place
+                .opacity(talkButton == .wave && run.isPaused ? 0 : 1)
+                .overlay {
+                    if talkButton == .wave && run.isPaused {
+                        Image(systemName: "mic.slash.fill").font(V4Look.symbol(15, .semibold)).foregroundStyle(V4Look.accent)
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    }
+                }
+                .frame(width: talkButton == .wave ? 44 : nil, height: talkButton == .wave ? 44 : nil) // literal-ok: the wave's hit area under B
+                .contentShape(.rect)
+                .onTapGesture { if talkButton == .wave { run.togglePause() } }
+                .allowsHitTesting(talkButton == .wave)
+                .accessibilityAddTraits(talkButton == .wave ? .isButton : [])
+                .accessibilityLabel(talkButton == .wave ? (run.isPaused ? "unmute" : "mute") : "")
+                .padding(.leading, talkButton == .wave ? V4Look.fieldInset - (44 - V4Look.group) / 2 : V4Look.fieldInset)
                 VStack(alignment: .leading, spacing: V4Look.optical / 2) { // literal-ok: the two lines touch (barV3 1 pt)
                     Text(title)
                         .font(.subheadline.weight(.medium))
@@ -318,7 +377,9 @@ struct V4SessionBar: View {
         case .listening:
             if run.quietEndsAt != nil { return "quiet · \(clock)" }
             return run.settled ? "\(kept)still here · \(clock)" : "\(kept)listening · \(clock)"
-        case .paused: return drafted ? "draft kept · paused" : "paused"
+        case .paused:
+            if talkButton != .today { return "muted · \(clock)" }
+            return drafted ? "draft kept · paused" : "paused"
         case .ended: return "saved · \(run.minutes) min"
         }
     }
@@ -662,3 +723,13 @@ struct V4LitFace: View {
     }
 }
 #endif
+
+
+/// N39 (founder, 13B "talk only"): the session's controls are one start/stop button, and the mute sits inside the
+/// "new journal" pill. `-DemoTalkButton today|A|B|C` (today: pause and stop, two buttons). A: a mic at the pill's
+/// trailing end. B: the wave at the pill's leading end is the mute. C: the word "mute" in a small chip in the pill.
+/// In the demo the mute holds the session the way pause did.
+enum V4TalkButton: String {
+    case today, mic = "A", wave = "B", word = "C"
+    static let current = Self(rawValue: UserDefaults.standard.string(forKey: "DemoTalkButton") ?? "") ?? .today
+}

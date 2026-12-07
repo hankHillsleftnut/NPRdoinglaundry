@@ -314,6 +314,12 @@ struct V4ThrowHost<Content: View>: View {
         withAnimation(RMotion.throwShrink, completionCriteria: .logicallyComplete) { shrink = 0 } completion: {
             if id == flight { moving = false }
         }
+        // N41 (found while filming): the spring's logical end comes long after the page looks open, and the bar
+        // ignored taps until then. The page takes touches once it is in place to the eye (0.35 s).
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            if id == flight { moving = false }
+        }
     }
 
     /// Into the tile from where it is, at the finger's own speed (A: no coast; v0 is the finger's true last speed).

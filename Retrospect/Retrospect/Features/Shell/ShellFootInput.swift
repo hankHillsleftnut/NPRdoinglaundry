@@ -35,6 +35,8 @@ final class ShellFootInput {
         var opens: (() -> Void)?
         /// The sessions page: the lit button beside the pill.
         var lit: (() -> Void)?
+        /// N35 / N41: the lit circle's glyph (the sessions page passes its `-DemoPlus` pick; "plus" elsewhere).
+        var litSymbol: String = "plus"
     }
 
     /// The words on a page that has none of its own.
@@ -121,7 +123,7 @@ struct ShellFootPill: View {
             }
             if let lit = entry.lit {
                 Button(action: lit) {
-                    RSymbol(name: "plus", tint: RColor.glowPrimaryForeground, weight: .semibold)
+                    RSymbol(name: entry.litSymbol, tint: RColor.glowPrimaryForeground, weight: .semibold)
                         .frame(width: RRetroField.height, height: RRetroField.height)
                         .rLit(RRetroField.radius)
                 }

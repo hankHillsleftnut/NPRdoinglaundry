@@ -143,7 +143,8 @@ struct TalkPage: View {
             text: .constant(""),
             submit: { _ in },
             opens: { openFresh() },
-            lit: { openFresh() }
+            lit: { openFresh() },
+            litSymbol: V4PlusLook.current.symbol
         ), for: .podcasts)
     }
 

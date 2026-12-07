@@ -135,7 +135,15 @@ struct REdgeAnchoredModifier: ViewModifier {
     /// How far the band ramps: the glass foot over its whole height, unless the colour carries the edge alone
     /// (Reduce Transparency), where the foot turns solid over `blur.edge.ramp` as every edge does.
     static func ramp(_ style: RProgressiveBlurStyle, colourOnly: Bool) -> CGFloat {
-        REdgeAnchor.ramp(style.edge, glass: style.glassFoot && !colourOnly)
+        // N41: the firmer feet reach solid canvas sooner (A over 120 pt, B over 80 pt from the clear line)
+        if style.glassFoot && !colourOnly {
+            switch RGlassFootFirmness.current {
+            case .firm: return 120 // literal-ok: N41 demo version A
+            case .solidUnderBar: return 80 // literal-ok: N41 demo version B
+            default: break
+            }
+        }
+        return REdgeAnchor.ramp(style.edge, glass: style.glassFoot && !colourOnly)
     }
 
     private var drawnStyle: RProgressiveBlurStyle {
@@ -210,6 +218,14 @@ extension RProgressiveBlurStyle {
         if foot == .glass {
             style.tint?.endOpacity = RNumber.blurEdgePeakFoot
             style.glassFoot = true
+            // N41 (founder 7 Dec: "the bottom area ... is too translucent"): a firmer foot, behind `-DemoFootGlass A|B|C`.
+            switch RGlassFootFirmness.current {
+            case .today: break
+            case .firm, .solidUnderBar:
+                style.tint?.endOpacity = 1
+            case .plain:
+                return pageBottom(tint: surface, foot: .plain)
+            }
         }
         return style
     }
@@ -287,4 +303,14 @@ extension View {
         rProgressiveBlur(.insetTop(tint: surface), active: active)
             .rProgressiveBlur(.insetBottom(tint: surface), active: active)
     }
+}
+
+
+/// N41: how firm the podcasts glass foot is. Today (0.88 over the whole foot) stays the default.
+/// A: solid canvas 120 pt below the clear line (rows show faintly under the mini player, none under the tabs).
+/// B: solid 80 pt below it (only the top of the foot shows rows through).
+/// C: the plain edge every other page has (0.94 over the 64 pt ramp, no glass).
+enum RGlassFootFirmness: String {
+    case today, firm = "A", solidUnderBar = "B", plain = "C"
+    static var current: Self { Self(rawValue: UserDefaults.standard.string(forKey: "DemoFootGlass") ?? "") ?? .today }
 }

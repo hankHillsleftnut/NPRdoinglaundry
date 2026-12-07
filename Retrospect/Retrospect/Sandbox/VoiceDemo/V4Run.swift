@@ -306,7 +306,8 @@ final class V4Run {
 
     private func tick() {
         let now = Date()
-        if pill != .paused, pill != .connecting {
+        // N31 / N39: under the one-button versions the clock keeps counting while muted and while he writes
+        if pill != .paused || V4TalkButton.current != .today, pill != .connecting {
             elapsed += now.timeIntervalSince(lastTick)
         }
         lastTick = now
