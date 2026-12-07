@@ -14,8 +14,8 @@ export function supabaseUsageInsert(db: SupabaseClient) {
 }
 
 export function supabaseUsagePurge(db: SupabaseClient) {
-  return async (cutoffIso: string): Promise<number> => {
-    const { data, error } = await db.rpc('purge_usage_events', { cutoff: cutoffIso });
+  return async (cutoffIso: string, batch: number): Promise<number> => {
+    const { data, error } = await db.rpc('purge_usage_events', { cutoff: cutoffIso, batch });
     if (error) fail('purge', error);
     return typeof data === 'number' ? data : 0;
   };

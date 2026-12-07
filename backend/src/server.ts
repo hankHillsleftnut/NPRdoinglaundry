@@ -20,7 +20,7 @@ import { supabaseDeletionStore } from './account/store.js';
 import { createAccountDeletion, createBrainSweep, startDeletionSweeper, supabaseGrantCheck } from './account/deletion.js';
 import { createAppleDeletionTools } from './services/apple-tokens.js';
 import { log } from './utils/log.js';
-import { createUsageWriter, startUsagePurge, usageEventsEnabled, withUsage } from './usage/events.js';
+import { createUsageWriter, flushOnShutdown, startUsagePurge, usageEventsEnabled, withUsage } from './usage/events.js';
 import { supabaseUsageInsert, supabaseUsagePurge } from './usage/supabase.js';
 
 const diagnostics = createDiagnosticsStore(supabaseDiagnosticsBackend(supabaseAdmin));
@@ -74,6 +74,7 @@ startDiagnosticsPurge(diagnostics, { now: Date.now, report: (err) => captureExce
 
 // Usage events are kept 90 days.
 if (usage) {
+  flushOnShutdown(usage);
   startUsagePurge({ purge: supabaseUsagePurge(supabaseAdmin), now: Date.now, report: (err) => captureException(err, { job: 'usage.purge' }) });
   console.log('[usage] events on');
 } else {

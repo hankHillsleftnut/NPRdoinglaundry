@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createLog, type DoorLogLine } from '../src/utils/log.js';
-import { createUsageWriter, rowFromDoorLine, startUsagePurge, usageEventsEnabled, withUsage, USAGE_RETENTION_DAYS, type UsageRow } from '../src/usage/events.js';
+import { EventEmitter } from 'node:events';
+import { createUsageWriter, flushOnShutdown, rowFromDoorLine, startUsagePurge, usageEventsEnabled, withUsage, USAGE_PURGE_BATCH, USAGE_RETENTION_DAYS, type UsageRow } from '../src/usage/events.js';
 import { asServiceRole, freshDatabase, insertUser } from './support/database.js';
 
 const USER = '9c1d6c0e-3f7a-4b8e-9d2a-1b2c3d4e5f60';
@@ -104,6 +105,41 @@ test('the purge asks for events older than 90 days', () => {
   startUsagePurge({ purge: async (cutoff) => { asked.push(cutoff); return 0; }, now: () => NOW, report: () => {}, every: timer.every });
   assert.equal(USAGE_RETENTION_DAYS, 90);
   assert.deepEqual(asked, ['2026-09-07T23:00:00.000Z']);
+});
+
+test('the purge keeps asking while whole batches go, so a backlog is cleared', async () => {
+  const left = [USAGE_PURGE_BATCH, USAGE_PURGE_BATCH, 12];
+  let calls = 0;
+  const timer = manual();
+  startUsagePurge({ purge: async (_c, batch) => { calls += 1; assert.equal(batch, USAGE_PURGE_BATCH); return left.shift() ?? 0; }, now: () => NOW, report: () => {}, every: timer.every });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(calls, 3);
+});
+
+test('one bad row in a batch (a deleted person) loses only that row', async () => {
+  const written: string[] = [];
+  const timer = manual();
+  const writer = createUsageWriter({
+    insert: async (rows) => { if (rows.some((r) => r.user_id === 'gone')) throw new Error('usage insert failed (23503)'); written.push(...rows.map((r) => r.name)); },
+    report: () => {}, batchSize: 10, every: timer.every,
+  });
+  for (const [name, user] of [['a', USER], ['b', 'gone'], ['c', USER]] as const) writer.record({ user_id: user, source: 'server', kind: 'track', name, properties: {}, app_version: null, occurred_at: new Date(NOW).toISOString() });
+  await writer.flush();
+  assert.deepEqual(written, ['a', 'c']);
+  assert.equal(writer.dropped(), 1);
+});
+
+test('on SIGTERM the queue is written before the signal ends the process', async () => {
+  const proc = Object.assign(new EventEmitter(), { pid: 4242, kill: (pid: number, sig: string) => { killed.push([pid, sig]); return true; } });
+  const killed: [number, string][] = [];
+  const order: string[] = [];
+  flushOnShutdown({ stop: () => order.push('stop'), flush: async () => { order.push('flush'); } }, 50, proc as unknown as NodeJS.Process);
+  proc.emit('SIGTERM');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(order, ['stop', 'flush']);
+  assert.deepEqual(killed, [[4242, 'SIGTERM']]);
+  assert.equal(proc.listenerCount('SIGTERM'), 0, 'the second signal takes the default path');
 });
 
 test('migration 048: service_role writes and purges; rows go with the user; anon sees nothing; text and big rows are refused', async () => {

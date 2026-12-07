@@ -81,9 +81,23 @@ export function createUsageWriter(opts: UsageWriterOptions): UsageWriter {
       try {
         await opts.insert(batch);
       } catch (err) {
-        lost += batch.length;
         opts.report(err);
-        return;
+        // One bad row (say, a person deleted before the flush: the user foreign key) must not cost the others
+        // theirs, so a failed batch is tried a row at a time and only the rows that still fail are lost.
+        if (batch.length === 1) {
+          lost += 1;
+          return;
+        }
+        let failed = 0;
+        for (const row of batch) {
+          try {
+            await opts.insert([row]);
+          } catch {
+            failed += 1;
+          }
+        }
+        lost += failed;
+        if (failed === batch.length) return;
       }
     }
   };
@@ -142,15 +156,29 @@ export const USAGE_RETENTION_DAYS = 90;
 export const USAGE_PURGE_EVERY_MS = 24 * 60 * 60 * 1000;
 
 /** The 90-day rule: once at start, then daily. A failed run is reported and retried next time. */
+export const USAGE_PURGE_BATCH = 50_000;
+/** The most batches one run deletes, so a huge backlog is cleared over a few days rather than in one long run. */
+export const USAGE_PURGE_MAX_BATCHES = 20;
+
 export function startUsagePurge(opts: {
-  purge: (cutoffIso: string) => Promise<number>;
+  /** Deletes up to `batch` events older than the cutoff; returns how many went. */
+  purge: (cutoffIso: string, batch: number) => Promise<number>;
   now: () => number;
   report: (err: unknown) => void;
   every?: (run: () => void, ms: number) => () => void;
 }): () => void {
   const run = () => {
     const cutoff = new Date(opts.now() - USAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    opts.purge(cutoff).then(
+    const drain = async () => {
+      let total = 0;
+      for (let i = 0; i < USAGE_PURGE_MAX_BATCHES; i++) {
+        const removed = await opts.purge(cutoff, USAGE_PURGE_BATCH);
+        total += removed;
+        if (removed < USAGE_PURGE_BATCH) break;
+      }
+      return total;
+    };
+    drain().then(
       (removed) => { if (removed > 0) console.log(`[usage] removed ${removed} events older than ${USAGE_RETENTION_DAYS} days`); },
       (err: unknown) => opts.report(err),
     );
@@ -162,4 +190,18 @@ export function startUsagePurge(opts: {
   });
   run();
   return every(run, USAGE_PURGE_EVERY_MS);
+}
+
+/**
+ * On SIGTERM (a deploy or restart), write what is queued, for at most `timeoutMs`, then let the signal end the
+ * process as it would have without this handler. Without it, up to five seconds of events are lost on every deploy.
+ */
+export function flushOnShutdown(writer: Pick<UsageWriter, 'flush' | 'stop'>, timeoutMs = 3000, proc: NodeJS.Process = process): void {
+  proc.once('SIGTERM', () => {
+    writer.stop();
+    const timeout = new Promise<void>((resolve) => { setTimeout(resolve, timeoutMs).unref(); });
+    void Promise.race([writer.flush().catch(() => undefined), timeout]).then(() => {
+      proc.kill(proc.pid, 'SIGTERM');
+    });
+  });
 }
