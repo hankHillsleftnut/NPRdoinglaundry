@@ -4,7 +4,8 @@
 //  page, the podcasts tab reworked"). The new session sits on top, ready (the media card at 180: frame 8, panel
 //  radius 12, "new · ready", play on the seam); the earlier ones below in tiles, each with its pictures fanned on
 //  white paper. The bar floats 16 above the tab bar: "new journal", the pen, the lit plus.
-//  A card zooms open into its page; swiping the page away ends the session, and the bar says it was saved.
+//  A card opens out into its page and the page is thrown back into it (C3 A, V4Throw); closing ends the session, and the
+//  bar says it was saved.
 //
 #if DEBUG
 import SwiftUI
@@ -21,7 +22,10 @@ struct TalkPage: View {
     @State private var saved: (title: String, minutes: Int)?
     @State private var jotting = false
     @State private var lastRun: V4Run?
-    @Namespace private var zoom
+    /// C3 A: set to fly the open page home from rest (the grid button, stop).
+    @State private var closeNow = false
+    /// Where each tile sits on screen, for the page to land in (a plain reference: scrolling never redraws the page).
+    @State private var tileFrames = V4TileFrames()
     @Environment(\.rShellTabEdge) private var shellTabEdge
 
     var body: some View {
@@ -38,12 +42,16 @@ struct TalkPage: View {
         }
         .overlay(alignment: .bottom) {
             V4ComposeBar(placeholder: "new journal", lit: "plus", jotting: $jotting, saved: saved) { open(nil, .fresh) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tileFrames.byID["fresh"] = $0 }
                 .padding(.horizontal, V4Look.gutter)
                 .padding(.bottom, 16)
         }
+        // C3 A: the page is its own layer over the grid (no system zoom): it opens out of its tile and is thrown back in
         .fullScreenCover(item: $opening, onDismiss: ended) { opening in
-            V4SessionPage(run: opening.run, startWith: opening.way) { self.opening = nil }
-                .navigationTransition(.zoom(sourceID: opening.id, in: zoom))
+            V4ThrowHost(target: target(opening.id), closeNow: $closeNow, landed: { Self.instantly { self.opening = nil } }) { lifted, atTop in
+                V4SessionPage(run: opening.run, startWith: opening.way, lifted: lifted, atTop: atTop) { closeNow = true }
+            }
+            .presentationBackground(.clear)
         }
         .accessibilityIdentifier("sessions")
     }
@@ -52,7 +60,7 @@ struct TalkPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: V4Look.group) {
                 V4ReadyCard(session: V4.ready) { open(V4.ready, .read) }
-                    .matchedTransitionSource(id: V4.ready.id, in: zoom) { $0.clipShape(.rect(cornerRadius: V4Look.tileRadius)) }
+                    .v4ThrowSlot(V4.ready.id, open: opening?.id, frames: tileFrames)
                 VStack(alignment: .leading, spacing: V4Look.pair) {
                     Text("earlier")
                         .font(V4Look.geist(12, .medium))
@@ -62,7 +70,7 @@ struct TalkPage: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: V4Look.gap), GridItem(.flexible(), spacing: V4Look.gap)], spacing: V4Look.gap) {
                         ForEach(V4.earlier) { session in
                             V4Tile(session: session) { open(session, nil) }
-                                .matchedTransitionSource(id: session.id, in: zoom) { $0.clipShape(.rect(cornerRadius: V4Look.tileRadius)) }
+                                .v4ThrowSlot(session.id, open: opening?.id, frames: tileFrames)
                         }
                     }
                 }
@@ -79,7 +87,27 @@ struct TalkPage: View {
     private func open(_ session: V4Session?, _ way: V4.Way?) {
         let run = V4Run(session: session)
         lastRun = run
-        opening = Opening(id: session?.id ?? "fresh", run: run, way: way)
+        closeNow = false
+        Self.instantly { opening = Opening(id: session?.id ?? "fresh", run: run, way: way) }
+    }
+
+    /// The cover comes and goes with no system animation: the page's own springs are the whole move.
+    static func instantly(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
+    }
+
+    /// The tile a page lands in, and its face. A new journal lands in the bar it came from.
+    private func target(_ id: String) -> V4ThrowTarget {
+        let frame = tileFrames.byID[id] ?? .zero
+        if id == V4.ready.id {
+            return V4ThrowTarget(frame: frame, face: AnyView(V4ReadyCard(session: V4.ready) {}))
+        }
+        if let session = V4.earlier.first(where: { $0.id == id }) {
+            return V4ThrowTarget(frame: frame, face: AnyView(V4Tile(session: session) {}))
+        }
+        return V4ThrowTarget(frame: frame, face: AnyView(Color.clear.rRaised(28)))
     }
 
     /// Swiped away or stopped: the session ends, and the bar says so for a moment.
@@ -221,6 +249,26 @@ struct V4Fan: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+#endif
+
+#if DEBUG
+/// Tile frames on screen, by session id. Writing it never redraws the grid.
+final class V4TileFrames {
+    var byID: [String: CGRect] = [:]
+}
+
+extension View {
+    /// C3 A: report where this tile sits, and while its page is open show the empty slot (a wash) in its place.
+    func v4ThrowSlot(_ id: String, open: String?, frames: V4TileFrames) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.byID[id] = $0 }
+            .opacity(open == id ? 0 : 1)
+            .background {
+                if open == id {
+                    RoundedRectangle(cornerRadius: V4Look.tileRadius, style: .continuous).fill(V4Look.underlay)
+                }
+            }
     }
 }
 #endif

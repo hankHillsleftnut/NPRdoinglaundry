@@ -924,6 +924,12 @@ public enum RMotion {
     public static let sheetDismiss: Animation = .spring(response: 0.32, dampingFraction: 0.9)
     /// The journal's title stepping small and back with the keyboard (N4.8 A): critically damped, started on the keyboard's first frame, so it lands with the keyboard and never overshoots.
     public static let titleFollow: Animation = .spring(response: 0.38, dampingFraction: 1)
+    /// A page thrown closed flying into its tile, x and y apart, from the finger's own last speed (C3 A); also its tilt straightening.
+    public static let throwFlight: Animation = .spring(response: 0.55, dampingFraction: 0.84)
+    /// A thrown page shrinking to its tile's size and shape: it shrinks first, arrives second (C3 A).
+    public static let throwShrink: Animation = .spring(response: 0.38, dampingFraction: 1)
+    /// A page let go short of closing springing back to full (C3 A): within 1 pt in about 240 ms.
+    public static let throwCancel: Animation = .spring(response: 0.34, dampingFraction: 0.85)
     /// A menu growing out of the thing you tapped: settles in about 230ms with a slight overshoot (about 3%).
     public static let popover: Animation = .spring(response: 0.3, dampingFraction: 0.74)
     /// Firm and immediate, ~1% overshoot: press release, toggles, segmented thumb, checkmarks, tab icon.
@@ -1250,6 +1256,18 @@ public enum RNumber {
     public static let motionSpringTitleFollowResponse: Double = 0.38
     /// titleFollow spring: damping fraction.
     public static let motionSpringTitleFollowDamping: Double = 1
+    /// throwFlight spring: response (seconds).
+    public static let motionSpringThrowFlightResponse: Double = 0.55
+    /// throwFlight spring: damping fraction.
+    public static let motionSpringThrowFlightDamping: Double = 0.84
+    /// throwShrink spring: response (seconds).
+    public static let motionSpringThrowShrinkResponse: Double = 0.38
+    /// throwShrink spring: damping fraction.
+    public static let motionSpringThrowShrinkDamping: Double = 1
+    /// throwCancel spring: response (seconds).
+    public static let motionSpringThrowCancelResponse: Double = 0.34
+    /// throwCancel spring: damping fraction.
+    public static let motionSpringThrowCancelDamping: Double = 0.85
     /// popover spring: response (seconds).
     public static let motionSpringPopoverResponse: Double = 0.3
     /// popover spring: damping fraction.

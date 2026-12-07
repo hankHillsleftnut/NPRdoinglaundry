@@ -13,6 +13,10 @@ struct V4SessionPage: View {
     let run: V4Run
     /// Start the moment the page opens (the ready session: Retro reads it to him).
     var startWith: V4.Way?
+    /// C3 A: the page is lifted under the finger: its buttons and foot fade, and it stops scrolling.
+    var lifted = false
+    /// C3 A: whether the page is at its top (a drag down there closes; mid-scroll it scrolls).
+    var atTop: Binding<Bool>?
     let close: () -> Void
 
     @State private var keyAsked: V4.Way?
@@ -22,9 +26,11 @@ struct V4SessionPage: View {
     @State private var frames = V4Frames()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(run: V4Run, startWith: V4.Way? = nil, close: @escaping () -> Void) {
+    init(run: V4Run, startWith: V4.Way? = nil, lifted: Bool = false, atTop: Binding<Bool>? = nil, close: @escaping () -> Void) {
         self.run = run
         self.startWith = startWith
+        self.lifted = lifted
+        self.atTop = atTop
         self.close = close
     }
 
@@ -51,6 +57,10 @@ struct V4SessionPage: View {
             .scrollIndicators(.hidden)
             // T1 A: a scroll lowers the keyboard with the finger, and with it the field becomes the pill again
             .scrollDismissesKeyboard(.interactively)
+            .scrollDisabled(lifted)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 1 } action: { _, top in
+                atTop?.wrappedValue = top
+            }
             .ignoresSafeArea(edges: .top)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { frames.viewport = $0 }
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in lastDrag = Date() })
@@ -82,7 +92,8 @@ struct V4SessionPage: View {
             }
         }
         .background(V4Look.canvas.ignoresSafeArea())
-        .overlay(alignment: .top) { top }
+        // C3 A: the page's buttons fade as it lifts (140 ms) and come back if it's put down
+        .overlay(alignment: .top) { top.opacity(lifted ? 0 : 1).animation(.easeOut(duration: RNumber.motionDurationFast), value: lifted) }
         .overlay {
             // the paper rises under the bar, so the words fade before they reach it
             VStack(spacing: 0) {
@@ -94,7 +105,7 @@ struct V4SessionPage: View {
             .ignoresSafeArea(.container)
             .allowsHitTesting(false)
         }
-        .overlay(alignment: .bottom) { foot }
+        .overlay(alignment: .bottom) { foot.opacity(lifted ? 0 : 1).animation(.easeOut(duration: RNumber.motionDurationFast), value: lifted) }
         .sheet(item: $keyAsked) { way in
             V4KeySheet { usePreview in
                 keyAsked = nil

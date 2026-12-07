@@ -1,0 +1,257 @@
+//
+//  V4Throw.swift
+//  Retro Demo (DEBUG only): C3 A (7 Dec, "5. A"), a session page thrown closed into its tile, tuned to his 20:15
+//  recording (ref-leftswipe-7dec). Drag sideways at any depth, or down at the page's top, and the page lifts under the
+//  finger: a flat 1.01 lift (no shrink while held) and a lean like paper held at one corner, up to about 48°. Let go
+//  past about 260 pt (or flicked past it) and it keeps the finger's own speed, x and y each on the flight spring,
+//  shrinking to the tile's size and shape on its own critically damped spring, then the tile's face comes in. Let go
+//  short and it springs back. The grid behind stays still and undimmed; only the page's slot is an empty wash. Up
+//  always scrolls; a drag never closes while the keyboard is up. Opening runs the same springs from the tile.
+//
+#if DEBUG
+import SwiftUI
+import UIKit
+
+/// Where a thrown page lands, and what that tile looks like (its face fades in as the page arrives).
+struct V4ThrowTarget {
+    var frame: CGRect
+    var face: AnyView
+}
+
+/// The numbers C3 A runs on. M: measured from his recording; D: designed.
+enum V4ThrowRule {
+    /// M: the reference holds its size at 1.003–1.013 even 388 pt from home.
+    static let lift: CGFloat = 1.01
+    /// M: the reference leans to +53 / −35°; driven mainly by vertical travel at about 0.10° a point.
+    static let tiltCap = 48.0
+    static let tiltGain = 45.0
+    /// M (one borderline case): still let-goes at 185–267 pt sprang back, 283 pt and more closed.
+    static let commitDistance: CGFloat = 260
+    /// D: how far a flick carries in the projection (a UIScrollView-like 0.25 s).
+    static let projection: CGFloat = 0.25
+    /// D: a sideways touch is anything within about 39° of level.
+    static let sidewaysBias: CGFloat = 1.25
+    /// D: the part of the speed aimed straight at the tile is capped at 14 × distance (pt/s), so a flick at a near
+    /// tile can't sail past it and come back.
+    static let towardCap: CGFloat = 14
+    /// O: the page looks landed about 0.45 s after a throw (his recording: 475–509 ms).
+    static let landed = 0.45
+
+    /// Who gets the touch, decided once at 8 pt: sideways at any depth, or down at the top, is the close.
+    static func takesTouch(dx: CGFloat, dy: CGFloat, atTop: Bool) -> Bool {
+        if abs(dx) >= sidewaysBias * abs(dy) { return true }
+        return dy > 0 && atTop
+    }
+
+    /// The lean: held right of centre and pulled down, it leans clockwise, like paper held at one corner.
+    static func tilt(translation t: CGSize, grip: CGPoint, size: CGSize) -> Double {
+        let half = CGSize(width: max(size.width / 2, 1), height: max(size.height / 2, 1))
+        let leverX = (grip.x - half.width) / half.width
+        let leverY = (grip.y - half.height) / half.height
+        let raw = tiltGain * (Double(t.height / half.height * leverX) - Double(t.width / half.width * leverY))
+        return min(max(raw, -tiltCap), tiltCap)
+    }
+
+    static func commits(translation t: CGSize, velocity v: CGSize) -> Bool {
+        let x = t.width + v.width * projection
+        let y = t.height + v.height * projection
+        return max(hypot(t.width, t.height), hypot(x, y)) >= commitDistance
+    }
+
+    /// The release speed with the part aimed straight at the target capped.
+    static func capped(velocity v: CGVector, from: CGPoint, to: CGPoint) -> CGVector {
+        let dx = to.x - from.x
+        let dy = to.y - from.y
+        let distance = hypot(dx, dy)
+        guard distance > 0.5 else { return .zero }
+        let ux = dx / distance
+        let uy = dy / distance
+        let toward = v.dx * ux + v.dy * uy
+        let limit = towardCap * distance
+        guard toward > limit else { return v }
+        return CGVector(dx: v.dx - (toward - limit) * ux, dy: v.dy - (toward - limit) * uy)
+    }
+}
+
+/// The page on its own layer over the grid: it follows the finger, flies into its tile, or springs back.
+struct V4ThrowHost<Content: View>: View {
+    let target: V4ThrowTarget
+    /// Set to true to fly the page home from rest (the grid button, stop).
+    @Binding var closeNow: Bool
+    /// Called once the page has landed in its tile.
+    let landed: () -> Void
+    @ViewBuilder let content: (_ lifted: Bool, _ atTop: Binding<Bool>) -> Content
+
+    /// The page's centre, from its home (the middle of the screen). Kept as an offset so the keyboard can resize the
+    /// page without moving it.
+    @State private var dx: CGFloat = 0
+    @State private var dy: CGFloat = 0
+    @State private var full: CGSize = .zero
+    /// 0: the full page; 1: the tile's size and shape.
+    @State private var shrink: CGFloat = 1
+    @State private var tilt = 0.0
+    @State private var lift: CGFloat = 1
+    @State private var lifted = false
+    @State private var flying = false
+    @State private var atTop = true
+    @State private var keyboardUp = false
+    /// Decided at 8 pt for the whole touch: nil not yet, true the close has it, false the page scrolls.
+    @State private var owns: Bool?
+    @State private var grip: CGPoint = .zero
+    @State private var landings = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            card(size)
+                .position(x: size.width / 2 + dx, y: size.height / 2 + dy)
+                .onAppear { open(in: size) }
+                .onChange(of: size) { _, now in full = now }
+        }
+        // the page runs edge to edge; the keyboard still lifts it (T1)
+        .ignoresSafeArea(.container)
+        .onChange(of: closeNow) { _, now in
+            if now { fly(velocity: .zero) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .sensoryFeedback(RHaptic.sheetSnap, trigger: landings)
+    }
+
+    // MARK: The card: the page at its own size, cropped from the top to the tile's shape, then scaled
+
+    private func card(_ full: CGSize) -> some View {
+        let scale = Self.lerp(1, target.frame.width / max(full.width, 1), shrink)
+        // the crop, in the page's own points: the tile's shape at the page's width
+        let tileHeight = target.frame.height * (full.width / max(target.frame.width, 1))
+        let cropHeight = Self.lerp(full.height, tileHeight, shrink)
+        let radius = Self.lerp(Self.screenRadius, V4Look.tileRadius * full.width / max(target.frame.width, 1), shrink)
+        let insets = Self.windowInsets
+        return content(lifted, $atTop)
+            // the page's own safe area, given back inside the edge-to-edge card
+            .safeAreaPadding(.top, insets.top)
+            .safeAreaPadding(.bottom, keyboardUp ? 0 : insets.bottom)
+            .frame(width: full.width, height: full.height)
+            .allowsHitTesting(!flying)
+            .overlay(alignment: .top) {
+                // the tile's face comes in as the page arrives: its picture and caption last
+                target.face
+                    .frame(width: target.frame.width, height: target.frame.height)
+                    .scaleEffect(full.width / max(target.frame.width, 1), anchor: .topLeading)
+                    .frame(width: full.width, height: tileHeight, alignment: .topLeading)
+                    .opacity(Double(Self.smooth((shrink - 0.55) / 0.4)))
+                    .allowsHitTesting(false)
+            }
+            .frame(width: full.width, height: cropHeight, alignment: .top)
+            .clipShape(.rect(cornerRadius: radius, style: .continuous))
+            .scaleEffect(scale * lift)
+            .rotationEffect(.degrees(tilt))
+            .shadow(color: .black.opacity(lifted || flying ? 0.18 : 0), radius: 18, y: 10)
+            .simultaneousGesture(drag(full))
+    }
+
+    // MARK: The touch
+
+    private func drag(_ full: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                if owns == nil {
+                    let t = value.translation
+                    owns = !keyboardUp && !flying && V4ThrowRule.takesTouch(dx: t.width, dy: t.height, atTop: atTop)
+                    if owns == true {
+                        grip = value.startLocation
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.05)) { lifted = true; lift = V4ThrowRule.lift }
+                    }
+                }
+                guard owns == true else { return }
+                let t = value.translation
+                dx = t.width
+                dy = t.height
+                tilt = reduceMotion ? 0 : V4ThrowRule.tilt(translation: t, grip: grip, size: full)
+            }
+            .onEnded { value in
+                defer { owns = nil }
+                guard owns == true else { return }
+                if V4ThrowRule.commits(translation: value.translation, velocity: value.velocity) {
+                    fly(velocity: CGVector(dx: value.velocity.width, dy: value.velocity.height))
+                } else {
+                    back(in: full)
+                }
+            }
+    }
+
+    // MARK: Flights
+
+    private func open(in size: CGSize) {
+        full = size
+        dx = target.frame.midX - size.width / 2
+        dy = target.frame.midY - size.height / 2
+        shrink = 1
+        if reduceMotion {
+            withAnimation(.easeInOut(duration: RNumber.motionDurationFast)) { dx = 0; dy = 0; shrink = 0 }
+            return
+        }
+        withAnimation(RMotion.throwFlight) { dx = 0 }
+        withAnimation(RMotion.throwFlight) { dy = 0 }
+        withAnimation(RMotion.throwShrink) { shrink = 0 }
+    }
+
+    /// Into the tile from where it is, at the finger's own speed (A: no coast; v0 is the finger's true last speed).
+    private func fly(velocity: CGVector) {
+        guard !flying else { return }
+        flying = true
+        lifted = true
+        // the keyboard is down by now (a throw never starts with it up), so home is the full screen's middle
+        let to = CGPoint(x: target.frame.midX - full.width / 2, y: target.frame.midY - full.height / 2)
+        let v = V4ThrowRule.capped(velocity: velocity, from: CGPoint(x: dx, y: dy), to: to)
+        if reduceMotion {
+            withAnimation(.easeInOut(duration: RNumber.motionDurationFast)) {
+                dx = to.x; dy = to.y; shrink = 1; tilt = 0; lift = 1
+            }
+        } else {
+            withAnimation(Self.flight(velocity: v.dx, distance: to.x - dx)) { dx = to.x }
+            withAnimation(Self.flight(velocity: v.dy, distance: to.y - dy)) { dy = to.y }
+            withAnimation(RMotion.throwShrink) { shrink = 1; lift = 1 }
+            withAnimation(RMotion.throwFlight) { tilt = 0 }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(reduceMotion ? RNumber.motionDurationFast : V4ThrowRule.landed))
+            landings += 1
+            landed()
+        }
+    }
+
+    private func back(in full: CGSize) {
+        withAnimation(reduceMotion ? .easeInOut(duration: RNumber.motionDurationFast) : RMotion.throwCancel) {
+            dx = 0
+            dy = 0
+            tilt = 0
+            lift = 1
+            lifted = false
+        }
+    }
+
+    /// The flight spring on one axis, starting at the finger's speed on that axis.
+    static func flight(velocity: CGFloat, distance: CGFloat) -> Animation {
+        let spring = Spring(response: RNumber.motionSpringThrowFlightResponse, dampingRatio: RNumber.motionSpringThrowFlightDamping)
+        let relative = abs(distance) > 0.5 ? Double(velocity / distance) : 0
+        return .interpolatingSpring(spring, initialVelocity: relative)
+    }
+
+    // MARK: Helpers
+
+    /// The window's own safe area (the host runs edge to edge, so it can't read it from SwiftUI).
+    static var windowInsets: UIEdgeInsets {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
+    }
+
+    /// The phone's own corner, so a page at rest is the screen's shape.
+    static var screenRadius: CGFloat { 55 } // literal-ok: the device's display corner (iPhone 16/17 Pro), not a design value
+    static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+    static func smooth(_ t: CGFloat) -> CGFloat {
+        let x = min(max(t, 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+}
+#endif
