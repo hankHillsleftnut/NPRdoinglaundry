@@ -140,7 +140,7 @@ test('every read on the person page is scoped to that person', async () => {
 
 test('the person page reads each stage of the pipeline', async () => {
   const { db } = fakeDb(world());
-  const page = await supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined }).person(ALICE);
+  const page = await supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined, showContent: true }).person(ALICE);
   assert.ok(page);
   assert.equal(page.profile.name, 'Alice');
   assert.deepEqual(page.profile.invite, { kind: 'founder', usedAt: '2026-12-01T00:00:00Z', fromUserId: null });
@@ -177,7 +177,7 @@ test('goals fall back to the app columns when the brain columns are not there', 
   const { db } = fakeDb(world({
     goals: (c) => (c.cols.includes('status') ? missing('42703') : rowsOf(filterOf(c, 'user_id') === ALICE ? [{ id: 'g1', title: 'Run a marathon', description: 'by May', is_active: false, created_at: '2026-12-02T00:00:00Z' }] : [])),
   }));
-  const page = await supabaseTesterReader({ db, now: () => NOW, report: () => undefined }).person(ALICE);
+  const page = await supabaseTesterReader({ db, now: () => NOW, report: () => undefined, showContent: true }).person(ALICE);
   assert.deepEqual(page?.goals.ok && page.goals.data.map((g) => [g.title, g.status, g.description]), [['Run a marathon', 'inactive', 'by May']]);
   assert.deepEqual(page?.portrait, { ok: false, error: 'read failed' });
 });
@@ -331,7 +331,7 @@ test('the people list pages past 1000 accounts, and a failed devices read is nam
 
 test('the person answer never carries a portrait excerpt, is not cached, and leaves a content-free trace', async () => {
   const { db } = fakeDb(world());
-  const v = await server(supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined }));
+  const v = await server(supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined, showContent: true }));
   const log = console.log;
   const logged: string[] = [];
   console.log = (line: string) => logged.push(line);
@@ -357,4 +357,19 @@ test('an empty usage_events table (048 applied, flag still off) keeps usage off,
   const probes = calls.filter((c) => c.table === 'usage_events');
   assert.equal(probes.length, 1);
   assert.equal(probes[0]!.head, false);
+});
+
+test('by default the person answer carries counts but no goal, pattern, portrait or episode text', async () => {
+  const { db } = fakeDb(world());
+  const page = await supabaseTesterReader({ db, agent: portraitAgent(BRAIN), now: () => NOW, report: () => undefined }).person(ALICE);
+  assert.ok(page);
+  assert.equal(page.contentHidden, true);
+  const body = JSON.stringify(page);
+  assert.equal(body.includes('Says sleep matters'), false);
+  assert.equal(body.includes(EXCERPT), false);
+  if (page.goals.ok) for (const g of page.goals.data) { assert.equal(g.title, ''); assert.equal(g.description, null); }
+  if (page.learned.ok) for (const x of page.learned.data.patterns) assert.equal(x.label, '');
+  if (page.gaveBack.ok) for (const e of page.gaveBack.data.episodes) assert.equal(e.title, '');
+  assert.ok(page.goals.ok && page.goals.data.length > 0, 'goals are still counted');
+  assert.ok(page.portrait.ok && page.portrait.data.sections.some((s) => s.lines.length > 0), 'portrait lines are still counted');
 });

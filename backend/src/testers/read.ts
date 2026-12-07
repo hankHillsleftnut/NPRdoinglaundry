@@ -109,6 +109,9 @@ export interface IntakeRow { type: string; total: number; done: number; waiting:
 export interface Intake { total: number; read: number; byType: IntakeRow[]; perDay: Array<{ day: string; n: number }> }
 
 export interface TesterPage {
+  /** True unless showContent is on: goal text, pattern labels, portrait line text and episode titles are blanked on the server.
+   *  Some of it can come from Google data, which the privacy policy keeps out of staff view without the person's permission. */
+  contentHidden: boolean;
   profile: Omit<TesterSummary, 'items' | 'goals' | 'lastEventAt'>;
   /** `sync` is the connection's sync state; a failed read of it is shown as failed, never as zero failures. */
   sources: Part<Array<{ provider: string; mode: string | null; status: string | null; connectedAt: string | null; lastVerifiedAt: string | null; disconnectedAt: string | null; sync: Part<{ lastSuccessAt: string | null; failuresInARow: number } | null> }>>;
@@ -179,7 +182,8 @@ const tally = (rs: Row[], col: string) => rs.reduce<Record<string, number>>((m, 
 // ---------------------------------------------------------------------------
 // The reader over Supabase
 
-export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClient; now?: () => number; report?: (err: unknown) => void }): TesterReader {
+export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClient; now?: () => number; report?: (err: unknown) => void; showContent?: boolean }): TesterReader {
+  const show = deps.showContent === true;
   const db = deps.db;
   const now = deps.now ?? Date.now;
   const report = deps.report ?? ((err: unknown) => console.error(`[admin] testers ${err instanceof ReadError ? err.message : 'read failed'}`));
@@ -311,7 +315,7 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
           facts: tally(facts, 'status'),
           answers,
           guesses: tally(guesses, 'status'),
-          patterns: patterns.map((p) => ({ label: String(p.label), status: str(p.status) }))
+          patterns: patterns.map((p) => ({ label: show ? String(p.label) : '', status: str(p.status) }))
             .sort((a, b) => (a.status === 'live' ? 0 : 1) - (b.status === 'live' ? 0 : 1)),
         };
       }, report);
@@ -323,7 +327,7 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
           ? await rows('goals', db.from('goals').select('id,title,description,is_active,created_at').eq('user_id', userId).order('created_at', { ascending: false }).range(0, PAGE - 1))
           : await rows('goals', Promise.resolve(full));
         return gs.map((g) => ({
-          id: String(g.id), title: String(g.title ?? ''), description: str(g.description),
+          id: String(g.id), title: show ? String(g.title ?? '') : '', description: show ? str(g.description) : null,
           status: str(g.status) ?? (g.is_active === false ? 'inactive' : 'active'),
           lastMentionedAt: str(g.last_mentioned_at), createdAt: str(g.created_at),
         }));
@@ -341,7 +345,7 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
         const { portrait } = mapPortrait(brain.data);
         // The excerpts are the person's own words (contract 05 §1). The page shows only how many sources and where from,
         // so they never leave the server in this answer.
-        return { ...portrait, sections: portrait.sections.map((sec) => ({ ...sec, lines: sec.lines.map((l) => ({ ...l, evidence: l.evidence.map((e) => ({ ...e, excerpt: '' })) })) })) };
+        return { ...portrait, sections: portrait.sections.map((sec) => ({ ...sec, lines: sec.lines.map((l) => ({ ...l, text: show ? l.text : '', evidence: l.evidence.map((e) => ({ ...e, excerpt: '' })) })) })) };
       }, report);
 
       const gaveBack = part(async () => {
@@ -352,7 +356,7 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
         ]);
         return {
           briefs,
-          episodes: episodes.map((e) => ({ title: String(e.title ?? ''), status: str(e.status), at: str(e.created_at) })),
+          episodes: episodes.map((e) => ({ title: show ? String(e.title ?? '') : '', status: str(e.status), at: str(e.created_at) })),
         };
       }, report);
 
@@ -381,6 +385,7 @@ export function supabaseTesterReader(deps: { db: TesterDb; agent?: AgentDoorClie
         .map((i) => ({ kind: str(i.kind), createdAt: str(i.created_at), usedAt: str(i.used_at), revokedAt: str(i.revoked_at) })), report);
 
       return {
+        contentHidden: !show,
         profile: profile(user[0]!),
         sources: await sources, intake: await intake, learned: await learned, goals: await goals,
         understanding: await understanding, portrait: await portrait, gaveBack: await gaveBack,

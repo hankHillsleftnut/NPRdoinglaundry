@@ -249,7 +249,7 @@ export function createApp(deps: AppDeps): express.Express {
     secret: config.admin.secret,
     publicDir,
     diagnostics,
-    testers: deps.testers ?? supabaseTesterReader({ db: supabaseAdmin as unknown as TesterDb, agent: deps.agent, now: deps.now }),
+    testers: deps.testers ?? supabaseTesterReader({ db: supabaseAdmin as unknown as TesterDb, agent: deps.agent, now: deps.now, showContent: process.env.TESTER_DASHBOARD_CONTENT === 'on' }),
     invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
   });
 

@@ -60,6 +60,7 @@
   .meta { display: flex; flex-wrap: wrap; gap: var(--gap-inside); align-items: center; }
 
   /* Section slot: title and description, then the body at item */
+  .notice { padding: var(--inset-row) var(--inset-card); border-radius: var(--r-lg); background: var(--bg-subtle); box-shadow: var(--shadow-base); color: var(--fg-subtle); }
   .section { display: flex; flex-direction: column; gap: var(--gap-item); }
   .detail { display: flex; flex-direction: column; gap: var(--gap-group); }
   .detail > .section + .section { margin-top: calc(var(--gap-section) - var(--gap-group)); }
@@ -329,7 +330,7 @@
     else {
       const order = { active: 0, achieved: 1 };
       goalsBody = panel(kids(el('div', null, 'rows'), ...d.goals.data.slice().sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2)).map((g) => kids(el('div'),
-        kids(el('div', null, 'row-title'), el('span', g.title), badge(g.status, toneOf(g.status), true)),
+        kids(el('div', null, 'row-title'), el('span', d.contentHidden ? 'Goal (text hidden)' : g.title), badge(g.status, toneOf(g.status), true)),
         g.description ? el('p', g.description, 'sub') : null,
         el('p', ['Set ' + date(g.createdAt), g.lastMentionedAt ? 'last mentioned ' + ago(g.lastMentionedAt) : null].filter(Boolean).join(' · '), 'mut')))));
     }
@@ -364,14 +365,14 @@
           stat('Answers', L.answers, 'to its questions'),
           stat('Guesses', Object.values(L.guesses).reduce((a, b) => a + b, 0), Object.entries(L.guesses).map(([k, v]) => v + ' ' + k).join(', ') || 'none yet'),
           stat('Patterns', L.patterns.filter((x) => x.status === 'live').length, plural(L.patterns.filter((x) => x.status !== 'live').length, 'candidate', 'candidates')));
-        const patterns = L && L.patterns.length ? panel(kids(el('div', null, 'panel-body'), kids(el('div', null, 'badges'), ...L.patterns.map((x) => badge(x.label + (x.status === 'live' ? '' : ' (' + x.status + ')'), x.status === 'live' ? 'purple' : 'neutral', true))))) : null;
+        const patterns = L && L.patterns.length && !d.contentHidden ? panel(kids(el('div', null, 'panel-body'), kids(el('div', null, 'badges'), ...L.patterns.map((x) => badge(x.label + (x.status === 'live' ? '' : ' (' + x.status + ')'), x.status === 'live' ? 'purple' : 'neutral', true))))) : null;
         let portraitBody;
         if (!d.portrait.ok) portraitBody = failed(d.portrait);
         else {
           const P = d.portrait.data;
           portraitBody = panel(kids(el('div', null, 'panel-body'),
             ...P.sections.map((s) => kids(el('div', null, 'slot'), el('span', slotNames[s.slot] || s.slot, 'n'),
-              kids(el('ul'), ...s.lines.map((l) => kids(el('li'), el('span', l.text), l.evidence.length ? el('span', '  ' + plural(l.evidence.length, 'source', 'sources') + ': ' + [...new Set(l.evidence.map((e) => e.via))].join(', '), 'mut') : null))))),
+              kids(el('ul'), ...s.lines.map((l) => kids(el('li'), el('span', d.contentHidden ? 'Line (text hidden)' : l.text), l.evidence.length ? el('span', '  ' + plural(l.evidence.length, 'source', 'sources') + ': ' + [...new Set(l.evidence.map((e) => e.via))].join(', '), 'mut') : null))))),
             P.sections.length === 0 ? el('p', 'Nothing yet.', 'mut') : null,
             P.empty.length ? el('p', 'Empty: ' + P.empty.map((s) => slotNames[s] || s).join(', ') + '.', 'mut') : null));
         }
@@ -385,7 +386,7 @@
         if (!gb) return [section('What Retro gave back', null, failed(d.gaveBack))];
         const given = [
           ...(gb.briefs.ok ? gb.briefs.data : []).map((b) => [b.date ? b.date + 'T12:00:00Z' : '', b.kind === 'quiet' ? 'Quiet day (no brief)' : 'Daily brief', b.audio === 'ready' ? 'audio ready' : b.audio || '']),
-          ...gb.episodes.map((e) => [e.at || '', 'Episode: ' + e.title, e.status || '']),
+          ...gb.episodes.map((e) => [e.at || '', d.contentHidden ? 'Episode' : 'Episode: ' + e.title, e.status || '']),
         ].sort((a, b) => b[0].localeCompare(a[0])).map((r) => [date(r[0]), r[1], r[2] ? badge(r[2], r[2] === 'audio ready' ? 'green' : toneOf(r[2]), true) : '']);
         return [section('What Retro gave back', 'Briefs and episodes, newest first (latest 30 of each).', [gb.briefs.ok ? null : failed(gb.briefs), panel(table([['When'], ['What'], ['State']], given, null, 'Nothing yet.'))].filter(Boolean))];
       },
@@ -422,6 +423,7 @@
 
     app.replaceChildren(...[
       head,
+      d.contentHidden ? el('div', "Counts only. Goal, pattern, portrait and episode text is hidden: some of it can come from Google data, and the privacy policy keeps that from staff without the tester's permission.", 'notice') : null,
       p.unread.length ? el('div', "Couldn't read " + p.unread.join(', ') + ', so app version, last seen or sources may be missing.', 'callout') : null,
       section('Information pipeline', 'How their information flows, left to right. Open a step for its detail.', pipeHolder),
       section('Goals', null, goalsBody),
