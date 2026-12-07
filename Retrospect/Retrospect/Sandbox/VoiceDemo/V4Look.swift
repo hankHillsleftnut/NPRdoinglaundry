@@ -468,12 +468,14 @@ struct V4Figure: View {
 }
 
 struct V4ClipBadge: View {
-    let length: String
+    let length: String?
+    /// N27: where the picture is from (76 A's top picture), before its length.
+    var place: String? = nil
 
     var body: some View {
         HStack(spacing: V4Look.inside) {
-            Image(systemName: "play.fill").font(V4Look.symbol(9))
-            Text(length).font(V4Look.geist(12))
+            if let length { Image(systemName: "play.fill").font(V4Look.symbol(9)) }
+            Text([place, length].compactMap { $0 }.joined(separator: " · ")).font(V4Look.geist(12))
         }
         .foregroundStyle(RColor.textOnAccent)
         // optically centred: the play glyph's side is a little tighter than the words' side

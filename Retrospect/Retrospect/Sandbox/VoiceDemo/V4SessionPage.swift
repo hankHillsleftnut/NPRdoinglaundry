@@ -296,7 +296,10 @@ struct V4SessionPage: View {
                 if let lead = session.lead {
                     V4Picture(scene: lead.scene, playing: lead.clip != nil && run.pill == .retro)
                         .overlay(alignment: .bottomTrailing) {
-                            if let clip = lead.clip { V4ClipBadge(length: clip).padding(V4Look.item) }
+                            // N27: in 76 A the badge says where the picture is from, as every card does
+                            if lead.clip != nil || (V4Corner.one && lead.place != nil) {
+                                V4ClipBadge(length: lead.clip, place: V4Corner.one ? lead.place : nil).padding(V4Look.item)
+                            }
                         }
                 } else {
                     GeometryReader { proxy in
@@ -906,6 +909,24 @@ struct V4ShowPrint: View {
                     .overlay { if show.kind == .clip { well(onPicture: true) } }
                     .padding([.top, .horizontal], V4Look.inside + V4Look.optical)
                 words.padding(EdgeInsets(top: V4Look.item, leading: V4Look.tileInset, bottom: V4Look.tileInset, trailing: V4Look.tileInset))
+            } else if show.kind == .episode && V4Corner.one {
+                // N26: one text edge. The why sits in the title's column, the thumb rests 6 in on every side and the
+                // well at the row's end, so the card is one row, not a row with a line hung under the picture
+                HStack(alignment: .center, spacing: RDimension.space0) {
+                    if let scene = show.scene {
+                        V4Picture(scene: scene).frame(width: V4Look.figureThumb, height: V4Look.figureThumb)
+                            .clipShape(RShape.rect(V4Corner.inner(V4Look.printRadius, inset: V4Look.inside + V4Look.optical)))
+                    }
+                    VStack(alignment: .leading, spacing: RDimension.space0) {
+                        kindAndTitle
+                        why.padding(.top, V4Look.inside)
+                    }
+                    .padding(.horizontal, V4Look.item)
+                    .padding(.vertical, V4Look.inside + V4Look.optical)
+                    Spacer(minLength: 0)
+                    well(onPicture: false)
+                }
+                .padding(EdgeInsets(top: V4Look.inside + V4Look.optical, leading: V4Look.inside + V4Look.optical, bottom: V4Look.inside + V4Look.optical, trailing: V4Look.tileInset))
             } else if show.kind == .episode {
                 HStack(spacing: RDimension.space0) {
                     if let scene = show.scene {

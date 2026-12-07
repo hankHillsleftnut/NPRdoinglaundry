@@ -15,6 +15,8 @@ enum V4Scene: String, CaseIterable, Sendable {
 struct V4Media: Hashable, Sendable {
     var scene: V4Scene
     var clip: String?
+    /// N27: where and when the top picture is from, said on it in 76 A, so it is never a picture with no reason.
+    var place: String?
 }
 
 enum V4Block: Hashable, Sendable {
@@ -49,6 +51,17 @@ struct V4Card: Hashable, Sendable {
     var days = 0
     var lit: [Int] = []
     var ends: [String] = []
+    /// N27 (7 Dec, "the information ... necessary to make sense of why they're seeing an image or a video"): why
+    /// this card is under this paragraph, in Retro's words. Posts and quotes carry it here (their `line` is the
+    /// thing itself); pictures, sources and patterns say it in their `line`.
+    var why: String?
+
+    /// N27: the same card with its reason.
+    func because(_ reason: String) -> V4Card {
+        var card = self
+        card.why = reason
+        return card
+    }
 
     static func clip(_ scene: V4Scene, length: String, title: String? = nil, line: String) -> V4Card {
         V4Card(kind: .clip, label: "clip · \(length)", title: title, line: line, scene: scene, length: length)
@@ -142,6 +155,7 @@ struct V4Card: Hashable, Sendable {
         if kind == .pattern { parts.append("\(lit.count) of \(days) days") }
         parts.append(line)
         if let site { parts.append(kind == .quote ? site : "from \(site)") }
+        if let why { parts.append(why) }
         return parts.joined(separator: ". ")
     }
 
@@ -301,7 +315,7 @@ enum V4 {
 
     static let ready = V4Session(
         id: "new", title: "smaller mornings", day: "new", time: "ready", minutes: 6, art: "weekly", isNew: true,
-        sub: "a coaching session · from yesterday’s walk", lead: V4Media(scene: .path),
+        sub: "a coaching session · from yesterday’s walk", lead: V4Media(scene: .path, place: "the path by the park, yesterday"),
         lede: "Yesterday you walked home and decided on smaller mornings: one thing before the phone, then the day. This morning was the first try.",
         chapters: [
             V4Chapter(at: "this morning", heading: "day one", marker: .dusk, blocks: [
@@ -314,18 +328,20 @@ enum V4 {
                              line: "The phone stayed out of the bedroom on 1 of 14 mornings: this one.")],
                 2: [
                     .source(.web, title: "Morning light and the body clock", site: "sleepnotes.example (sample)",
-                            line: "Why ten minutes outside early can move the evening earlier too."),
+                            line: "Why ten minutes outside early can move the evening earlier too. I brought it because your one thing may be a walk, and it could help the late nights as well."),
                     .post(.saved, when: "2 Dec", name: "Slow Mornings", handle: "@slowmornings (sample)",
-                          text: "the first hour sets the tone. give it to yourself before you give it to anyone else."),
+                          text: "the first hour sets the tone. give it to yourself before you give it to anyone else.")
+                        .because("You saved this on 2 Dec, five days before you decided on smaller mornings."),
                 ],
             ]),
             V4Chapter(at: "today", heading: "the one thing", marker: .road, blocks: [
                 .paragraph("Yesterday you said there should be one thing before the phone, and you never said what it was. So that is where I would like to start. What was the one thing?"),
             ], cards: [
                 0: [
-                    .clip(.dusk, length: "0:12", line: "The walk home, 6:20 pm yesterday. Twelve seconds on the bridge."),
-                    .quote(when: "30 Nov", from: "a line you underlined (sample)", text: "Begin the day before the day begins on you."),
-                    .episode(.dusk, length: "4 min", title: "the walk home before dark", line: "Yesterday, where this started."),
+                    .clip(.dusk, length: "0:12", line: "The bridge, 6:20 pm yesterday, just before the idea came. The one thing may already be in it: you were walking."),
+                    .quote(when: "30 Nov", from: "a line you underlined (sample)", text: "Begin the day before the day begins on you.")
+                        .because("You underlined this on 30 Nov. It is the one thing, in someone else’s words."),
+                    .episode(.dusk, length: "4 min", title: "the walk home before dark", line: "Four minutes of yesterday’s walk, where smaller mornings started, if you want to hear it again."),
                 ],
             ]),
         ],
@@ -335,37 +351,38 @@ enum V4 {
     static let earlier: [V4Session] = [
         V4Session(
             id: "walk", title: "the walk home before dark", day: "today", time: "6:41 pm", minutes: 4, art: "evening",
-            lead: V4Media(scene: .dusk, clip: "0:12"),
+            lead: V4Media(scene: .dusk, clip: "0:12", place: "the bridge, 6:20 pm"),
             lede: "You left before dark for the first time this week, and somewhere on the walk home an idea about mornings came loose.",
             chapters: [
                 V4Chapter(at: "6:12 pm", heading: "leaving before dark", marker: .dusk, blocks: [.paragraph("You closed the laptop at six with the list half done, which is not like you. The walk felt long in a good way. You said the light was the reason, and that you had forgotten the street has a colour at this hour.")], cards: [
                     // 76 / N24: the prototype's sample cards (batch5-7dec/76/proto/scene.js CARDS)
                     0: [.pattern("the last 14 evenings", days: 14, lit: [10, 12, 13], ends: ["two weeks ago", "this week"],
-                                 line: "Left before dark on 3 of 14 evenings, all of them this week.")],
+                                 line: "Left before dark on 3 of the last 14 evenings, all of them this week. That is the “not like you”: before Monday, you worked past dark.")],
                 ]),
                 V4Chapter(at: "6:20 pm", heading: "the bridge", marker: .sea, blocks: [.paragraph("You stopped on the bridge and stayed a while. You told me you had not stood still outside since the summer, and that it felt strange to do nothing with your hands.")], cards: [
                     0: [
-                        .clip(.dusk, length: "0:12", line: "The bridge, 6:20 pm. Twelve seconds of standing still."),
+                        .clip(.dusk, length: "0:12", line: "The bridge, 6:20 pm, the clip at the top of this page: twelve seconds of the street while you stood still."),
                         .post(.own, when: "6:24 pm", name: "you", handle: "@you (sample)",
-                              text: "stood on the bridge for ten minutes doing nothing with my hands. forgot the street has a colour at this hour."),
+                              text: "stood on the bridge for ten minutes doing nothing with my hands. forgot the street has a colour at this hour.")
+                            .because("You posted this four minutes later. It is the same moment, in your own words."),
                     ],
                 ]),
                 V4Chapter(at: "6:30 pm", heading: "smaller mornings", marker: .path, blocks: [
                     .paragraph("The idea you kept turning over is a small one: one thing before the phone, then the day."),
-                    .figure(V4Media(scene: .path), caption: "The path by the park, 6:30 pm. This is where you said “mornings”."),
+                    .figure(V4Media(scene: .path), caption: "The path by the park, 6:30 pm. This is where you first said “mornings”, the idea this whole session is about."),
                     .paragraph("You were not asking for a routine. You were asking for the first ten minutes back, and you said it twice to make sure I had it."),
                 ]),
                 V4Chapter(at: "6:34 pm", heading: "what gets in the way", marker: .table, blocks: [.paragraph("The phone is on the pillow. You named that yourself, and laughed, and then went quiet, because it is the whole problem in one sentence.")]),
                 V4Chapter(at: "6:38 pm", heading: "what it would take", marker: .desk, blocks: [.paragraph("A charger in the kitchen. Shoes by the door. Nothing else. You were firm about the nothing else, so I have written it down the way you said it.")], cards: [
                     0: [.source(.saved, title: "Where the charger lives", site: "habitnotes.example (sample)",
-                                line: "You saved this in October: move the charger, and the phone follows it.")],
+                                line: "You saved this in October: move the charger, and the phone follows it. It is tonight’s plan, two months before you made it.")],
                 ]),
                 V4Chapter(at: "6:41 pm", heading: "four days", marker: .road, blocks: [
                     .paragraph("You want to try it for four days and see what holds."),
-                    .figure(V4Media(scene: .desk), caption: "Your desk at home, 6:41 pm, where you told me this."),
+                    .figure(V4Media(scene: .desk), caption: "Your desk at home, 6:41 pm, where you settled on four days."),
                     .paragraph("Four is short enough to start tomorrow and long enough to learn something."),
                 ], cards: [
-                    2: [.episode(.road, length: "6 min", title: "smaller mornings", line: "For tomorrow, before the phone.")],
+                    2: [.episode(.road, length: "6 min", title: "smaller mornings", line: "Tonight’s plan in six minutes, for tomorrow before the phone.")],
                 ]),
             ],
             conversation: [

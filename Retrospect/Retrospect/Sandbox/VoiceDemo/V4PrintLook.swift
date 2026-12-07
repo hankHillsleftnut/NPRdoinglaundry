@@ -88,7 +88,8 @@ enum V4PrintLook: String, CaseIterable {
     /// page. A well over a picture stays white in every way (the picture is the bright thing under it), and B keeps
     /// the white well on its dimmed paper (NOTES §6 records that as B's weak point).
     func darkWell(dark: Bool, onPicture: Bool) -> Bool {
-        dark && !onPicture && (self == .mat || self == .edge)
+        // N26: in 76 A the well over a picture is dark in dark too, so no white control is left on a dark page
+        dark && (self == .mat || self == .edge) && (!onPicture || V4Container.current == .cards)
     }
 }
 

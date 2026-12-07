@@ -55,8 +55,13 @@ struct TalkPage: View {
         }
         .shellPageCanvas()
         .overlay(alignment: .bottom) {
-            LinearGradient(colors: [V4Look.canvas.opacity(0), V4Look.canvas.opacity(0.9)], startPoint: .top, endPoint: .bottom)
-                .frame(height: V4Look.gridFootFade)
+            // N26: in 76 A the tiles are gone by the bar's top edge (the session page's curve), so no title shows
+            // under the bar or in the gap beside its well
+            LinearGradient(stops: V4Corner.one
+                ? [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.92), location: 0.55), .init(color: V4Look.canvas, location: 1)]
+                : [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.9), location: 1)],
+                startPoint: .top, endPoint: .bottom)
+                .frame(height: V4Corner.one ? V4Look.footFadeRest : V4Look.gridFootFade)
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {

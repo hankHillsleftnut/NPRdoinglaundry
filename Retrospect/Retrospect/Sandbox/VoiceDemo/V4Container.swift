@@ -137,6 +137,12 @@ enum V4Corner {
     static func concentric(_ outer: CGFloat, inset: CGFloat) -> CGFloat {
         max(outer - inset, floor)
     }
+
+    /// N26 (R3): a small tile far from its card's corner (the source glyph, 16 in) takes a quarter of its short
+    /// side in 76 A, so it reads as one of the family and not as a sharp square; `today` otherwise.
+    static func tile(_ today: CGFloat, side: CGFloat) -> CGFloat {
+        one ? side / 4 : today
+    }
 }
 
 // MARK: - Arrivals (Card arrival and Whoosh, 02 loved moments)
@@ -291,6 +297,12 @@ struct V4CardFace: View {
             .foregroundStyle(ink.title)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, V4Look.item)
+        reason
+    }
+
+    /// N27: why the card is here, under the thing itself, in the card's quieter words.
+    @ViewBuilder private var reason: some View {
+        if let why = card.why { words(why).padding(.top, V4Look.item) }
     }
 
     /// A pattern: one square a day, the days it happened lit, the two ends named, then what it means in one line.
@@ -325,7 +337,7 @@ struct V4CardFace: View {
                 .font(V4Look.symbol(15, .medium))
                 .foregroundStyle(ink.label)
                 .frame(width: RDimension.sizeAvatarDefault, height: RDimension.sizeControlLarge)
-                .background(tint, in: RShape.rect(V4Look.printRadius))
+                .background(tint, in: RShape.rect(V4Corner.tile(V4Look.printRadius, side: RDimension.sizeAvatarDefault)))
             VStack(alignment: .leading, spacing: RDimension.space0) {
                 kind
                 if let title = card.title {
@@ -363,6 +375,7 @@ struct V4CardFace: View {
                 .foregroundStyle(ink.label)
                 .padding(.top, V4Look.pair)
         }
+        reason
     }
 }
 

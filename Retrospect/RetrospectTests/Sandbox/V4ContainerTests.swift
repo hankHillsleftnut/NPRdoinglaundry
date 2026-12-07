@@ -177,6 +177,24 @@ struct V4ContainerTests {
         #expect(!run.isWriting("written-0"))
     }
 
+    /// N27: every card says why it is here. Posts and quotes carry a reason under the thing itself; the rest say
+    /// where and when in their words; the top picture says where it is from.
+    @Test func everyCardSaysWhyItIsHere() {
+        let sessions = [V4.ready] + V4.earlier.prefix(1)
+        for session in sessions {
+            #expect(session.lead?.place != nil)
+            for chapter in session.chapters {
+                for card in chapter.cards.values.flatMap({ $0 }) {
+                    if card.kind == .post || card.kind == .quote {
+                        #expect(card.why != nil, "\(card.label) has no reason")
+                    } else {
+                        #expect(card.line.split(separator: " ").count >= 8, "\(card.label) says too little")
+                    }
+                }
+            }
+        }
+    }
+
     /// N25: one radius in the session, the top image's; what sits inside a card is concentric with it.
     @Test func cornersAreConcentricWithTheTopImage() {
         #expect(V4Corner.surface == V4Look.tileRadius)
@@ -184,6 +202,8 @@ struct V4ContainerTests {
         #expect(V4Corner.concentric(20, inset: 6) == 14)
         #expect(V4Corner.concentric(20, inset: 16) == V4Corner.floor)
         #expect(V4Corner.concentric(20, inset: 40) == V4Corner.floor)
+        // N26: a small tile far from the corner takes a quarter of its side (R3), not the floor
+        #expect(V4Corner.one ? V4Corner.tile(4, side: 40) == 10 : V4Corner.tile(4, side: 40) == 4)
     }
 }
 #endif
