@@ -299,6 +299,10 @@ final class JournalViewModel {
     /// turns until it plays); a tap while it plays pauses it, another resumes it. With no player (the
     /// sample) or no audio, or when the player can't get the sound (offline, failed), the sheet opens.
     func play() async {
+        if let playBrief {
+            playBrief()
+            return
+        }
         await readShapeRecord()
         guard let brief, let audio = brief.audio, let playback else {
             await showBrief()
@@ -416,6 +420,9 @@ final class JournalViewModel {
     var welcome: JournalWelcome?
     /// Opens today's brief in the host's player sheet (JR-2, the demo's shell); nil: JR-2 over the live player (`briefSheet`).
     var openBrief: (() -> Void)?
+    /// Plays today's brief on the host's own player (the demo's shell, S5 A and B: the card's play starts it in
+    /// place, the card's body only opens it); nil: the one player, or the host's sheet.
+    var playBrief: (() -> Void)?
 
     // MARK: - The mappings (pure)
 

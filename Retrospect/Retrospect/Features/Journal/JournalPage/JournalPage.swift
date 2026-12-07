@@ -37,6 +37,8 @@ struct JournalPageContainer: View {
     var voice = false
     /// The brief card's sheet when the host has one (JR-2); nil: JR-2 over the live player.
     var openBrief: (() -> Void)?
+    /// The brief card's play when the host has its own player for it (the demo's shell, S5 A and B); nil: the one player.
+    var playBrief: (() -> Void)?
     /// The thread's long-press "open this entry ›" (JR-4). Nil: the menu offers copy only (add-only, JR.live.entry).
     var openEntry: ((Flows.Journal.Entry) -> Void)?
     @Environment(\.journalData) private var data
@@ -70,6 +72,7 @@ extension JournalPageContainer {
         model.firstDay = firstDay
         model.welcome = welcome
         model.openBrief = openBrief
+        model.playBrief = playBrief
         model.openEntry = openEntry
         model.voice = voice
         model.playback = playback

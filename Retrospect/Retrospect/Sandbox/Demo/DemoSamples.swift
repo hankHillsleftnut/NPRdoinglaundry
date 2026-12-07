@@ -27,11 +27,40 @@ final class DemoSamples {
     let signOut = SampleSignOutFlow(unsent: 0)
     /// EX-1: the shared item (the sample records the save; it doesn't write into the journal, DM-3).
     let share = SampleShare()
-    /// JR-2: the brief on the sample player, as the brief lane's launcher plays it.
-    let brief = BriefSheetSource(
-        playback: SamplePlayback(scenario: .briefPaperPlaying, clock: ContinuousClock()),
-        content: SampleBrief.heavierWeek
-    )
+    /// JR-2: the brief on the sample player, as the brief lane's launcher plays it (S5: `-DemoBriefOpen` picks how
+    /// it rests; today's still at 00:48 by default).
+    let brief: BriefSheetSource
+    /// S5: how a tap on the brief card opens the player (`-DemoBriefOpen today|A|B`).
+    let briefOpen: DemoBriefOpen
+
+    init(briefOpen: DemoBriefOpen = .current) {
+        self.briefOpen = briefOpen
+        brief = BriefSheetSource(
+            playback: briefOpen.makePlayback(),
+            content: SampleBrief.heavierWeek,
+            pulsesPlay: briefOpen.pulsesPlay
+        )
+    }
+
+    /// S5: the brief card's body. Today: `present` as it is. A, B: the player is put where the option rests it
+    /// (A: back at the start unless it is playing), then the sheet rises; the tap itself never starts the sound.
+    func briefOpener(_ present: (() -> Void)?) -> (() -> Void)? {
+        guard briefOpen.opensPaused, let present else { return present }
+        let playback = brief.playback
+        let option = briefOpen
+        return {
+            option.prepare(playback)
+            present()
+        }
+    }
+
+    /// S5 A, B: the brief card's own play button starts the brief in place (and pauses it again), without opening
+    /// anything. Nil today: the play opens the sheet, as it did.
+    var briefPlayer: (() -> Void)? {
+        guard briefOpen.opensPaused else { return nil }
+        let playback = brief.playback
+        return { MiniPlayerContent.tapWell(on: playback) }
+    }
 }
 
 extension View {
