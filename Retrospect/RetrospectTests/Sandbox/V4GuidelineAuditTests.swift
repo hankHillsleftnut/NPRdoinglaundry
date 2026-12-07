@@ -106,6 +106,21 @@ struct V4GuidelineAuditTests {
         #expect(look.contains(".rLit(size / 2)"))
     }
 
+    /// N10 ("the bottom footer ... still look a little fucking weird. We should fix that."): one bar by default,
+    /// no second mic, every action labelled, physical wells, and the paper solid before it reaches the bar.
+    @Test func thePageFootIsOneBarWithLabelledActions() throws {
+        #expect(V4FootLook.current == .one)
+        #expect(V4FootLook.current.physicalWells)
+        #expect(!V4FootLook.current.chipsInFoot)
+        #expect(V4Look.chipHeight < V4Look.barHeight)
+        #expect(V4Look.footSolid < 0.55)
+        #expect(V4Look.footSolidChips * V4Look.footFadeRest > V4Look.footFadeRest - V4Look.barHeight * 3)
+        let page = try Self.source("V4SessionPage.swift")
+        #expect(page.contains("endActions"))
+        #expect(page.contains("label: \"go over it\""))
+        #expect(page.contains("label: \"listen again\""))
+    }
+
     /// F3: a frame never reported still gives the page somewhere on screen to go.
     @Test func aMissingTileFrameFallsBackToTheMiddle() {
         let fallback = TalkPage.fallback

@@ -60,6 +60,12 @@ struct V4SessionPage: View {
                             .padding(.top, V4Look.group)
                         thread
                             .padding(.top, V4Look.section)
+                        // N10 "one bar": the ways back in wait at the end of the page, labelled
+                        if V4FootLook.current == .one, !run.isRunning {
+                            endActions
+                                .padding(.top, V4Look.section)
+                                .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
+                        }
                     } else {
                         // S4 A: blank. No title, date, buttons or first line; his words start on the first line
                         blankThread
@@ -146,8 +152,12 @@ struct V4SessionPage: View {
             // the paper rises under the bar, so the words fade before they reach it
             VStack(spacing: RDimension.space0) {
                 Spacer(minLength: 0)
-                LinearGradient(stops: [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.92), location: 0.55), .init(color: V4Look.canvas, location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: run.isRunning ? V4Look.footFadeLive : V4Look.footFadeRest)
+                // N10: in the new feet the paper is solid by the bar's top edge, so no line shows under or beside it
+                LinearGradient(stops: V4FootLook.current == .today
+                    ? [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.92), location: 0.55), .init(color: V4Look.canvas, location: 1)]
+                    : [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas, location: V4FootLook.current == .chips && !run.isRunning ? V4Look.footSolidChips : V4Look.footSolid)],
+                    startPoint: .top, endPoint: .bottom)
+                    .frame(height: run.isRunning || !(V4FootLook.current == .today || V4FootLook.current == .chips) ? V4Look.footFadeLive : V4Look.footFadeRest)
             }
             // T1 A: the paper rides the keyboard with the bar, so words never show under the field
             .ignoresSafeArea(.container)
@@ -454,8 +464,17 @@ struct V4SessionPage: View {
             } else {
                 if session != nil, !jotting {
                     // the carry-on row steps aside while he types (140 ms)
-                    carryOn
-                        .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
+                    Group {
+                        if V4FootLook.current == .today {
+                            carryOn
+                        } else if V4FootLook.current.chipsInFoot {
+                            HStack(spacing: V4Look.pair) {
+                                actionChips
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                    .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
                 }
                 V4ComposeBar(placeholder: session == nil ? "new journal" : "add to this journal…", lit: "mic", jotting: $jotting,
                              writes: session == nil ? nil : { run.send($0) }) {
@@ -464,9 +483,35 @@ struct V4SessionPage: View {
             }
         }
         .padding(.horizontal, V4Look.gutter)
+        .padding(.top, V4FootLook.current == .floor ? V4Look.item : RDimension.space0)
         .padding(.bottom, V4Look.pair)
+        .background(alignment: .top) {
+            // N10 "floor": one solid floor under the whole foot, a hairline at its edge, down past the home bar
+            if V4FootLook.current == .floor {
+                V4Look.canvas
+                    .overlay(alignment: .top) { V4Look.strokeOuter.frame(height: RDimension.sizeBorderHairline) }
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
         .animation(reduceMotion ? nil : RMotion.sheet, value: run.isRunning)
         .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: jotting)
+    }
+
+    /// N10: "go over it" and "listen again", each with its word ("talk" is the lit mic in the bar).
+    @ViewBuilder private var actionChips: some View {
+        V4Chip(symbol: "list.bullet", label: "go over it") { begin(.goOver) }
+        V4Chip(symbol: "arrow.counterclockwise", label: "listen again") { begin(.read) }
+    }
+
+    /// N10 "one bar": the end of the page, after the last line of the thread.
+    private var endActions: some View {
+        VStack(alignment: .leading, spacing: V4Look.pair) {
+            Text("carry on from here")
+                .font(V4Look.geist(12))
+                .foregroundStyle(V4Look.label)
+            HStack(spacing: V4Look.pair) { actionChips }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var carryOn: some View {

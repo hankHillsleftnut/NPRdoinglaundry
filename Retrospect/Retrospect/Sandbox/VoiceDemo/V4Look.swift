@@ -30,6 +30,12 @@ enum V4Look {
     static let group: CGFloat = 24
     static let section: CGFloat = 40
     static let barHeight: CGFloat = 56
+    /// N10: a labelled action's height, a step under the bar's 56 so it never reads as a second bar (D).
+    static let chipHeight: CGFloat = 40
+    /// N10: where the foot's fade turns solid, as a share of its height: above the bar's top in every new foot (D).
+    static let footSolid: CGFloat = 0.4
+    /// N10 "chips": solid by the chips' top edge too (the rest fade is 210 tall; the chips' top is ~150 up) (D).
+    static let footSolidChips: CGFloat = 0.22
     /// The bars' corner: half their height, a pill.
     static let barRadius: CGFloat = 28
     /// The optical step (2): a line set just under the one above it.
@@ -479,6 +485,32 @@ struct V4Glow: View {
 }
 
 /// A raised circle (36 on top of a page, 56 on the bar, 44 for play).
+/// N10 (7 Dec, "the bottom footer where like the actual controls are for this page still look a little fucking weird.
+/// We should fix that."): the page's foot, three ways, and today's for comparison. `-DemoFoot today|one|chips|floor`.
+/// Every new way: no second mic (the lit mic is "talk"), every action has its word, and the wells are physical (N9).
+enum V4FootLook: String {
+    /// Today: "carry on from here" in its own pill of three unlabelled wells, over the field and the lit mic.
+    case today
+    /// One bar: the foot is the field and the lit mic, as on the grid; "go over it" and "listen again" wait at the
+    /// end of the page as labelled buttons.
+    case one
+    /// Two labelled chips over the field, with no pill round them.
+    case chips
+    /// The whole foot on a solid floor with a hairline edge, so no words show under or between the controls.
+    case floor
+
+    static let current: V4FootLook = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoFoot"), index + 1 < args.count else { return .one }
+        return V4FootLook(rawValue: args[index + 1]) ?? .one
+    }()
+
+    /// The pause, stop and top wells: physical (N9) in every new way, today's pillow in today's.
+    var physicalWells: Bool { self != .today }
+    /// The actions sit in the foot (chips, floor), at the end of the page (one), or in today's pill.
+    var chipsInFoot: Bool { self == .chips || self == .floor }
+}
+
 struct V4Well<Content: View>: View {
     var size: CGFloat = 56
     var ring = false
@@ -498,15 +530,46 @@ struct V4Well<Content: View>: View {
         }
     }
 
-    private var plain: some View {
-        content
-            .foregroundStyle(V4Look.text)
-            .frame(width: size, height: size)
-            .rRaised(size / 2)
-            .overlay {
-                if ring { Circle().stroke(V4Look.accent.opacity(0.45), lineWidth: 1.5) }
+    @ViewBuilder private var plain: some View {
+        if V4FootLook.current.physicalWells {
+            // N10: the same physical object as the cards; the stop's ring is gone (the quiet ring still counts down)
+            content
+                .foregroundStyle(V4Look.text)
+                .frame(width: size, height: size)
+                .v4Physical(size / 2)
+                .contentShape(.circle)
+        } else {
+            content
+                .foregroundStyle(V4Look.text)
+                .frame(width: size, height: size)
+                .rRaised(size / 2)
+                .overlay {
+                    if ring { Circle().stroke(V4Look.accent.opacity(0.45), lineWidth: 1.5) }
+                }
+                .contentShape(.circle)
+        }
+    }
+}
+
+/// N10: a labelled action on the page (an icon and its word), a physical pill.
+struct V4Chip: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: V4Look.pair) {
+                Image(systemName: symbol).font(V4Look.symbol(13, .semibold))
+                Text(label).font(.subheadline.weight(.medium))
             }
-            .contentShape(.circle)
+            .foregroundStyle(V4Look.text)
+            .padding(.horizontal, V4Look.tileInset)
+            .frame(height: V4Look.chipHeight)
+            .v4Physical(V4Look.chipHeight / 2)
+            .contentShape(.capsule)
+        }
+        .rPress(haptic: RHaptic.press)
     }
 }
 #endif
