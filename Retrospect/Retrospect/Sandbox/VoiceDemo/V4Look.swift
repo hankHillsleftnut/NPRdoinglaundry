@@ -407,7 +407,8 @@ struct V4Print<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let frame: CGFloat = episode ? V4Look.episodeEdge : (small ? V4Look.markerEdge : V4Look.printEdge)
+        // N38: no frame, the picture alone at the print's own corner
+        let frame: CGFloat = !look.framed ? 0 : episode ? V4Look.episodeEdge : (small ? V4Look.markerEdge : V4Look.printEdge)
         let radius: CGFloat = episode ? V4Look.episodeRadius : (small ? V4Look.markerRadius : V4Corner.card(V4Look.figureRadius))
         let light = small || episode
         content

@@ -333,6 +333,8 @@ enum V4ReadySave: String {
 
 /// The new session, ready: the media card at 180.
 struct V4ReadyCard: View {
+    /// N38: the picture has no frame of card around it.
+    static var bare: Bool { V4PrintLook.current == .bare }
     let session: V4Session
     /// S1 A: its session was saved, so the card says what's next (placeholder copy until "next" is designed).
     var done = false
@@ -367,16 +369,20 @@ struct V4ReadyCard: View {
                     .foregroundStyle(RColor.textOnAccent)
                     .shadow(color: V4Look.scrim.opacity(0.18), radius: 1, y: 1)
                     // the eyebrow sits 16 in and 12 down from the card's edge (COMPOSITION 7.1), with the card's 8 frame
-                    .padding(.leading, V4Look.pair)
-                    .padding(.top, V4Look.inside)
+                    .padding(.leading, V4Look.pair + (Self.bare ? V4Look.pair : 0))
+                    .padding(.top, V4Look.inside + (Self.bare ? V4Look.pair : 0))
                 }
-                .frame(height: V4Look.readyPicture)
-                .clipShape(RShape.rect(V4Look.panelRadius))
+                // N38: no frame, the picture runs to the card's top and sides (the card's own top corners)
+                .frame(height: V4Look.readyPicture + (Self.bare ? V4Look.pair : 0))
+                .clipShape(Self.bare
+                    ? AnyShape(UnevenRoundedRectangle(topLeadingRadius: V4Look.tileRadius, topTrailingRadius: V4Look.tileRadius, style: .continuous))
+                    : AnyShape(RShape.rect(V4Look.panelRadius)))
+                .padding([.top, .horizontal], Self.bare ? -V4Look.pair : 0)
                 // turned over, the picture rests at the "dimmed" level: a session that's done, not one that's off
                 .opacity(done ? RNumber.opacityPending : 1)
                 .overlay(alignment: .bottomTrailing) {
                     V4Well(size: V4Look.playWell, lit: true) { Image(systemName: "play.fill").font(V4Look.symbol(15)) }
-                        .offset(x: -16, y: 22)
+                        .offset(x: -16 - (Self.bare ? V4Look.pair : 0), y: 22)
                         .opacity(done ? 0 : 1)
                 }
                 ZStack(alignment: .topLeading) {
@@ -500,7 +506,7 @@ struct V4Fan: View {
                 }
                 .frame(width: V4Look.printSize.width, height: V4Look.printSize.height)
                 .clipShape(RShape.rect(V4Look.printRadius))
-                .overlay(RShape.rect(V4Look.printRadius).stroke(look.paper(dark: scheme == .dark), lineWidth: V4Look.printFrame).clipShape(RShape.rect(V4Look.printRadius)))
+                .overlay(RShape.rect(V4Look.printRadius).stroke(look.paper(dark: scheme == .dark), lineWidth: look.framed ? V4Look.printFrame : 0).clipShape(RShape.rect(V4Look.printRadius)))
                 .shadow(color: V4Look.printShadow, radius: 3.5, y: 2.5)
                 .rotationEffect(.degrees(turn))
                 .offset(x: dx - left - 28, y: 52 + dy - 35)

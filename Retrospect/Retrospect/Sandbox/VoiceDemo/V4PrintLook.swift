@@ -20,6 +20,11 @@ enum V4PrintLook: String, CaseIterable {
     /// D1 C (the recommendation): the print is the picture and a thin paper edge; the kind, title and why sit on the
     /// page under it, like an essay figure's caption. The paper is dimmed in dark. This one moves light too.
     case edge = "C"
+    /// N38 ("why is there a frame around these? Like I don't want a frame ... The ready card ... I don't want frames
+    /// around that"): no frame at all. A photo, a clip or the episode's art is the picture alone, at its own corner,
+    /// with the words on the page under it (as C). The tiles' fanned prints lose their paper border; the ready
+    /// card's picture runs to the card's edges. Cards that are only words keep their surface (A's dark mat in dark).
+    case bare = "D"
 
     static let flag = "-DemoPrint"
 
@@ -43,13 +48,18 @@ enum V4PrintLook: String, CaseIterable {
 
     /// D1 A: the dark mat has no edge of its own, so it carries the card's top light (S6: the hairline separates).
     var topLight: Bool {
-        self == .mat
+        self == .mat || self == .bare
+    }
+
+    /// N38: false when a picture has no paper around it.
+    var framed: Bool {
+        self != .bare
     }
 
     /// D1 C: a print's words sit on the page when there is a picture to be the print (a photo, a clip, the
     /// episode's art). A print that is only words has nothing but its paper, so it keeps it.
     func wordsOnPage(_ show: V4Show) -> Bool {
-        guard self == .edge, show.scene != nil else { return false }
+        guard self == .edge || self == .bare, show.scene != nil else { return false }
         return show.kind == .image || show.kind == .clip || show.kind == .episode
     }
 
@@ -57,7 +67,7 @@ enum V4PrintLook: String, CaseIterable {
     func paper(dark: Bool) -> Color {
         switch self {
         case .today: V4Look.paper
-        case .mat: dark ? V4Look.raised : V4Look.paper
+        case .mat, .bare: dark ? V4Look.raised : V4Look.paper
         case .dimmed, .edge: dark ? V4Look.paperDim : V4Look.paper
         }
     }
@@ -75,7 +85,7 @@ enum V4PrintLook: String, CaseIterable {
             return Words(label: V4Look.label, title: V4Look.text, why: RColor.textSecondary)
         }
         switch self {
-        case .mat where dark:
+        case .mat where dark, .bare where dark:
             return Words(label: V4Look.label, title: V4Look.text, why: V4Look.text)
         case .dimmed where dark, .edge where dark:
             return Words(label: V4Look.printLabelDim, title: V4Look.printInk, why: V4Look.printInk)
@@ -89,7 +99,7 @@ enum V4PrintLook: String, CaseIterable {
     /// the white well on its dimmed paper (NOTES §6 records that as B's weak point).
     func darkWell(dark: Bool, onPicture: Bool) -> Bool {
         // N26: in 76 A the well over a picture is dark in dark too, so no white control is left on a dark page
-        dark && (self == .mat || self == .edge) && (!onPicture || V4Container.current == .cards)
+        dark && (self == .mat || self == .edge || self == .bare) && (!onPicture || V4Container.current == .cards)
     }
 }
 

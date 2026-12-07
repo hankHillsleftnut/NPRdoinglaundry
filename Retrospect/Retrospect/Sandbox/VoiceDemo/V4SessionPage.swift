@@ -972,7 +972,7 @@ struct V4ShowPrint: View {
                 why.padding(.top, V4Look.pair)
             } else if let scene = show.scene {
                 // the picture keeps its 200 inside the 6 edge, as on today's paper
-                let height = V4Look.figurePanel + 2 * V4Look.printEdge
+                let height = V4Look.figurePanel + (look.framed ? 2 * V4Look.printEdge : 0)
                 V4Print(look: look) {
                     V4Picture(scene: scene)
                         .overlay { if show.kind == .clip { well(onPicture: true) } }
@@ -982,7 +982,7 @@ struct V4ShowPrint: View {
                     V4Wash(scene: scene).offset(y: height - V4Look.washTuck)
                 }
                 // the words start on the picture's edge inside the paper edge, not on the paper's own edge
-                words.padding(EdgeInsets(top: V4Look.pair, leading: V4Look.optical, bottom: RDimension.space0, trailing: V4Look.optical))
+                words.padding(EdgeInsets(top: V4Look.pair, leading: look.framed ? V4Look.optical : 0, bottom: RDimension.space0, trailing: look.framed ? V4Look.optical : 0))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
