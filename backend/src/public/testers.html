@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Testers</title>
+<style>
+  :root { --bg: light-dark(#ffffff, #071a2e); --ink: light-dark(#0a2540, #e8f3fb); --mut: light-dark(#566b7e, #9db4c7); --rule: light-dark(#dfe8ee, #1d3a55);
+    --pane: light-dark(#f3f8fb, #0d2440); --sky: light-dark(#3a9fdc, #8fd3ff); --bad: light-dark(#b3261e, #ff8a80); --ok: light-dark(#1d7f5a, #6fd6a8); --warn: light-dark(#a15c00, #ffc56b); }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; gap: 20px; align-items: baseline; padding: 16px 24px; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--bg); z-index: 1; }
+  header h1 { font-size: 18px; margin: 0; } header a { color: var(--mut); text-decoration: none; } header a.on { color: var(--ink); font-weight: 600; }
+  main { padding: 20px 24px 60px; max-width: 1280px; }
+  h2 { font-size: 20px; margin: 0 0 4px; } h3 { font-size: 15px; margin: 28px 0 8px; }
+  .mut { color: var(--mut); } .bad { color: var(--bad); } .ok { color: var(--ok); } .warn { color: var(--warn); }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { color: var(--mut); font-weight: 500; white-space: nowrap; } tr.click { cursor: pointer; } tr.click:hover td { background: var(--pane); }
+  .scroll { overflow-x: auto; } .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+  .tile { background: var(--pane); border-radius: 10px; padding: 12px 14px; } .tile b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; } .tile span { color: var(--mut); font-size: 12px; }
+  .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 10px 0 4px; }
+  @media (max-width: 900px) { .pipe { grid-template-columns: repeat(2, 1fr); } }
+  .stage { background: var(--pane); border-radius: 10px; padding: 12px; position: relative; }
+  .stage .k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--mut); } .stage b { display: block; font-size: 22px; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .stage small { color: var(--mut); display: block; } .stage.fail { outline: 1px solid var(--bad); }
+  .goal { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; margin: 6px 0; } .goal .t { font-weight: 600; }
+  .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--pane); color: var(--mut); margin: 0 4px 4px 0; }
+  .bars { display: flex; align-items: flex-end; gap: 2px; height: 70px; border-bottom: 1px solid var(--rule); } .bars div { flex: 1; background: var(--sky); min-height: 1px; border-radius: 2px 2px 0 0; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; } @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+  .slot { margin: 10px 0; } .slot .n { font-size: 12px; text-transform: uppercase; color: var(--mut); letter-spacing: .04em; } .slot ul { margin: 4px 0; padding-left: 18px; }
+  .note { border: 1px dashed var(--rule); border-radius: 10px; padding: 10px 12px; color: var(--mut); }
+  input, button { font: inherit; padding: 5px 10px; } .error { color: var(--bad); }
+  a { color: var(--sky); }
+</style>
+</head>
+<body>
+<header><h1>Retrospect testers</h1><a href="#people" id="navPeople" class="on">People</a><a href="/dashboard/invites">Invites</a><a href="/dashboard/diagnostics">Reports</a></header>
+<main>
+  <form id="auth"><input id="secret" type="password" placeholder="admin secret" autocomplete="off" aria-label="admin secret"> <button>open</button> <span id="authError" class="error"></span></form>
+  <div id="app" hidden></div>
+</main>
+<script>
+  // Every value goes on the page as text, never as HTML.
+  let SECRET = sessionStorage.getItem('adminSecret') || '';
+  const $ = (id) => document.getElementById(id);
+  function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = String(text); if (cls) e.className = cls; return e; }
+  function kids(e, ...cs) { e.append(...cs.filter((c) => c !== null && c !== undefined && c !== false)); return e; }
+  async function api(path) {
+    const res = await fetch('/admin' + path, { headers: { 'x-admin-secret': SECRET } });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(json.error || String(res.status)); e.status = res.status; throw e; }
+    return json.data;
+  }
+  const DAY = 86400000;
+  function ago(iso) {
+    if (!iso) return '';
+    const d = Date.now() - Date.parse(iso);
+    if (d < 60000) return 'just now'; if (d < 3600000) return Math.round(d / 60000) + ' min ago';
+    if (d < DAY) return Math.round(d / 3600000) + ' h ago'; if (d < 60 * DAY) return Math.round(d / DAY) + ' d ago';
+    return new Date(iso).toLocaleDateString();
+  }
+  const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+  const who = (p) => p.name || p.email || p.userId.slice(0, 8);
+  const money = (n) => '$' + (Math.round(n * 100) / 100).toFixed(2);
+  // A part the server could not read shows its table and code, so a renamed brain column is visible, not silent.
+  const failed = (p) => el('p', "Couldn't read this part (" + p.error + ').', 'bad');
+  const words = { text_entry: 'Journal', journal_entry: 'Journal', voice_recording: 'Voice', voice_journal: 'Voice', conversation: 'Conversations', calendar: 'Calendar', google_calendar: 'Google Calendar', healthkit: 'Apple Health',
+    google_docs: 'Google Docs', gmail: 'Gmail', onboarding_profile: 'Onboarding', file_upload: 'Uploads', upload: 'Uploads', shared_link: 'Saved links', link: 'Saved links', screen_time: 'Screen Time' };
+  const typeName = (t) => words[t] || t.replace(/_/g, ' ');
+  const slotNames = { goals: 'Goals', state: 'Where they are now', tensions: 'Live tensions', people: 'People who matter', threads: 'Open threads', selfTalk: 'How they talk to themselves', changed: 'What changed', unknown: 'Other' };
+
+  function table(head, rows, onClick) {
+    const t = el('table'); const hr = el('tr'); head.forEach((h) => hr.append(el('th', h[0], h[1]))); t.append(kids(el('thead'), hr));
+    const tb = el('tbody');
+    rows.forEach((r, i) => { const tr = el('tr'); if (onClick) { tr.className = 'click'; tr.onclick = () => onClick(i); } r.forEach((c, j) => { const td = c instanceof Node ? kids(el('td'), c) : el('td', c); if (head[j][1]) td.classList.add(head[j][1]); tr.append(td); }); tb.append(tr); });
+    t.append(tb); return kids(el('div', null, 'scroll'), t);
+  }
+  const tile = (n, label) => kids(el('div', null, 'tile'), el('b', n), el('span', label));
+
+  async function people() {
+    const app = $('app'); app.replaceChildren(el('p', 'Loading every tester…', 'mut'));
+    const list = await api('/testers');
+    const weekAgo = Date.now() - 7 * DAY;
+    const lastAny = (p) => [p.lastSeenAt, p.items.ok ? p.items.data.lastAt : null, p.lastEventAt && p.lastEventAt.ok ? p.lastEventAt.data : null].filter(Boolean).sort().pop() || null;
+    const active7 = list.filter((p) => { const l = lastAny(p); return l && Date.parse(l) >= weekAgo; }).length;
+    const items = list.reduce((n, p) => n + (p.items.ok ? p.items.data.total : 0), 0);
+    const failedItems = list.reduce((n, p) => n + (p.items.ok ? p.items.data.failed : 0), 0);
+    const noSource = list.filter((p) => p.sources.length === 0).length;
+    app.replaceChildren(
+      el('h2', 'People'),
+      el('p', list.length + ' accounts. "Last active" is the newest of: the phone checking in, something coming in, or a usage event.', 'mut'),
+      kids(el('div', null, 'tiles'), tile(list.length, 'accounts'), tile(active7, 'active in the last 7 days'), tile(items, 'items brought in'), tile(failedItems, 'items Retro failed to read'), tile(noSource, 'with no source connected')),
+      table([['Person'], ['Joined'], ['Invite'], ['App'], ['Last active'], ['Sources'], ['Items', 'num'], ['Failed', 'num'], ['Goals', 'num']],
+        list.map((p) => [
+          kids(el('div'), el('div', who(p)), p.name && p.email ? el('div', p.email, 'mut') : null),
+          date(p.joinedAt), p.invite ? (p.invite.kind || '') + ' ' + date(p.invite.usedAt) : '',
+          p.appVersion || '', ago(lastAny(p)), p.sources.join(', '),
+          p.items.ok ? p.items.data.total : '?', p.items.ok ? (p.items.data.failed || '') : '?', p.goals.ok ? p.goals.data : '?',
+        ]), (i) => { location.hash = '#person/' + list[i].userId; }),
+    );
+  }
+
+  function stage(k, n, sub, bad) { return kids(el('div', null, 'stage' + (bad ? ' fail' : '')), el('div', k, 'k'), el('b', n), el('small', sub)); }
+
+  async function person(id) {
+    const app = $('app'); app.replaceChildren(el('p', 'Loading…', 'mut'));
+    const d = await api('/testers/' + id);
+    const p = d.profile;
+    const out = [kids(el('p'), Object.assign(el('a', '← People'), { href: '#people' })), el('h2', who(p))];
+    out.push(el('p', [p.email, 'joined ' + date(p.joinedAt), p.invite ? 'invite: ' + (p.invite.kind || '') + ', used ' + date(p.invite.usedAt) : 'no invite on record', p.appVersion ? 'app ' + p.appVersion : null, p.lastSeenAt ? 'phone seen ' + ago(p.lastSeenAt) : null, p.access ? 'access: ' + p.access : null].filter(Boolean).join(' · '), 'mut'));
+
+    // Goals first: what they are trying to do.
+    out.push(el('h3', 'Goals'));
+    if (!d.goals.ok) out.push(failed(d.goals));
+    else if (d.goals.data.length === 0) out.push(el('p', 'No goals yet.', 'mut'));
+    else {
+      const order = { active: 0, achieved: 1 };
+      d.goals.data.slice().sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2)).forEach((g) => out.push(kids(el('div', null, 'goal'),
+        kids(el('div'), el('span', g.title, 't'), ' ', el('span', g.status, 'pill')),
+        g.description ? el('div', g.description) : null,
+        el('div', ['set ' + date(g.createdAt), g.lastMentionedAt ? 'last mentioned ' + ago(g.lastMentionedAt) : null].filter(Boolean).join(' · '), 'mut'))));
+    }
+
+    // The pipeline: sources → what came in → what Retro read → what it learned → what it believes → what it gave back.
+    out.push(el('h3', 'Information pipeline'));
+    const src = d.sources.ok ? d.sources.data : [];
+    const live = src.filter((s) => s.status === 'connected');
+    const intake = d.intake.ok ? d.intake.data : null;
+    const done = intake ? intake.byType.reduce((n, r) => n + r.done, 0) : 0;
+    const bad = intake ? intake.byType.reduce((n, r) => n + r.failed, 0) : 0;
+    const wait = intake ? intake.byType.reduce((n, r) => n + r.waiting, 0) : 0;
+    const L = d.learned.ok ? d.learned.data : null;
+    const facts = L ? (L.facts.active || 0) : 0;
+    const livePatterns = L ? L.patterns.filter((x) => x.status === 'live').length : 0;
+    const lines = d.portrait.ok ? d.portrait.data.sections.reduce((n, s) => n + s.lines.length, 0) : null;
+    const gb = d.gaveBack.ok ? d.gaveBack.data : null;
+    out.push(kids(el('div', null, 'pipe'),
+      stage('1 · Sources', d.sources.ok ? live.length : '?', d.sources.ok ? (src.length - live.length ? (src.length - live.length) + ' need attention or were removed' : 'all connected') : 'not readable', !d.sources.ok || src.some((s) => s.status === 'error' || s.status === 'expired' || s.status === 'action_required')),
+      stage('2 · Came in', intake ? intake.total : '?', intake ? 'items, ' + intake.byType.length + ' kinds' : 'not readable', !intake),
+      stage('3 · Read by Retro', intake ? done : '?', intake ? (bad ? bad + ' failed, ' : '') + (wait ? wait + ' waiting' : 'none waiting') : '', !intake || bad > 0),
+      stage('4 · Learned', L ? facts : '?', L ? 'facts, ' + livePatterns + ' patterns, ' + L.answers + ' answers' : 'not readable', !L),
+      stage('5 · Believes', lines === null ? '?' : lines, lines === null ? 'portrait not readable' : 'portrait lines, ' + (d.portrait.data.empty.length) + ' of 7 areas empty', lines === null),
+      stage('6 · Gave back', gb ? gb.briefs.length + gb.episodes.length : '?', gb ? gb.briefs.length + ' briefs, ' + gb.episodes.length + ' episodes (latest 30)' : 'not readable', !gb),
+    ));
+    if (intake && intake.read < intake.total) out.push(el('p', 'Counts by kind cover the newest ' + intake.read + ' of ' + intake.total + ' items.', 'mut'));
+
+    const left = el('div'); const right = el('div');
+    // 1. Sources
+    left.append(el('h3', '1 · Sources'));
+    if (!d.sources.ok) left.append(failed(d.sources));
+    else if (src.length === 0) left.append(el('p', 'Nothing connected. Everything they have comes from the app itself (journal, voice, onboarding).', 'mut'));
+    else left.append(table([['Source'], ['How'], ['State'], ['Connected'], ['Last good sync'], ['Fails in a row', 'num']],
+      src.map((s) => [s.provider, (s.mode || '').replace('_', ' '), kids(el('span', s.status, s.status === 'connected' ? 'ok' : 'bad')), date(s.connectedAt), ago(s.lastSuccessAt), s.failuresInARow || ''])));
+    // 2-3. Intake
+    left.append(el('h3', '2 · What came in, and 3 · what Retro read'));
+    if (!intake) left.append(failed(d.intake));
+    else {
+      const max = Math.max(1, ...intake.perDay.map((x) => x.n));
+      left.append(kids(el('div', null, 'bars'), ...intake.perDay.map((x) => { const b = el('div'); b.style.height = Math.round((x.n / max) * 100) + '%'; b.title = x.day + ': ' + x.n; return b; })));
+      left.append(el('p', 'Items per day, last 30 days. Hover a bar for the day.', 'mut'));
+      left.append(table([['Kind'], ['Items', 'num'], ['Read', 'num'], ['Waiting', 'num'], ['Failed', 'num'], ['First'], ['Latest']],
+        intake.byType.map((r) => [typeName(r.type), r.total, r.done, r.waiting || '', kids(el('span', r.failed || '', r.failed ? 'bad' : '')), date(r.firstAt), ago(r.lastAt)])));
+    }
+    // 4. Learned
+    left.append(el('h3', '4 · What Retro learned'));
+    if (!L) left.append(failed(d.learned));
+    else {
+      left.append(el('p', 'Facts: ' + (Object.entries(L.facts).map(([k, v]) => v + ' ' + k).join(', ') || 'none') + '. Answers to its questions: ' + L.answers + '. Guesses: ' + (Object.entries(L.guesses).map(([k, v]) => v + ' ' + k).join(', ') || 'none') + '.'));
+      if (L.patterns.length) left.append(kids(el('div'), el('div', 'Patterns', 'mut'), ...L.patterns.map((x) => el('span', x.label + (x.status === 'live' ? '' : ' (' + x.status + ')'), 'pill'))));
+    }
+    // 5. Believes
+    right.append(el('h3', '5 · What Retro believes about them'));
+    if (d.understanding.ok && d.understanding.data.at) right.append(el('p', 'Understanding version ' + d.understanding.data.version + ', rebuilt ' + ago(d.understanding.data.at) + '.', 'mut'));
+    else if (!d.understanding.ok) right.append(failed(d.understanding));
+    if (!d.portrait.ok) right.append(failed(d.portrait));
+    else {
+      const P = d.portrait.data;
+      right.append(el('p', 'Portrait built ' + ago(P.builtAt) + '. This is what the app shows them on "What Retro knows".', 'mut'));
+      P.sections.forEach((s) => right.append(kids(el('div', null, 'slot'), el('div', slotNames[s.slot] || s.slot, 'n'),
+        kids(el('ul'), ...s.lines.map((l) => kids(el('li'), el('span', l.text), l.evidence.length ? el('span', '  (' + l.evidence.length + ' source' + (l.evidence.length > 1 ? 's' : '') + ': ' + [...new Set(l.evidence.map((e) => e.via))].join(', ') + ')', 'mut') : null))))));
+      if (P.empty.length) right.append(el('p', 'Empty: ' + P.empty.map((s) => slotNames[s] || s).join(', ') + '.', 'mut'));
+    }
+    // 6. Gave back
+    right.append(el('h3', '6 · What Retro gave back'));
+    if (!gb) right.append(failed(d.gaveBack));
+    else {
+      const given = [
+        ...gb.briefs.map((b) => [b.date ? b.date + 'T12:00:00Z' : '', b.kind === 'quiet' ? 'Quiet day (no brief)' : 'Daily brief', b.audio === 'ready' ? 'audio ready' : b.audio || '']),
+        ...gb.episodes.map((e) => [e.at || '', 'Episode: ' + e.title, e.status || '']),
+      ].sort((a, b) => b[0].localeCompare(a[0])).map((r) => [date(r[0]), r[1], r[2]]);
+      right.append(given.length ? table([['When'], ['What'], ['State']], given) : el('p', 'Nothing yet.', 'mut'));
+    }
+    out.push(kids(el('div', null, 'cols'), left, right));
+
+    // Usage, cost, invites.
+    out.push(el('h3', 'How they use the app'));
+    if (d.usage === null) out.push(el('div', 'Screens, sessions and session times start once usage history is on (pull request 456 merged and USAGE_EVENTS_ENABLED set). Until then this shows nothing rather than a guess.', 'note'));
+    else if (!d.usage.ok) out.push(failed(d.usage));
+    else {
+      const U = d.usage.data;
+      out.push(kids(el('div', null, 'tiles'), tile(U.events.length, 'recent events'), tile(U.sessions, 'sessions with an id'), tile(Object.keys(U.byName).length, 'different actions')));
+      out.push(table([['When'], ['What'], ['Kind'], ['From']], U.events.slice(0, 60).map((e) => [new Date(e.at).toLocaleString(), e.name, e.kind, e.source])));
+    }
+    out.push(el('h3', 'AI cost'));
+    if (!d.spend.ok) out.push(failed(d.spend));
+    else out.push(el('p', money(d.spend.data.last30Usd) + ' in the last 30 days, ' + money(d.spend.data.totalUsd) + ' in all. ' + Object.entries(d.spend.data.byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => k.replace(/_/g, ' ') + ' ' + money(v)).join(', ')));
+    out.push(el('h3', 'Invites they made'));
+    if (!d.invitesMade.ok) out.push(failed(d.invitesMade));
+    else if (d.invitesMade.data.length === 0) out.push(el('p', 'None.', 'mut'));
+    else out.push(table([['Made'], ['Kind'], ['State']], d.invitesMade.data.map((i) => [date(i.createdAt), i.kind || '', i.revokedAt ? 'revoked' : i.usedAt ? 'used ' + date(i.usedAt) : 'unused'])));
+    out.push(el('p', 'User id ' + p.userId, 'mut'));
+    app.replaceChildren(...out);
+    window.scrollTo(0, 0);
+  }
+
+  async function route() {
+    const m = /^#person\/([0-9a-f-]{36})$/i.exec(location.hash);
+    try { if (m) await person(m[1]); else await people(); }
+    catch (e) { if (e.status === 401 || e.status === 403) throw e; $('app').replaceChildren(el('p', 'Could not load: ' + e.message, 'bad')); }
+  }
+  window.addEventListener('hashchange', () => { if (SECRET) route().catch(() => undefined); });
+  async function open() {
+    try { $('app').hidden = false; await route(); sessionStorage.setItem('adminSecret', SECRET); $('auth').hidden = true; }
+    catch { $('app').hidden = true; $('authError').textContent = 'that secret did not work'; SECRET = ''; sessionStorage.removeItem('adminSecret'); }
+  }
+  $('auth').onsubmit = (e) => { e.preventDefault(); SECRET = $('secret').value.trim(); open(); };
+  if (SECRET) open();
+</script>
+</body>
+</html>

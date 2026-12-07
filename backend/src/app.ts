@@ -9,6 +9,7 @@ import { authRouter, retiredRoute } from './routes/auth.js';
 import { contentRouter } from './routes/content.js';
 import { goalsRouter } from './routes/goals.js';
 import { mountAdmin } from './routes/admin-mount.js';
+import { supabaseTesterReader, type TesterDb, type TesterReader } from './testers/read.js';
 import { profileRouter } from './routes/profile.js';
 import { integrationOauthCallbackRouter, integrationsRouter } from './routes/integrations.js';
 import { graphRouter } from './routes/graph.js';
@@ -80,6 +81,8 @@ export interface AppDeps {
   imports?: ImportStore;
   signUpload?: SignUpload;
   agent: AgentDoorClient;
+  /** The tester dashboard's reads (admin only); over the shared database and the brain by default. */
+  testers?: TesterReader;
   /** The one per-user limiter every limited route shares; built here unless a test passes its own. */
   limiter?: Limiter;
   now: () => number;
@@ -242,6 +245,7 @@ export function createApp(deps: AppDeps): express.Express {
     secret: config.admin.secret,
     publicDir,
     diagnostics,
+    testers: deps.testers ?? supabaseTesterReader({ db: supabaseAdmin as unknown as TesterDb, agent: deps.agent, now: deps.now }),
     invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
   });
 
