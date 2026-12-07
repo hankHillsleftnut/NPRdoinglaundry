@@ -46,6 +46,8 @@ struct TalkPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// O2 B: the shell's pill at the foot (nil under any other look).
     @Environment(\.shellFootInput) private var foot
+    /// N32: the room under the page's end where the shell's tab bar sits (0 outside the shell).
+    @Environment(\.shellBarRoom) private var barRoom
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -62,6 +64,14 @@ struct TalkPage: View {
                 : [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.9), location: 1)],
                 startPoint: .top, endPoint: .bottom)
                 .frame(height: V4Corner.one ? V4Look.footFadeRest : V4Look.gridFootFade)
+                // N32 ("this bottom area ... so broken"): the tiles run on past the page's end (the scroll is not
+                // clipped, for their shadows) and showed as blurred blobs under the tab labels, below a hard seam
+                // where this fade stopped. In 76 A the fade carries on as solid canvas through the bar's room
+                .overlay(alignment: .bottom) {
+                    if V4Corner.one {
+                        V4Look.canvas.frame(height: barRoom).offset(y: barRoom)
+                    }
+                }
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {
