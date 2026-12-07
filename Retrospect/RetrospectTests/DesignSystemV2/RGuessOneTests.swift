@@ -142,6 +142,16 @@ struct RGuessOneTests {
         visit.left.insert(id)
         #expect(visit.gone(declined, look: .dashed))
         #expect(!visit.gone(declined, look: .today))
+        // the "not quite" was taken back: it comes back offered and shows again
+        #expect(!visit.gone(offered, look: .dashed))
+    }
+
+    @Test("a kept card whose yes was taken back shows its answers again")
+    func aTakenBackYesComesBack() {
+        #expect(RGuessOne.takesBackKept(showing: true, phase: .offered))
+        #expect(RGuessOne.takesBackKept(showing: true, phase: .failed))
+        #expect(!RGuessOne.takesBackKept(showing: false, phase: .offered))
+        #expect(!RGuessOne.takesBackKept(showing: true, phase: .confirmed))
     }
 
     @Test("goals: an answered guess stays for the visit (kept), leaves once its card has gone, and a new guess shows")

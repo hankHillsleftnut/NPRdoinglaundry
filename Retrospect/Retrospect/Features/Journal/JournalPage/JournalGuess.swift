@@ -17,7 +17,9 @@ struct JournalGuessVisit: Equatable {
 
     func gone(_ item: JournalViewModel.Item, look: RGuessLook = .current) -> Bool {
         guard look.isOne, case let .guess(guess) = item else { return false }
-        return left.contains(guess.id) || (guess.status == .declined && !answeredHere.contains(guess.id))
+        // hidden only while it is still declined: a "not quite" that was taken back (it didn't save, or was
+        // refused later) comes back offered and shows again, on a fresh card
+        return guess.status == .declined && (left.contains(guess.id) || !answeredHere.contains(guess.id))
     }
 
     /// The row holds the one shared card, so it leaves the way that card does.
@@ -44,7 +46,14 @@ struct JournalGuess: View {
                     await model.answer(guess, verdict)
                     return model.answerFailure == nil
                 },
-                leave: { visit.left.insert(guess.id) }
+                leave: {
+                    visit.left.insert(guess.id)
+                    // the card is off the page: say so, as the goals pages do
+                    AccessibilityNotification.Announcement("guess removed").post()
+                },
+                about: [JournalViewModel.sourceLine(count: guess.restsOn.count), guess.framework.name]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ", ")
             )
             .accessibilityIdentifier("journal.guess")
         } else {

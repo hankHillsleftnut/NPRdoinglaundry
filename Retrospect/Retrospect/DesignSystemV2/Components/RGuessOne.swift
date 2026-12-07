@@ -33,6 +33,9 @@ struct RGuessOne: View {
     let leave: () -> Void
     /// Opens "why": what the guess rests on. Nil while there is nowhere to open it; "a guess" is then plain words.
     var openWhy: (() -> Void)?
+    /// What the guess rests on, for VoiceOver before an answer ("from 2 things, stress and sleep"), while the
+    /// card itself keeps it behind "a guess". Nil when the host has nothing to say.
+    var about: String?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorSchemeContrast) private var contrast
@@ -62,7 +65,8 @@ struct RGuessOne: View {
         phase: RGuessCard.Phase,
         answer: @escaping (RGuessCard.Verdict) async -> Bool,
         leave: @escaping () -> Void,
-        openWhy: (() -> Void)? = nil
+        openWhy: (() -> Void)? = nil,
+        about: String? = nil
     ) {
         self.look = look
         self.question = question
@@ -71,6 +75,7 @@ struct RGuessOne: View {
         self.answer = answer
         self.leave = leave
         self.openWhy = openWhy
+        self.about = about
         // a guess already answered arrives answered: nothing replays
         let isKept = Self.isKept(phase)
         _keptShown = State(initialValue: isKept)
@@ -298,8 +303,20 @@ struct RGuessOne: View {
         } else if Self.isDeclined(new), !Self.isDeclined(old) {
             goAway()
         } else if Self.canAnswer(new) {
+            if Self.takesBackKept(showing: keptShown, phase: new) {
+                // a "yes" that was taken back (it didn't save, or was refused later): the answers come back
+                withAnimation(RMotion.gated(RMotion.sheet, reduceMotion: reduceMotion)) {
+                    keptShown = false
+                    dashClosed = false
+                }
+            }
             comeBack()
         }
+    }
+
+    /// The card shows "kept" but its guess can be answered again: the kept look goes, the answers come back.
+    static func takesBackKept(showing kept: Bool, phase: RGuessCard.Phase) -> Bool {
+        kept && canAnswer(phase)
     }
 
     /// Yes. The answers swap for "kept" and the card takes its kept height on sheet. A: the dash closes over 280 ms
@@ -431,6 +448,9 @@ struct RGuessOne: View {
             return "\(kept.replacingOccurrences(of: " · ", with: ", ")): \(sentence)"
         }
         var text = "a guess: \(sentence)"
+        if let about, !about.isEmpty {
+            text += " \(about)."
+        }
         if phase == .failed {
             text += " couldn't save that, try again."
         }
