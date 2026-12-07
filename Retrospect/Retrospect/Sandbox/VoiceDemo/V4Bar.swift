@@ -393,6 +393,10 @@ struct V4ComposeBar: View {
     var saved: (title: String, minutes: Int)?
     var writes: ((String) -> Void)?
     let talk: () -> Void
+    /// N36: the lit circle's place on screen, so a new journal can grow out of it and go back into it.
+    var litFrame: ((CGRect) -> Void)? = nil
+    /// N36: the circle is an empty place while the journal that grew out of it is open.
+    var litOut = false
 
     @State private var jot = ""
     @FocusState private var focused: Bool
@@ -406,6 +410,14 @@ struct V4ComposeBar: View {
         self.saved = saved
         self.writes = writes
         self.talk = talk
+    }
+
+    /// N36: report the lit circle's place, and empty it while its journal is out.
+    func litCircle(frame: @escaping (CGRect) -> Void, out: Bool) -> Self {
+        var bar = self
+        bar.litFrame = frame
+        bar.litOut = out
+        return bar
     }
 
     /// N35: the glyph in the lit circle beside "new journal" (`-DemoPlus today|A|B|C`); the circle stays as it is,
@@ -422,6 +434,8 @@ struct V4ComposeBar: View {
                     .rLit(V4Look.barRadius)
             }
             .rPress(haptic: RHaptic.press)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { litFrame?($0) }
+            .opacity(litOut ? 0 : 1)
             .accessibilityLabel(lit == "plus" ? "new journal, by voice" : "talk")
         }
         .frame(height: V4Look.barHeight)
@@ -596,6 +610,20 @@ struct V4BarGroup: ViewModifier {
 /// N35 ("we want the blue lit circle with a different icon inside it"): the glyph that starts a new journal says
 /// what happens next, a talk, in place of the plus (which reads as "add a file"). The lit circle is unchanged.
 /// `-DemoPlus today|A|B|C`, read once at launch; today's plus stays the default.
+/// N36 ("the card should emerge from the blue button ... if nothing is typed, it should go back into the new button.
+/// And if something is typed or something is discussed, then we have it inside the cards"). tile (default): S4 A as
+/// built, a blank tile is born in "earlier" and the page grows out of it. button: the page grows out of the lit
+/// circle; with nothing said it shrinks back into it, and with something said it lands in a new top tile.
+enum V4BornFrom: String {
+    case tile, button
+
+    static let current: V4BornFrom = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoBorn"), index + 1 < args.count else { return .tile }
+        return V4BornFrom(rawValue: args[index + 1]) ?? .tile
+    }()
+}
+
 enum V4PlusLook: String {
     /// Today: the plus.
     case today
@@ -621,3 +649,16 @@ enum V4PlusLook: String {
         return V4PlusLook(rawValue: args[index + 1]) ?? .today
     }()
 }
+
+#if DEBUG
+/// N36: the lit circle's face, which comes in as a new journal with nothing in it shrinks back into the circle (and
+/// goes out as one grows from it).
+struct V4LitFace: View {
+    var body: some View {
+        Image(systemName: V4PlusLook.current.symbol)
+            .font(V4Look.symbol(20, .semibold))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .rLit(V4Look.barRadius, halo: false)
+    }
+}
+#endif

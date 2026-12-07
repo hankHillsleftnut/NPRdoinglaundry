@@ -76,6 +76,7 @@ struct TalkPage: View {
         }
         .overlay(alignment: .bottom) {
             V4ComposeBar(placeholder: "new journal", lit: "plus", jotting: $jotting) { openFresh() }
+                .litCircle(frame: { tileFrames.byID[Self.lit] = $0 }, out: opening?.id == Self.lit && saving == nil)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tileFrames.byID["fresh"] = $0 }
                 // O2 B: the shell's pill at the foot is this bar (it sits on the same frame). This one keeps its
                 // place, so a new journal with nothing in it still lands back in the bar, and steps out
@@ -161,6 +162,11 @@ struct TalkPage: View {
     /// spring), and the page grows out of it 60 ms later. Reduce Motion: the tile is there at once.
     private func openFresh() {
         guard opening == nil else { return }
+        // N36 button: the page grows straight out of the lit circle; no blank tile is made
+        if V4BornFrom.current == .button {
+            open(nil, .fresh, from: Self.lit)
+            return
+        }
         // a blank tile whose page never opened (a cover the system dropped) goes, so it can't be left on the grid
         if let stale = blank {
             Self.instantly { shelf.removeAll { $0.id == stale.id } }
@@ -180,6 +186,9 @@ struct TalkPage: View {
         }
     }
 
+    /// N36: the id a journal grown out of the lit circle opens under (its frame is the circle's).
+    static let lit = "lit"
+
     /// The cover comes and goes with no system animation: the page's own springs are the whole move.
     static func instantly(_ change: () -> Void) {
         var transaction = Transaction()
@@ -193,6 +202,10 @@ struct TalkPage: View {
             return V4ThrowTarget(frame: savingFrame, face: AnyView(V4Tile(session: saving, recapIn: false) {}))
         }
         let frame = tileFrames.byID[id] ?? .zero
+        // N36: nothing said, so it goes back into the lit circle it grew out of, the circle's face coming in
+        if id == Self.lit, frame != .zero {
+            return V4ThrowTarget(frame: frame, face: AnyView(V4LitFace()), radius: min(frame.width, frame.height) / 2)
+        }
         if id == V4.ready.id {
             return V4ThrowTarget(frame: frame, face: AnyView(V4ReadyCard(session: V4.ready) {}))
         }
@@ -223,7 +236,7 @@ struct TalkPage: View {
         // into the ready card and what was said stays with it (ended() keeps it). -DemoReadySave tile: S1 A as graded
         let readyMakesTile = V4ReadySave.current == .tile
         guard saving == nil, run.heSaidSomething,
-              (readyMakesTile && opening.id == V4.ready.id) || opening.id == "fresh" || opening.id == blank?.id else { return }
+              (readyMakesTile && opening.id == V4.ready.id) || opening.id == "fresh" || opening.id == Self.lit || opening.id == blank?.id else { return }
         let session = V4.saved(from: run, index: shelf.count)
         // S4 A: a new journal was born in its own blank tile, so it lands there and the tile becomes the saved session
         // in place (nothing moves; the slot stays a wash until the page lands)

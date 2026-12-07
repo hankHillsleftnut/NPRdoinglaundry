@@ -16,6 +16,8 @@ import UIKit
 struct V4ThrowTarget {
     var frame: CGRect
     var face: AnyView
+    /// The corner the page shrinks to: a tile's corner, or (N36) the lit circle's full round.
+    var radius: CGFloat = V4Look.tileRadius
 }
 
 /// The numbers C3 A runs on. M: measured from his recording; D: designed.
@@ -193,7 +195,7 @@ struct V4ThrowHost<Content: View>: View {
         // the crop, in the page's own points: the tile's shape at the page's width
         let tileHeight = target.frame.height * (full.width / max(target.frame.width, 1))
         let cropHeight = Self.lerp(full.height, tileHeight, shrink)
-        let radius = Self.lerp(Self.screenRadius, V4Look.tileRadius * full.width / max(target.frame.width, 1), shrink)
+        let radius = Self.lerp(Self.screenRadius, target.radius * full.width / max(target.frame.width, 1), shrink)
         let insets = Self.windowInsets
         return content(lifted, $atTop)
             // the page's own safe area, given back inside the edge-to-edge card
@@ -242,7 +244,7 @@ struct V4ThrowHost<Content: View>: View {
             .frame(width: full.width, height: full.height)
             // in flight the page's controls rest under a clear shield (a touch on it still catches the card)
             .overlay { if flying || moving { Color.clear.contentShape(Rectangle()) } }
-            .modifier(V4ThrowCardGeometry(dx: dx, dy: dy, shrink: shrink, tilt: tilt, full: full, tile: target.frame.size,
+            .modifier(V4ThrowCardGeometry(dx: dx, dy: dy, shrink: shrink, tilt: tilt, full: full, tile: target.frame.size, tileRadius: target.radius,
                                           face: target.face, raised: lifted || flying, lift: lift, probe: probe))
             .simultaneousGesture(drag(full))
             .opacity(gone ? 0 : appear)
@@ -448,6 +450,7 @@ private struct V4ThrowCardGeometry: ViewModifier, Animatable {
     var tilt: Double
     let full: CGSize
     let tile: CGSize
+    let tileRadius: CGFloat
     let face: AnyView
     let raised: Bool
     let lift: CGFloat
@@ -472,7 +475,7 @@ private struct V4ThrowCardGeometry: ViewModifier, Animatable {
         let scale = V4ThrowHost<EmptyView>.lerp(1, 1 / across, shrink)
         let tileHeight = tile.height * across
         let cropHeight = V4ThrowHost<EmptyView>.lerp(full.height, tileHeight, shrink)
-        let radius = V4ThrowHost<EmptyView>.lerp(V4ThrowHost<EmptyView>.screenRadius, V4Look.tileRadius * across, shrink)
+        let radius = V4ThrowHost<EmptyView>.lerp(V4ThrowHost<EmptyView>.screenRadius, tileRadius * across, shrink)
         return content
             .overlay(alignment: .top) {
                 face
