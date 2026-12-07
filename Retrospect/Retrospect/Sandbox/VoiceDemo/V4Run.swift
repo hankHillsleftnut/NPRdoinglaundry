@@ -74,6 +74,8 @@ final class V4Run {
     var quietEndsAt: Date? { isRunning && !isPreview && !isPaused ? live.quietEndsAt : nil }
     /// The session stopped itself after a quiet stretch; the page ends it the way stop does.
     var endedQuiet: Bool { live.endedQuiet }
+    /// S3 A: quiet for a while, so the bar has settled ("still here", the glow an ember). Paused is its own state.
+    var settled: Bool { isRunning && !isPreview && !isPaused && pill == .listening && live.settled }
     /// A touch on the page keeps a quiet session going.
     func keepGoing() { live.keepGoing() }
     /// S4 A: the id his next typed line will have, so the words on the page and the bubble they become are one row.

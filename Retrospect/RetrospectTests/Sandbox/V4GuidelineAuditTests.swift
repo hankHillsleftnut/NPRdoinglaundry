@@ -121,6 +121,35 @@ struct V4GuidelineAuditTests {
         #expect(page.contains("label: \"listen again\""))
     }
 
+    /// S3 A (his decision, 7 Dec: keep the 150 s stop): after 8 s of quiet the bar settles to "still here" and the glow
+    /// to a breathing ember, lower but never out; the stop itself is unchanged.
+    @Test func aQuietBarSettlesAndTheStopStaysAt150() throws {
+        #expect(DemoVoiceSession.settleAfter == 8)
+        #expect(DemoVoiceSession.settleAfter < 150 - DemoVoiceSession.quietWarning)
+        #expect(V4Look.emberLow > 0)
+        #expect(V4Look.emberLow < V4Look.emberHigh)
+        #expect(V4Look.emberHigh < 1)
+        let bar = try Self.source("V4Bar.swift")
+        #expect(bar.contains("still here · "))
+        #expect(bar.contains("V4EmberBreath(on: run.settled"))
+        let session = try Self.source("DemoVoiceSession.swift")
+        #expect(session.contains("settled = quiet > Self.settleAfter"))
+        #expect(session.contains("return 150"))
+    }
+
+    /// N11 / 77: his voice is drawn in the heat map when he talks back, both readings behind one switch, the glow by
+    /// default; Retro's own turn keeps today's bars.
+    @Test func hisVoiceIsDrawnInTheHeatMap() throws {
+        #expect(V4HeatLook.current == .glow)
+        #expect(V4HeatLook.glow.glows)
+        #expect(!V4HeatLook.row.glows)
+        #expect(V4Look.heatRowWidth > V4Look.group)
+        let bar = try Self.source("V4Bar.swift")
+        #expect(bar.contains(".rListeningGlow(heatGlows"))
+        #expect(bar.contains("RVoiceHeatRow(level:"))
+        #expect(bar.contains("!heatLook.glows && run.pill == .listening"))
+    }
+
     /// F3: a frame never reported still gives the page somewhere on screen to go.
     @Test func aMissingTileFrameFallsBackToTheMiddle() {
         let fallback = TalkPage.fallback

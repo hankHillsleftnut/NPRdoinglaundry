@@ -49,6 +49,13 @@ enum V4Look {
     static let glowBleed = CGSize(width: 30, height: 34)
     /// The glow comes and goes over half a second (barV3).
     static let glowFade = 0.5
+    /// S3 A: the settled glow is an ember, lower but never out ("light is kept for actions", F537). It breathes
+    /// between these on a 2.2 s half cycle (`RMotion.dreamBreath`'s length); Reduce Motion holds it at the top.
+    static let emberHigh = 0.45
+    static let emberLow = 0.31
+    static let emberBreath = 2.2
+    /// N11 B: the heat row's width in the pill: eight squares of 8 with gaps of 4 (two and a half seconds of voice).
+    static let heatRowWidth = RDimension.space16 + RDimension.space8 - RDimension.space1
     /// T1 A: the field comes in 50 ms after the voice words start to leave, so the two are never both at full.
     static let fieldLag = 0.05
     /// The grid's foot: the page fades to the canvas over the last 110 above the bar, and the bar rests 16 above the tabs.
@@ -573,3 +580,24 @@ struct V4Chip: View {
     }
 }
 #endif
+
+/// N11 / 77 (7 Dec, "inside the new journal, or even when you're listening to a journal from the app, use the heat map
+/// animation behind any voice when you're talking back to the agent ... and then it should deliver everything else to
+/// you in like a normal way"): when he talks back, his voice is drawn in the heat map. Two readings of "heat map", as
+/// before (F226/F232 vs F576/F578), so both are here. `-DemoHeat today|glow|row`. Retro's own turn is unchanged.
+enum V4HeatLook: String {
+    /// Today: V4Glow (sky, accent, amber) behind the pill and the five accent bars in it.
+    case today
+    /// A: the Glow Lab heat glow (F257, the app's `RListeningGlow`) blooms behind the bar, driven by his voice.
+    case glow
+    /// B: his voice's last seconds as the heat row (`RVoiceHeatRow`, F576) inside the pill; today's glow behind.
+    case row
+
+    var glows: Bool { self == .glow }
+
+    static let current: V4HeatLook = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoHeat"), index + 1 < args.count else { return .glow }
+        return V4HeatLook(rawValue: args[index + 1]) ?? .glow
+    }()
+}

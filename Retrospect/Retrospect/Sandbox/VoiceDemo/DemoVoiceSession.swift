@@ -123,6 +123,9 @@ final class DemoVoiceSession {
     }
     /// S1 A: the last stretch before a quiet stop is shown (the stop button's ring fills), so one touch keeps it going.
     static let quietWarning: TimeInterval = 3
+    /// S3 A (his decision, 7 Dec: keep the 150 s stop): after 8 s of quiet the bar settles to "still here". The 8 s is
+    /// 05's "~8 s", time to think before anything changes.
+    static let settleAfter: TimeInterval = 8
     static let lengthLimit: TimeInterval = 15 * 60
 
     var phase: Phase = .idle
@@ -168,6 +171,8 @@ final class DemoVoiceSession {
     var quietEndsAt: Date?
     /// S1 A: the session stopped itself after a quiet stretch (the page then ends it the way stop does).
     var endedQuiet = false
+    /// S3 A: quiet for a while: the glow sinks to an ember and the bar reads "still here". Any sound wakes it.
+    var settled = false
     /// Bumped by a touch that keeps a quiet session going.
     private(set) var kept = 0
 
@@ -175,6 +180,7 @@ final class DemoVoiceSession {
     func keepGoing() {
         lastActivity = Date()
         quietEndsAt = nil
+        settled = false
         kept += 1
     }
 
@@ -185,6 +191,7 @@ final class DemoVoiceSession {
         self.brief = brief
         endedQuiet = false
         quietEndsAt = nil
+        settled = false
         if DemoVoiceMock.isOn {
             run += 1
             notice = nil
@@ -612,6 +619,7 @@ final class DemoVoiceSession {
             lastActivity = Date()
         }
         let quiet = Date().timeIntervalSince(lastActivity)
+        settled = quiet > Self.settleAfter
         quietEndsAt = quiet > Self.quietLimit - Self.quietWarning ? lastActivity.addingTimeInterval(Self.quietLimit) : nil
         if quiet > Self.quietLimit {
             endedQuiet = true

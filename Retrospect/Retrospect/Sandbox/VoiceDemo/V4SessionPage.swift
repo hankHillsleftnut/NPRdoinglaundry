@@ -89,7 +89,7 @@ struct V4SessionPage: View {
                 // S4 A: the blank page is where he writes, so a touch on it puts the caret there
                 .onTapGesture {
                     if session == nil, run.isRunning, !run.typing { run.focusRequests += 1 }
-                    if run.quietEndsAt != nil { run.keepGoing() }
+                    if run.quietEndsAt != nil || run.settled { run.keepGoing() }
                 }
             }
             .scrollIndicators(.hidden)
@@ -104,7 +104,7 @@ struct V4SessionPage: View {
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in
                 lastDrag = Date()
                 // S1 A, B6: a scroll is a touch too, so it keeps a quiet session going
-                if run.quietEndsAt != nil { run.keepGoing() }
+                if run.quietEndsAt != nil || run.settled { run.keepGoing() }
             })
             // tapping out of the field lowers the keyboard from that frame
             .simultaneousGesture(TapGesture().onEnded {
@@ -112,7 +112,7 @@ struct V4SessionPage: View {
                     // S4 A: the blank page is where he writes: a touch puts the caret there, and never lowers it
                 } else if run.typing || jotting { Self.lowerKeyboard() }
                 // S1 A: a touch keeps a quiet session going
-                if run.quietEndsAt != nil { run.keepGoing() }
+                if run.quietEndsAt != nil || run.settled { run.keepGoing() }
             })
             .onChange(of: run.readIndex) { _, index in
                 guard let index, let session, Date().timeIntervalSince(lastDrag) > 4 else { return }
@@ -236,7 +236,7 @@ struct V4SessionPage: View {
         .onChange(of: run.quietEndsAt != nil) { _, now in
             if now { AccessibilityNotification.Announcement("quiet for a while. saving this in a moment").post() }
         }
-        .accessibilityAction(named: "keep going") { if run.quietEndsAt != nil { run.keepGoing() } }
+        .accessibilityAction(named: "keep going") { if run.quietEndsAt != nil || run.settled { run.keepGoing() } }
     }
 
     static func lowerKeyboard() {

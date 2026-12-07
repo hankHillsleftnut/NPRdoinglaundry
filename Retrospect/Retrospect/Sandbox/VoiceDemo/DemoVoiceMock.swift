@@ -98,6 +98,7 @@ final class DemoVoiceMock {
                 kept = session.kept
                 quiet = 0
             }
+            session.settled = quiet >= DemoVoiceSession.settleAfter
             if quiet >= limit - DemoVoiceSession.quietWarning {
                 if session.quietEndsAt == nil { session.quietEndsAt = Date().addingTimeInterval((limit - quiet) * timeScale) }
             } else {

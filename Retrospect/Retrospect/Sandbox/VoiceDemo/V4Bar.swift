@@ -27,13 +27,27 @@ struct V4SessionBar: View {
     /// Reduce Motion: the width changes at once and only the contents cross-fade (motion-system §8).
     private var merge: Animation? { reduceMotion ? nil : RMotion.sheet }
 
+    private let heatLook = V4HeatLook.current
+    /// N11 A: the heat glow is up while it's his turn to talk, the same moments today's glow is (S3's settle lowers
+    /// it by itself: with no voice the heat glow is only its quiet halo).
+    private var heatGlows: Bool {
+        heatLook.glows && run.pill == .listening && !run.typing && run.quietEndsAt == nil
+    }
+
     var body: some View {
         HStack(spacing: V4Look.pair) {
             pill
+                // N11 A: his voice blooms in the heat map behind the bar (the glow lab's own glow, F257)
+                .rListeningGlow(heatGlows, level: { [run] in Double(run.micLevel) })
                 .background {
-                    V4Glow(amount: run.pill == .listening && !run.typing && run.quietEndsAt == nil ? 1 : 0, warm: Double(run.micLevel))
+                    V4Glow(amount: !heatLook.glows && run.pill == .listening && !run.typing && run.quietEndsAt == nil ? (run.settled ? V4Look.emberHigh : 1) : 0,
+                           warm: Double(run.micLevel))
+                        .modifier(V4EmberBreath(on: run.settled && run.quietEndsAt == nil && !run.typing))
                         .padding(.horizontal, -V4Look.glowBleed.width)
                         .padding(.vertical, -V4Look.glowBleed.height)
+                        // S3 A: it settles slowly (1.2 s) and wakes quickly (280 ms): his voice must never feel unheard
+                        .animation(run.settled ? RMotion.move(RNumber.motionDurationVoicePulse) : RMotion.standard(RNumber.motionDurationSlow),
+                                   value: run.settled)
                         .animation(RMotion.standard(V4Look.glowFade), value: run.pill)
                         .animation(RMotion.standard(V4Look.glowFade), value: run.typing)
                         // S1 A: the glow falls in 140 ms when the quiet stop is coming
@@ -103,16 +117,25 @@ struct V4SessionBar: View {
             focused = true
         } label: {
             HStack(spacing: RDimension.space0) {
-                V4Bars(level: run.pill == .listening ? max(run.micLevel, 0.08) : run.pill == .retro ? max(run.retroLevel, 0.1) : 0,
-                       color: run.pill == .listening ? V4Look.accent : run.pill == .retro ? V4Look.text : V4Look.waveIdle)
-                    .frame(width: V4Look.group)
-                    .padding(.leading, V4Look.fieldInset)
+                Group {
+                    if heatLook == .row && run.pill == .listening {
+                        // N11 B: his voice's last seconds in the heat map's colours, newest at the trailing edge
+                        RVoiceHeatRow(level: { [run] in Double(run.micLevel) })
+                    } else {
+                        V4Bars(level: run.pill == .listening ? max(run.micLevel, 0.08) : run.pill == .retro ? max(run.retroLevel, 0.1) : 0,
+                               color: run.pill == .listening ? (run.settled ? V4Look.waveIdle : V4Look.accent) : run.pill == .retro ? V4Look.text : V4Look.waveIdle)
+                    }
+                }
+                .frame(width: heatLook == .row && run.pill == .listening ? V4Look.heatRowWidth : V4Look.group)
+                .padding(.leading, V4Look.fieldInset)
                 VStack(alignment: .leading, spacing: V4Look.optical / 2) { // literal-ok: the two lines touch (barV3 1 pt)
                     Text(title)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(V4Look.text)
                         .lineLimit(1)
                     Text(sub)
+                        .contentTransition(.opacity)
+                        .animation(RMotion.standard(RNumber.motionDurationFast), value: run.settled)
                         .font(V4Look.geist(12))
                         .foregroundStyle(V4Look.label)
                         .monospacedDigit()
@@ -213,9 +236,30 @@ struct V4SessionBar: View {
         switch run.pill {
         case .connecting: return "connecting…"
         case .retro: return "\(kept)retro · \(clock)"
-        case .listening: return run.quietEndsAt != nil ? "quiet · \(clock)" : "\(kept)listening · \(clock)"
+        case .listening:
+            if run.quietEndsAt != nil { return "quiet · \(clock)" }
+            return run.settled ? "\(kept)still here · \(clock)" : "\(kept)listening · \(clock)"
         case .paused: return drafted ? "draft kept · paused" : "paused"
         case .ended: return "saved · \(run.minutes) min"
+        }
+    }
+}
+
+/// S3 A: the settled glow breathes, slow and small, so a quiet bar is alive but never calls for him.
+/// Reduce Motion: it holds still at the ember.
+struct V4EmberBreath: ViewModifier {
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if on && !reduceMotion {
+            content.phaseAnimator([false, true]) { view, low in
+                view.opacity(low ? V4Look.emberLow / V4Look.emberHigh : 1)
+            } animation: { _ in
+                RMotion.move(V4Look.emberBreath)
+            }
+        } else {
+            content
         }
     }
 }
