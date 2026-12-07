@@ -189,12 +189,13 @@ struct V4SessionBar: View {
         case .today, .wave: EmptyView()
         case .mic:
             Button(action: run.togglePause) {
-                Image(systemName: run.isPaused ? "mic.slash.fill" : "mic.fill")
+                // N46: on looks on (the accent mic on its pale disc), off looks off (a struck mic, grey, no disc)
+                Image(systemName: run.isPaused ? "mic.slash" : "mic.fill")
                     .font(V4Look.symbol(15, .semibold))
-                    .foregroundStyle(run.isPaused ? V4Look.accent : V4Look.label)
+                    .foregroundStyle(run.isPaused ? V4Look.label : V4Look.accent)
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: V4Look.sendWell, height: V4Look.sendWell)
-                    .background(run.isPaused ? V4Look.accent.opacity(0.14) : .clear, in: .circle)
+                    .background(run.isPaused ? .clear : V4Look.accent.opacity(0.14), in: .circle)
                     .frame(width: 44, height: 44) // literal-ok: the 44 pt hit area
                     .contentShape(.circle)
             }
@@ -234,15 +235,17 @@ struct V4SessionBar: View {
         } label: {
             HStack(spacing: RDimension.space0) {
                 Group {
-                    if heatLook == .row && run.pill == .listening {
-                        // N11 B: his voice's last seconds in the heat map's colours, newest at the trailing edge
-                        RVoiceHeatRow(level: { [run] in Double(run.micLevel) })
+                    if heatLook == .row && (run.pill == .listening || run.pill == .paused) {
+                        // N11 B: his voice's last seconds in the heat map's colours, newest at the trailing edge.
+                        // N46: muted, the row stays and goes quiet (level 0), so nothing beside it moves
+                        RVoiceHeatRow(level: { [run] in run.pill == .listening ? Double(run.micLevel) : 0 })
                     } else {
                         V4Bars(level: run.pill == .listening ? max(run.micLevel, 0.08) : run.pill == .retro ? max(run.retroLevel, 0.1) : 0,
                                color: run.pill == .listening ? (run.settled ? V4Look.waveIdle : V4Look.accent) : run.pill == .retro ? V4Look.text : V4Look.waveIdle)
                     }
                 }
-                .frame(width: heatLook == .row && run.pill == .listening ? V4Look.heatRowWidth : V4Look.group)
+                // N46: one width for the slot whatever it holds, so the title never shifts when the row gives way
+                .frame(width: heatLook == .row ? V4Look.heatRowWidth : V4Look.group, alignment: .leading)
                 // N39 B: the wave is the mute: muted, it is a struck mic in the wave's place
                 .opacity(talkButton == .wave && run.isPaused ? 0 : 1)
                 .overlay {
@@ -357,14 +360,15 @@ struct V4SessionBar: View {
                         .frame(height: 32) // literal-ok: the chip sits inside the 56 pill
                         .background(V4Look.underlay, in: .capsule)
                 } else {
-                    Image(systemName: micOff ? "mic.slash.fill" : "mic.fill")
+                    // N46: the same two states as the pill's mic: on lit, off struck and grey
+                    Image(systemName: micOff ? "mic.slash" : "mic.fill")
                         .font(V4Look.symbol(15, .semibold))
                         .contentTransition(.symbolEffect(.replace))
                         .frame(width: V4Look.sendWell, height: V4Look.sendWell)
-                        .background(micOff ? V4Look.accent.opacity(0.14) : .clear, in: .circle)
+                        .background(micOff ? .clear : V4Look.accent.opacity(0.14), in: .circle)
                 }
             }
-            .foregroundStyle(micOff ? V4Look.accent : V4Look.label)
+            .foregroundStyle(micOff ? V4Look.label : V4Look.accent)
             .frame(minWidth: 44, minHeight: 44) // literal-ok: the 44 pt hit area
             .contentShape(.rect)
         }

@@ -79,6 +79,22 @@ enum V4ThrowRule {
     }
 }
 
+/// N46 ("more like Apple's iOS app opening animation. Research that frame by frame"): iOS's own app open, recorded
+/// on the simulator and measured frame by frame (`audit-demo-6dec-films/N46-ios-open/`, `track-edges.csv`). The
+/// window's width and its centre both fit one spring: omega 22 to 22.5, damping 0.96, response 0.28 s (rms 0.002),
+/// 99% open in about 0.31 s (M). The home screen behind blurs (about 10 pt) and darkens to about half its light (M).
+/// `-DemoOpen today|ios`; today keeps C3's 0.38 s critically damped open.
+enum V4OpenLook: String {
+    case today, ios
+    static let current = Self(rawValue: UserDefaults.standard.string(forKey: "DemoOpen") ?? "") ?? .today
+    /// M: the fitted spring (response 0.28 s, damping 0.96).
+    static let spring: Animation = .spring(response: 0.28, dampingFraction: 0.96)
+    /// M: the wallpaper's light fell from 36 to 19 (about 47%) in dark. Light: D, a softer 18% so the cream grid
+    /// doesn't go grey.
+    static let dimDark = 0.45
+    static let dimLight = 0.18
+}
+
 /// The page on its own layer over the grid: it follows the finger, flies into its tile, or springs back.
 struct V4ThrowHost<Content: View>: View {
     /// Where the page opened from, and where it lands. Read at opening, and again the moment it closes (S1 A: a
@@ -131,6 +147,11 @@ struct V4ThrowHost<Content: View>: View {
     /// Where the page was when the touch took it; the finger moves it from there.
     @State private var base: CGPoint = .zero
     @State private var probe = V4ThrowProbe()
+    /// N46 (`-DemoOpen ios`): the grid behind blurs and dims as the page opens, as the home screen does under an
+    /// app opening. Only the open drives it; once the page covers the screen it drops (unseen), so drags and the
+    /// throw home keep C3's clear grid.
+    @State private var veil: CGFloat = 0
+    @Environment(\.colorScheme) private var veilScheme
     @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -148,6 +169,7 @@ struct V4ThrowHost<Content: View>: View {
                         .position(x: size.width / 2 + dx, y: size.height / 2 + dy)
                 }
             }
+                .background { openVeil }
                 .onAppear { open(in: size) }
                 .onChange(of: size) { _, now in full = now }
         }
@@ -308,17 +330,37 @@ struct V4ThrowHost<Content: View>: View {
         // N28 (76 A): "fit onto the screen in one smooth move", not up and then down. Today the place rides a
         // bouncy flight (0.84) that overshoots past rest while the size settles faster; under 76 A the place and
         // the size share the size's critically damped spring, so every edge travels one way and stops.
-        let ride = V4Corner.one ? RMotion.throwShrink : RMotion.throwFlight
+        let ios = V4OpenLook.current == .ios
+        let ride = ios ? V4OpenLook.spring : V4Corner.one ? RMotion.throwShrink : RMotion.throwFlight
+        let grow = ios ? V4OpenLook.spring : RMotion.throwShrink
         withAnimation(ride) { dx = 0 }
         withAnimation(ride) { dy = 0 }
-        withAnimation(RMotion.throwShrink, completionCriteria: .logicallyComplete) { shrink = 0 } completion: {
+        if ios {
+            veil = 0
+            withAnimation(V4OpenLook.spring) { veil = 1 }
+        }
+        withAnimation(grow, completionCriteria: .logicallyComplete) { shrink = 0 } completion: {
             if id == flight { moving = false }
+            if id == flight { veil = 0 }
         }
         // N41 (found while filming): the spring's logical end comes long after the page looks open, and the bar
         // ignored taps until then. The page takes touches once it is in place to the eye (0.35 s).
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
             if id == flight { moving = false }
+        }
+    }
+
+    /// N46: the grid under the opening page, blurred and dimmed by how far the open has come.
+    @ViewBuilder private var openVeil: some View {
+        if V4OpenLook.current == .ios {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color.black.opacity(veilScheme == .dark ? V4OpenLook.dimDark : V4OpenLook.dimLight)
+            }
+            .opacity(Double(veil))
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
     }
 
