@@ -25,7 +25,8 @@ struct V4KeepField: UIViewRepresentable {
         field.delegate = context.coordinator
         field.font = .preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = true
-        field.returnKeyType = .send
+        // N43: under one start/stop there's no send anywhere, so the key is a plain return (it still puts the line in)
+        field.returnKeyType = V4TalkButton.current == .today ? .send : .default
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
@@ -306,7 +307,10 @@ struct V4SessionBar: View {
             }
             // O2 A, B: the words start where the one field's do (20 in); today's 18 otherwise
             .padding(.leading, RInputLook.current.usesOneField ? RRetroField.wordsInset : V4Look.fieldInset)
-            if RInputLook.current.usesOneField {
+            if talkButton != .today {
+                // N43: no send in the journal. The only control is the mic, on or off; what he types goes in on its own
+                fieldMic
+            } else if RInputLook.current.usesOneField {
                 // O2 A, B: the session's pill wears the one field's own well, so the mic and the lit send are the
                 // same control here, on the journal and on You
                 RRetroWell(lit: hasWords, label: hasWords ? "send" : "back to voice") {
@@ -334,6 +338,58 @@ struct V4SessionBar: View {
     }
 
     private var hasWords: Bool { !run.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// N43: how long he stops typing before the line goes in on its own (designed: longer than a pause between words,
+    /// shorter than a pause to think).
+    private static let idleSend: Duration = .milliseconds(1600)
+
+    /// N43: while typing the mic is off (Retro holds), so the pill's end shows the struck mic. Tap it: anything typed
+    /// goes in, the keyboard drops and the mic is on again. A and B as the glyph, C as the word.
+    @ViewBuilder private var fieldMic: some View {
+        let micOff = run.isPaused
+        Button(action: micOn) {
+            Group {
+                if talkButton == .word {
+                    Text(micOff ? "unmute" : "mute")
+                        .font(V4Look.geist(13).weight(.medium))
+                        .padding(.horizontal, V4Look.tileInset)
+                        .frame(height: 32) // literal-ok: the chip sits inside the 56 pill
+                        .background(V4Look.underlay, in: .capsule)
+                } else {
+                    Image(systemName: micOff ? "mic.slash.fill" : "mic.fill")
+                        .font(V4Look.symbol(15, .semibold))
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: V4Look.sendWell, height: V4Look.sendWell)
+                        .background(micOff ? V4Look.accent.opacity(0.14) : .clear, in: .circle)
+                }
+            }
+            .foregroundStyle(micOff ? V4Look.accent : V4Look.label)
+            .frame(minWidth: 44, minHeight: 44) // literal-ok: the 44 pt hit area
+            .contentShape(.rect)
+        }
+        .rPress(haptic: RHaptic.press)
+        .padding(.trailing, V4Look.pair)
+        .accessibilityLabel(micOff ? "turn the mic on" : "mute")
+        // N43: he stops typing, the line goes in; each new key restarts the wait
+        .task(id: run.draft) {
+            guard run.typing, hasWords else { return }
+            try? await Task.sleep(for: Self.idleSend)
+            guard !Task.isCancelled, run.typing, hasWords else { return }
+            run.send(run.draft)
+            run.draft = ""
+        }
+    }
+
+    /// N43: the mic, from the field: what's typed goes in first, then voice comes back with the mic on.
+    private func micOn() {
+        if hasWords {
+            run.send(run.draft)
+            run.draft = ""
+        }
+        focused = false
+        run.endTyping()
+        if run.isPaused { run.togglePause() }
+    }
 
     /// Rule 19: the merged pill on the blank page: "new journal / writing · 0:12" after a caret glyph.
     private var writingLabel: some View {
