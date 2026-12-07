@@ -26,6 +26,13 @@ struct REdgeAnchor: Equatable, Sendable {
     /// F556: where a tab page's first element rests under its title, on every page: at the top band's clear end.
     static let firstRowRest = RDimension.blurEdgeClearTop
 
+    /// How far the band ramps from clear to its strongest. The top: `blur.edge.ramp`, then held to the
+    /// status bar. The foot (N1.2, founder 7 Dec, V1 A): its whole height, so it is strongest only at the
+    /// screen's edge and rows under the mini-player and the tabs stay seen, softened, never hidden.
+    static func ramp(_ edge: VerticalEdge) -> CGFloat {
+        edge == .top ? RDimension.blurEdgeRamp : .infinity
+    }
+
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
     /// F553: the same whether the page's title is large or small; the band never shortens or hardens under it.
     func height(_ edge: VerticalEdge, clear: CGFloat? = nil) -> CGFloat {
@@ -101,7 +108,8 @@ struct REdgeAnchoredModifier: ViewModifier {
         let given = max(0, bottomInset ?? 0)
         let tuned = tuning?.edge(edge)
         let clear = tuned.map { CGFloat($0.reach) }
-        let ramp = tuned.map { CGFloat($0.ramp) } ?? RDimension.blurEdgeRamp
+        // N1.2: the foot ramps over its whole height (to the screen's edge), the top over `blur.edge.ramp`
+        let ramp = tuned.map { CGFloat($0.ramp) } ?? REdgeAnchor.ramp(edge)
         content
             .modifier(SystemEdgeHidden(edge: edge))
             // at rest, and at the end of the scroll, the last row sits clear of the band

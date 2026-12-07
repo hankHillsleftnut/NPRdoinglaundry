@@ -121,10 +121,10 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
 
     /// The shell's tab bar: every tab page's bottom edge inside the shell (`\.rShellTabEdge`).
     /// Anchored to the screen's bottom: clear `blur.edge.clearBottom` above whatever floats over the
-    /// page's end (the mini-player, the journal's box), ramping over `blur.edge.ramp` to its
-    /// strongest (`blur.tab.max`, the canvas at `blur.edge.peakBottom`) and holding that behind the
-    /// tabs to the screen's edge. Never solid: rows stay barely visible behind the bar (F241). The
-    /// last row rests clear of it.
+    /// page's end (the mini-player, the journal's box), then ramping over the whole foot to its
+    /// strongest at the screen's edge (`blur.tab.max`, the canvas at `blur.edge.peakFoot`). N1.2 (founder
+    /// 7 Dec, V1 A): the foot is glass, so rows passing under the mini-player and the tabs are blurred,
+    /// never hidden, and nothing flashes in at the mini-player's rim. The last row rests clear of it.
     static let tabBarBlend = Self(
         edge: .bottom,
         band: RDimension.blurEdgeRamp,
@@ -135,7 +135,7 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
             start: RColor.backgroundCanvas,
             startOpacity: 0,
             end: RColor.backgroundCanvas,
-            endOpacity: RNumber.blurEdgePeakBottom,
+            endOpacity: RNumber.blurEdgePeakFoot,
             from: .fraction(0),
             solidFrom: .fraction(1),
             curve: .fadeToCanvas

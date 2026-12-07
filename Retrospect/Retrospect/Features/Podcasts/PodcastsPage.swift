@@ -25,6 +25,8 @@ struct PodcastsPage: View {
     /// F568: the shell builds this page ahead of a swipe to it. The library is still read only once the page is the
     /// one shown (A14), and once: outside the shell a page is always shown, so it reads at once as before.
     @Environment(\.shellTab) private var shellTab
+    /// The room under the page in the shell (the tab bar and home indicator): the scroll runs on through it (N1.2).
+    @Environment(\.shellBarRoom) private var barRoom
     @State private var loadAsked = false
 
     var body: some View {
@@ -187,6 +189,10 @@ struct PodcastsPage: View {
                     .padding(.bottom, RDimension.space8)
             }
             .modifier(OwnBottomInset(length: inShell ? nil : proxy.safeAreaInsets.bottom))
+            // N1.2 (founder 7 Dec, V1 A): in the shell the scroll runs on under the tab bar to the screen's
+            // foot, so the grid draws the rows that sit behind the glass foot instead of popping them in where
+            // the page used to end. The room under the bar joins the scroll's safe area: rows rest where they did.
+            .padding(.bottom, inShell ? -barRoom : RDimension.space0)
             // the cards' shadows may spill sideways past the margins, and the cards run on under the
             // title and the tabs, where the page's edges soften them
             // (A5: no mask over the scroll view. It only kept a shadow from spilling more than a margin past the

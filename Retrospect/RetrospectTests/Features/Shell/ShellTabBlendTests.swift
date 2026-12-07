@@ -59,7 +59,7 @@ struct ShellTabBlendTests {
             #expect(layout.offset == inset)
             #expect(layout.height - layout.offset == RDimension.blurTabBlendRise)
             let covered = RProgressiveBlurStyle.tabBarBlend.coveringBottomInset(inset)
-            #expect(covered.tint?.endOpacity == RNumber.blurEdgePeakBottom)
+            #expect(covered.tint?.endOpacity == RNumber.blurEdgePeakFoot)
             let fadeEnd = try #require(covered.tint?.solidFrom.resolved(in: layout.height)) * layout.height
             #expect(abs(fadeEnd - RDimension.blurTabBlendRise) < 0.001)
             let lastRowBottom = -layout.restMargin - RDimension.space6
@@ -100,7 +100,7 @@ struct ShellTabBlendTests {
         #expect(tint.start == RColor.backgroundCanvas)
         #expect(tint.end == RColor.backgroundCanvas)
         #expect(tint.startOpacity == 0)
-        #expect(tint.endOpacity == RNumber.blurEdgePeakBottom)
+        #expect(tint.endOpacity == RNumber.blurEdgePeakFoot)
         #expect(tint.endOpacity < 1)
         #expect(tint.from.resolved(in: RDimension.blurTabBlendRise) == 0)
         #expect(tint.solidFrom.resolved(in: RDimension.blurTabBlendRise) == 1)

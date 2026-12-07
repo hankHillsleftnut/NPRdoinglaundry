@@ -1170,6 +1170,8 @@ public enum RNumber {
     public static let blurEdgePeak: Double = 0.92
     /// A page's bottom edge: the page colour at the band's strongest, behind the mini-player and the tabs. Under 1, so content stays barely visible through it.
     public static let blurEdgePeakBottom: Double = 0.94
+    /// A page's foot (the band under the mini-player and the tabs): the page colour at the screen's very bottom. The colour ramps over the whole foot, from the clear line to the screen's edge, so rows show through the glass and are only blurred, never hidden.
+    public static let blurEdgePeakFoot: Double = 0.88
     /// Material steps: step 1 of 5 (the lightest: text just softens). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
     public static let blurStepsScale1: Double = 0.08
     /// Material steps: step 2 of 5 (the second). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.

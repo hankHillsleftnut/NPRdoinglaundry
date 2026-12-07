@@ -168,10 +168,11 @@ struct RPageEdgePixelTests {
     )
     func bottomEdge(type: PageType, style: UIUserInterfaceStyle) async throws {
         let (veil, step) = try await read(type, style: style)
-        // a solid block of the text colour the page's whole width is the worst case: real rows show far less. In
-        // dark the bright block keeps ~20% through the blur at 0.94 (F276: very slightly see-through); before the
-        // fix it showed whole (the control below: over 50%)
-        #expect(veil < 0.3, "\(type.rawValue): content shows through at \(Int(veil * 100))% under the bar, box or controls")
+        // a solid block of the text colour the page's whole width is the worst case: real rows show far less.
+        // N1.2 (founder 7 Dec, V1 A): the foot is glass. It ramps over its whole height to blur.edge.peakFoot, so
+        // the block shows through (56–75% measured), softened and never whole; on the simulator a real card's art
+        // reads 0.45 seen just under the mini-player and fades toward the screen's foot. Was < 0.3 at 0.94 (F276).
+        #expect(veil < 0.85, "\(type.rawValue): content shows through at \(Int(veil * 100))% under the bar, box or controls")
         #expect(step < 0.12, "\(type.rawValue): a hard line, a \(Int(step * 100))% step between two rows")
     }
 

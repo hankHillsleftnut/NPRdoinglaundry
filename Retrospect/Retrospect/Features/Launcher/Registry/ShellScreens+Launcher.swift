@@ -110,7 +110,9 @@ struct ShellLaunch: View {
             case .journal where scenario == .journalEntryMini: AnyView(ShellMountedJournalLaunch(briefMini: false, opensEntry: true))
             case .journal: AnyView(ShellJournalLaunch())
             // the blend test state only; otherwise not built yet (inert in the bar): the podcasts lane adds PC-1
-            case .podcasts where scenario.pages.contains(.podcasts): AnyView(PodcastsLaunch(scenario: .rest))
+            // `-PodcastsMany YES` (V1, test state): the long library, so rows sit under the foot when it opens
+            case .podcasts where scenario.pages.contains(.podcasts):
+                AnyView(PodcastsLaunch(scenario: UserDefaults.standard.bool(forKey: "PodcastsMany") ? .many : .rest))
             case .goals where scenario.pages.contains(.goals): AnyView(ShellGoalsLaunch())
             case .you where scenario.pages.contains(.you): AnyView(ShellYouLaunch())
             // not built yet (inert in the bar): their lanes add PC-1, GL-1 and YO-1 here
