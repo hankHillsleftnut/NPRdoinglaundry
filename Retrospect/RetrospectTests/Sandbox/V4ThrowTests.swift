@@ -4,7 +4,7 @@ import Foundation
 @testable import Retrospect
 import Testing
 
-/// C3 A (7 Dec, "5. A"): a session page thrown closed into its tile.
+/// C3 A (7 Dec, N4.2: default A, tuned to his recording): a session page thrown closed into its tile.
 @MainActor
 struct V4ThrowTests {
     @Test func sidewaysAtAnyDepthDownOnlyAtTheTop() {

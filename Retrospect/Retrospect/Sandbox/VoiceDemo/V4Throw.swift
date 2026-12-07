@@ -1,6 +1,6 @@
 //
 //  V4Throw.swift
-//  Retro Demo (DEBUG only): C3 A (7 Dec, "5. A"), a session page thrown closed into its tile, tuned to his 20:15
+//  Retro Demo (DEBUG only): C3 A (7 Dec, N4.2: default A, tuned to his recording), a session page thrown closed into its tile, tuned to his 20:15
 //  recording (ref-leftswipe-7dec). Drag sideways at any depth, or down at the page's top, and the page lifts under the
 //  finger: a flat 1.01 lift (no shrink while held) and a lean like paper held at one corner, up to about 48°. Let go
 //  past about 260 pt (or flicked past it) and it keeps the finger's own speed, x and y each on the flight spring,
