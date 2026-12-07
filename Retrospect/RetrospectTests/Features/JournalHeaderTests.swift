@@ -57,7 +57,7 @@ struct JournalHeaderTests {
         let top = REdgeAnchor(outside: 103, inset: 0)
         #expect(top.height(.top) == 103 + RDimension.blurEdgeClearTop, "F556: clear where the first row rests")
         // nothing about the band takes the title's state: there is one height and one style
-        let rest = try #require(top.style(from: .pageTop()).tint)
+        let rest = try #require(top.style(from: .pageTop(top: .milk)).tint)
         #expect(rest.endOpacity == RNumber.blurEdgePeakMilk, "HD edge B: milk glass")
         #expect(rest.endOpacity < 1, "never solid (F241)")
     }
@@ -79,5 +79,33 @@ struct JournalHeaderTests {
         #expect(JournalHeaderFollow.onKeyboardLeaving(focused: true, draftEmpty: true) == false)
         #expect(JournalHeaderFollow.onKeyboardLeaving(focused: true, draftEmpty: false) == nil, "F503: a kept draft stays small")
         #expect(JournalHeaderFollow.onKeyboardLeaving(focused: false, draftEmpty: true) == nil, "another field's keyboard")
+    }
+
+    @Test("HD title A: a keyboard that leaves while the box keeps focus holds the title large only until the title can re-sync")
+    func keyboardGoneResyncs() {
+        typealias Follow = JournalHeaderFollow
+        // the box's keyboard leaves with nothing written: large at once, though the box still has focus
+        let gone = Follow.latch(on: .keyboardLeaving, focused: true, draftEmpty: true)
+        #expect(gone)
+        #expect(Follow.wanted(target: true, keyboardGone: gone) == false)
+        // a hardware keyboard, the app back from the background, a sheet gone: the keyboard returns, small again
+        #expect(Follow.latch(on: .keyboardShown, focused: true, draftEmpty: true) == false)
+        #expect(Follow.wanted(target: true, keyboardGone: false))
+        // the focus moves or a word is written: the model decides again
+        #expect(Follow.latch(on: .focusMoved, focused: false, draftEmpty: true) == false)
+        #expect(Follow.latch(on: .draftChanged, focused: true, draftEmpty: false) == false)
+        // a kept draft or another field's keyboard never holds it
+        #expect(Follow.latch(on: .keyboardLeaving, focused: true, draftEmpty: false) == false)
+        #expect(Follow.latch(on: .keyboardLeaving, focused: false, draftEmpty: true) == false)
+        #expect(Follow.wanted(target: false, keyboardGone: false) == false)
+    }
+
+    @Test("HD title A: the title reads the page model's keyboard state, not a raw observer of its own")
+    func oneKeyboardObserver() throws {
+        let source = try String(
+            contentsOf: ReleaseRouteTableTests.appRoot.appendingPathComponent("Features/Journal/JournalPage/JournalPage+Header.swift"),
+            encoding: .utf8
+        )
+        #expect(!ReleaseRouteTableTests.stripped(source).contains("keyboardWillHideNotification"))
     }
 }

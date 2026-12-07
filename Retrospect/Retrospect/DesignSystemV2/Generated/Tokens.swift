@@ -922,7 +922,7 @@ public enum RMotion {
     public static let sheet: Animation = .spring(response: 0.4, dampingFraction: 0.86)
     /// A sheet leaving after a flick or a drag past the threshold.
     public static let sheetDismiss: Animation = .spring(response: 0.32, dampingFraction: 0.9)
-    /// The journal's title stepping small and back with the keyboard (N4.8 A): critically damped, started on the keyboard's first frame, so it lands with the keyboard and never overshoots.
+    /// The journal's title stepping small and back with the keyboard (N4.8 A): critically damped, started on the keyboard's first frame, and never overshoots. Slower than the keyboard by design: it trails the keys and settles after them, as filmed and picked.
     public static let titleFollow: Animation = .spring(response: 0.38, dampingFraction: 1)
     /// A page thrown closed flying into its tile, x and y apart, from the finger's own last speed (C3 A); also its tilt straightening.
     public static let throwFlight: Animation = .spring(response: 0.55, dampingFraction: 0.84)

@@ -12,7 +12,7 @@
 // Two more rules, as lists that only shrink (interaction-allowlist.json; a count above OR below fails):
 //   (g) a bare .toolbar(.hidden, for: .navigationBar) in Features/   use .rPushedPage() (Page Slide)
 //   (h) .move(edge: .bottom) in Features/                            use rSheet (Sheet Rise)
-// Scans DesignSystemV2/, Features/ and Platform/ by default (old Views/ is retired and not linted).
+// Scans DesignSystemV2/, Features/, Platform/ and Sandbox/ by default (old Views/ is retired and not linted).
 // Generated/, RMotionExtras.swift and RMotionLab.swift (where the tokens live) are exempt.
 // A line opts out with `// motion-ok: <reason>` (a reason is required) or `// literal-ok: <reason>`.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -21,7 +21,7 @@ import { pathToFileURL } from 'node:url';
 
 export const repoRoot = resolve(new URL('../../', import.meta.url).pathname);
 const appRoot = join(repoRoot, 'Retrospect/Retrospect');
-export const defaultTargets = ['DesignSystemV2', 'Features', 'Platform'].map((d) => join(appRoot, d));
+export const defaultTargets = ['DesignSystemV2', 'Features', 'Platform', 'Sandbox'].map((d) => join(appRoot, d));
 export const allowlistPath = join(repoRoot, 'design-system/tools/motion-allowlist.json');
 const exempt = [/\/Generated\//, /\/RMotionExtras\.swift$/, /\/RMotionLab\.swift$/];
 

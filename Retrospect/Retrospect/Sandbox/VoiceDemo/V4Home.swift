@@ -30,12 +30,16 @@ struct TalkPage: View {
     @State private var readyDone = false
     /// S1 A: tiles whose recap has whooshed in.
     @State private var recapped: Set<String> = []
+    /// T1 A, C1: what he typed into an earlier session (and Retro's answers), kept for the next time it opens.
+    @State private var added: [String: [V4Run.Turn]] = [:]
     @State private var jotting = false
     @State private var lastRun: V4Run?
     /// C3 A: set to fly the open page home from rest (the grid button, stop).
     @State private var closeNow = false
     /// Where each tile sits on screen, for the page to land in (a plain reference: scrolling never redraws the page).
     @State private var tileFrames = V4TileFrames()
+    /// The grid goes back to its top under the page as a session is saved, so the new top tile is on screen (C1, B7).
+    @State private var gridTop = ScrollPosition(edge: .top)
     @Environment(\.rShellTabEdge) private var shellTabEdge
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,18 +52,18 @@ struct TalkPage: View {
         .shellPageCanvas()
         .overlay(alignment: .bottom) {
             LinearGradient(colors: [V4Look.canvas.opacity(0), V4Look.canvas.opacity(0.9)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 110)
+                .frame(height: V4Look.gridFootFade)
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {
             V4ComposeBar(placeholder: "new journal", lit: "plus", jotting: $jotting) { open(nil, .fresh) }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tileFrames.byID["fresh"] = $0 }
                 .padding(.horizontal, V4Look.gutter)
-                .padding(.bottom, 16)
+                .padding(.bottom, V4Look.barLift)
         }
         // C3 A: the page is its own layer over the grid (no system zoom): it opens out of its tile and is thrown back in
         .fullScreenCover(item: $opening, onDismiss: ended) { opening in
-            V4ThrowHost(target: { target(opening.id) }, closing: { closing(opening) }, closeNow: $closeNow, landed: landed) { lifted, atTop in
+            V4ThrowHost(target: { target(opening.id) }, closing: { closing(opening) }, closeNow: $closeNow, caught: caught, landed: landed) { lifted, atTop in
                 V4SessionPage(run: opening.run, startWith: opening.way, lifted: lifted, atTop: atTop) { closeNow = true }
             }
             .presentationBackground(.clear)
@@ -77,7 +81,7 @@ struct TalkPage: View {
                         .font(V4Look.geist(12, .medium))
                         .tracking(0.2)
                         .foregroundStyle(V4Look.label)
-                        .frame(height: 18, alignment: .bottomLeading)
+                        .frame(height: V4Look.labelLine, alignment: .bottomLeading)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: V4Look.gap), GridItem(.flexible(), spacing: V4Look.gap)], spacing: V4Look.gap) {
                         ForEach(tiles) { session in
                             V4Tile(session: session, recapIn: recapped.contains(session.id)) { open(session, nil) }
@@ -88,11 +92,13 @@ struct TalkPage: View {
             }
             .padding(.horizontal, V4Look.gutter)
             .padding(.top, REdgeAnchor.firstRowRest)
-            .padding(.bottom, V4Look.barHeight + 16 + V4Look.section)
+            .padding(.bottom, V4Look.barHeight + V4Look.barLift + V4Look.section)
         }
         .scrollClipDisabled()
+        .scrollPosition($gridTop)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in tileFrames.scrolled = y }
         .rCollapsesTitle(titleCollapse)
-        .rPageEdges()
+        .rPageEdges(top: .milk)
     }
 
     /// Every tile in "earlier": what was saved today first.
@@ -102,7 +108,7 @@ struct TalkPage: View {
     private var hidden: String? { saving?.id ?? opening?.id }
 
     private func open(_ session: V4Session?, _ way: V4.Way?) {
-        let run = V4Run(session: session)
+        let run = V4Run(session: session, kept: session.flatMap { added[$0.id] } ?? [])
         lastRun = run
         closeNow = false
         Self.instantly { opening = Opening(id: session?.id ?? "fresh", run: run, way: way) }
@@ -125,9 +131,18 @@ struct TalkPage: View {
             return V4ThrowTarget(frame: frame, face: AnyView(V4ReadyCard(session: V4.ready) {}))
         }
         if let session = tiles.first(where: { $0.id == id }) {
-            return V4ThrowTarget(frame: frame, face: AnyView(V4Tile(session: session, recapIn: recapped.contains(id)) {}))
+            return V4ThrowTarget(frame: frame == .zero ? Self.fallback : frame, face: AnyView(V4Tile(session: session, recapIn: recapped.contains(id)) {}))
         }
-        return V4ThrowTarget(frame: frame, face: AnyView(Color.clear.rRaised(28)))
+        // a new journal with nothing in it goes back into the bar it came from
+        return V4ThrowTarget(frame: frame == .zero ? Self.fallback : frame, face: AnyView(Color.clear.v4ComposeSurface()))
+    }
+
+    /// A tile-sized spot in the middle of the screen, for a frame that was never reported (F3: a cell not yet drawn),
+    /// so a page never flies to the screen's corner.
+    static var fallback: CGRect {
+        let window = V4ThrowHost<EmptyView>.windowSize ?? .zero
+        let width = (window.width - 2 * V4Look.gutter - V4Look.gap) / 2
+        return CGRect(x: (window.width - width) / 2, y: (window.height - V4Look.tileHeight) / 2, width: width, height: V4Look.tileHeight)
     }
 
     /// S1 A: the page starts home. A ready session or a new journal with something of his in it is saved: the
@@ -136,16 +151,37 @@ struct TalkPage: View {
     private func closing(_ opening: Opening) {
         let run = opening.run
         guard saving == nil, run.heSaidSomething, opening.id == V4.ready.id || opening.id == "fresh" else { return }
-        // the new top slot is where the first tile is now
-        savingFrame = tiles.first.flatMap { tileFrames.byID[$0.id] } ?? .zero
+        // the new top slot is where the first tile will be with the grid at its top: the grid goes back up under the
+        // full page (nobody sees it move), so the landing is on screen however far down he was (C1, B7)
+        let scrolled = tileFrames.scrolled
+        savingFrame = tiles.first.flatMap { tileFrames.byID[$0.id] }.map { $0.offsetBy(dx: 0, dy: scrolled) } ?? Self.fallback
+        Self.instantly { gridTop.scrollTo(edge: .top) }
         let session = V4.saved(from: run, index: shelf.count)
         saving = session
-        withAnimation(reduceMotion ? .easeInOut(duration: RNumber.motionDurationFast) : RMotion.throwShrink) {
-            shelf.insert(session, at: 0)
+        // the tiles make room on the page's own shrink spring: one beat, so they open the slot as the page arrives
+        // (Reduce Motion: no move; the new slot is there at once, a wash until the page lands)
+        if reduceMotion {
+            Self.instantly { shelf.insert(session, at: 0) }
+        } else {
+            withAnimation(RMotion.throwShrink) { shelf.insert(session, at: 0) }
         }
         if opening.id == V4.ready.id {
             // under the page, so "smaller mornings" is never drawn twice
-            withAnimation(.easeInOut(duration: RNumber.motionDurationSlow)) { readyDone = true }
+            withAnimation(RMotion.standard(RNumber.motionDurationSlow)) { readyDone = true }
+        }
+    }
+
+    /// B3: a throw home was caught mid-flight, so the page is open again: the save it started is undone.
+    private func caught() {
+        guard let session = saving else { return }
+        saving = nil
+        if reduceMotion {
+            Self.instantly { shelf.removeAll { $0.id == session.id } }
+        } else {
+            withAnimation(RMotion.throwShrink) { shelf.removeAll { $0.id == session.id } }
+        }
+        if readyDone, session.title == V4.ready.title {
+            withAnimation(RMotion.standard(RNumber.motionDurationSlow)) { readyDone = false }
         }
     }
 
@@ -165,6 +201,10 @@ struct TalkPage: View {
     /// the confirmation.
     private func ended() {
         lastRun?.stop()
+        // what he typed into an earlier session stays with it (stop has written out Retro's answers first)
+        if let run = lastRun, let id = run.session?.id, id != V4.ready.id, !run.written.isEmpty {
+            added[id] = run.written
+        }
         lastRun = nil
     }
 }
@@ -184,7 +224,7 @@ struct V4ReadyCard: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: RDimension.space0) {
                 ZStack(alignment: .topLeading) {
                     Group {
                         if let lead = session.lead {
@@ -193,30 +233,32 @@ struct V4ReadyCard: View {
                             GeometryReader { RArtwork(recipe: V4Look.art(session.art), width: $0.size.width, height: $0.size.height) }
                         }
                     }
-                    LinearGradient(stops: [.init(color: .black.opacity(0.26), location: 0), .init(color: .clear, location: 0.34), .init(color: .clear, location: 0.66), .init(color: .black.opacity(0.26), location: 1)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(stops: [.init(color: V4Look.scrim.opacity(0.26), location: 0), .init(color: .clear, location: 0.34), .init(color: .clear, location: 0.66), .init(color: V4Look.scrim.opacity(0.26), location: 1)], startPoint: .top, endPoint: .bottom)
                         .opacity(0.6)
-                    HStack(spacing: 6) {
-                        Circle().fill(V4Look.newDot).frame(width: 7, height: 7)
+                    HStack(spacing: V4Look.pair) {
+                        Circle().fill(V4Look.newDot).frame(width: V4Look.newDotSize, height: V4Look.newDotSize)
                             .opacity(done ? 0 : 1)
                         Text(done ? "next · tomorrow morning" : "new · ready")
                             .contentTransition(.opacity)
                     }
                     .font(V4Look.geist(12, .medium))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.18), radius: 1, y: 1)
-                    .padding(.leading, 8)
-                    .padding(.top, 4)
+                    .foregroundStyle(RColor.textOnAccent)
+                    .shadow(color: V4Look.scrim.opacity(0.18), radius: 1, y: 1)
+                    // the eyebrow sits 16 in and 12 down from the card's edge (COMPOSITION 7.1), with the card's 8 frame
+                    .padding(.leading, V4Look.pair)
+                    .padding(.top, V4Look.inside)
                 }
-                .frame(height: V4Look.readyHeight - 85)
-                .clipShape(.rect(cornerRadius: V4Look.panelRadius))
-                .opacity(done ? 0.55 : 1)
+                .frame(height: V4Look.readyPicture)
+                .clipShape(RShape.rect(V4Look.panelRadius))
+                // turned over, the picture rests at the "dimmed" level: a session that's done, not one that's off
+                .opacity(done ? RNumber.opacityPending : 1)
                 .overlay(alignment: .bottomTrailing) {
-                    V4Well(size: 44) { Image(systemName: "play.fill").font(.system(size: 15)) }
+                    V4Well(size: V4Look.playWell) { Image(systemName: "play.fill").font(V4Look.symbol(15)) }
                         .offset(x: -16, y: 22)
                         .opacity(done ? 0 : 1)
                 }
                 ZStack(alignment: .topLeading) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: V4Look.pair) {
                         Text(session.title)
                             .font(V4Look.ink(20))
                             .foregroundStyle(V4Look.text)
@@ -225,29 +267,32 @@ struct V4ReadyCard: View {
                             .foregroundStyle(V4Look.label)
                     }
                     .opacity(done ? 0 : 1)
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: V4Look.pair) {
                         Text("tomorrow’s session")
                             .font(V4Look.ink(20))
-                            .foregroundStyle(V4Look.text.opacity(0.55))
+                            .foregroundStyle(RColor.textSecondary)
                         Text("retro makes it from what you said today")
                             .font(V4Look.geist(14))
                             .foregroundStyle(V4Look.label)
                     }
                     .opacity(done ? 1 : 0)
                 }
-                .padding(.top, 10)
-                .padding(.horizontal, 8)
+                // the words start an item gap under the picture (P3: a named level, was 10)
+                .padding(.top, V4Look.item)
+                .padding(.horizontal, V4Look.pair)
                 Spacer(minLength: 0)
             }
-            .padding(8)
+            .padding(V4Look.pair)
             .frame(height: V4Look.readyHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
             .v4ReadySurface()
         }
-        .buttonStyle(.plain)
+        // A1: turned over, it's a note, not a control: no press, no button, no haptic (flow-coverage)
         .rPress(haptic: RHaptic.press)
+        .disabled(done)
+        .accessibilityRemoveTraits(done ? .isButton : [])
         .accessibilityLabel(done ? "next: tomorrow’s session. retro makes it from what you said today" : "\(session.title), new, ready. \(session.sub ?? "")")
-        .accessibilityHint(done ? "" : "retro reads it to you, and you can talk")
+        .accessibilityHint(done ? Text(verbatim: "") : Text("retro reads it to you, and you can talk"))
     }
 }
 
@@ -266,7 +311,7 @@ struct V4Tile: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: RDimension.space0) {
                 V4Fan(session: session)
                     .frame(height: V4Look.tileHero)
                 Text(session.title)
@@ -275,13 +320,13 @@ struct V4Tile: View {
                     .foregroundStyle(V4Look.text)
                     .lineLimit(session.recap == nil ? 2 : 1)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
+                    .padding(.top, V4Look.inside + V4Look.optical)
                 if let recap = session.recap {
                     Text(recap)
                         .font(V4Look.serif(11))
                         .foregroundStyle(V4Look.text)
                         .lineLimit(1)
-                        .padding(.top, 2)
+                        .padding(.top, V4Look.optical)
                         .modifier(V4Whoosh(progress: recapIn ? 1 : 0))
                 }
                 Text("\(session.day) \(session.time) · \(session.minutes) min")
@@ -293,13 +338,13 @@ struct V4Tile: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, V4TileLook.current.inset)
-            .frame(height: V4Look.tileHeight)
+            // E2: the tile grows with larger text instead of cutting it
+            .frame(minHeight: V4Look.tileHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
             .v4TileSurface()
         }
-        .buttonStyle(.plain)
         .rPress(haptic: RHaptic.press)
-        .accessibilityLabel("\(session.title), \(session.day) \(session.time), \(session.minutes) minutes")
+        .accessibilityLabel("\(session.title)\(session.recap.map { ", \($0)" } ?? ""), \(session.day) \(session.time), \(session.minutes) minutes")
     }
 }
 
@@ -323,13 +368,13 @@ struct V4Fan: View {
                     if index < prints.count {
                         V4Picture(scene: prints[index].scene)
                     } else {
-                        RArtwork(recipe: V4Look.art(session.art), width: 56, height: 70)
+                        RArtwork(recipe: V4Look.art(session.art), width: V4Look.printSize.width, height: V4Look.printSize.height)
                     }
                 }
-                .frame(width: 56, height: 70)
-                .clipShape(.rect(cornerRadius: 4))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(V4Look.paper, lineWidth: 5).clipShape(.rect(cornerRadius: 4)))
-                .shadow(color: Color(red: 40 / 255, green: 30 / 255, blue: 20 / 255).opacity(0.24), radius: 3.5, y: 2.5)
+                .frame(width: V4Look.printSize.width, height: V4Look.printSize.height)
+                .clipShape(RShape.rect(V4Look.printRadius))
+                .overlay(RShape.rect(V4Look.printRadius).stroke(V4Look.paper, lineWidth: V4Look.printFrame).clipShape(RShape.rect(V4Look.printRadius)))
+                .shadow(color: V4Look.printShadow, radius: 3.5, y: 2.5)
                 .rotationEffect(.degrees(turn))
                 .offset(x: dx - left - 28, y: 52 + dy - 35)
             }
@@ -340,7 +385,7 @@ struct V4Fan: View {
     /// Half the width a 56 × 70 print takes once turned.
     static func halfWidth(_ degrees: Double) -> CGFloat {
         let turn = abs(degrees) * .pi / 180
-        return (56 * cos(turn) + 70 * sin(turn)) / 2
+        return (V4Look.printSize.width * cos(turn) + V4Look.printSize.height * sin(turn)) / 2
     }
 }
 #endif
@@ -375,6 +420,8 @@ struct V4Whoosh: ViewModifier, Animatable {
 /// Tile frames on screen, by session id. Writing it never redraws the grid.
 final class V4TileFrames {
     var byID: [String: CGRect] = [:]
+    /// How far the grid is scrolled down, so a frame can be read as it will be once the grid is back at its top.
+    var scrolled: CGFloat = 0
 }
 
 extension View {
@@ -384,7 +431,7 @@ extension View {
             .opacity(open == id ? 0 : 1)
             .background {
                 if open == id {
-                    RoundedRectangle(cornerRadius: V4Look.tileRadius, style: .continuous).fill(V4Look.underlay)
+                    RShape.rect(V4Look.tileRadius).fill(V4Look.underlay)
                 }
             }
     }

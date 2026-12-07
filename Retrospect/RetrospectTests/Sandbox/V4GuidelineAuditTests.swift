@@ -1,0 +1,104 @@
+#if DEBUG
+import Foundation
+@testable import Retrospect
+import Testing
+
+/// 7 Dec (N7: "make sure each one of these peuices of code follows the guideines I set uout"): the guideline audit's
+/// fixes to the demo, so they stay fixed. Each test names its 09 row.
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct V4GuidelineAuditTests {
+    private static func source(_ name: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Retrospect/Sandbox/VoiceDemo")
+        return try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
+    }
+
+    /// B6: a second send waits its turn, and stop writes out whatever Retro still owes, whole.
+    @Test func aSecondSendNeverCutsTheFirstAnswerOff() {
+        let run = V4Run(session: V4.earlier[0])
+        run.send("first line")
+        run.send("second line")
+        run.stop()
+        let answers = run.written.filter(\.isRetro)
+        #expect(answers.count == 2)
+        #expect(answers[0].paragraphs == [V4Run.writtenReply(0, live: false)])
+        #expect(answers[1].paragraphs == [V4Run.writtenReply(1, live: false)])
+    }
+
+    /// C1: lines typed into an earlier session come back when it opens again ("added to this journal" is kept).
+    @Test func linesTypedIntoAnEarlierSessionAreThereNextTime() {
+        let first = V4Run(session: V4.earlier[0])
+        first.send("kept line")
+        first.stop()
+        let again = V4Run(session: V4.earlier[0], kept: first.written)
+        #expect(again.turns.contains { !$0.isRetro && $0.paragraphs == ["kept line"] })
+        let home = (try? Self.source("V4Home.swift")) ?? ""
+        #expect(home.contains("added[id] = run.written"))
+    }
+
+    /// B3, D1, B6, E3, E1 on the throw: caught mid-flight from where it's drawn, put down when the system takes the
+    /// touch, a close during a drag ends the drag, Reduce Motion fades in place, and VoiceOver can scrub it closed.
+    @Test func theThrowIsCaughtResetAndFadedUnderReduceMotion() throws {
+        let host = try Self.source("V4Throw.swift")
+        #expect(host.contains("dx = base.x + t.width"))
+        #expect(host.contains("if catching { catchHere() }"))
+        #expect(host.contains("dx = probe.dx"))
+        #expect(host.contains(".onChange(of: touching)"))
+        #expect(host.contains(".onChange(of: scenePhase)"))
+        #expect(host.contains("if owns == true { owns = false }"))
+        #expect(host.contains("withAnimation(RMotion.standard(RNumber.motionDurationFast)) { appear = 1 }"))
+        #expect(host.contains(".accessibilityAction(.escape)"))
+        // no raw curve, spring or one-off shadow left at a call site
+        #expect(!host.contains(".easeOut("))
+        #expect(!host.contains(".easeInOut("))
+        #expect(!host.contains(".interpolatingSpring("))
+        #expect(!host.contains(".shadow(color: .black"))
+    }
+
+    /// A1 (flow-coverage): the ready card, turned over, is a note, not a control.
+    @Test func theTurnedOverReadyCardIsNotAButton() throws {
+        let home = try Self.source("V4Home.swift")
+        #expect(home.contains(".disabled(done)"))
+        #expect(home.contains(".accessibilityRemoveTraits(done ? .isButton : [])"))
+    }
+
+    /// E1: the quiet stop is announced and can be put off with an action, not only a touch.
+    @Test func theQuietStopSpeaksAndHasAKeepGoingAction() throws {
+        let page = try Self.source("V4SessionPage.swift")
+        #expect(page.contains("AccessibilityNotification.Announcement"))
+        #expect(page.contains(".accessibilityAction(named: \"keep going\")"))
+        let bar = try Self.source("V4Bar.swift")
+        #expect(bar.contains(".accessibilityAction(named: \"keep going\") { run.keepGoing() }"))
+    }
+
+    /// F311: the demo's buttons take rPress's tap-only style; a `.plain` style right before it would win and let a
+    /// drag's lift open a card.
+    @Test func everyPressedButtonIsTapOnly() throws {
+        for name in ["V4Home.swift", "V4Bar.swift", "V4SessionPage.swift"] {
+            let lines = try Self.source(name).components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            for (index, line) in lines.enumerated() where line.hasPrefix(".rPress(") && index > 0 {
+                #expect(lines[index - 1] != ".buttonStyle(.plain)", "\(name):\(index + 1)")
+            }
+        }
+    }
+
+    /// N8 ("a weird treatment for the cards"): tiles sit at the card level, not the grab level.
+    @Test func tilesSitOnTheCardLevel() throws {
+        #expect(V4TileLook.current == .card)
+        #expect(V4TileLook.cardStack.count == 5)
+        #expect(V4TileLook.cardStack.contains { $0.inset })
+        let home = try Self.source("V4Home.swift")
+        #expect(home.contains(".v4TileSurface()"))
+        #expect(home.contains(".v4ReadySurface()"))
+        #expect(!home.contains(".rRaised(V4Look.tileRadius)"))
+    }
+
+    /// F3: a frame never reported still gives the page somewhere on screen to go.
+    @Test func aMissingTileFrameFallsBackToTheMiddle() {
+        let fallback = TalkPage.fallback
+        #expect(fallback.width > 0)
+        #expect(fallback.height == V4Look.tileHeight)
+    }
+}
+#endif

@@ -1,13 +1,13 @@
 // node design-system/tools/check-swift-literals.mjs [paths...]
 // M14 F12: fails (exit 1) when new-design Swift writes a raw colour, size, font,
 // spring, curve or haptic instead of a token (docs/design/swift-implementation-plan.md §3).
-// Scans DesignSystemV2/ and Features/ by default. Generated tokens and the hand-built
+// Scans DesignSystemV2/, Features/ and Sandbox/ by default (Sandbox since 7 Dec: the demo follows the guidelines too). Generated tokens and the hand-built
 // token files are exempt; a line can opt out with `// literal-ok: <reason>`.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const root = new URL('../../Retrospect/Retrospect/', import.meta.url).pathname;
-const targets = process.argv.slice(2).length ? process.argv.slice(2) : ['DesignSystemV2', 'Features'].map((d) => join(root, d));
+const targets = process.argv.slice(2).length ? process.argv.slice(2) : ['DesignSystemV2', 'Features', 'Sandbox'].map((d) => join(root, d));
 const exempt = [/\/Generated\//, /\/RType\.swift$/, /\/RDepth\.swift$/, /\/RMotionExtras\.swift$/, /\/RMotionLab\.swift$/, /\/RFoundationGallery\.swift$/];
 
 const rules = [

@@ -105,6 +105,19 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     /// What carries the edge alone under Reduce Transparency, when the tint is not the page's own colour (the milk):
     /// the page colour, opaque at the outer edge. Nil keeps the tint's colour.
     var colourOnlyTint: Color?
+    /// N1.2 (V1 A, podcasts only, `pageBottom(foot: .glass)`): the foot ramps over its whole height. Off elsewhere.
+    var glassFoot = false
+
+    /// Increase Contrast: the milk top and the glass foot step back to the plain page edges (no lighter, thinner veil).
+    var plainEdge: Self {
+        if milkGlass {
+            return .pageTop(tint: colourOnlyTint)
+        }
+        if glassFoot {
+            return .pageBottom(tint: tint?.end ?? RColor.backgroundCanvas)
+        }
+        return self
+    }
 
     /// How much of the band the blur covers, from its inner edge: up to where the colour ramp turns
     /// solid, as nothing shows through past that. A ramp that never turns solid leaves the whole band.
@@ -127,10 +140,10 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
 
     /// The shell's tab bar: every tab page's bottom edge inside the shell (`\.rShellTabEdge`).
     /// Anchored to the screen's bottom: clear `blur.edge.clearBottom` above whatever floats over the
-    /// page's end (the mini-player, the journal's box), then ramping over the whole foot to its
-    /// strongest at the screen's edge (`blur.tab.max`, the canvas at `blur.edge.peakFoot`). N1.2 (founder
-    /// 7 Dec, V1 A): the foot is glass, so rows passing under the mini-player and the tabs are blurred,
-    /// never hidden, and nothing flashes in at the mini-player's rim. The last row rests clear of it.
+    /// page's end (the mini-player, the journal's box), ramping over `blur.edge.ramp` to its
+    /// strongest (`blur.tab.max`, the canvas at `blur.edge.peakBottom`) and holding that behind the
+    /// tabs to the screen's edge. Never solid: rows stay barely visible behind the bar (F241). The
+    /// last row rests clear of it. The glass foot (N1.2, podcasts only) is `pageBottom(foot: .glass)`.
     static let tabBarBlend = Self(
         edge: .bottom,
         band: RDimension.blurEdgeRamp,
@@ -141,7 +154,7 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
             start: RColor.backgroundCanvas,
             startOpacity: 0,
             end: RColor.backgroundCanvas,
-            endOpacity: RNumber.blurEdgePeakFoot,
+            endOpacity: RNumber.blurEdgePeakBottom,
             from: .fraction(0),
             solidFrom: .fraction(1),
             curve: .fadeToCanvas
@@ -191,11 +204,12 @@ struct RProgressiveBlurStyle: Hashable, Sendable {
     /// where the first row rests, so a page at rest is crisp. Rows pass under the title: the page draws its title
     /// above its scroll view and leaves the scroll unclipped. Pass `tint: nil` for a page whose surface is not one
     /// colour (a wash), so no mismatched strip shows.
-    /// HD edge B (N4.9, founder 7 Dec: "9. B"): on the page's own canvas the edge is milk glass: `background.milk` at
-    /// `blur.edge.peakMilk` over `blur.edge.maxTop` of blur, waking over `blur.edge.wakeTop` of content and reaching
-    /// `blur.edge.reachTop` further once awake. Another surface (the drawer's) keeps its own colour, as before.
-    static func pageTop(tint surface: Color? = RColor.backgroundCanvas) -> Self {
-        let milk = surface == RColor.backgroundCanvas
+    /// HD edge B (N4.9, founder 7 Dec: "9. B", picked on the journal and the Retro Demo sessions page): `.milk` on
+    /// the page's own canvas is milk glass: `background.milk` at `blur.edge.peakMilk` over `blur.edge.maxTop` of
+    /// blur, waking over `blur.edge.wakeTop` of content and reaching `blur.edge.reachTop` further once awake. Every
+    /// other page, and another surface (the drawer's), keeps the plain edge, as before.
+    static func pageTop(tint surface: Color? = RColor.backgroundCanvas, top: RPageTop = .plain) -> Self {
+        let milk = top == .milk && surface == RColor.backgroundCanvas
         let colour = milk ? RColor.backgroundMilk : surface
         var style = Self(
             edge: .top,

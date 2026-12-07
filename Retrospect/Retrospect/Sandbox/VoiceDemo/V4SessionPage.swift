@@ -40,7 +40,7 @@ struct V4SessionPage: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: RDimension.space0) {
                     if let session {
                         header(session)
                         V4Article(session: session, readIndex: run.readIndex, frames: frames)
@@ -50,7 +50,7 @@ struct V4SessionPage: View {
                     }
                     thread
                         .padding(.top, V4Look.section)
-                    Color.clear.frame(height: 220).id("end")
+                    Color.clear.frame(height: V4Look.threadEnd).id("end")
                 }
                 .padding(.horizontal, V4Look.gutter)
                 .padding(.top, V4Look.pageTop)
@@ -67,7 +67,11 @@ struct V4SessionPage: View {
             }
             .ignoresSafeArea(edges: .top)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { frames.viewport = $0; pageHeight = $0 }
-            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in lastDrag = Date() })
+            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in
+                lastDrag = Date()
+                // S1 A, B6: a scroll is a touch too, so it keeps a quiet session going
+                if run.quietEndsAt != nil { run.keepGoing() }
+            })
             // tapping out of the field lowers the keyboard from that frame
             .simultaneousGesture(TapGesture().onEnded {
                 if run.typing || jotting { Self.lowerKeyboard() }
@@ -79,20 +83,21 @@ struct V4SessionPage: View {
                 let target = V4Article.paragraphID(for: index, in: session)
                 // the page follows the voice once the line being read is past 55% of the screen
                 guard let frame = frames.byID[target], frame.midY > frames.viewport * 0.55 || frame.minY < 0 else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.6)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.3)) }
+                withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.readFollow)) { proxy.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.3)) }
             }
             // the keyboard coming up keeps the thread's end in view above the field
             .onChange(of: run.typing || jotting) { _, now in
                 guard now else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.31)) { proxy.scrollTo("end", anchor: .bottom) }
+                // P1: no curve of its own; the scroll rides the keyboard's own transaction
+                proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: run.turns.count) { _, _ in
                 guard Date().timeIntervalSince(lastDrag) > 4 else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) { proxy.scrollTo("end", anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: run.turns.filter(\.showShown).count) { _, _ in
                 guard Date().timeIntervalSince(lastDrag) > 4 else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) { proxy.scrollTo("end", anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: run.turns.last?.paragraphs) { _, _ in
                 guard !run.reading, Date().timeIntervalSince(lastDrag) > 4 else { return }
@@ -101,19 +106,19 @@ struct V4SessionPage: View {
         }
         .background(V4Look.canvas.ignoresSafeArea())
         // C3 A: the page's buttons fade as it lifts (140 ms) and come back if it's put down
-        .overlay(alignment: .top) { top.opacity(lifted ? 0 : 1).animation(.easeOut(duration: RNumber.motionDurationFast), value: lifted) }
+        .overlay(alignment: .top) { top.opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted) }
         .overlay {
             // the paper rises under the bar, so the words fade before they reach it
-            VStack(spacing: 0) {
+            VStack(spacing: RDimension.space0) {
                 Spacer(minLength: 0)
                 LinearGradient(stops: [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.92), location: 0.55), .init(color: V4Look.canvas, location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: run.isRunning ? 150 : 210)
+                    .frame(height: run.isRunning ? V4Look.footFadeLive : V4Look.footFadeRest)
             }
             // T1 A: the paper rides the keyboard with the bar, so words never show under the field
             .ignoresSafeArea(.container)
             .allowsHitTesting(false)
         }
-        .overlay(alignment: .bottom) { foot.opacity(lifted ? 0 : 1).animation(.easeOut(duration: RNumber.motionDurationFast), value: lifted) }
+        .overlay(alignment: .bottom) { foot.opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted) }
         .sheet(item: $keyAsked) { way in
             V4KeySheet { usePreview in
                 keyAsked = nil
@@ -133,6 +138,12 @@ struct V4SessionPage: View {
             if now { close() }
         }
         .sensoryFeedback(RHaptic.listenStop, trigger: run.endedQuiet) { _, now in now }
+        // E1: the quiet stop is said aloud when it starts, and "keep going" is an action on the page (VoiceOver's
+        // touch moves focus instead of tapping, so it can't use the touch that keeps a quiet session going)
+        .onChange(of: run.quietEndsAt != nil) { _, now in
+            if now { AccessibilityNotification.Announcement("quiet for a while. saving this in a moment").post() }
+        }
+        .accessibilityAction(named: "keep going") { if run.quietEndsAt != nil { run.keepGoing() } }
     }
 
     static func lowerKeyboard() {
@@ -150,12 +161,12 @@ struct V4SessionPage: View {
     // MARK: The head of the page
 
     private func header(_ session: V4Session) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
             Group {
                 if let lead = session.lead {
                     V4Picture(scene: lead.scene, playing: lead.clip != nil && run.pill == .retro)
                         .overlay(alignment: .bottomTrailing) {
-                            if let clip = lead.clip { V4ClipBadge(length: clip).padding(12) }
+                            if let clip = lead.clip { V4ClipBadge(length: clip).padding(V4Look.item) }
                         }
                 } else {
                     GeometryReader { proxy in
@@ -164,13 +175,13 @@ struct V4SessionPage: View {
                 }
             }
             .frame(height: V4Look.pageHero)
-            .clipShape(.rect(cornerRadius: V4Look.tileRadius))
+            .clipShape(RShape.rect(V4Look.tileRadius))
             Text(session.title)
                 .font(V4Look.ink(30))
                 .lineSpacing(V4Look.inkSpacing(30, 34.5))
                 .tracking(-0.3)
                 .foregroundStyle(V4Look.text)
-                .frame(maxWidth: 267, alignment: .leading)
+                .frame(maxWidth: V4Look.ledeMeasure, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, V4Look.group)
             meta(session)
@@ -179,9 +190,9 @@ struct V4SessionPage: View {
     }
 
     private func meta(_ session: V4Session) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: V4Look.pair) {
             if run.isRunning, !session.isNew {
-                Circle().fill(V4Look.accent).frame(width: 7, height: 7)
+                Circle().fill(V4Look.accent).frame(width: V4Look.newDotSize, height: V4Look.newDotSize)
             }
             Text(session.meta)
         }
@@ -203,18 +214,19 @@ struct V4SessionPage: View {
     // MARK: The thread under the article
 
     @ViewBuilder private var thread: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
             let past = session?.conversation ?? []
             ForEach(Array(past.enumerated()), id: \.offset) { index, turn in
                 let previousIsHim = index > 0 && !past[index - 1].0
+                let isRetro = turn.0
                 Group {
-                    if turn.0 {
+                    if isRetro {
                         V4RetroReply(paragraphs: turn.1, show: nil, showShown: false)
                     } else {
                         V4HisWords(text: turn.1.joined(separator: " "))
                     }
                 }
-                .padding(.top, index == 0 ? 0 : (turn.0 && previousIsHim ? V4Look.item : V4Look.group))
+                .padding(.top, index == .zero ? RDimension.space0 : (isRetro && previousIsHim ? V4Look.item : V4Look.group))
             }
             ForEach(Array(run.turns.enumerated()), id: \.element.id) { index, turn in
                 let previousIsHim = index > 0 ? !run.turns[index - 1].isRetro : (past.last.map { !$0.0 } ?? false)
@@ -226,11 +238,11 @@ struct V4SessionPage: View {
                         V4HisWords(text: turn.paragraphs.first ?? "")
                     }
                 }
-                .padding(.top, first ? 0 : (turn.isRetro && previousIsHim ? V4Look.item : V4Look.group))
+                .padding(.top, first ? RDimension.space0 : (turn.isRetro && previousIsHim ? V4Look.item : V4Look.group))
                 .transition(.opacity.combined(with: .offset(y: 8)))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: run.turns.count)
+        .animation(reduceMotion ? nil : RMotion.standard(V4Look.lineArrive), value: run.turns.count)
     }
 
     // MARK: The top: paper fading out, the grid (closes) and more
@@ -238,12 +250,12 @@ struct V4SessionPage: View {
     private var top: some View {
         ZStack(alignment: .top) {
             LinearGradient(stops: [.init(color: V4Look.canvas, location: 0), .init(color: V4Look.canvas, location: 84 / 124), .init(color: V4Look.canvas.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 124)
+                .frame(height: V4Look.topFade)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
             HStack {
                 Button(action: close) {
-                    V4Well(size: 36) { Image(systemName: "square.grid.2x2").font(.system(size: 14, weight: .medium)) }
+                    V4Well(size: V4Look.topWell) { Image(systemName: "square.grid.2x2").font(V4Look.symbol(14, .medium)) }
                 }
                 .accessibilityLabel("close")
                 Spacer()
@@ -252,13 +264,13 @@ struct V4SessionPage: View {
                     if let notice = run.notice { Text(notice) }
                     Button("forget the openai key", systemImage: "key.slash", role: .destructive) { DemoKeyStore.forget() }
                 } label: {
-                    V4Well(size: 36) { Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)) }
+                    V4Well(size: V4Look.topWell) { Image(systemName: "ellipsis").font(V4Look.symbol(14, .semibold)) }
                 }
                 .accessibilityLabel("more")
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .padding(.horizontal, V4Look.tileInset)
+            .padding(.top, V4Look.inside)
         }
     }
 
@@ -270,7 +282,7 @@ struct V4SessionPage: View {
                 Text("quiet for a while · saving this")
                     .font(V4Look.geist(12))
                     .foregroundStyle(V4Look.label)
-                    .transition(.opacity.animation(.easeOut(duration: RNumber.motionDurationFast)))
+                    .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
             }
             if let notice = run.notice, !run.isRunning, !run.endedQuiet {
                 Text(notice)
@@ -288,7 +300,7 @@ struct V4SessionPage: View {
                 if session != nil, !jotting {
                     // the carry-on row steps aside while he types (140 ms)
                     carryOn
-                        .transition(.opacity.animation(.easeOut(duration: RNumber.motionDurationFast)))
+                        .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
                 }
                 V4ComposeBar(placeholder: session == nil ? "new journal" : "add to this journal…", lit: "mic", jotting: $jotting,
                              writes: session == nil ? nil : { run.send($0) }) {
@@ -298,35 +310,34 @@ struct V4SessionPage: View {
         }
         .padding(.horizontal, V4Look.gutter)
         .padding(.bottom, V4Look.pair)
-        .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.86), value: run.isRunning)
-        .animation(reduceMotion ? nil : .easeOut(duration: RNumber.motionDurationFast), value: jotting)
+        .animation(reduceMotion ? nil : RMotion.sheet, value: run.isRunning)
+        .animation(reduceMotion ? nil : RMotion.standard(RNumber.motionDurationFast), value: jotting)
     }
 
     private var carryOn: some View {
         HStack(spacing: V4Look.pair) {
             Text("carry on from here")
-                .font(.system(size: 15, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(V4Look.text)
             Spacer(minLength: 0)
             carryWell("list.bullet", "go over it") { begin(.goOver) }
             carryWell("arrow.counterclockwise", "listen again") { begin(.read) }
             carryWell("mic", "talk") { begin(.talk) }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .frame(height: 48)
+        .padding(.leading, V4Look.tileInset)
+        .padding(.trailing, V4Look.pair)
+        .frame(height: RDimension.sizeControlLarge)
         .rRaised(24)
     }
 
     private func carryWell(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(V4Look.symbol(13, .semibold))
                 .foregroundStyle(V4Look.text)
-                .frame(width: 32, height: 32)
+                .frame(width: V4Look.miniWell, height: V4Look.miniWell)
                 .background(V4Look.underlay, in: .circle)
         }
-        .buttonStyle(.plain)
         .rPress(haptic: RHaptic.press)
         .accessibilityLabel(label)
     }
@@ -359,7 +370,7 @@ struct V4Article: View {
 
     var body: some View {
         let layout = Self.layout(session)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
             V4Sentences(sentences: [V4.opening], start: 0, current: readIndex, size: 22, lineHeight: 28)
                 .id("p0")
                 .v4Track("p0", in: frames)
@@ -375,7 +386,7 @@ struct V4Article: View {
     }
 
     private func chapterView(_ chapter: V4Chapter, index: Int, starts: [Int?]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
             Text(chapter.at)
                 .font(V4Look.geist(12, .medium))
                 .tracking(0.2)
@@ -385,7 +396,7 @@ struct V4Article: View {
                 .lineSpacing(V4Look.inkSpacing(22, 26))
                 .tracking(-0.2)
                 .foregroundStyle(V4Look.text)
-                .padding(.trailing, 52)
+                .padding(.trailing, V4Look.markerRoom)
                 .padding(.top, V4Look.pair)
             ForEach(Array(chapter.blocks.enumerated()), id: \.offset) { offset, block in
                 let afterFigure = offset > 0 && { if case .figure = chapter.blocks[offset - 1] { return true } else { return false } }()
@@ -395,7 +406,7 @@ struct V4Article: View {
                     V4Sentences(sentences: V4.sentences(text), start: start, current: readIndex)
                         .id("p\(start)")
                         .v4Track("p\(start)", in: frames)
-                        .padding(.top, offset == 0 ? V4Look.pair : (afterFigure ? V4Look.group : V4Look.item))
+                        .padding(.top, offset == .zero ? V4Look.pair : (afterFigure ? V4Look.group : V4Look.item))
                 case let .figure(media, caption):
                     V4Figure(media: media, caption: caption)
                         .padding(.top, V4Look.item)
@@ -404,9 +415,9 @@ struct V4Article: View {
         }
         .overlay(alignment: .topTrailing) {
             V4Print(small: true) { V4Picture(scene: chapter.marker) }
-                .frame(width: 40, height: 40)
+                .frame(width: V4Look.marker, height: V4Look.marker)
                 .rotationEffect(.degrees(index % 2 == 1 ? 2 : -2))
-                .padding(.top, 2)
+                .padding(.top, V4Look.optical)
         }
     }
 
@@ -474,15 +485,15 @@ struct V4HisWords: View {
         HStack {
             Spacer(minLength: 0)
             Text(text.isEmpty ? " " : text)
-                .font(.system(size: 17))
+                .font(.body)
                 .lineSpacing(3)
                 .tracking(-0.2)
                 .foregroundStyle(V4Look.text)
-                .padding(.vertical, 12)
-                .padding(.horizontal, 16)
-                .background(V4Look.underlay, in: .rect(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(V4Look.strokeOuter, lineWidth: 0.5))
-                .frame(maxWidth: 286, alignment: .trailing)
+                .padding(.vertical, V4Look.item)
+                .padding(.horizontal, V4Look.tileInset)
+                .background(V4Look.underlay, in: RShape.rect(V4Look.bubbleRadius))
+                .overlay(RShape.rect(V4Look.bubbleRadius).stroke(V4Look.strokeOuter, lineWidth: RDimension.sizeBorderHairline))
+                .frame(maxWidth: V4Look.bubbleMeasure, alignment: .trailing)
         }
     }
 }
@@ -497,10 +508,10 @@ struct V4RetroReply: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
             ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, text in
                 V4Sentences(sentences: [text], start: 0, current: nil)
-                    .padding(.top, index == 0 ? 0 : (show != nil && showShown ? V4Look.group : V4Look.item))
+                    .padding(.top, index == .zero ? RDimension.space0 : (show != nil && showShown ? V4Look.group : V4Look.item))
                     .opacity(index > 0 && show != nil && !showShown ? 0 : 1)
                 if index == 0, let show, showShown {
                     V4ShowPrint(show: show)
@@ -509,9 +520,9 @@ struct V4RetroReply: View {
                 }
             }
         }
-        .animation(.easeOut(duration: 0.4), value: showShown)
+        .animation(RMotion.standard(V4Look.lineArrive), value: showShown)
         .contentTransition(.opacity)
-        .animation(wet && !reduceMotion ? .easeOut(duration: 0.56) : nil, value: paragraphs)
+        .animation(wet && !reduceMotion ? RMotion.standard(V4Look.wetDry) : nil, value: paragraphs)
     }
 }
 
@@ -522,33 +533,33 @@ struct V4ShowPrint: View {
 
     var body: some View {
         let picture = show.kind == .image || show.kind == .clip
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
             if picture, let scene = show.scene {
                 V4Picture(scene: scene)
-                    .frame(height: 200)
-                    .clipShape(.rect(cornerRadius: 4))
+                    .frame(height: V4Look.figurePanel)
+                    .clipShape(RShape.rect(V4Look.printRadius))
                     .overlay { if show.kind == .clip { whiteWell } }
-                    .padding([.top, .horizontal], 6)
-                words.padding(EdgeInsets(top: 12, leading: 16, bottom: 16, trailing: 16))
+                    .padding([.top, .horizontal], V4Look.inside + V4Look.optical)
+                words.padding(EdgeInsets(top: V4Look.item, leading: V4Look.tileInset, bottom: V4Look.tileInset, trailing: V4Look.tileInset))
             } else if show.kind == .episode {
-                HStack(spacing: 0) {
+                HStack(spacing: RDimension.space0) {
                     if let scene = show.scene {
-                        V4Picture(scene: scene).frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 4))
+                        V4Picture(scene: scene).frame(width: V4Look.figureThumb, height: V4Look.figureThumb).clipShape(RShape.rect(V4Look.printRadius))
                     }
-                    VStack(alignment: .leading, spacing: 0) { kindAndTitle }
-                        .padding(.horizontal, 12)
+                    VStack(alignment: .leading, spacing: RDimension.space0) { kindAndTitle }
+                        .padding(.horizontal, V4Look.item)
                     Spacer(minLength: 0)
                     whiteWell
                 }
-                .padding(EdgeInsets(top: 6, leading: 6, bottom: 0, trailing: 16))
-                why.padding(EdgeInsets(top: 4, leading: 16, bottom: 16, trailing: 16))
+                .padding(EdgeInsets(top: V4Look.inside + V4Look.optical, leading: V4Look.inside + V4Look.optical, bottom: RDimension.space0, trailing: V4Look.tileInset))
+                why.padding(EdgeInsets(top: V4Look.inside, leading: V4Look.tileInset, bottom: V4Look.tileInset, trailing: V4Look.tileInset))
             } else {
-                words.padding(16)
+                words.padding(V4Look.tileInset)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(V4Look.paper, in: .rect(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(V4Look.strokeOuter, lineWidth: 0.5))
+        .background(V4Look.paper, in: RShape.rect(V4Look.figureRadius))
+        .overlay(RShape.rect(V4Look.figureRadius).stroke(V4Look.strokeOuter, lineWidth: RDimension.sizeBorderHairline))
         .shadow(color: V4Look.contact, radius: 0.75, y: 1)
         .shadow(color: V4Look.cast, radius: 7, y: 6)
         .background(alignment: .top) {
@@ -580,7 +591,7 @@ struct V4ShowPrint: View {
     }
 
     private var words: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: RDimension.space0) {
             kindAndTitle
             why.padding(.top, V4Look.pair)
         }
@@ -588,12 +599,12 @@ struct V4ShowPrint: View {
 
     private var whiteWell: some View {
         Image(systemName: "play.fill")
-            .font(.system(size: 15))
+            .font(V4Look.symbol(15))
             .foregroundStyle(V4Look.printInk)
-            .frame(width: 44, height: 44)
-            .background(.white.opacity(0.94), in: .circle)
-            .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
-            .shadow(color: .black.opacity(0.2), radius: 7, y: 6)
+            .frame(width: V4Look.playWell, height: V4Look.playWell)
+            .background(V4Look.paper.opacity(0.94), in: .circle)
+            .shadow(color: V4Look.scrim.opacity(0.14), radius: 1, y: 1)
+            .shadow(color: V4Look.scrim.opacity(0.2), radius: 7, y: 6)
     }
 }
 #endif

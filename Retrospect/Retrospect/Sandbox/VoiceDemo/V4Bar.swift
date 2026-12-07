@@ -21,41 +21,44 @@ struct V4SessionBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// T1 A: the pill widens over the pause slot (217 → 281) on the sheet spring.
-    private var merge: Animation? { reduceMotion ? .easeInOut(duration: RNumber.motionDurationFast) : RMotion.sheet }
+    /// Reduce Motion: the width changes at once and only the contents cross-fade (motion-system §8).
+    private var merge: Animation? { reduceMotion ? nil : RMotion.sheet }
 
     var body: some View {
         HStack(spacing: V4Look.pair) {
             pill
                 .background {
                     V4Glow(amount: run.pill == .listening && !run.typing && run.quietEndsAt == nil ? 1 : 0, warm: Double(run.micLevel))
-                        .padding(.horizontal, -30)
-                        .padding(.vertical, -34)
-                        .animation(.easeInOut(duration: 0.5), value: run.pill)
-                        .animation(.easeInOut(duration: 0.5), value: run.typing)
+                        .padding(.horizontal, -V4Look.glowBleed.width)
+                        .padding(.vertical, -V4Look.glowBleed.height)
+                        .animation(RMotion.standard(V4Look.glowFade), value: run.pill)
+                        .animation(RMotion.standard(V4Look.glowFade), value: run.typing)
                         // S1 A: the glow falls in 140 ms when the quiet stop is coming
-                        .animation(.easeOut(duration: RNumber.motionDurationFast), value: run.quietEndsAt == nil)
+                        .animation(RMotion.standard(RNumber.motionDurationFast), value: run.quietEndsAt == nil)
                 }
             if !run.typing {
                 Button(action: run.togglePause) {
                     V4Well {
-                        Image(systemName: run.isPaused ? "play.fill" : "pause.fill").font(.system(size: 16))
+                        Image(systemName: run.isPaused ? "play.fill" : "pause.fill").font(V4Look.symbol(16))
                     }
                 }
-                .buttonStyle(.plain)
                 .rPress(haptic: RHaptic.press)
                 .accessibilityLabel(run.isPaused ? "carry on" : "pause")
                 // the well folds into the widening pill: it shrinks and fades as the pill reaches over it
-                .transition(.scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
+                // (Reduce Motion: it only fades)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .leading).combined(with: .opacity))
             }
             Button(action: stop) {
                 V4Well(ring: true) {
-                    RoundedRectangle(cornerRadius: 3).frame(width: 14, height: 14)
+                    RShape.rect(V4Look.stopGlyphRadius).frame(width: V4Look.stopGlyph, height: V4Look.stopGlyph)
                 }
                 .overlay { V4QuietRing(endsAt: run.quietEndsAt) }
             }
-            .buttonStyle(.plain)
             .rPress(haptic: RHaptic.press)
             .accessibilityLabel("end the session")
+            // E1: the quiet stop is said, and can be put off, without a touch on the page
+            .accessibilityValue(run.quietEndsAt != nil ? "quiet for a while, saving in a moment" : "")
+            .accessibilityAction(named: "keep going") { run.keepGoing() }
         }
         .frame(height: V4Look.barHeight)
         .animation(merge, value: run.typing)
@@ -73,15 +76,17 @@ struct V4SessionBar: View {
             voice
                 // the voice words and bars leave in 140 ms; the field comes in 50 ms later, never both at full
                 .opacity(run.typing ? 0 : 1)
-                .animation(.easeOut(duration: RNumber.motionDurationFast), value: run.typing)
+                .animation(RMotion.standard(RNumber.motionDurationFast), value: run.typing)
                 .allowsHitTesting(!run.typing)
+                .accessibilityHidden(run.typing)
             field
                 .opacity(run.typing ? 1 : 0)
-                .animation(.easeOut(duration: RNumber.motionDurationFast).delay(run.typing ? 0.05 : 0), value: run.typing)
+                .animation(RMotion.standard(RNumber.motionDurationFast).delay(run.typing ? V4Look.fieldLag : 0), value: run.typing)
                 .allowsHitTesting(run.typing)
+                .accessibilityHidden(!run.typing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .rRaised(28)
+        .v4ComposeSurface()
     }
 
     /// The pill while voice runs. A tap turns it into the field.
@@ -90,14 +95,14 @@ struct V4SessionBar: View {
             run.beginTyping()
             focused = true
         } label: {
-            HStack(spacing: 0) {
+            HStack(spacing: RDimension.space0) {
                 V4Bars(level: run.pill == .listening ? max(run.micLevel, 0.08) : run.pill == .retro ? max(run.retroLevel, 0.1) : 0,
                        color: run.pill == .listening ? V4Look.accent : run.pill == .retro ? V4Look.text : V4Look.waveIdle)
-                    .frame(width: 24)
-                    .padding(.leading, 18)
-                VStack(alignment: .leading, spacing: 1) {
+                    .frame(width: V4Look.group)
+                    .padding(.leading, V4Look.fieldInset)
+                VStack(alignment: .leading, spacing: V4Look.optical / 2) { // literal-ok: the two lines touch (barV3 1 pt)
                     Text(title)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(V4Look.text)
                         .lineLimit(1)
                     Text(sub)
@@ -106,13 +111,12 @@ struct V4SessionBar: View {
                         .monospacedDigit()
                         .lineLimit(1)
                 }
-                .padding(.leading, 16)
-                Spacer(minLength: 8)
+                .padding(.leading, V4Look.tileInset)
+                Spacer(minLength: V4Look.pair)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
         .rPress(haptic: RHaptic.press)
         .accessibilityElement(children: .combine)
         .accessibilityHint("type into the session")
@@ -122,27 +126,27 @@ struct V4SessionBar: View {
     private var field: some View {
         HStack(spacing: V4Look.pair) {
             TextField("add to this journal…", text: Binding(get: { run.draft }, set: { run.draft = $0 }))
-                .font(.system(size: 17))
+                .font(.body)
                 .foregroundStyle(V4Look.text)
                 .focused($focused)
                 .submitLabel(.send)
                 .onSubmit(send)
-                .padding(.leading, 18)
+                .padding(.leading, V4Look.fieldInset)
             Button {
                 if hasWords { send() } else { focused = false }
             } label: {
                 Image(systemName: hasWords ? "arrow.up" : "mic.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(hasWords ? .white : V4Look.text)
-                    .frame(width: 40, height: 40)
+                    .font(V4Look.symbol(15, .semibold))
+                    .foregroundStyle(hasWords ? RColor.textOnAccent : V4Look.text)
+                    .frame(width: V4Look.sendWell, height: V4Look.sendWell)
                     .background(hasWords ? V4Look.accent : V4Look.underlay, in: .circle)
                     .contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(.plain)
-            .rPress(haptic: RHaptic.press)
-            .padding(.trailing, 8)
+            // E6: one haptic for the send beat, the line landing (sheetSnap); the press is silent
+            .rPress(haptic: hasWords ? nil : RHaptic.press)
+            .padding(.trailing, V4Look.pair)
             .accessibilityLabel(hasWords ? "send" : "back to voice")
-            .animation(.spring(response: 0.3, dampingFraction: 0.9), value: hasWords)
+            .animation(reduceMotion ? nil : RMotion.snappy, value: hasWords)
         }
     }
 
@@ -184,11 +188,13 @@ struct V4QuietRing: View {
                 let filled = min(max(1 - left / DemoVoiceSession.quietWarning, 0), 1)
                 Circle()
                     .trim(from: 0, to: filled)
-                    .stroke(V4Look.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .stroke(V4Look.accent, style: StrokeStyle(lineWidth: RDimension.sizeBorderRing, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .padding(-1.5)
+                    // just outside the well's own edge
+                    .padding(-RDimension.sizeBorderDefault)
             }
-            .transition(.opacity.animation(.easeOut(duration: RNumber.motionDurationFast)))
+            .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
+            .accessibilityHidden(true)
             .allowsHitTesting(false)
         }
     }
@@ -209,6 +215,7 @@ struct V4ComposeBar: View {
 
     @State private var jot = ""
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(placeholder: String, lit: String = "plus", jotting: Binding<Bool>, saved: (title: String, minutes: Int)? = nil,
          writes: ((String) -> Void)? = nil, talk: @escaping () -> Void) {
@@ -225,11 +232,10 @@ struct V4ComposeBar: View {
             field
             Button(action: talk) {
                 Image(systemName: lit == "plus" ? "plus" : "mic.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 56, height: 56)
-                    .rLit(28)
+                    .font(V4Look.symbol(20, .semibold))
+                    .frame(width: V4Look.barHeight, height: V4Look.barHeight)
+                    .rLit(V4Look.barRadius)
             }
-            .buttonStyle(.plain)
             .rPress(haptic: RHaptic.press)
             .accessibilityLabel(lit == "plus" ? "new journal, by voice" : "talk")
         }
@@ -240,16 +246,15 @@ struct V4ComposeBar: View {
     @ViewBuilder private var field: some View {
         HStack(spacing: V4Look.pair) {
             if let saved, writes == nil {
-                Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(V4Look.text)
-                    .padding(.leading, 6)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(saved.title).font(.system(size: 15, weight: .medium)).foregroundStyle(V4Look.text).lineLimit(1)
+                Image(systemName: "checkmark").font(V4Look.symbol(14, .semibold)).foregroundStyle(V4Look.text)
+                VStack(alignment: .leading, spacing: V4Look.optical / 2) { // literal-ok: the two lines touch (barV3 1 pt)
+                    Text(saved.title).font(.subheadline.weight(.medium)).foregroundStyle(V4Look.text).lineLimit(1)
                     Text("saved · \(saved.minutes) min").font(V4Look.geist(12)).foregroundStyle(V4Look.label)
                 }
                 Spacer(minLength: 0)
             } else if writes != nil {
                 TextField(placeholder, text: $jot)
-                    .font(.system(size: 17))
+                    .font(.body)
                     .foregroundStyle(V4Look.text)
                     .focused($focused)
                     .submitLabel(.send)
@@ -257,25 +262,25 @@ struct V4ComposeBar: View {
                 if hasWords {
                     Button(action: send) {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
+                            .font(V4Look.symbol(15, .semibold))
+                            .foregroundStyle(RColor.textOnAccent)
+                            .frame(width: V4Look.sendWell, height: V4Look.sendWell)
                             .background(V4Look.accent, in: .circle)
                     }
-                    .buttonStyle(.plain)
-                    .rPress(haptic: RHaptic.press)
+                    // E6: the line landing is the send's one haptic
+                    .rPress()
                     .accessibilityLabel("send")
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                 }
             } else {
-                Text(placeholder).font(.system(size: 17)).foregroundStyle(V4Look.label)
+                Text(placeholder).font(.body).foregroundStyle(V4Look.label)
                 Spacer(minLength: 0)
             }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, hasWords ? 8 : 18)
+        .padding(.leading, V4Look.fieldInset)
+        .padding(.trailing, hasWords ? V4Look.pair : V4Look.fieldInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .rRaised(28)
+        .v4ComposeSurface()
         .contentShape(.capsule)
         .onTapGesture {
             if writes != nil {
@@ -284,8 +289,8 @@ struct V4ComposeBar: View {
                 talk()
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.9), value: hasWords)
-        .animation(.easeInOut(duration: 0.25), value: saved?.title)
+        .animation(reduceMotion ? nil : RMotion.snappy, value: hasWords)
+        .animation(RMotion.standard(RNumber.motionDurationExpand), value: saved?.title)
     }
 
     private var hasWords: Bool { writes != nil && !jot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -320,16 +325,16 @@ struct V4KeySheet: View {
                 .font(V4Look.ink(22))
                 .foregroundStyle(V4Look.text)
             Text("retro talks to openai straight from this phone. paste an openai api key once: it stays in this app’s keychain, on this phone only.")
-                .font(.system(size: 15))
+                .font(.subheadline)
                 .foregroundStyle(V4Look.label)
                 .fixedSize(horizontal: false, vertical: true)
             SecureField("sk-…", text: $pasted)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.system(size: 17))
-                .padding(.horizontal, 16)
-                .frame(height: 48)
-                .rRaised(24)
+                .font(.body)
+                .padding(.horizontal, V4Look.tileInset)
+                .frame(height: RDimension.sizeControlLarge)
+                .rSecondary(RDimension.sizeControlLarge / 2)
             if refused {
                 Text("that doesn’t look like an openai key (it starts with sk-).")
                     .font(V4Look.geist(12))
@@ -337,11 +342,11 @@ struct V4KeySheet: View {
             }
             HStack(spacing: V4Look.pair) {
                 Button("paste") { pasted = UIPasteboard.general.string ?? pasted }
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(V4Look.text)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .rRaised(24)
+                    .frame(height: RDimension.sizeControlLarge)
+                    .rSecondary(RDimension.sizeControlLarge / 2)
                 Button("save and start") {
                     if DemoKeyStore.save(pasted.trimmingCharacters(in: .whitespacesAndNewlines)) {
                         pasted = ""
@@ -350,14 +355,14 @@ struct V4KeySheet: View {
                         refused = true
                     }
                 }
-                .font(.system(size: 17, weight: .semibold))
+                .font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .rLit(24)
+                .frame(height: RDimension.sizeControlLarge)
+                .rLit(RDimension.sizeControlLarge / 2)
             }
             .buttonStyle(.plain)
             Button("no key yet: preview it in the phone’s voice") { done(true) }
-                .font(.system(size: 15, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(V4Look.accent)
                 .frame(maxWidth: .infinity)
                 .padding(.top, V4Look.inside)

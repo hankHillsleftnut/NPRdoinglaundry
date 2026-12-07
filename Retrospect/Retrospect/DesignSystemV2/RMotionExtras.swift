@@ -53,6 +53,12 @@ extension RMotion {
         released(response: RNumber.motionSpringSheetDismissResponse, damping: RNumber.motionSpringSheetDismissDamping, velocity: velocity)
     }
 
+    /// `motion.spring.throwFlight` carrying a release on one axis (C3 A: a page thrown into its tile keeps the
+    /// finger's own speed on each axis).
+    static func throwFlightReleased(velocity: Double) -> Animation {
+        released(response: RNumber.motionSpringThrowFlightResponse, damping: RNumber.motionSpringThrowFlightDamping, velocity: velocity)
+    }
+
     /// The one Reduce Motion gate: a spatial motion becomes the 140ms cross-fade (principle 8).
     static func gated(_ animation: Animation, reduceMotion: Bool) -> Animation {
         reduceMotion ? standard(RNumber.motionDurationFast) : animation

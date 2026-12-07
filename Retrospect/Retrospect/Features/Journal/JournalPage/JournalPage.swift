@@ -252,7 +252,7 @@ struct JournalPage: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
         .modifier(JournalHeaderFollow(
-            target: model.titleCollapsed, focused: model.boxFocused, draftEmpty: model.draft.isEmpty, drawn: $headerCollapsed
+            target: model.titleCollapsed, focused: model.boxFocused, draftEmpty: model.draft.isEmpty, keyboardUp: model.composing, drawn: $headerCollapsed
         ))
         .accessibilityIdentifier("screen.JR-1")
     }
@@ -432,12 +432,11 @@ struct JournalPage: View {
                 model.collapsed = JournalViewModel.collapsed(distanceToBottom: CGFloat(steps) * RDimension.space2)
             }
         }
-        // F258: the same page edges as every other page (F241): the top always on, strongest at the
-        // status bar and clear under the title; the bottom the shell's tab edge, running behind the
-        // box and the tabs (the box floats over it with its whole shadow, change 7). rPageEdges, not `.tabEdge`:
-        // the bottom is anchored to the screen's foot in the shell and out of it (JR-1 alone), so no band
-        // stops short with a hard top line and no row shows sharp below the box (walkthrough 16 Nov)
-        .rPageEdges()
+        // F258: the same page edges as every other page (F241): the top always on, strongest at the status bar and clear under
+        // the title (HD edge B: milk glass, the journal's own); the bottom the shell's tab edge, behind the box and the tabs (the
+        // box floats over it, change 7). rPageEdges, not `.tabEdge`: the bottom is anchored to the screen's foot in the shell and
+        // out of it (JR-1 alone), so no band stops short with a hard top line and no row shows sharp below the box (16 Nov)
+        .rPageEdges(top: .milk)
         .accessibilityIdentifier("journal.thread")
     }
 

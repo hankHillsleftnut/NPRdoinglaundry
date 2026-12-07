@@ -50,11 +50,17 @@ final class V4Run {
     private var heldForTyping = false
     /// His typed lines and Retro's written answers. The live engine rebuilds `turns` from its own lines on every
     /// tick, so these are kept apart and merged in by time.
-    private var written: [Turn] = []
+    private(set) var written: [Turn] = []
     private var writing: Task<Void, Never>?
+    /// Answers sent for and not yet fully written, oldest first (B6: a second send waits its turn, nothing is lost).
+    private var owed: [(id: String, reply: String)] = []
 
-    init(session: V4Session?) {
+    /// `kept`: lines he typed into this earlier session before, with Retro's answers (C1: "added to this journal"
+    /// keeps its promise when the page is opened again).
+    init(session: V4Session?, kept: [Turn] = []) {
         self.session = session
+        written = kept
+        turns = kept
     }
 
     var isRunning: Bool { pill != .ended }
@@ -122,6 +128,7 @@ final class V4Run {
     func stop() {
         typing = false
         heldForTyping = false
+        settleWriting()
         guard isRunning || ticking != nil else { return }
         preview?.stop()
         preview = nil
@@ -162,18 +169,36 @@ final class V4Run {
         let count = written.filter { !$0.isRetro }.count
         append(Turn(id: "typed-\(count)", isRetro: false, paragraphs: [line], began: Date(), written: true))
         let reply = Self.writtenReply(count, live: isRunning)
-        writing?.cancel()
+        let id = "written-\(count)"
+        owed.append((id, reply))
+        // B6: answers queue behind each other; a second send never cuts the first one off
+        let previous = writing
         writing = Task { [weak self] in
+            await previous?.value
             try? await Task.sleep(for: .seconds(Self.answerDelay))
             guard let self, !Task.isCancelled else { return }
-            let id = "written-\(count)"
             self.append(Turn(id: id, isRetro: true, paragraphs: [""], began: Date(), written: true))
             for burst in Self.bursts(reply) {
                 guard !Task.isCancelled else { return }
                 self.rewrite(id, burst)
                 try? await Task.sleep(for: .milliseconds(Self.burstStep))
             }
+            self.owed.removeAll { $0.id == id }
         }
+    }
+
+    /// Stop: whatever Retro still owes is written out whole at once, so the saved thread has every answer.
+    private func settleWriting() {
+        writing?.cancel()
+        writing = nil
+        for (id, reply) in owed {
+            if written.contains(where: { $0.id == id }) {
+                rewrite(id, reply)
+            } else {
+                append(Turn(id: id, isRetro: true, paragraphs: [reply], began: Date(), written: true))
+            }
+        }
+        owed = []
     }
 
     /// T1 standard 13: Retro answers 0.6 s after the line lands (designed; the mock's gap is 0.3–0.8 s).

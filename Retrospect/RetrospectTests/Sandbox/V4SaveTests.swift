@@ -91,7 +91,7 @@ struct V4SaveTests {
         #expect(page.contains(".onChange(of: run.endedQuiet)"))
         let throwHost = try String(contentsOf: root.appendingPathComponent("V4Throw.swift"), encoding: .utf8)
         // landed: the card is drawn no more, so the cover's system dismissal carries no ghost across the grid
-        #expect(throwHost.contains("withTransaction(still) { gone = true }"))
+        #expect(throwHost.contains("Self.still { gone = true }"))
     }
 }
 #endif

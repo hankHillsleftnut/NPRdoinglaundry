@@ -34,8 +34,12 @@ enum V4ThrowRule {
     /// D: the part of the speed aimed straight at the tile is capped at 14 × distance (pt/s), so a flick at a near
     /// tile can't sail past it and come back.
     static let towardCap: CGFloat = 14
-    /// O: the page looks landed about 0.45 s after a throw (his recording: 475–509 ms).
+    /// O: the page looks landed about 0.45 s after a throw (his recording: 475–509 ms). Kept as the latest the
+    /// landing waits: the page lands when its flight springs are done, never on this clock alone.
     static let landed = 0.45
+    /// D: the tile's face comes in over the last part of the shrink, from 55% to 95% of it.
+    static let faceFrom: CGFloat = 0.55
+    static let faceSpan: CGFloat = 0.4
 
     /// Who gets the touch, decided once at 8 pt: sideways at any depth, or down at the top, is the close.
     static func takesTouch(dx: CGFloat, dy: CGFloat, atTop: Bool) -> Bool {
@@ -82,6 +86,8 @@ struct V4ThrowHost<Content: View>: View {
     var closing: () -> Void = {}
     /// Set to true to fly the page home from rest (the grid button, stop).
     @Binding var closeNow: Bool
+    /// Called if a throw home is caught mid-flight (B3): the page is his again, so the save it started is undone.
+    var caught: () -> Void = {}
     /// Called once the page has landed in its tile.
     let landed: () -> Void
     @ViewBuilder let content: (_ lifted: Bool, _ atTop: Binding<Bool>) -> Content
@@ -107,12 +113,27 @@ struct V4ThrowHost<Content: View>: View {
     /// Landed: the card is drawn no more, in the same frame the grid shows its tile, so the cover's own system
     /// dismissal (which slides down even with animations off) carries nothing across the grid.
     @State private var gone = false
+    /// Reduce Motion: the page cross-fades in and out where it rests instead of flying (motion-system §8).
+    @State private var appear: Double = 1
+    /// Something is moving (the open, a throw, a spring back), so a touch catches it where it is (B3).
+    @State private var moving = false
+    /// A flight a touch may catch: the open, a spring back, a throw. A button's close (grid, stop, the quiet stop)
+    /// is his decision already, so it isn't caught.
+    @State private var catchable = true
+    /// Each flight's own number, so a caught flight's late completion does nothing.
+    @State private var flight = 0
+    /// Where the page was when the touch took it; the finger moves it from there.
+    @State private var base: CGPoint = .zero
+    @State private var probe = V4ThrowProbe()
+    @GestureState private var touching = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
             card(size)
+                .modifier(V4ThrowProbeEffect(dx: dx, dy: dy, shrink: shrink, tilt: tilt, probe: probe))
                 .position(x: size.width / 2 + dx, y: size.height / 2 + dy)
                 .onAppear { open(in: size) }
                 .onChange(of: size) { _, now in full = now }
@@ -120,8 +141,17 @@ struct V4ThrowHost<Content: View>: View {
         // the page runs edge to edge; the keyboard still lifts it (T1)
         .ignoresSafeArea(.container)
         .onChange(of: closeNow) { _, now in
-            if now { fly(velocity: .zero) }
+            if now { fly(velocity: .zero, byButton: true) }
         }
+        // D1: a touch the system took (home, a call, Control Center, an edge swipe) never ends; put the page down
+        .onChange(of: touching) { _, now in
+            if !now, owns == true, !flying { back(); owns = nil }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active, owns == true, !flying { back(); owns = nil }
+        }
+        // VoiceOver's scrub closes the page the way the grid button does (E1)
+        .accessibilityAction(.escape) { closeNow = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .sensoryFeedback(RHaptic.sheetSnap, trigger: landings)
@@ -142,51 +172,60 @@ struct V4ThrowHost<Content: View>: View {
             .safeAreaPadding(.top, insets.top)
             .safeAreaPadding(.bottom, keyboardUp ? 0 : insets.bottom)
             .frame(width: full.width, height: full.height)
-            .allowsHitTesting(!flying)
+            // in flight the page's own controls rest; the card itself still takes a touch, to be caught
+            .allowsHitTesting(!flying && !moving)
             .overlay(alignment: .top) {
                 // the tile's face comes in as the page arrives: its picture and caption last
                 target.face
                     .frame(width: target.frame.width, height: target.frame.height)
                     .scaleEffect(full.width / max(target.frame.width, 1), anchor: .topLeading)
                     .frame(width: full.width, height: tileHeight, alignment: .topLeading)
-                    .opacity(Double(Self.smooth((shrink - 0.55) / 0.4)))
+                    .opacity(Double(Self.smoothstep((shrink - V4ThrowRule.faceFrom) / V4ThrowRule.faceSpan)))
                     .allowsHitTesting(false)
             }
             .frame(width: full.width, height: cropHeight, alignment: .top)
-            .clipShape(.rect(cornerRadius: radius, style: .continuous))
+            .clipShape(RShape.rect(radius))
+            .contentShape(RShape.rect(radius))
+            // held or flying, the page is lifted one level off the grid (surfaces.md rule 1: dragging lifts one level)
+            .background { RBoxShadows(layers: RElevation.tierOverlay, radius: radius).opacity(lifted || flying ? 1 : 0) }
             .scaleEffect(scale * lift)
             .rotationEffect(.degrees(tilt))
-            .shadow(color: .black.opacity(lifted || flying ? 0.18 : 0), radius: 18, y: 10)
             .simultaneousGesture(drag(full))
-            .opacity(gone ? 0 : 1)
+            .opacity(gone ? 0 : appear)
     }
 
     // MARK: The touch
 
     private func drag(_ full: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
                 if owns == nil {
                     let t = value.translation
-                    owns = !keyboardUp && !flying && V4ThrowRule.takesTouch(dx: t.width, dy: t.height, atTop: atTop)
+                    // B3: a touch on a page in motion catches it, whichever way it goes
+                    let catching = (moving || flying) && catchable
+                    owns = !keyboardUp && (catching || (!flying && V4ThrowRule.takesTouch(dx: t.width, dy: t.height, atTop: atTop)))
                     if owns == true {
+                        if catching { catchHere() }
+                        base = CGPoint(x: dx, y: dy)
                         grip = value.startLocation
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.05)) { lifted = true; lift = V4ThrowRule.lift }
+                        withAnimation(reduceMotion ? nil : RMotion.snappy) { lifted = true; lift = V4ThrowRule.lift }
                     }
                 }
-                guard owns == true else { return }
+                guard owns == true, !flying else { return }
                 let t = value.translation
-                dx = t.width
-                dy = t.height
-                tilt = reduceMotion ? 0 : V4ThrowRule.tilt(translation: t, grip: grip, size: full)
+                dx = base.x + t.width
+                dy = base.y + t.height
+                tilt = reduceMotion ? 0 : V4ThrowRule.tilt(translation: CGSize(width: dx, height: dy), grip: grip, size: full)
             }
             .onEnded { value in
                 defer { owns = nil }
                 guard owns == true else { return }
-                if V4ThrowRule.commits(translation: value.translation, velocity: value.velocity) {
+                let from = CGSize(width: dx, height: dy)
+                if V4ThrowRule.commits(translation: from, velocity: value.velocity) {
                     fly(velocity: CGVector(dx: value.velocity.width, dy: value.velocity.height))
                 } else {
-                    back(in: full)
+                    back()
                 }
             }
     }
@@ -197,22 +236,33 @@ struct V4ThrowHost<Content: View>: View {
         full = size
         let target = target()
         spot = target
+        flight += 1
+        catchable = true
+        if reduceMotion {
+            // a cross-fade where the page rests, not a flight (motion-system §8)
+            Self.still { dx = 0; dy = 0; shrink = 0; appear = 0 }
+            withAnimation(RMotion.standard(RNumber.motionDurationFast)) { appear = 1 }
+            return
+        }
         dx = target.frame.midX - size.width / 2
         dy = target.frame.midY - size.height / 2
         shrink = 1
-        if reduceMotion {
-            withAnimation(.easeInOut(duration: RNumber.motionDurationFast)) { dx = 0; dy = 0; shrink = 0 }
-            return
-        }
+        moving = true
+        let id = flight
         withAnimation(RMotion.throwFlight) { dx = 0 }
         withAnimation(RMotion.throwFlight) { dy = 0 }
-        withAnimation(RMotion.throwShrink) { shrink = 0 }
+        withAnimation(RMotion.throwShrink, completionCriteria: .logicallyComplete) { shrink = 0 } completion: {
+            if id == flight { moving = false }
+        }
     }
 
     /// Into the tile from where it is, at the finger's own speed (A: no coast; v0 is the finger's true last speed).
-    private func fly(velocity: CGVector) {
+    private func fly(velocity: CGVector, byButton: Bool = false) {
         guard !flying else { return }
         flying = true
+        // B6: a close that comes during a drag ends the drag; the finger no longer moves the page
+        if owns == true { owns = false }
+        catchable = !byButton
         lifted = true
         closing()
         let target = target()
@@ -223,41 +273,76 @@ struct V4ThrowHost<Content: View>: View {
         let window = Self.windowSize ?? full
         let to = CGPoint(x: target.frame.midX - window.width / 2, y: target.frame.midY - window.height / 2)
         let v = V4ThrowRule.capped(velocity: velocity, from: CGPoint(x: dx, y: dy), to: to)
+        flight += 1
+        let id = flight
         if reduceMotion {
-            withAnimation(.easeInOut(duration: RNumber.motionDurationFast)) {
-                dx = to.x; dy = to.y; shrink = 1; tilt = 0; lift = 1
+            // the page fades out where it is; the tile is there under it
+            withAnimation(RMotion.standard(RNumber.motionDurationFast), completionCriteria: .logicallyComplete) { appear = 0 } completion: {
+                land(id)
             }
-        } else {
-            withAnimation(Self.flight(velocity: v.dx, distance: to.x - dx)) { dx = to.x }
-            withAnimation(Self.flight(velocity: v.dy, distance: to.y - dy)) { dy = to.y }
-            withAnimation(RMotion.throwShrink) { shrink = 1; lift = 1 }
-            withAnimation(RMotion.throwFlight) { tilt = 0 }
+            return
         }
-        Task {
-            try? await Task.sleep(for: .seconds(reduceMotion ? RNumber.motionDurationFast : V4ThrowRule.landed))
-            landings += 1
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) { gone = true }
-            landed()
+        // lands when the springs are done: x, y and the shrink (no snap on a fixed clock)
+        var left = 3
+        let done = { left -= 1; if left == 0 { land(id) } }
+        withAnimation(Self.flight(velocity: v.dx, distance: to.x - dx), completionCriteria: .logicallyComplete, { dx = to.x }, completion: done)
+        withAnimation(Self.flight(velocity: v.dy, distance: to.y - dy), completionCriteria: .logicallyComplete, { dy = to.y }, completion: done)
+        withAnimation(RMotion.throwShrink, completionCriteria: .logicallyComplete, { shrink = 1; lift = 1 }, completion: done)
+        withAnimation(RMotion.throwFlight) { tilt = 0 }
+    }
+
+    private func land(_ id: Int) {
+        guard id == flight, flying else { return }
+        landings += 1
+        Self.still { gone = true }
+        landed()
+    }
+
+    /// B3: the touch takes the page where it is drawn this frame; the flight it was on is over.
+    private func catchHere() {
+        flight += 1
+        Self.still {
+            dx = probe.dx
+            dy = probe.dy
+            shrink = probe.shrink
+            tilt = probe.tilt
+        }
+        moving = false
+        if flying {
+            flying = false
+            caught()
         }
     }
 
-    private func back(in full: CGSize) {
-        withAnimation(reduceMotion ? .easeInOut(duration: RNumber.motionDurationFast) : RMotion.throwCancel) {
+    private func back() {
+        flight += 1
+        let id = flight
+        if reduceMotion {
+            Self.still { dx = 0; dy = 0; shrink = 0; tilt = 0; lift = 1; lifted = false }
+            return
+        }
+        moving = true
+        withAnimation(RMotion.throwCancel, completionCriteria: .logicallyComplete) {
             dx = 0
             dy = 0
+            shrink = 0
             tilt = 0
             lift = 1
             lifted = false
+        } completion: {
+            if id == flight { moving = false }
         }
+    }
+
+    static func still(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     /// The flight spring on one axis, starting at the finger's speed on that axis.
     static func flight(velocity: CGFloat, distance: CGFloat) -> Animation {
-        let spring = Spring(response: RNumber.motionSpringThrowFlightResponse, dampingRatio: RNumber.motionSpringThrowFlightDamping)
-        let relative = abs(distance) > 0.5 ? Double(velocity / distance) : 0
-        return .interpolatingSpring(spring, initialVelocity: relative)
+        RMotion.throwFlightReleased(velocity: abs(distance) > 0.5 ? Double(velocity / distance) : 0)
     }
 
     // MARK: Helpers
@@ -275,9 +360,44 @@ struct V4ThrowHost<Content: View>: View {
     /// The phone's own corner, so a page at rest is the screen's shape.
     static var screenRadius: CGFloat { 55 } // literal-ok: the device's display corner (iPhone 16/17 Pro), not a design value
     static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
-    static func smooth(_ t: CGFloat) -> CGFloat {
+    static func smoothstep(_ t: CGFloat) -> CGFloat {
         let x = min(max(t, 0), 1)
         return x * x * (3 - 2 * x)
+    }
+}
+
+/// Where the card is drawn this frame (the springs' own in-between values), so a touch can catch it there.
+final class V4ThrowProbe {
+    var dx: CGFloat = 0
+    var dy: CGFloat = 0
+    var shrink: CGFloat = 0
+    var tilt = 0.0
+}
+
+/// Reads the animated values as SwiftUI draws them and leaves them in the probe. It changes nothing on screen.
+private struct V4ThrowProbeEffect: ViewModifier, Animatable {
+    var dx: CGFloat
+    var dy: CGFloat
+    var shrink: CGFloat
+    var tilt: Double
+    let probe: V4ThrowProbe
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, Double>> {
+        get { AnimatablePair(AnimatablePair(dx, dy), AnimatablePair(shrink, tilt)) }
+        set {
+            dx = newValue.first.first
+            dy = newValue.first.second
+            shrink = newValue.second.first
+            tilt = newValue.second.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        probe.dx = dx
+        probe.dy = dy
+        probe.shrink = shrink
+        probe.tilt = tilt
+        return content
     }
 }
 #endif

@@ -7,6 +7,18 @@
 import SwiftUI
 import UIKit
 
+/// A page's top edge (`rPageEdges(top:)`): the plain edge, or HD edge B's milk glass (the journal, the Retro Demo).
+enum RPageTop: Hashable, Sendable {
+    case plain
+    case milk
+}
+
+/// A page's foot (`rPageEdges(foot:)`): the plain edge, or N1.2's glass foot (podcasts, whose scroll runs under the bar).
+enum RPageFoot: Hashable, Sendable {
+    case plain
+    case glass
+}
+
 /// Where a screen-anchored band sits. Pure, so tests pin it.
 struct REdgeAnchor: Equatable, Sendable {
     /// From the view's outer edge to the screen's.
@@ -26,11 +38,11 @@ struct REdgeAnchor: Equatable, Sendable {
     /// F556: where a tab page's first element rests under its title, on every page: at the top band's clear end.
     static let firstRowRest = RDimension.blurEdgeClearTop
 
-    /// How far the band ramps from clear to its strongest. The top: `blur.edge.ramp`, then held to the
-    /// status bar. The foot (N1.2, founder 7 Dec, V1 A): its whole height, so it is strongest only at the
+    /// How far the band ramps from clear to its strongest: `blur.edge.ramp`, then held to the screen's edge.
+    /// The glass foot (N1.2, founder 7 Dec, V1 A, podcasts only): its whole height, so it is strongest only at the
     /// screen's edge and rows under the mini-player and the tabs stay seen, softened, never hidden.
-    static func ramp(_ edge: VerticalEdge) -> CGFloat {
-        edge == .top ? RDimension.blurEdgeRamp : .infinity
+    static func ramp(_ edge: VerticalEdge, glass: Bool = false) -> CGFloat {
+        edge == .bottom && glass ? .infinity : RDimension.blurEdgeRamp
     }
 
     /// The band's height: from its clear end to the screen's edge. `clear` is the Edge Lab's reach (F276).
@@ -73,6 +85,8 @@ struct REdgeAnchoredModifier: ViewModifier {
     @Environment(\.rForceBlurFallback) private var forceFallback
     /// F276: the Edge Lab's values; nil in the app (the tokens).
     @Environment(\.rEdgeTuning) private var tuning
+    /// Increase Contrast: the milk top and the glass foot draw the plain page edges (`plainEdge`).
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var anchor = REdgeAnchor()
     /// Whether rows are, or can come, under the band; nil until the scroll view inside says (or with none inside).
     @State private var rowsUnder: Bool?
@@ -113,7 +127,23 @@ struct REdgeAnchoredModifier: ViewModifier {
         RDimension.blurEdgeClearTop + RDimension.blurEdgeReachTop * min(max(wake, 0), 1)
     }
 
+    /// The style this edge draws: Increase Contrast steps the milk top and the glass foot back to the plain edges.
+    static func drawn(_ style: RProgressiveBlurStyle, increasedContrast: Bool) -> RProgressiveBlurStyle {
+        increasedContrast ? style.plainEdge : style
+    }
+
+    /// How far the band ramps: the glass foot over its whole height, unless the colour carries the edge alone
+    /// (Reduce Transparency), where the foot turns solid over `blur.edge.ramp` as every edge does.
+    static func ramp(_ style: RProgressiveBlurStyle, colourOnly: Bool) -> CGFloat {
+        REdgeAnchor.ramp(style.edge, glass: style.glassFoot && !colourOnly)
+    }
+
+    private var drawnStyle: RProgressiveBlurStyle {
+        Self.drawn(style, increasedContrast: contrast == .increased)
+    }
+
     func body(content: Content) -> some View {
+        let style = drawnStyle
         let edge = style.edge
         let milk = style.milkGlass && edge == .top && tuning == nil
         let milkWake = Self.milkWake(travel: milkTravel)
@@ -122,8 +152,8 @@ struct REdgeAnchoredModifier: ViewModifier {
         let given = max(0, bottomInset ?? 0)
         let tuned = tuning?.edge(edge)
         let clear = tuned.map { CGFloat($0.reach) } ?? (milk ? Self.milkClear(wake: milkWake) : nil)
-        // N1.2: the foot ramps over its whole height (to the screen's edge), the top over `blur.edge.ramp`
-        let ramp = tuned.map { CGFloat($0.ramp) } ?? REdgeAnchor.ramp(edge)
+        // N1.2: the glass foot ramps over its whole height (to the screen's edge), every other edge over `blur.edge.ramp`
+        let ramp = tuned.map { CGFloat($0.ramp) } ?? Self.ramp(style, colourOnly: colourOnly)
         content
             .modifier(SystemEdgeHidden(edge: edge))
             // at rest, and at the end of the scroll, the last row sits clear of the band
@@ -171,10 +201,16 @@ struct REdgeAnchoredModifier: ViewModifier {
 extension RProgressiveBlurStyle {
     /// A page's bottom edge anywhere (F244): the shell's edge, anchored to the screen's bottom, on
     /// the page's own surface, for a pushed page whose rows run on to the screen's bottom.
-    static func pageBottom(tint surface: Color = RColor.backgroundCanvas) -> Self {
+    /// `.glass` (N1.2, founder 7 Dec, V1 A, picked on podcasts): the colour ramps over the whole foot to
+    /// `blur.edge.peakFoot` at the screen's edge, for a page whose scroll runs on under the bar.
+    static func pageBottom(tint surface: Color = RColor.backgroundCanvas, foot: RPageFoot = .plain) -> Self {
         var style = tabBarBlend
         style.tint?.start = surface
         style.tint?.end = surface
+        if foot == .glass {
+            style.tint?.endOpacity = RNumber.blurEdgePeakFoot
+            style.glassFoot = true
+        }
         return style
     }
 
@@ -230,10 +266,18 @@ extension View {
     /// (`zIndex`), as podcasts does. `surface` is the page's colour; nil for a page on a wash.
     /// `bottomInset`: room the page runs on through below its own end (podcasts under the shell's tab bar, N1.2),
     /// so the foot's band still starts its clear line above the mini-player.
-    func rPageEdges(active: Bool = true, surface: Color? = RColor.backgroundCanvas, bottomInset: CGFloat? = nil) -> some View {
+    /// `top: .milk` (HD edge B): the journal and the Retro Demo sessions page only. `foot: .glass` (N1.2, V1 A):
+    /// podcasts only, the one page whose scroll runs on under the bar. Every other page keeps the plain edges.
+    func rPageEdges(
+        active: Bool = true,
+        surface: Color? = RColor.backgroundCanvas,
+        bottomInset: CGFloat? = nil,
+        top: RPageTop = .plain,
+        foot: RPageFoot = .plain
+    ) -> some View {
         scrollClipDisabled()
-            .rProgressiveBlur(.pageTop(tint: surface), active: active)
-            .rProgressiveBlur(.pageBottom(tint: surface ?? RColor.backgroundCanvas), active: active, bottomInset: bottomInset)
+            .rProgressiveBlur(.pageTop(tint: surface, top: top), active: active)
+            .rProgressiveBlur(.pageBottom(tint: surface ?? RColor.backgroundCanvas, foot: foot), active: active, bottomInset: bottomInset)
     }
 
     /// A clipped scroll view's two edges (F244): a sheet's list, or a page's list between fixed

@@ -20,6 +20,8 @@ enum V4Look {
     static let tileInset: CGFloat = 16
     static let panelRadius: CGFloat = 12
     static let readyHeight: CGFloat = 180
+    /// The ready card's picture panel (the prototype's 180 card less its 85 of words).
+    static let readyPicture: CGFloat = 95
     static let pageTop: CGFloat = 126
     static let pageHero: CGFloat = 216
     static let inside: CGFloat = 4
@@ -28,14 +30,90 @@ enum V4Look {
     static let group: CGFloat = 24
     static let section: CGFloat = 40
     static let barHeight: CGFloat = 56
+    /// The bars' corner: half their height, a pill.
+    static let barRadius: CGFloat = 28
+    /// The optical step (2): a line set just under the one above it.
+    static let optical: CGFloat = 2
+    // the bar's parts (barV3, F649; T1 A). O: the prototype's values
+    /// The words' inset from the pill's rounded end.
+    static let fieldInset: CGFloat = 18
+    /// The send / mic well inside the 56 pill: 40, so its 20 radius plus the 8 inset is the pill's 28 (concentric).
+    static let sendWell: CGFloat = 40
+    /// How far the listening glow spreads past the pill.
+    static let glowBleed = CGSize(width: 30, height: 34)
+    /// The glow comes and goes over half a second (barV3).
+    static let glowFade = 0.5
+    /// T1 A: the field comes in 50 ms after the voice words start to leave, so the two are never both at full.
+    static let fieldLag = 0.05
+    /// The grid's foot: the page fades to the canvas over the last 110 above the bar, and the bar rests 16 above the tabs.
+    static let gridFootFade: CGFloat = 110
+    static let barLift: CGFloat = 16
+    /// A label's line ("earlier"): 18 tall, its words on the bottom.
+    static let labelLine: CGFloat = 18
+    /// The ready card's "new" dot.
+    static let newDotSize: CGFloat = 7
+    /// The ready card's play well.
+    static let playWell: CGFloat = 44
+    /// A print in a tile's fan: 56 × 70, corner 4, a 5 paper frame (fanSpec), and its warm shadow.
+    static let printSize = CGSize(width: 56, height: 70)
+    static let printRadius: CGFloat = 4
+    static let printFrame: CGFloat = 5
+    static var printShadow: Color { Color(red: 40 / 255, green: 30 / 255, blue: 20 / 255).opacity(0.24) } // literal-ok: the demo's palette, the prototype's token value
+    /// The darkening at a picture's top and bottom, so white words on it read.
+    static let scrim = Color.black
+    // the session page (proto s2-parts). O: the prototype's values
+    /// Room under the thread's end, so its last line clears the bar.
+    static let threadEnd: CGFloat = 220
+    /// The paper's fade under the bar: shorter while a session runs (the bar alone), taller with the carry-on row.
+    static let footFadeLive: CGFloat = 150
+    static let footFadeRest: CGFloat = 210
+    /// The page top's fade behind the grid and more buttons.
+    static let topFade: CGFloat = 124
+    /// The page's top buttons.
+    static let topWell: CGFloat = 36
+    /// The carry-on row's small well.
+    static let miniWell: CGFloat = 32
+    /// A chapter's marker print, top right, and the room its heading leaves for it.
+    static let marker: CGFloat = 40
+    static let markerRoom: CGFloat = 52
+    /// Reading measures: the lede, and his bubble (its text measure is what S4's page writes to).
+    static let ledeMeasure: CGFloat = 267
+    static let bubbleMeasure: CGFloat = 286
+    static let bubbleRadius: CGFloat = 20
+    /// A figure: the picture panel, a thumb, the print card's corner.
+    static let figurePanel: CGFloat = 200
+    static let figureThumb: CGFloat = 72
+    static let figureRadius: CGFloat = 10
+    /// The page follows the voice over 0.6 s and the thread's end over 0.5 s; a new line arrives over 0.4 s.
+    static let readFollow = 0.6
+    static let threadFollow = 0.5
+    static let lineArrive = 0.4
+    /// F507: Retro's words bleed and dry over 560 ms.
+    static let wetDry = 0.56
+    /// A playing clip drifts inside a 6% larger frame.
+    static let clipDrift: CGFloat = 1.06
+    static let clipRest: CGFloat = 1
+    /// The colour wash under a picture runs 430 down the page.
+    static let washHeight: CGFloat = 430
+    /// The clip badge: 24 tall, 7 before the play glyph, 9 after the length.
+    static let badgeHeight: CGFloat = 24
+    static let badgeLead: CGFloat = 7
+    static let badgeTrail: CGFloat = 9
+    /// The pill's five bars: 3 wide, 2.5 apart, in a 22 box.
+    static let barsWidth: CGFloat = 3
+    static let barsGap: CGFloat = 2.5
+    static let barsHeight: CGFloat = 22
+    /// The stop square: 14, corner 3.
+    static let stopGlyph: CGFloat = 14
+    static let stopGlyphRadius: CGFloat = 3
 
     // the prototype's colours (RColor light / dark)
-    static let paper = Color(red: 0.992, green: 0.988, blue: 0.980) // #FDFCFA
-    static let printInk = Color(red: 0.106, green: 0.102, blue: 0.094) // #1B1A18
-    static let printLabel = Color(red: 0.435, green: 0.424, blue: 0.404) // #6F6C67
-    static let newDot = Color(red: 0.498, green: 0.804, blue: 1) // #7FCDFF
-    static let sky = Color(red: 0.263, green: 0.718, blue: 1) // #43B7FF
-    static let amber = Color(red: 0.906, green: 0.647, blue: 0.118) // #E7A51E
+    static let paper = Color(red: 0.992, green: 0.988, blue: 0.980) // literal-ok: the demo's palette, the prototype's token value #FDFCFA
+    static let printInk = Color(red: 0.106, green: 0.102, blue: 0.094) // literal-ok: the demo's palette, the prototype's token value #1B1A18
+    static let printLabel = Color(red: 0.435, green: 0.424, blue: 0.404) // literal-ok: the demo's palette, the prototype's token value #6F6C67
+    static let newDot = Color(red: 0.498, green: 0.804, blue: 1) // literal-ok: the demo's palette, the prototype's token value #7FCDFF
+    static let sky = Color(red: 0.263, green: 0.718, blue: 1) // literal-ok: the demo's palette, the prototype's token value #43B7FF
+    static let amber = Color(red: 0.906, green: 0.647, blue: 0.118) // literal-ok: the demo's palette, the prototype's token value #E7A51E
 
     static var canvas: Color { RColor.backgroundCanvas }
     static var raised: Color { RColor.backgroundRaised }
@@ -44,24 +122,33 @@ enum V4Look {
     static var label: Color { RColor.textLabel }
     static var accent: Color { RColor.accentDefault }
     /// The wash on the sentence being read (#E3F2FD light).
-    static var reading: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.184, green: 0.659, blue: 0.941, alpha: 0.16) : UIColor(red: 0.890, green: 0.949, blue: 0.992, alpha: 1) }) }
-    static var waveIdle: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.306, green: 0.294, blue: 0.275, alpha: 1) : UIColor(red: 0.776, green: 0.761, blue: 0.745, alpha: 1) }) }
-    static var strokeOuter: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(red: 0.157, green: 0.141, blue: 0.118, alpha: 0.10) }) }
-    static var cast: Color { Color(red: 0.275, green: 0.204, blue: 0.118).opacity(0.16) }
-    static var contact: Color { Color(red: 0.227, green: 0.173, blue: 0.110).opacity(0.10) }
+    static var reading: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.184, green: 0.659, blue: 0.941, alpha: 0.16) : UIColor(red: 0.890, green: 0.949, blue: 0.992, alpha: 1) }) } // literal-ok: the demo's palette, the prototype's token value
+    static var waveIdle: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.306, green: 0.294, blue: 0.275, alpha: 1) : UIColor(red: 0.776, green: 0.761, blue: 0.745, alpha: 1) }) } // literal-ok: the demo's palette, the prototype's token value
+    static var strokeOuter: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(red: 0.157, green: 0.141, blue: 0.118, alpha: 0.10) }) } // literal-ok: the demo's palette, the prototype's token value
+    static var cast: Color { Color(red: 0.275, green: 0.204, blue: 0.118).opacity(0.16) } // literal-ok: the demo's palette, the prototype's token value
+    static var contact: Color { Color(red: 0.227, green: 0.173, blue: 0.110).opacity(0.10) } // literal-ok: the demo's palette, the prototype's token value
 
     // MARK: Type
 
+    // E2 (7 Dec audit): every family scales with Dynamic Type from the design's size at the default setting,
+    // so the demo's words grow with his text size instead of staying fixed.
+
     static func ink(_ size: CGFloat) -> Font {
-        .custom(ExposureFont.postScriptName(axis: -20, italic: false), fixedSize: size)
+        .custom(ExposureFont.postScriptName(axis: -20, italic: false), size: size, relativeTo: .body)
     }
 
     static func serif(_ size: CGFloat) -> Font {
-        RFamily.display(opticalSize: min(24, max(12, size)), size: size).map { Font($0) } ?? .custom(RFamily.display, fixedSize: size)
+        RFamily.display(opticalSize: min(24, max(12, size)), size: size).map { Font(UIFontMetrics(forTextStyle: .body).scaledFont(for: $0)) }
+            ?? .custom(RFamily.display, size: size, relativeTo: .body)
     }
 
     static func geist(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom(RFamily.label(weight), fixedSize: size)
+        .custom(RFamily.label(weight), size: size, relativeTo: .body)
+    }
+
+    /// An SF Symbol's size, scaled with Dynamic Type like the words beside it.
+    static func symbol(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: UIFontMetrics(forTextStyle: .body).scaledValue(for: size), weight: weight)
     }
 
     /// Extra space between lines so a font sits on the design's line height.
@@ -79,12 +166,12 @@ enum V4Look {
 
     static func tint(_ scene: V4Scene) -> (Color, Color) {
         switch scene {
-        case .dusk: (Color(red: 208 / 255, green: 112 / 255, blue: 95 / 255), Color(red: 95 / 255, green: 83 / 255, blue: 132 / 255))
-        case .path: (Color(red: 169 / 255, green: 195 / 255, blue: 137 / 255), Color(red: 234 / 255, green: 223 / 255, blue: 194 / 255))
-        case .desk: (Color(red: 234 / 255, green: 223 / 255, blue: 207 / 255), Color(red: 255 / 255, green: 223 / 255, blue: 160 / 255))
-        case .sea: (Color(red: 60 / 255, green: 134 / 255, blue: 191 / 255), Color(red: 241 / 255, green: 230 / 255, blue: 214 / 255))
-        case .table: (Color(red: 138 / 255, green: 94 / 255, blue: 61 / 255), Color(red: 239 / 255, green: 231 / 255, blue: 218 / 255))
-        case .road: (Color(red: 156 / 255, green: 200 / 255, blue: 238 / 255), Color(red: 126 / 255, green: 156 / 255, blue: 119 / 255))
+        case .dusk: (Color(red: 208 / 255, green: 112 / 255, blue: 95 / 255), Color(red: 95 / 255, green: 83 / 255, blue: 132 / 255)) // literal-ok: the demo's palette, the prototype's token value
+        case .path: (Color(red: 169 / 255, green: 195 / 255, blue: 137 / 255), Color(red: 234 / 255, green: 223 / 255, blue: 194 / 255)) // literal-ok: the demo's palette, the prototype's token value
+        case .desk: (Color(red: 234 / 255, green: 223 / 255, blue: 207 / 255), Color(red: 255 / 255, green: 223 / 255, blue: 160 / 255)) // literal-ok: the demo's palette, the prototype's token value
+        case .sea: (Color(red: 60 / 255, green: 134 / 255, blue: 191 / 255), Color(red: 241 / 255, green: 230 / 255, blue: 214 / 255)) // literal-ok: the demo's palette, the prototype's token value
+        case .table: (Color(red: 138 / 255, green: 94 / 255, blue: 61 / 255), Color(red: 239 / 255, green: 231 / 255, blue: 218 / 255)) // literal-ok: the demo's palette, the prototype's token value
+        case .road: (Color(red: 156 / 255, green: 200 / 255, blue: 238 / 255), Color(red: 126 / 255, green: 156 / 255, blue: 119 / 255)) // literal-ok: the demo's palette, the prototype's token value
         }
     }
 
@@ -140,6 +227,13 @@ extension View {
         }
     }
 
+    /// The bars (the session pill, the compose bar): the app's composer at rest (depth.boxShadow.composer.rest, the
+    /// voice composer's own stack), in place of `rRaised`'s climbing shadow.
+    func v4ComposeSurface(_ radius: CGFloat = V4Look.barRadius) -> some View {
+        background(RColor.backgroundRaised, in: RShape.rect(radius))
+            .rBoxShadows(RElevation.boxShadowComposerRest, radius: radius)
+    }
+
     /// The ready session's media card: the first-home episode card's stack (the same job: the one session ready to
     /// play), in place of `rRaised`'s climbing shadow.
     func v4ReadySurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
@@ -161,7 +255,7 @@ struct V4Picture: View {
                 Image(uiImage: Self.image(scene))
                     .resizable()
                     .scaledToFill()
-                    .frame(width: side * (playing ? 1.06 : 1), height: side * (playing ? 1.06 : 1))
+                    .frame(width: side * (playing ? V4Look.clipDrift : V4Look.clipRest), height: side * (playing ? V4Look.clipDrift : V4Look.clipRest))
                     .offset(x: playing ? sin(t * 0.55) * side * 0.02 : 0, y: playing ? (cos(t * 0.4) - 1) * side * 0.01 : 0)
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .clipped()
@@ -188,10 +282,10 @@ struct V4Print<Content: View>: View {
         let frame: CGFloat = small ? 2 : 6
         let radius: CGFloat = small ? 4 : 10
         content
-            .clipShape(.rect(cornerRadius: radius - frame))
+            .clipShape(RShape.rect(radius - frame))
             .padding(frame)
-            .background(V4Look.paper, in: .rect(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).stroke(V4Look.strokeOuter, lineWidth: 0.5))
+            .background(V4Look.paper, in: RShape.rect(radius))
+            .overlay(RShape.rect(radius).stroke(V4Look.strokeOuter, lineWidth: RDimension.sizeBorderHairline))
             .shadow(color: V4Look.contact, radius: 0.75, y: 1)
             .shadow(color: V4Look.cast, radius: small ? 2.5 : 7, y: small ? 2 : 6)
             .shadow(color: V4Look.cast.opacity(small ? 0 : 0.35), radius: 17, y: 14)
@@ -206,13 +300,14 @@ struct V4Wash: View {
         let (a, b) = V4Look.tint(scene)
         LinearGradient(colors: [a.opacity(0.30), b.opacity(0.26)], startPoint: .leading, endPoint: .trailing)
             .mask {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14), .init(color: .black, location: 0.86), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: V4Look.scrim, location: 0.14), .init(color: V4Look.scrim, location: 0.86), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
             }
             .mask {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 28 / 430), .init(color: .black.opacity(0.42), location: 0.34), .init(color: .black.opacity(0.12), location: 0.70), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: V4Look.scrim, location: 28 / V4Look.washHeight), .init(color: V4Look.scrim.opacity(0.42), location: 0.34), .init(color: V4Look.scrim.opacity(0.12), location: 0.70), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
             }
-            .frame(height: 430)
-            .padding(.horizontal, -24)
+            .frame(height: V4Look.washHeight)
+            // the wash runs to the screen's edges, past the gutter
+            .padding(.horizontal, -V4Look.gutter)
             .allowsHitTesting(false)
     }
 }
@@ -228,7 +323,7 @@ struct V4Figure: View {
             V4Print {
                 V4Picture(scene: media.scene)
                     .overlay(alignment: .bottomLeading) {
-                        if let clip = media.clip { V4ClipBadge(length: clip).padding(8) }
+                        if let clip = media.clip { V4ClipBadge(length: clip).padding(V4Look.pair) }
                     }
             }
             .frame(height: height)
@@ -248,15 +343,16 @@ struct V4ClipBadge: View {
     let length: String
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "play.fill").font(.system(size: 9))
+        HStack(spacing: V4Look.inside) {
+            Image(systemName: "play.fill").font(V4Look.symbol(9))
             Text(length).font(V4Look.geist(12))
         }
-        .foregroundStyle(.white)
-        .padding(.leading, 7)
-        .padding(.trailing, 9)
-        .frame(height: 24)
-        .background(.black.opacity(0.42), in: .capsule)
+        .foregroundStyle(RColor.textOnAccent)
+        // optically centred: the play glyph's side is a little tighter than the words' side
+        .padding(.leading, V4Look.badgeLead)
+        .padding(.trailing, V4Look.badgeTrail)
+        .frame(height: V4Look.badgeHeight)
+        .background(V4Look.scrim.opacity(0.42), in: RShape.pill)
     }
 }
 
@@ -270,14 +366,14 @@ struct V4Bars: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: level < 0.01)) { context in
             let phase = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 2.5) {
+            HStack(spacing: V4Look.barsGap) {
                 ForEach(0 ..< 5, id: \.self) { index in
                     let k = Self.weights[index]
                     let height = 4 + 15 * Double(level) * k * (0.6 + 0.4 * sin(phase * 7 + Double(index) * 1.7))
-                    Capsule().fill(color).frame(width: 3, height: height)
+                    RShape.pill.fill(color).frame(width: V4Look.barsWidth, height: height)
                 }
             }
-            .frame(height: 22)
+            .frame(height: V4Look.barsHeight)
         }
     }
 }

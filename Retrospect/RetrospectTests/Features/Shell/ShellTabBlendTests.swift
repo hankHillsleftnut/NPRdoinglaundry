@@ -59,7 +59,7 @@ struct ShellTabBlendTests {
             #expect(layout.offset == inset)
             #expect(layout.height - layout.offset == RDimension.blurTabBlendRise)
             let covered = RProgressiveBlurStyle.tabBarBlend.coveringBottomInset(inset)
-            #expect(covered.tint?.endOpacity == RNumber.blurEdgePeakFoot)
+            #expect(covered.tint?.endOpacity == RNumber.blurEdgePeakBottom)
             let fadeEnd = try #require(covered.tint?.solidFrom.resolved(in: layout.height)) * layout.height
             #expect(abs(fadeEnd - RDimension.blurTabBlendRise) < 0.001)
             let lastRowBottom = -layout.restMargin - RDimension.space6
@@ -100,7 +100,7 @@ struct ShellTabBlendTests {
         #expect(tint.start == RColor.backgroundCanvas)
         #expect(tint.end == RColor.backgroundCanvas)
         #expect(tint.startOpacity == 0)
-        #expect(tint.endOpacity == RNumber.blurEdgePeakFoot)
+        #expect(tint.endOpacity == RNumber.blurEdgePeakBottom)
         #expect(tint.endOpacity < 1)
         #expect(tint.from.resolved(in: RDimension.blurTabBlendRise) == 0)
         #expect(tint.solidFrom.resolved(in: RDimension.blurTabBlendRise) == 1)
@@ -145,7 +145,9 @@ struct ShellTabBlendTests {
         let anchor = REdgeAnchor(outside: 0, inset: miniPlayerRoom + barRoom)
         let height = anchor.height(.bottom)
         #expect(height == miniPlayerRoom + barRoom + RDimension.blurEdgeClearBottom)
-        let style = anchor.style(from: .tabBarBlend, ramp: REdgeAnchor.ramp(.bottom))
+        let glass = RProgressiveBlurStyle.pageBottom(foot: .glass)
+        #expect(glass.glassFoot)
+        let style = anchor.style(from: glass, ramp: REdgeAnchoredModifier.ramp(glass, colourOnly: false))
         let tint = try #require(style.tint)
         // never held: strongest only at the screen's very edge, and never solid
         #expect(tint.solidFrom.resolved(in: height) == 1)
@@ -153,5 +155,39 @@ struct ShellTabBlendTests {
         #expect(RNumber.blurEdgePeakFoot < RNumber.blurEdgePeakBottom)
         // the top keeps its 64 ramp
         #expect(REdgeAnchor.ramp(.top) == RDimension.blurEdgeRamp)
+    }
+
+    @Test("N1.2 is podcasts' alone: every other page's foot is the plain one, held over the 64 ramp at peakBottom")
+    func plainFoot() throws {
+        let plain = RProgressiveBlurStyle.pageBottom()
+        #expect(plain == .tabBarBlend)
+        #expect(!plain.glassFoot)
+        #expect(plain.tint?.endOpacity == RNumber.blurEdgePeakBottom)
+        #expect(REdgeAnchoredModifier.ramp(plain, colourOnly: false) == RDimension.blurEdgeRamp)
+        #expect(REdgeAnchor.ramp(.bottom) == RDimension.blurEdgeRamp)
+        let anchor = REdgeAnchor(outside: 94, inset: 76)
+        let height = anchor.height(.bottom)
+        let tint = try #require(anchor.style(from: plain).tint)
+        #expect(abs((1 - tint.solidFrom.resolved(in: height)) * height - (height - RDimension.blurEdgeRamp)) < 0.001, "held to the edge")
+        // only podcasts asks for the glass foot
+        let files = ReleaseRouteTableTests.swiftFiles(in: ReleaseRouteTableTests.appRoot)
+        let glassCallers = files.compactMap { file -> String? in
+            let caller = !file.path.hasPrefix("Sandbox/") && file.path != "DesignSystemV2/REdgeAnchor.swift"
+            return caller && ReleaseRouteTableTests.stripped(file.text).contains("foot: .glass") ? file.path : nil
+        }
+        #expect(glassCallers == ["Features/Podcasts/PodcastsPage.swift"])
+    }
+
+    @Test("N1.2: Reduce Transparency turns the glass foot solid as before, Increase Contrast draws the plain foot")
+    func glassFootAccessibility() {
+        let glass = RProgressiveBlurStyle.pageBottom(foot: .glass)
+        #expect(REdgeAnchoredModifier.ramp(glass, colourOnly: true) == RDimension.blurEdgeRamp, "colour alone: held, then opaque")
+        #expect(REdgeAnchoredModifier.ramp(glass, colourOnly: false) == .infinity)
+        let contrast = REdgeAnchoredModifier.drawn(glass, increasedContrast: true)
+        #expect(contrast == .pageBottom())
+        #expect(contrast.tint?.endOpacity == RNumber.blurEdgePeakBottom)
+        #expect(REdgeAnchoredModifier.drawn(glass, increasedContrast: false) == glass)
+        let underlay = RProgressiveBlurStyle.pageBottom(tint: RColor.backgroundUnderlay, foot: .glass)
+        #expect(REdgeAnchoredModifier.drawn(underlay, increasedContrast: true) == .pageBottom(tint: RColor.backgroundUnderlay))
     }
 }

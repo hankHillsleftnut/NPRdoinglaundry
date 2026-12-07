@@ -173,8 +173,8 @@ struct PodcastsPage: View {
     /// covers the home-indicator strip too: the cards dissolve into the canvas instead of being cut
     /// by a hard line at the safe area (screen-rules 17; QA batch 1). At rest the last card still
     /// ends above the safe area (the bottom inset is kept as a content margin). In the shell the
-    /// page ends at the tab bar and the edge is the shell's (TABBAR.blend), which sets the rest
-    /// margin itself: the page's own margin and inset step aside there, or they would win over it.
+    /// scroll runs on under the tab bar to the screen's foot (N1.2, V1 A): its own rest margin is the
+    /// bar's room plus the edge's clear reach, and the page's glass foot is told that room (`bottomInset`).
     private func scroll(@ViewBuilder _ rows: () -> some View) -> some View {
         // built here, outside the reader's escaping closure
         let column = VStack(alignment: .leading, spacing: RDimension.space8) {
@@ -204,7 +204,8 @@ struct PodcastsPage: View {
             // F241 page edges, the bottom anchored to the screen's foot behind the tabs, in or out of the shell
             // (one rule on all four tab pages: the edge is always on, and lays its material only while something
             // is under it, REdgeAnchoredModifier.blurs; this page used to switch its whole edge off by its own test)
-            .rPageEdges(bottomInset: inShell ? barRoom : nil)
+            // N1.2 (founder 7 Dec, V1 A): the glass foot is this page's alone; every other page keeps the plain foot
+            .rPageEdges(bottomInset: inShell ? barRoom : nil, foot: .glass)
             .ignoresSafeArea(.container, edges: inShell ? [] : .bottom)
         }
     }

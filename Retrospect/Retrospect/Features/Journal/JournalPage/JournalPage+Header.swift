@@ -18,24 +18,56 @@ import UIKit
 /// Carries the model's `titleCollapsed` into the drawn state on `titleFollow`, in a transaction of its own, so the
 /// title and the top edge move as one with the keyboard and nothing else on the page is animated by it. When the
 /// box's keyboard starts to leave with nothing written, the title starts back with it, not after the focus report.
+/// The keyboard is read from the page model's `composing` (one observer for the page, change 55). If the box keeps
+/// its focus after its keyboard left (a hardware keyboard, the app in the background, a sheet over it), the title
+/// follows the model again as soon as the keyboard returns, the focus moves or a word is written.
 /// Reduce Motion: a quick cross-fade (RPageTitle draws it), no travel.
 struct JournalHeaderFollow: ViewModifier {
     let target: Bool
     /// The box's own field has focus (another field's keyboard never moves the title).
     let focused: Bool
     let draftEmpty: Bool
+    /// The page model's `composing`: a keyboard is up (keyboardWillShow) or has started to leave (keyboardWillHide).
+    let keyboardUp: Bool
     @Binding var drawn: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The box's keyboard left with nothing written while the box kept its focus: the title is large until the
+    /// keyboard comes back, the focus moves or a word is written.
+    @State private var keyboardGone = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear { drawn = target }
-            .onChange(of: target) { _, now in move(to: now) }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                if let now = Self.onKeyboardLeaving(focused: focused, draftEmpty: draftEmpty) {
-                    move(to: now)
-                }
+            .onAppear { drawn = Self.wanted(target: target, keyboardGone: keyboardGone) }
+            .onChange(of: keyboardUp) { _, up in
+                keyboardGone = Self.latch(on: up ? .keyboardShown : .keyboardLeaving, focused: focused, draftEmpty: draftEmpty)
             }
+            .onChange(of: focused) { keyboardGone = Self.latch(on: .focusMoved, focused: focused, draftEmpty: draftEmpty) }
+            .onChange(of: draftEmpty) { keyboardGone = Self.latch(on: .draftChanged, focused: focused, draftEmpty: draftEmpty) }
+            .onChange(of: Self.wanted(target: target, keyboardGone: keyboardGone)) { _, now in move(to: now) }
+    }
+
+    /// What happened to the box: the decision below is pure, so tests pin it.
+    enum Event: Equatable {
+        case keyboardShown
+        case keyboardLeaving
+        case focusMoved
+        case draftChanged
+    }
+
+    /// Whether the title holds large for a keyboard that left while the box kept its focus. Only the box's own
+    /// keyboard leaving with nothing written sets it; anything that re-syncs the title with the model clears it.
+    static func latch(on event: Event, focused: Bool, draftEmpty: Bool) -> Bool {
+        switch event {
+        case .keyboardLeaving:
+            onKeyboardLeaving(focused: focused, draftEmpty: draftEmpty) == false
+        case .keyboardShown, .focusMoved, .draftChanged:
+            false
+        }
+    }
+
+    /// Where the title is drawn: the model's state, or large while the box's keyboard is gone.
+    static func wanted(target: Bool, keyboardGone: Bool) -> Bool {
+        keyboardGone ? false : target
     }
 
     /// What the title does when a keyboard starts to leave: back to large if it was the box's and nothing is
