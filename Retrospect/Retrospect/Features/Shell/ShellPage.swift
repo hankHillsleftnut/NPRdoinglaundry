@@ -343,6 +343,9 @@ struct ShellPage: View {
         // only the journal's drawer moves the bar, and only while the journal is up
         ShellBarSlot(motion: motion, model: model, turn: restTurn, tapped: tappedTab, rides: rides, bottomInset: bottomInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            // C1 A, B: after a swipe lowered the keyboard, the bar rides back with it (as before otherwise). The bar
+            // is drawn anew each time the keyboard goes, so this is read once, as it comes back
+            .modifier(ShellBarKeyRise(rides: arbiter.keyLowered))
     }
 
     /// The pages' feet in the bar's room (F259), beneath the pages and the bar: from the bar's top to the
@@ -473,8 +476,10 @@ struct ShellPage: View {
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) {
+                    // C1 B: on a touch that began with the keyboard up, the first 64 pt only leans the page
                     motion.pull = ShellSwipeRule.pull(
-                        ShellSwipeRule.caught(value.translation.width, slop: motion.slop), index: index, count: strip.count, width: pageWidth
+                        arbiter.followed(ShellSwipeRule.caught(value.translation.width, slop: motion.slop)),
+                        index: index, count: strip.count, width: pageWidth
                     )
                 }
             }
@@ -488,7 +493,8 @@ struct ShellPage: View {
                 trace.released()
                 let target = ShellSwipeRule.landing(
                     // judged on the frame the person sees: the finger's projected travel, less what the strip never followed
-                    from: index, projected: ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: motion.slop),
+                    // (C1 B: and less the keyboard's turn, so the landing is judged on the page's own travel)
+                    from: index, projected: arbiter.followed(ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: motion.slop)),
                     width: pageWidth, count: strip.count
                 )
                 if reduceMotion {
@@ -496,9 +502,11 @@ struct ShellPage: View {
                     return
                 }
                 // F568: the strip springs on to the landing page and the tab changes there, not at the lift
-                let release = ShellSwipeRule.release(
-                    pull: motion.pull, from: index, to: target, width: pageWidth, velocity: value.velocity.width
+                // C1 B: a lift inside the keyboard's turn starts the spring at the page's own speed, not the finger's
+                let speed = arbiter.followedSpeed(
+                    value.velocity.width, caught: ShellSwipeRule.caught(value.translation.width, slop: motion.slop)
                 )
+                let release = ShellSwipeRule.release(pull: motion.pull, from: index, to: target, width: pageWidth, velocity: speed)
                 var landing: ShellSwipeRule.Landing?
                 let released = CACurrentMediaTime()
                 if target != index {

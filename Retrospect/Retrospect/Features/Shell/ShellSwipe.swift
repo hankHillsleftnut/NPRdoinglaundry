@@ -4,6 +4,8 @@
 //  side by side and follow the finger; the journals (the drawer) are one stop left of the conversation.
 //  The rule, decided once per touch by where it starts and which way it first goes:
 //    1. the keyboard is up, or the touch goes more down than across: nobody (the page scrolls);
+//       C1 (7 Dec, `-DemoKeySwipe A|B`, `ShellKeySwipe`): the keyboard no longer counts, the swipe is judged as
+//       without it, and the field lets go as the pages or the drawer take it;
 //    2. it starts on a card that has its own swipe (`.shellSwipeZone()`, e.g. a goal card's delete): the card;
 //    3. a page is pushed over the tab up (an entry, "what I know", a goal): nobody, back is the page's own (F554);
 //       on the journal tab: the drawer is open, or the finger goes right: the drawer (B3-L1's turn);
@@ -29,8 +31,10 @@ enum ShellSwipeRule {
         var keyboardUp = false
     }
 
-    static func owner(_ touch: Touch) -> ShellSwipeOwner {
-        if touch.keyboardUp || abs(touch.down) > abs(touch.across) || touch.across == 0 {
+    /// `keySwipe`: C1's way with the keyboard up. Today's (the default) gives the swipe to nobody; A and B judge it
+    /// as if the keyboard were down.
+    static func owner(_ touch: Touch, keySwipe: ShellKeySwipe = .today) -> ShellSwipeOwner {
+        if (touch.keyboardUp && !keySwipe.movesCanvas) || abs(touch.down) > abs(touch.across) || touch.across == 0 {
             return .nobody
         }
         if touch.onCard {
@@ -201,8 +205,25 @@ enum ShellSwipeRule {
 final class ShellSwipeArbiter {
     /// Kept up to date by the shell (the tab up, the keyboard) and by the journal's drawer and stack.
     var tab: RTab = .journal
-    var keyboardUp = false
+    var keyboardUp = false {
+        didSet {
+            // C1: a keyboard that comes up again starts clean; its next lowering is its own
+            if keyboardUp {
+                keyLowered = false
+            }
+        }
+    }
+
     var drawerOpen = false
+    /// C1: what a sideways swipe does with the keyboard up (today's unless launched with `-DemoKeySwipe A|B`).
+    var keySwipe = ShellKeySwipe.current
+    /// C1 A, B: lets the focused field go. The shell's own; a test puts a counter here.
+    var lowerKeyboard: @MainActor () -> Void = ShellKeySwipe.lowerKeyboard
+    /// C1 A, B: a swipe lowered the keyboard, so the tab bar rides back with it (`ShellBarKeyRise`). Cleared when
+    /// the keyboard next comes up.
+    private(set) var keyLowered = false
+    /// C1 B: this touch began with the keyboard up, so its first 64 pt is the keyboard's turn (`followed`).
+    private(set) var keyGated = false
     /// F554: the tabs with a page pushed over them (each tab's stack reports its own, `shellReportsPushed`).
     private(set) var pushed: Set<RTab> = []
 
@@ -242,6 +263,7 @@ final class ShellSwipeArbiter {
         isTouching = true
         liftedAt = nil
         decided = nil
+        keyGated = false
         return touchID
     }
 
@@ -269,9 +291,30 @@ final class ShellSwipeArbiter {
         let owner = ShellSwipeRule.owner(.init(
             tab: tab, across: translation.width, down: translation.height, onCard: onCard,
             drawerOpen: drawerOpen, entryPushed: pushed.contains(tab), keyboardUp: keyboardUp
-        ))
+        ), keySwipe: keySwipe)
         decided = owner
+        // C1 A, B: in the frame the canvas takes the swipe, the field lets go and the keyboard starts down on its
+        // own curve. Asked with no keyboard showing too (a hardware keyboard): leaving a page drops focus, and
+        // the draft stays. Never asked in today's way
+        if keySwipe.letsGo(owner) {
+            keyGated = keySwipe.gates(owner, keyboardUp: keyboardUp)
+            if keyboardUp {
+                keyLowered = true
+            }
+            lowerKeyboard()
+        }
         return owner
+    }
+
+    /// C1 B: what the pages (or the drawer) follow for a caught finger travel: all of it, except on a touch that
+    /// began with the keyboard up, where the first 64 pt only leans the page (`ShellKeySwipe.gated`).
+    func followed(_ caught: CGFloat) -> CGFloat {
+        keyGated ? ShellKeySwipe.gated(caught) : caught
+    }
+
+    /// C1 B: the page's speed for the finger's, at that caught travel (1 except inside the keyboard's turn).
+    func followedSpeed(_ velocity: CGFloat, caught: CGFloat) -> CGFloat {
+        keyGated ? velocity * ShellKeySwipe.gatedSlope(caught) : velocity
     }
 
     /// f240: any drag that reached the shell claims this touch's lift, including a vertical scroll.
