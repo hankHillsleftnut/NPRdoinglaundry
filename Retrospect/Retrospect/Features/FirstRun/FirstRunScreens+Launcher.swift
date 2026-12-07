@@ -226,6 +226,8 @@ enum FirstHomeScenario: String, CaseIterable {
     /// F345: a long welcome letter, with lines that repeat each other (the card condenses them, scrolls inside, the
     /// arrow goes and the box types its prompts).
     case firstHomeLong = "first-home-long"
+    /// W1 B: a letter that opens with one short sentence, so the card's one thing noticed fits its line whole.
+    case firstHomeNoticed = "first-home-noticed"
 
     private static let longLetter = [
         "You're building your own product, a small studio's first app, and you're at the point of deciding when to stop "
@@ -239,9 +241,18 @@ enum FirstHomeScenario: String, CaseIterable {
 
     /// The sample of what Retro learned, for the long state: four paragraphs, two of them saying the same thing.
     var learned: FirstDayLearned {
-        guard self == .firstHomeLong else { return FirstDayLearned() }
-        return FirstDayLearned(sample: [FirstDayLearned.Area(title: "who you are", lines: Self.longLetter)])
+        switch self {
+        case .firstHomeLong: FirstDayLearned(sample: [FirstDayLearned.Area(title: FirstDayLearned.letterTitle, lines: Self.longLetter)])
+        case .firstHomeNoticed: FirstDayLearned(sample: [FirstDayLearned.Area(title: FirstDayLearned.letterTitle, lines: Self.shortLetter)])
+        case .firstHome, .firstHomeStill: FirstDayLearned()
+        }
     }
+
+    /// W1 B's sample: the long letter's first paragraph, opening with the one thing noticed as its own sentence.
+    private static let shortLetter = [
+        "You're deciding when to stop building and start showing it. It's your own product, a small studio's first app.",
+        longLetter[2],
+    ]
 }
 
 /// ON-13 on the journal's day-one sample, with Paper's recap words (the flow passes the person's own).

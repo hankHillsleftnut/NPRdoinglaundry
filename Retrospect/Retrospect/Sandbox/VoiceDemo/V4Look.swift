@@ -370,21 +370,26 @@ struct V4Picture: View {
 }
 
 /// The white print: paper, a frame (6, radius 10; small: 2, radius 4), the picture inside, a soft shadow.
+/// D1: the paper's colour follows `-DemoPrint` (today: white in both modes).
 struct V4Print<Content: View>: View {
     var small = false
+    /// D1 C: the episode's small print (a 3 edge on a 6 corner), with the small print's shadow.
+    var episode = false
+    var look = V4PrintLook.current
     @ViewBuilder var content: Content
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let frame: CGFloat = small ? 2 : 6
-        let radius: CGFloat = small ? 4 : 10
+        let frame: CGFloat = episode ? V4Look.episodeEdge : (small ? V4Look.markerEdge : V4Look.printEdge)
+        let radius: CGFloat = episode ? V4Look.episodeRadius : (small ? V4Look.markerRadius : V4Look.figureRadius)
+        let light = small || episode
         content
             .clipShape(RShape.rect(radius - frame))
             .padding(frame)
-            .background(V4Look.paper, in: RShape.rect(radius))
-            .overlay(RShape.rect(radius).stroke(V4Look.strokeOuter, lineWidth: RDimension.sizeBorderHairline))
+            .v4Paper(radius, look: look, dark: scheme == .dark)
             .shadow(color: V4Look.contact, radius: 0.75, y: 1)
-            .shadow(color: V4Look.cast, radius: small ? 2.5 : 7, y: small ? 2 : 6)
-            .shadow(color: V4Look.cast.opacity(small ? 0 : 0.35), radius: 17, y: 14)
+            .shadow(color: V4Look.cast, radius: light ? 2.5 : 7, y: light ? 2 : 6)
+            .shadow(color: V4Look.cast.opacity(light ? 0 : 0.35), radius: 17, y: 14)
     }
 }
 

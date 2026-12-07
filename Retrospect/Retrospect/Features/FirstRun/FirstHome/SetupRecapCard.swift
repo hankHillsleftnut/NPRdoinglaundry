@@ -101,6 +101,8 @@ struct SetupRecapCard: View {
     private let entering: Bool
     private let header: String
     private let line: String
+    /// W1: how much the card says (`-DemoWelcome`; today's words unless a launch asks for B or C).
+    private let look: WelcomeLook
     @State private var waiting: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -108,8 +110,9 @@ struct SetupRecapCard: View {
     /// F658: the same card welcomes the person on any day their journal is empty, with its own header and line.
     init(
         name: String?, learned: FirstDayLearned, openYou: (() -> Void)? = nil, arrives: Bool = false,
-        header: String = FirstDay.recapTitle, line: String = FirstDay.welcomeLine
+        header: String = FirstDay.recapTitle, line: String = FirstDay.welcomeLine, look: WelcomeLook = .current
     ) {
+        self.look = look
         self.header = header
         self.line = line
         self.name = name
@@ -135,15 +138,23 @@ struct SetupRecapCard: View {
             }
     }
 
+    /// W1: the card's words in the chosen look (today: the header, the line and the letter, as passed in).
+    private var copy: WelcomeLook.Copy {
+        look.copy(header: header, line: line, areas: learned.areas)
+    }
+
     private var card: some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
             // its own header element, so VoiceOver's headings rotor finds the card (A3)
-            Text(header)
-                .rText(.recapHeader)
-                .foregroundStyle(RColor.textLabel)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-                .modifier(FirstDayEntranceLine(index: 0, waiting: waiting))
+            // W1 B, C: no header; the card is the welcome and one line
+            if let header = copy.header {
+                Text(header)
+                    .rText(.recapHeader)
+                    .foregroundStyle(RColor.textLabel)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .modifier(FirstDayEntranceLine(index: 0, waiting: waiting))
+            }
             details
         }
         .padding(RDimension.space5)
@@ -163,10 +174,11 @@ struct SetupRecapCard: View {
     /// scroll inside the card; it is as tall as its letter (about two paragraphs, `FirstDayLetter`).
     private var details: some View {
         VStack(alignment: .leading, spacing: RDimension.space3) {
-            FirstDayWelcome(name: name, line: line)
+            FirstDayWelcome(name: name, line: copy.line, lineLimit: copy.lineLimit)
                 .modifier(FirstDayEntranceLine(index: 1, waiting: waiting))
             // F345: a line that says an earlier one again is never shown
-            ForEach(FirstDayLetter.condensed(learned.areas)) { area in
+            // W1 B, C: the letter is not on the card; it is one tap away on You
+            ForEach(copy.letter ? FirstDayLetter.condensed(learned.areas) : []) { area in
                 VStack(alignment: .leading, spacing: RDimension.space2) {
                     Text(area.title)
                         .rText(.recapHeader)
@@ -183,7 +195,8 @@ struct SetupRecapCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityRemoveTraits(.isHeader)
+        // W1 B, C: with no header above it, the welcome stays the card's heading for the rotor
+        .accessibilityRemoveTraits(copy.header == nil ? [] : .isHeader)
         .accessibilityAddTraits(openYou == nil ? [] : .isButton)
         .accessibilityHint(openYou == nil ? "" : "opens you")
         .accessibilityAction {
