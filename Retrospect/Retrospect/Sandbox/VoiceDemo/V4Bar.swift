@@ -27,11 +27,13 @@ struct V4SessionBar: View {
         HStack(spacing: V4Look.pair) {
             pill
                 .background {
-                    V4Glow(amount: run.pill == .listening && !run.typing ? 1 : 0, warm: Double(run.micLevel))
+                    V4Glow(amount: run.pill == .listening && !run.typing && run.quietEndsAt == nil ? 1 : 0, warm: Double(run.micLevel))
                         .padding(.horizontal, -30)
                         .padding(.vertical, -34)
                         .animation(.easeInOut(duration: 0.5), value: run.pill)
                         .animation(.easeInOut(duration: 0.5), value: run.typing)
+                        // S1 A: the glow falls in 140 ms when the quiet stop is coming
+                        .animation(.easeOut(duration: RNumber.motionDurationFast), value: run.quietEndsAt == nil)
                 }
             if !run.typing {
                 Button(action: run.togglePause) {
@@ -49,6 +51,7 @@ struct V4SessionBar: View {
                 V4Well(ring: true) {
                     RoundedRectangle(cornerRadius: 3).frame(width: 14, height: 14)
                 }
+                .overlay { V4QuietRing(endsAt: run.quietEndsAt) }
             }
             .buttonStyle(.plain)
             .rPress(haptic: RHaptic.press)
@@ -163,9 +166,30 @@ struct V4SessionBar: View {
         switch run.pill {
         case .connecting: return "connecting…"
         case .retro: return "\(kept)retro · \(clock)"
-        case .listening: return "\(kept)listening · \(clock)"
+        case .listening: return run.quietEndsAt != nil ? "quiet · \(clock)" : "\(kept)listening · \(clock)"
         case .paused: return drafted ? "draft kept · paused" : "paused"
         case .ended: return "saved · \(run.minutes) min"
+        }
+    }
+}
+
+/// S1 A: the stop button's ring fills over the last 3 s before a quiet stop; when full, the session ends as stop does.
+struct V4QuietRing: View {
+    let endsAt: Date?
+
+    var body: some View {
+        if let endsAt {
+            TimelineView(.animation) { context in
+                let left = endsAt.timeIntervalSince(context.date)
+                let filled = min(max(1 - left / DemoVoiceSession.quietWarning, 0), 1)
+                Circle()
+                    .trim(from: 0, to: filled)
+                    .stroke(V4Look.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(-1.5)
+            }
+            .transition(.opacity.animation(.easeOut(duration: RNumber.motionDurationFast)))
+            .allowsHitTesting(false)
         }
     }
 }

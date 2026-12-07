@@ -86,9 +86,28 @@ final class DemoVoiceMock {
         }
         guard !Task.isCancelled else { return }
         log("script.end")
-        await wait(DemoVoiceSession.quietLimit)
+        // the quiet clock, as the live engine keeps it: the last 3 s are shown, and a touch starts it again (S1 A)
+        let limit = DemoVoiceSession.quietLimit
+        var quiet = 0.0
+        var kept = session.kept
+        while quiet < limit {
+            guard !Task.isCancelled else { return }
+            if session.kept != kept {
+                kept = session.kept
+                quiet = 0
+            }
+            if quiet >= limit - DemoVoiceSession.quietWarning {
+                if session.quietEndsAt == nil { session.quietEndsAt = Date().addingTimeInterval((limit - quiet) * timeScale) }
+            } else {
+                session.quietEndsAt = nil
+            }
+            await wait(0.25)
+            quiet += 0.25
+        }
         guard !Task.isCancelled else { return }
         log("quiet.stop")
+        session.quietEndsAt = nil
+        session.endedQuiet = true
         session.stop()
         session.notice = "stopped after a quiet stretch, to save the session."
     }

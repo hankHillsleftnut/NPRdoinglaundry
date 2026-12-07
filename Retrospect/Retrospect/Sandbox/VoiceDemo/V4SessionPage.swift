@@ -22,6 +22,7 @@ struct V4SessionPage: View {
     @State private var keyAsked: V4.Way?
     @State private var lastDrag = Date.distantPast
     @State private var jotting = false
+    @State private var pageHeight: CGFloat = 0
     /// Where each paragraph of the article sits in the visible scroll view (kept out of the view's state: it changes on every frame of a scroll).
     @State private var frames = V4Frames()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,6 +54,9 @@ struct V4SessionPage: View {
                 }
                 .padding(.horizontal, V4Look.gutter)
                 .padding(.top, V4Look.pageTop)
+                // S1 A: the empty paper takes a touch too (a touch anywhere keeps a quiet session going)
+                .frame(maxWidth: .infinity, minHeight: pageHeight, alignment: .topLeading)
+                .contentShape(Rectangle())
             }
             .scrollIndicators(.hidden)
             // T1 A: a scroll lowers the keyboard with the finger, and with it the field becomes the pill again
@@ -62,10 +66,14 @@ struct V4SessionPage: View {
                 atTop?.wrappedValue = top
             }
             .ignoresSafeArea(edges: .top)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { frames.viewport = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { frames.viewport = $0; pageHeight = $0 }
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in lastDrag = Date() })
             // tapping out of the field lowers the keyboard from that frame
-            .simultaneousGesture(TapGesture().onEnded { if run.typing || jotting { Self.lowerKeyboard() } })
+            .simultaneousGesture(TapGesture().onEnded {
+                if run.typing || jotting { Self.lowerKeyboard() }
+                // S1 A: a touch keeps a quiet session going
+                if run.quietEndsAt != nil { run.keepGoing() }
+            })
             .onChange(of: run.readIndex) { _, index in
                 guard let index, let session, Date().timeIntervalSince(lastDrag) > 4 else { return }
                 let target = V4Article.paragraphID(for: index, in: session)
@@ -120,6 +128,11 @@ struct V4SessionPage: View {
         .interactiveDismissDisabled(run.typing || jotting)
         // one soft tap as his typed line lands in the thread (F504)
         .sensoryFeedback(RHaptic.sheetSnap, trigger: run.turns.filter { $0.written && !$0.isRetro }.count) { _, now in now > 0 }
+        // S1 A: the quiet ring filled, so the stop button pressed itself: it ends the way stop does
+        .onChange(of: run.endedQuiet) { _, now in
+            if now { close() }
+        }
+        .sensoryFeedback(RHaptic.listenStop, trigger: run.endedQuiet) { _, now in now }
     }
 
     static func lowerKeyboard() {
@@ -253,7 +266,13 @@ struct V4SessionPage: View {
 
     @ViewBuilder private var foot: some View {
         VStack(spacing: V4Look.pair) {
-            if let notice = run.notice, !run.isRunning {
+            if run.quietEndsAt != nil {
+                Text("quiet for a while · saving this")
+                    .font(V4Look.geist(12))
+                    .foregroundStyle(V4Look.label)
+                    .transition(.opacity.animation(.easeOut(duration: RNumber.motionDurationFast)))
+            }
+            if let notice = run.notice, !run.isRunning, !run.endedQuiet {
                 Text(notice)
                     .font(V4Look.geist(12))
                     .foregroundStyle(V4Look.label)

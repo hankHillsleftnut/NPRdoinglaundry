@@ -113,8 +113,16 @@ final class DemoVoiceSession {
 
     private enum Incoming { case open, message(Data), closed(String, Int?) }
 
-    /// A forgotten session stops itself: both engines bill while open.
-    static let quietLimit: TimeInterval = 150
+    /// A forgotten session stops itself: both engines bill while open. `-DemoQuietLimit <s>` shortens it for filming.
+    static var quietLimit: TimeInterval {
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "-DemoQuietLimit"), index + 1 < args.count, let seconds = TimeInterval(args[index + 1]) {
+            return seconds
+        }
+        return 150
+    }
+    /// S1 A: the last stretch before a quiet stop is shown (the stop button's ring fills), so one touch keeps it going.
+    static let quietWarning: TimeInterval = 3
     static let lengthLimit: TimeInterval = 15 * 60
 
     var phase: Phase = .idle
@@ -145,7 +153,7 @@ final class DemoVoiceSession {
     private var attempt = 0
     private var started = false
     private var audioRunning = false
-    private var lastActivity = Date()
+    var lastActivity = Date()
     private var lastHeardDelta = Date.distantPast
     private var lastRetroDelta = Date.distantPast
     private var retroItemID: String?
@@ -156,11 +164,27 @@ final class DemoVoiceSession {
 
     var isRunning: Bool { phase != .idle && phase != .ended }
 
+    /// S1 A: when a quiet stop is coming (inside its last 3 s), nil otherwise.
+    var quietEndsAt: Date?
+    /// S1 A: the session stopped itself after a quiet stretch (the page then ends it the way stop does).
+    var endedQuiet = false
+    /// Bumped by a touch that keeps a quiet session going.
+    private(set) var kept = 0
+
+    /// A touch on the page, a pause, a word: the quiet clock starts again.
+    func keepGoing() {
+        lastActivity = Date()
+        quietEndsAt = nil
+        kept += 1
+    }
+
     // MARK: Start and stop
 
     func start(_ brief: Brief) {
         guard !isRunning else { return }
         self.brief = brief
+        endedQuiet = false
+        quietEndsAt = nil
         if DemoVoiceMock.isOn {
             run += 1
             notice = nil
@@ -584,7 +608,11 @@ final class DemoVoiceSession {
         if micLevel > 0.12 || audio.isPlaying {
             lastActivity = Date()
         }
-        if Date().timeIntervalSince(lastActivity) > Self.quietLimit {
+        let quiet = Date().timeIntervalSince(lastActivity)
+        quietEndsAt = quiet > Self.quietLimit - Self.quietWarning ? lastActivity.addingTimeInterval(Self.quietLimit) : nil
+        if quiet > Self.quietLimit {
+            endedQuiet = true
+            quietEndsAt = nil
             fail("stopped after a quiet stretch, to save the session.", run: run)
             phase = .ended
         } else if let startedAt, Date().timeIntervalSince(startedAt) > Self.lengthLimit {

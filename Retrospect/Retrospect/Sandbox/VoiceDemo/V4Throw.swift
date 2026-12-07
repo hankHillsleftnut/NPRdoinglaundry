@@ -75,7 +75,11 @@ enum V4ThrowRule {
 
 /// The page on its own layer over the grid: it follows the finger, flies into its tile, or springs back.
 struct V4ThrowHost<Content: View>: View {
-    let target: V4ThrowTarget
+    /// Where the page opened from, and where it lands. Read at opening, and again the moment it closes (S1 A: a
+    /// session that was saved lands in a new tile, not the card it opened from).
+    let target: () -> V4ThrowTarget
+    /// Called once as the page starts home, before the landing spot is read (S1 A: the grid makes room).
+    var closing: () -> Void = {}
     /// Set to true to fly the page home from rest (the grid button, stop).
     @Binding var closeNow: Bool
     /// Called once the page has landed in its tile.
@@ -99,6 +103,10 @@ struct V4ThrowHost<Content: View>: View {
     @State private var owns: Bool?
     @State private var grip: CGPoint = .zero
     @State private var landings = 0
+    @State private var spot: V4ThrowTarget?
+    /// Landed: the card is drawn no more, in the same frame the grid shows its tile, so the cover's own system
+    /// dismissal (which slides down even with animations off) carries nothing across the grid.
+    @State private var gone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -122,6 +130,7 @@ struct V4ThrowHost<Content: View>: View {
     // MARK: The card: the page at its own size, cropped from the top to the tile's shape, then scaled
 
     private func card(_ full: CGSize) -> some View {
+        let target = spot ?? target()
         let scale = Self.lerp(1, target.frame.width / max(full.width, 1), shrink)
         // the crop, in the page's own points: the tile's shape at the page's width
         let tileHeight = target.frame.height * (full.width / max(target.frame.width, 1))
@@ -149,6 +158,7 @@ struct V4ThrowHost<Content: View>: View {
             .rotationEffect(.degrees(tilt))
             .shadow(color: .black.opacity(lifted || flying ? 0.18 : 0), radius: 18, y: 10)
             .simultaneousGesture(drag(full))
+            .opacity(gone ? 0 : 1)
     }
 
     // MARK: The touch
@@ -185,6 +195,8 @@ struct V4ThrowHost<Content: View>: View {
 
     private func open(in size: CGSize) {
         full = size
+        let target = target()
+        spot = target
         dx = target.frame.midX - size.width / 2
         dy = target.frame.midY - size.height / 2
         shrink = 1
@@ -202,8 +214,14 @@ struct V4ThrowHost<Content: View>: View {
         guard !flying else { return }
         flying = true
         lifted = true
-        // the keyboard is down by now (a throw never starts with it up), so home is the full screen's middle
-        let to = CGPoint(x: target.frame.midX - full.width / 2, y: target.frame.midY - full.height / 2)
+        closing()
+        let target = target()
+        spot = target
+        // S1 A: stop can be pressed while typing. The keyboard goes down as the page leaves, and the page grows back
+        // to the window's height under it, so the landing is measured from the window's middle, not today's height.
+        if keyboardUp { V4SessionPage.lowerKeyboard() }
+        let window = Self.windowSize ?? full
+        let to = CGPoint(x: target.frame.midX - window.width / 2, y: target.frame.midY - window.height / 2)
         let v = V4ThrowRule.capped(velocity: velocity, from: CGPoint(x: dx, y: dy), to: to)
         if reduceMotion {
             withAnimation(.easeInOut(duration: RNumber.motionDurationFast)) {
@@ -218,6 +236,9 @@ struct V4ThrowHost<Content: View>: View {
         Task {
             try? await Task.sleep(for: .seconds(reduceMotion ? RNumber.motionDurationFast : V4ThrowRule.landed))
             landings += 1
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { gone = true }
             landed()
         }
     }
@@ -244,6 +265,11 @@ struct V4ThrowHost<Content: View>: View {
     /// The window's own safe area (the host runs edge to edge, so it can't read it from SwiftUI).
     static var windowInsets: UIEdgeInsets {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets ?? .zero
+    }
+
+    /// The window's own size (the page's full height, whatever the keyboard is doing).
+    static var windowSize: CGSize? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size
     }
 
     /// The phone's own corner, so a page at rest is the screen's shape.

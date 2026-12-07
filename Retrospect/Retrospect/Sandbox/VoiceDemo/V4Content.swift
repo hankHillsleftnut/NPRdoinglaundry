@@ -55,6 +55,8 @@ struct V4Session: Identifiable, Hashable, Sendable {
     let chapters: [V4Chapter]
     /// The conversation that already happened (earlier sessions): (isRetro, paragraphs).
     var conversation: [(Bool, [String])] = []
+    /// S1 A: one line Retro keeps from a session saved today, under the tile's title (it whooshes in as the tile lands).
+    var recap: String?
 
     static func == (lhs: V4Session, rhs: V4Session) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -101,6 +103,34 @@ struct V4Session: Identifiable, Hashable, Sendable {
 
 enum V4 {
     static let opening = "Here’s what’s going on."
+
+    // MARK: Saving a session (S1 A)
+
+    /// The session a page saves when it ends with something of his in it: a new tile at the top of "earlier".
+    /// The ready session keeps its article; a new journal is its own words. `index` keeps each save's id apart.
+    @MainActor
+    static func saved(from run: V4Run, index: Int, at date: Date = Date()) -> V4Session {
+        let source = run.session
+        let said = run.turns.map { ($0.isRetro, $0.paragraphs) }
+        let his = run.turns.first { !$0.isRetro }?.paragraphs.joined(separator: " ") ?? ""
+        let time = date.formatted(.dateTime.hour().minute()).lowercased()
+        return V4Session(
+            id: "saved-\(index)", title: source?.title ?? "new journal", day: "today", time: time, minutes: run.minutes,
+            art: source?.art ?? "weekly", lead: source?.lead, lede: source?.lede ?? his, chapters: source?.chapters ?? [],
+            conversation: (source?.conversation ?? []) + said,
+            recap: source?.isNew == true ? readyRecap : recap(of: his)
+        )
+    }
+
+    /// What Retro keeps from the ready session (the S1 prototype's line).
+    static let readyRecap = "one thing before the phone."
+
+    /// A new journal's recap: his own first words, at most six.
+    static func recap(of words: String) -> String {
+        let all = words.split(separator: " ")
+        let line = all.prefix(6).joined(separator: " ")
+        return all.count > 6 ? line + "…" : line
+    }
 
     /// Splits a paragraph into sentences the way the prototype does (after . ? !).
     static func sentences(_ text: String) -> [String] {

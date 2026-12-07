@@ -60,6 +60,19 @@ final class V4Run {
     var isRunning: Bool { pill != .ended }
     var minutes: Int { max(1, Int((elapsed / 60).rounded())) }
 
+    // MARK: Ending (S1 A)
+
+    /// Inside the last 3 s before a quiet stop: when it stops. The stop button's ring fills toward it.
+    var quietEndsAt: Date? { isRunning && !isPreview && !isPaused ? live.quietEndsAt : nil }
+    /// The session stopped itself after a quiet stretch; the page ends it the way stop does.
+    var endedQuiet: Bool { live.endedQuiet }
+    /// A touch on the page keeps a quiet session going.
+    func keepGoing() { live.keepGoing() }
+    /// Something of his is in it (any word, spoken or typed): only then is the session saved (S1 D5).
+    var heSaidSomething: Bool {
+        turns.contains { !$0.isRetro && !$0.paragraphs.joined().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     // MARK: Start, pause, stop
 
     func start(_ way: V4.Way, preview wantsPreview: Bool = false) {
@@ -93,6 +106,7 @@ final class V4Run {
     }
 
     func togglePause() {
+        live.keepGoing()
         if isPreview {
             preview?.togglePause()
         } else if live.isPaused {
