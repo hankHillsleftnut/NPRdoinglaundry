@@ -4,13 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="color-scheme" content="light dark">
 <title>Testers</title>
 <style>
-  /* Test V0 UI design system (Figma "Test V0 UI"): its light tokens, by name. Red and orange tag text, background and
-     border are not in the token set read; they follow the red icon token (rose) and the orange icon token. */
+  /*
+   * Test V0 UI design system (Figma "Test V0 UI"), light tokens by name. Red and orange tag text, background and border
+   * are not in the token set read; they follow the red (rose) and orange icon tokens.
+   *
+   * Composition rules this page keeps (design-taste COMPOSITION.md and SPACING.md):
+   *   - Each surface is a recipe of named slots: page header, focal block, sections. No loose parts.
+   *   - One focal block per page: the stats on People, the pipeline on a person.
+   *   - Space groups before boxes do. A panel is the only box; nothing inside a panel is boxed again.
+   *   - Gaps by relationship: inside 4, pair 8, item 12, group 24, section 40. Insets: row 12, card 16, page 24.
+   *   - Raised things (cards, controls, the selected option) take the system's layered shadow; page and panel bodies stay flat.
+   *   - Radii nest: an inner shape takes the outer radius minus the gap.
+   *   - Red only where something needs a look; nothing else is coloured for decoration.
+   */
   :root {
-    --bg-base: #ffffff; --bg-subtle: #fafafa; --bg-subtle-hover: #f4f4f5; --bg-disabled: #f4f4f5;
+    --bg-base: #ffffff; --bg-subtle: #fafafa; --bg-subtle-hover: #f4f4f5; --bg-disabled: #f4f4f5; --bg-pressed: #efeff0;
     --fg-base: #18181b; --fg-subtle: #52525b; --fg-muted: #71717a; --border-subtle: #efeff0; --alpha-24: #18181b3d;
     --tag-neutral-bg: #f4f4f5; --tag-neutral-border: #d4d4d8; --tag-neutral-text: #52525b; --tag-neutral-icon: #71717a;
     --tag-green-bg: #ebfaf4; --tag-green-border: #ace6c7; --tag-green-text: #1a752b; --tag-green-icon: #47c163;
@@ -18,75 +28,124 @@
     --tag-purple-bg: #ede9fe; --tag-purple-border: #c4b5fd; --tag-purple-text: #5b21b6; --tag-purple-icon: #8b5cf6;
     --tag-orange-bg: #fff7ed; --tag-orange-border: #fed7aa; --tag-orange-text: #9a3412; --tag-orange-icon: #f97316;
     --tag-red-bg: #fff1f2; --tag-red-border: #fecdd3; --tag-red-text: #9f1239; --tag-red-icon: #f43f5e;
+    /* Light/Borders/base and Light/Buttons/neutral: a 1 px ring and a close 1 px drop. The layered look. */
     --shadow-base: 0 0 0 1px #00000014, 0 1px 2px 0 #0000001f;
-    --s-1: 4px; --s-1-5: 6px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px;
+    --gap-inside: 4px; --gap-pair: 8px; --gap-item: 12px; --gap-group: 24px; --gap-section: 40px;
+    --inset-row: 12px; --inset-card: 16px; --inset-page: 24px;
     --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
     --font-ui: Inter, -apple-system, system-ui, sans-serif; --font-display: "Inter Display", Inter, -apple-system, system-ui, sans-serif;
   }
   * { box-sizing: border-box; } [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg-subtle); color: var(--fg-base); font: 500 13px/20px var(--font-ui); display: flex; min-height: 100vh; }
-  /* Sidebar (type=main) */
-  .sidebar { width: 220px; flex: none; padding: var(--s-3) var(--s-2); position: sticky; top: 0; height: 100vh; }
-  .brand { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1-5) var(--s-2); margin-bottom: var(--s-3); font-weight: 600; }
+  p { margin: 0; } a { color: inherit; }
+  .mut { color: var(--fg-muted); } .sub { color: var(--fg-subtle); } .bad { color: var(--tag-red-text); }
+
+  /* Shell: sidebar (type=main) and the main body (margin 8, ring, rounded-lg) */
+  .sidebar { width: 220px; flex: none; padding: var(--gap-item) var(--gap-pair); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: var(--gap-inside); }
+  .brand { display: flex; align-items: center; gap: var(--gap-pair); padding: 6px var(--gap-pair); margin-bottom: var(--gap-item); font-weight: 600; }
   .brand i { width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--fg-base); box-shadow: var(--shadow-base); }
-  .sidebar a { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1-5) var(--s-2); border-radius: var(--r-md); color: var(--fg-subtle); text-decoration: none; }
-  .sidebar a:hover { background: var(--bg-subtle-hover); } .sidebar a.on { background: var(--bg-subtle-hover); color: var(--fg-base); }
-  .sidebar .group { color: var(--fg-muted); font-size: 12px; padding: var(--s-3) var(--s-2) var(--s-1); }
-  /* Main body: margin spacing-2, 1px border-subtle, rounded-lg, bg-base */
-  .main { flex: 1; min-width: 0; margin: var(--s-2) var(--s-2) var(--s-2) 0; background: var(--bg-base); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); }
-  .topbar { display: flex; align-items: center; gap: var(--s-3); height: 48px; padding: 0 var(--s-6); border-bottom: 1px solid var(--border-subtle); position: sticky; top: 0; background: var(--bg-base); border-radius: var(--r-lg) var(--r-lg) 0 0; z-index: 1; }
-  .topbar .title { font: 600 15px/18px var(--font-display); } .topbar .crumb { color: var(--fg-muted); text-decoration: none; } .topbar .sep { color: var(--fg-muted); }
-  .secondary { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; padding: var(--s-2) var(--s-6); border-bottom: 1px solid var(--border-subtle); color: var(--fg-subtle); }
-  .inner { padding: var(--s-4) var(--s-6) var(--s-8); display: flex; flex-direction: column; gap: var(--s-3); }
-  h2 { font: 600 20px/24px var(--font-display); margin: 0; } h3 { font: 600 15px/18px var(--font-display); margin: var(--s-4) 0 0; }
-  p { margin: 0; } .mut { color: var(--fg-muted); } .sub { color: var(--fg-subtle); } .bad { color: var(--tag-red-text); } .ok { color: var(--tag-green-text); }
-  /* Stats: three per row, graphs two */
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s-3); }
-  .tile, .stage { border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); background: var(--bg-base); }
-  .tile span, .stage .k { display: block; color: var(--fg-subtle); }
-  .tile b, .stage b { display: block; font: 600 20px/24px var(--font-display); margin-top: var(--s-2); font-variant-numeric: tabular-nums; }
-  .stage small { display: block; color: var(--fg-muted); font-size: 12px; line-height: 18px; margin-top: var(--s-1); }
-  .stage.fail { border-color: var(--tag-red-border); background: var(--tag-red-bg); }
-  .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--s-3); }
-  @media (max-width: 1100px) { .pipe { grid-template-columns: repeat(3, 1fr); } }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-6); align-items: start; } .cols > div { display: flex; flex-direction: column; gap: var(--s-3); }
-  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
-  .card { border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); }
-  /* Table (contained): th 32px bg-subtle 12px fg-subtle; td 48px 13px; first column fg-base, padded 24 */
-  .scroll { overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+  .group-label { color: var(--fg-muted); font-size: 12px; padding: var(--gap-pair) var(--gap-pair) 0; }
+  .sidebar a { display: flex; align-items: center; padding: 6px var(--gap-pair); border-radius: var(--r-md); color: var(--fg-subtle); text-decoration: none; }
+  .sidebar a:hover { background: var(--bg-subtle-hover); }
+  .sidebar a.on { background: var(--bg-base); color: var(--fg-base); box-shadow: var(--shadow-base); }
+  .main { flex: 1; min-width: 0; margin: var(--gap-pair) var(--gap-pair) var(--gap-pair) 0; background: var(--bg-base); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--border-subtle); }
+  .topbar { display: flex; align-items: center; gap: var(--gap-pair); height: 48px; padding: 0 var(--inset-page); border-bottom: 1px solid var(--border-subtle); position: sticky; top: 0; background: var(--bg-base); border-radius: var(--r-lg) var(--r-lg) 0 0; z-index: 2; }
+  .topbar .title { font: 600 15px/18px var(--font-display); } .topbar .crumb { color: var(--fg-muted); text-decoration: none; } .topbar .crumb:hover { color: var(--fg-base); } .topbar .sep { color: var(--tag-neutral-border); }
+  .inner { padding: var(--inset-page) var(--inset-page) var(--gap-section); display: flex; flex-direction: column; gap: var(--gap-section); max-width: 1280px; }
+  #app { display: flex; flex-direction: column; gap: var(--gap-section); }
+
+  /* Page header slot: title, then one line under it at pair */
+  .page-head { display: flex; flex-direction: column; gap: var(--gap-pair); }
+  h2 { font: 600 24px/28px var(--font-display); margin: 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: var(--gap-inside); align-items: center; }
+
+  /* Section slot: title and description, then the body at item */
+  .section { display: flex; flex-direction: column; gap: var(--gap-item); }
+  .detail { display: flex; flex-direction: column; gap: var(--gap-group); }
+  .detail > .section + .section { margin-top: calc(var(--gap-section) - var(--gap-group)); }
+  .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gap-group); flex-wrap: wrap; }
+  .section-head > div:first-child { display: flex; flex-direction: column; gap: var(--gap-inside); }
+  h3 { font: 600 17px/20px var(--font-display); margin: 0; }
+
+  /* Raised card: stat, pipeline step. Raised = ring + drop; never a card inside a card. */
+  .raised { background: var(--bg-base); border-radius: var(--r-lg); box-shadow: var(--shadow-base); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-item); }
+  .stat { padding: var(--inset-card); display: flex; flex-direction: column; gap: var(--gap-pair); }
+  .stat .label { color: var(--fg-subtle); }
+  .stat .value { font: 600 24px/28px var(--font-display); font-variant-numeric: tabular-nums; }
+  .stat .note { color: var(--fg-muted); font-size: 12px; line-height: 18px; }
+  .stat.tap { cursor: pointer; text-align: left; font: inherit; border: 0; height: auto; } .stat.tap:hover { background: var(--bg-subtle); }
+  .stat.tap.on { box-shadow: 0 0 0 1px var(--fg-base), 0 1px 2px 0 #0000001f; background: var(--bg-subtle); }
+  .stat .flag { margin-top: auto; }
+
+  /* The pipeline: six raised steps joined by a connector, read left to right */
+  .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--gap-group); }
+  .pipe .stat { position: relative; }
+  .pipe .stat:not(:last-child)::after { content: ""; position: absolute; top: 50%; right: calc(-1 * var(--gap-group)); width: var(--gap-group); height: 1px; background: var(--tag-neutral-border); }
+  .step { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-inside); }
+  @media (max-width: 1200px) { .pipe { grid-template-columns: repeat(3, 1fr); } .pipe .stat:nth-child(3)::after { display: none; } }
+
+  /* Panel: the one box. A flat body with a ring; its rows and table are not boxed again. */
+  .panel { border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--border-subtle); overflow: hidden; }
+  .panel-body { padding: var(--inset-card); display: flex; flex-direction: column; gap: var(--gap-item); }
+  .panel .rows > div { padding: var(--inset-row) var(--inset-card); border-top: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: var(--gap-inside); }
+  .panel .rows > div:first-child { border-top: 0; }
+  .row-title { display: flex; align-items: center; gap: var(--gap-pair); color: var(--fg-base); font-weight: 600; }
+
+  /* Table inside a panel: th 32 bg-subtle 12 fg-subtle; td 48, 13; first column fg-base, inset 24 */
+  .scroll { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }
-  th { height: 32px; padding: 0 var(--s-3); background: var(--bg-subtle); color: var(--fg-subtle); font-size: 12px; line-height: 12px; font-weight: 500; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-subtle); }
-  td { height: 48px; padding: var(--s-2) var(--s-3); color: var(--fg-subtle); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+  th { height: 32px; padding: 0 var(--inset-row); background: var(--bg-subtle); color: var(--fg-subtle); font-size: 12px; line-height: 12px; font-weight: 500; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-subtle); }
+  td { height: 48px; padding: var(--gap-pair) var(--inset-row); color: var(--fg-subtle); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
   tr:last-child td { border-bottom: 0; }
-  th:first-child, td:first-child { padding-left: var(--s-6); } td:first-child { color: var(--fg-base); }
+  th:first-child, td:first-child { padding-left: var(--inset-page); } td:first-child { color: var(--fg-base); }
   tr.click { cursor: pointer; } tr.click:hover td { background: var(--bg-subtle-hover); }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
-  /* Badge and status badge: 18px, radius 4, 0.5px border, 12px medium */
-  .badge { display: inline-flex; align-items: center; gap: var(--s-1); height: 18px; padding: 0 var(--s-1-5); border-radius: var(--r-sm); border: .5px solid var(--tag-neutral-border); background: var(--tag-neutral-bg); color: var(--tag-neutral-text); font-size: 12px; line-height: 18px; white-space: nowrap; margin: 0 var(--s-1) var(--s-1) 0; }
+  .two-line { display: flex; flex-direction: column; gap: 2px; }
+
+  /* Badge and status badge: 18 tall, radius 4, half-pixel border, 12 medium */
+  .badge { display: inline-flex; align-items: center; gap: var(--gap-inside); height: 18px; padding: 0 6px; border-radius: var(--r-sm); border: .5px solid var(--tag-neutral-border); background: var(--tag-neutral-bg); color: var(--tag-neutral-text); font-size: 12px; line-height: 18px; white-space: nowrap; }
   .badge.dot::before { content: ""; width: 8px; height: 8px; border-radius: 2px; border: .5px solid var(--alpha-24); background: var(--tag-neutral-icon); }
   .badge.green { background: var(--tag-green-bg); border-color: var(--tag-green-border); color: var(--tag-green-text); } .badge.green::before { background: var(--tag-green-icon); }
   .badge.red { background: var(--tag-red-bg); border-color: var(--tag-red-border); color: var(--tag-red-text); } .badge.red::before { background: var(--tag-red-icon); }
   .badge.orange { background: var(--tag-orange-bg); border-color: var(--tag-orange-border); color: var(--tag-orange-text); } .badge.orange::before { background: var(--tag-orange-icon); }
   .badge.blue { background: var(--tag-blue-bg); border-color: var(--tag-blue-border); color: var(--tag-blue-text); } .badge.blue::before { background: var(--tag-blue-icon); }
   .badge.purple { background: var(--tag-purple-bg); border-color: var(--tag-purple-border); color: var(--tag-purple-text); } .badge.purple::before { background: var(--tag-purple-icon); }
-  .goal { border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); }
-  .goal .t { color: var(--fg-base); font-weight: 600; margin-right: var(--s-2); }
-  .bars { display: flex; align-items: flex-end; gap: 2px; height: 72px; border-bottom: 1px solid var(--border-subtle); }
-  .bars div { flex: 1; background: var(--tag-purple-icon); min-height: 1px; border-radius: 2px 2px 0 0; }
-  .slot { display: flex; flex-direction: column; gap: var(--s-1); } .slot .n { color: var(--fg-muted); font-size: 12px; } .slot ul { margin: 0; padding-left: var(--s-5); color: var(--fg-base); } .slot li { margin: var(--s-1) 0; }
-  .note { border: 1px dashed var(--tag-neutral-border); border-radius: var(--r-lg); padding: var(--s-3) var(--s-4); color: var(--fg-subtle); background: var(--bg-subtle); }
-  /* Input (small) and neutral button */
-  input { font: inherit; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); }
-  button { font: inherit; height: 28px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); cursor: pointer; }
-  a { color: var(--fg-base); } .error { color: var(--tag-red-text); }
-  #auth { display: flex; gap: var(--s-2); align-items: center; }
+  .badges { display: flex; flex-wrap: wrap; gap: var(--gap-inside); }
+
+  /* Options: segmented control (track + raised selected segment) and tabs */
+  .options { display: flex; align-items: center; gap: var(--gap-pair); flex-wrap: wrap; }
+  .segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-disabled); }
+  .segmented button { height: 24px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--fg-subtle); }
+  .segmented button.on { background: var(--bg-base); color: var(--fg-base); box-shadow: var(--shadow-base); }
+  .tabs { display: flex; gap: var(--gap-group); border-bottom: 1px solid var(--border-subtle); }
+  .tabs button { height: 36px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--fg-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button:hover { color: var(--fg-base); } .tabs button.on { color: var(--fg-base); border-bottom-color: var(--fg-base); }
+
+  /* Inputs (small) and the neutral button: raised */
+  input { font: inherit; height: 28px; padding: 0 var(--gap-pair); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); min-width: 220px; }
+  input::placeholder { color: var(--fg-muted); }
+  button { font: inherit; height: 28px; padding: 0 var(--inset-row); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); cursor: pointer; }
+  button:active { background: var(--bg-pressed); }
+
+  /* Bits */
+  .bars { display: flex; align-items: flex-end; gap: 2px; height: 64px; }
+  .bars div { flex: 1; background: var(--fg-base); opacity: .85; min-height: 1px; border-radius: 2px 2px 0 0; }
+  .bars div.zero { background: var(--border-subtle); opacity: 1; }
+  .axis { display: flex; justify-content: space-between; color: var(--fg-muted); font-size: 12px; }
+  .slot { display: flex; flex-direction: column; gap: var(--gap-inside); } .slot .n { color: var(--fg-muted); font-size: 12px; }
+  .slot ul { margin: 0; padding-left: 18px; color: var(--fg-base); } .slot li + li { margin-top: var(--gap-inside); }
+  .empty { padding: var(--gap-group) var(--inset-card); color: var(--fg-muted); text-align: center; }
+  .callout { padding: var(--inset-row) var(--inset-card); border-radius: var(--r-lg); background: var(--tag-red-bg); color: var(--tag-red-text); box-shadow: 0 0 0 .5px var(--tag-red-border); }
+  .quiet { padding: var(--inset-row) var(--inset-card); border-radius: var(--r-lg); background: var(--bg-subtle); color: var(--fg-subtle); box-shadow: 0 0 0 1px var(--border-subtle); }
+  #auth { display: flex; gap: var(--gap-pair); align-items: center; } .error { color: var(--tag-red-text); }
 </style>
 </head>
 <body>
 <nav class="sidebar" aria-label="Dashboard">
   <div class="brand"><i></i>Retrospect</div>
-  <div class="group">Testers</div>
-  <a href="#people" id="navPeople" class="on">People</a>
+  <div class="group-label">Testers</div>
+  <a href="#people" class="on">People</a>
   <a href="/dashboard/invites">Invites</a>
   <a href="/dashboard/diagnostics">Reports</a>
 </nav>
@@ -120,180 +179,255 @@
   const date = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
   const who = (p) => p.name || p.email || p.userId.slice(0, 8);
   const money = (n) => '$' + (Math.round(n * 100) / 100).toFixed(2);
-  // A part the server could not read shows its table and code, so a renamed brain column is visible, not silent.
-  const failed = (p) => el('p', "Couldn't read this part (" + p.error + ').', 'bad');
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   const words = { text_entry: 'Journal', journal_entry: 'Journal', voice_recording: 'Voice', voice_journal: 'Voice', conversation: 'Conversations', calendar: 'Calendar', google_calendar: 'Google Calendar', healthkit: 'Apple Health',
     google_docs: 'Google Docs', gmail: 'Gmail', onboarding_profile: 'Onboarding', file_upload: 'Uploads', upload: 'Uploads', shared_link: 'Saved links', link: 'Saved links', screen_time: 'Screen Time' };
   const typeName = (t) => words[t] || t.replace(/_/g, ' ');
   const slotNames = { goals: 'Goals', state: 'Where they are now', tensions: 'Live tensions', people: 'People who matter', threads: 'Open threads', selfTalk: 'How they talk to themselves', changed: 'What changed', unknown: 'Other' };
 
-  function table(head, rows, onClick) {
+  // ── Design system parts ──────────────────────────────────────────────────
+  // Badge and status badge: tone is neutral, green, red, orange, blue or purple.
+  const badge = (text, tone, dot) => el('span', text, 'badge' + (dot ? ' dot' : '') + (tone && tone !== 'neutral' ? ' ' + tone : ''));
+  const toneOf = (status) => ({ connected: 'green', active: 'green', live: 'green', achieved: 'blue', ready: 'green', confirmed: 'green',
+    error: 'red', failed: 'red', expired: 'orange', action_required: 'orange', candidate: 'purple' }[status] || 'neutral');
+  // A part the server could not read shows its table and code, so a renamed brain column is visible, not silent.
+  const failed = (p) => el('div', "Couldn't read this part (" + p.error + ').', 'callout');
+  // Stat card: label, value, note. With onClick it is an option (a button).
+  function stat(label, value, note, opts = {}) {
+    const c = kids(el(opts.onClick ? 'button' : 'div', null, 'raised stat' + (opts.onClick ? ' tap' : '') + (opts.on ? ' on' : '')),
+      el('span', label, 'label'), el('span', value, 'value'), note ? el('span', note, 'note') : null,
+      opts.flag ? kids(el('div', null, 'flag'), opts.flag) : null);
+    if (opts.onClick) { c.type = 'button'; c.onclick = opts.onClick; }
+    return c;
+  }
+  // Section slot: title and description, an options slot on the right, then the body.
+  function section(title, description, body, options) {
+    return kids(el('section', null, 'section'),
+      kids(el('div', null, 'section-head'), kids(el('div'), el('h3', title), description ? el('p', description, 'mut') : null), options || null),
+      ...(Array.isArray(body) ? body : [body]));
+  }
+  const panel = (...body) => kids(el('div', null, 'panel'), ...body);
+  function table(head, rows, onClick, emptyText) {
+    if (rows.length === 0) return el('div', emptyText || 'Nothing yet.', 'empty');
     const t = el('table'); const hr = el('tr'); head.forEach((h) => hr.append(el('th', h[0], h[1]))); t.append(kids(el('thead'), hr));
     const tb = el('tbody');
     rows.forEach((r, i) => { const tr = el('tr'); if (onClick) { tr.className = 'click'; tr.onclick = () => onClick(i); } r.forEach((c, j) => { const td = c instanceof Node ? kids(el('td'), c) : el('td', c); if (head[j][1]) td.classList.add(head[j][1]); tr.append(td); }); tb.append(tr); });
     t.append(tb); return kids(el('div', null, 'scroll'), t);
   }
-  const tile = (n, label) => kids(el('div', null, 'tile'), el('span', label), el('b', n));
-  // Badge and status badge (design system): tone is neutral, green, red, orange, blue or purple.
-  const badge = (text, tone, dot) => el('span', text, 'badge' + (dot ? ' dot' : '') + (tone && tone !== 'neutral' ? ' ' + tone : ''));
-  const toneOf = (status) => ({ connected: 'green', active: 'green', live: 'green', achieved: 'blue', ready: 'green', confirmed: 'green',
-    error: 'red', failed: 'red', expired: 'orange', action_required: 'orange', candidate: 'purple' }[status] || 'neutral');
-  // The top bar: the page title, with People as a link back on a person's page.
+  const choices = (cls) => (options, current, onPick) => kids(el('div', null, cls), ...options.map(([key, label]) => {
+    const b = el('button', label, key === current ? 'on' : ''); b.type = 'button'; b.onclick = () => onPick(key); return b;
+  }));
+  const segmented = choices('segmented');
+  const tabs = choices('tabs');
   function topbar(name) {
     const t = $('topbar');
     if (!name) { t.replaceChildren(el('span', 'People', 'title')); return; }
     t.replaceChildren(Object.assign(el('a', 'People', 'crumb'), { href: '#people' }), el('span', '/', 'sep'), el('span', name, 'title'));
   }
 
+  // ── People ───────────────────────────────────────────────────────────────
+  const view = { filter: 'all', query: '', tab: 'sources' };
+  const lastAny = (p) => [p.lastSeenAt, p.items.ok ? p.items.data.lastAt : null, p.lastEventAt && p.lastEventAt.ok ? p.lastEventAt.data : null].filter(Boolean).sort().pop() || null;
+  const needsLook = (p) => !p.items.ok || !p.goals.ok || p.unread.length > 0 || (p.items.ok && p.items.data.failed > 0);
+
   // Each navigation gets a number; a slower answer from an earlier one is dropped, never drawn over the current page.
   let nav = 0;
   async function people(stale) {
     const app = $('app'); app.replaceChildren(el('p', 'Loading every tester…', 'mut'));
     const list = await api('/testers');
+    if (stale()) return;
+    topbar(null);
     const weekAgo = Date.now() - 7 * DAY;
-    const lastAny = (p) => [p.lastSeenAt, p.items.ok ? p.items.data.lastAt : null, p.lastEventAt && p.lastEventAt.ok ? p.lastEventAt.data : null].filter(Boolean).sort().pop() || null;
-    const active7 = list.filter((p) => { const l = lastAny(p); return l && Date.parse(l) >= weekAgo; }).length;
+    const active = (p) => { const l = lastAny(p); return Boolean(l && Date.parse(l) >= weekAgo); };
     const items = list.reduce((n, p) => n + (p.items.ok ? p.items.data.total : 0), 0);
     const failedItems = list.reduce((n, p) => n + (p.items.ok ? p.items.data.failed : 0), 0);
-    const noSource = list.filter((p) => p.sources.length === 0).length;
-    if (stale()) return;
     const unread = [...new Set(list.flatMap((p) => p.unread))];
-    topbar(null);
+    const filters = { all: () => true, active, look: needsLook, nosource: (p) => p.sources.length === 0 };
+    const counts = Object.fromEntries(Object.entries(filters).map(([k, f]) => [k, list.filter(f).length]));
+
+    const tableHolder = el('div');
+    const segHolder = el('div');
+    const draw = () => {
+      const q = view.query.trim().toLowerCase();
+      const shown = list.filter(filters[view.filter]).filter((p) => !q || [p.name, p.email, p.userId].some((v) => v && v.toLowerCase().includes(q)));
+      tableHolder.replaceChildren(table([['Person'], ['Last active'], ['Invite'], ['App'], ['Sources'], ['Items', 'num'], ['Failed', 'num'], ['Goals', 'num']],
+        shown.map((p) => [
+          kids(el('div', null, 'two-line'), el('span', who(p)), p.name && p.email ? el('span', p.email, 'mut') : el('span', 'joined ' + date(p.joinedAt), 'mut')),
+          lastAny(p) ? ago(lastAny(p)) : badge('never'),
+          p.invite ? kids(el('div', null, 'two-line'), el('span', p.invite.kind || 'invite'), el('span', 'used ' + date(p.invite.usedAt), 'mut')) : '',
+          p.appVersion || '',
+          p.sources.length ? kids(el('div', null, 'badges'), ...p.sources.map((x) => badge(typeName(x)))) : el('span', 'none', 'mut'),
+          p.items.ok ? p.items.data.total : badge('not read', 'red'),
+          p.items.ok ? (p.items.data.failed ? badge(p.items.data.failed, 'red', true) : '') : badge('not read', 'red'),
+          p.goals.ok ? p.goals.data : badge('not read', 'red'),
+        ]), (i) => { location.hash = '#person/' + shown[i].userId; }, q ? 'No one matches "' + view.query + '".' : 'No one here.'));
+      segHolder.replaceChildren(segmented([['all', 'All ' + counts.all], ['active', 'Active this week ' + counts.active], ['look', 'Needs a look ' + counts.look], ['nosource', 'No sources ' + counts.nosource]],
+        view.filter, (k) => { view.filter = k; draw(); }));
+    };
+    const search = el('input'); search.type = 'search'; search.placeholder = 'Search name or email'; search.value = view.query; search.setAttribute('aria-label', 'Search testers');
+    search.oninput = () => { view.query = search.value; draw(); };
+    draw();
+
     app.replaceChildren(...[
-      unread.length ? el('p', "Couldn't read " + unread.join(', ') + ', so app versions, last seen or sources may be missing.', 'bad') : null,
-      el('p', list.length + ' accounts. "Last active" is the newest of: the phone checking in, something coming in, or a usage event.', 'mut'),
-      kids(el('div', null, 'tiles'), tile(list.length, 'Accounts'), tile(active7, 'Active in the last 7 days'), tile(items, 'Items brought in'), tile(failedItems, 'Items Retro failed to read'), tile(noSource, 'No source connected')),
-      table([['Person'], ['Joined'], ['Invite'], ['App'], ['Last active'], ['Sources'], ['Items', 'num'], ['Failed', 'num'], ['Goals', 'num']],
-        list.map((p) => [
-          kids(el('div'), el('div', who(p)), p.name && p.email ? el('div', p.email, 'mut') : null),
-          date(p.joinedAt), p.invite ? (p.invite.kind || '') + ' ' + date(p.invite.usedAt) : '',
-          p.appVersion || '', ago(lastAny(p)), p.sources.length ? kids(el('span'), ...p.sources.map((x) => badge(typeName(x)))) : '',
-          p.items.ok ? p.items.data.total : badge('?', 'red'), p.items.ok ? (p.items.data.failed ? badge(p.items.data.failed, 'red') : '') : badge('?', 'red'), p.goals.ok ? p.goals.data : badge('?', 'red'),
-        ]), (i) => { location.hash = '#person/' + list[i].userId; }),
+      kids(el('div', null, 'page-head'), el('h2', 'People'), el('p', plural(list.length, 'account', 'accounts') + '. Last active is the newest of: the phone checking in, something coming in, or a usage event.', 'mut')),
+      unread.length ? el('div', "Couldn't read " + unread.join(', ') + ', so app versions, last seen or sources may be missing.', 'callout') : null,
+      kids(el('div', null, 'stats'),
+        stat('Active this week', counts.active, 'of ' + plural(list.length, 'account', 'accounts')),
+        stat('Items brought in', items, 'across every source'),
+        stat('Failed to read', failedItems, failedItems ? 'Retro could not process these' : 'nothing stuck'),
+        stat('No source connected', counts.nosource, 'app-only testers')),
+      section('Every tester', 'Open a row for their goals and how their information flows.', panel(tableHolder), kids(el('div', null, 'options'), search, segHolder)),
     ].filter(Boolean));
   }
 
-  function stage(k, n, sub, bad) { return kids(el('div', null, 'stage' + (bad ? ' fail' : '')), el('div', k, 'k'), el('b', n), el('small', sub)); }
-
+  // ── One person ───────────────────────────────────────────────────────────
   async function person(id, stale) {
     const app = $('app'); app.replaceChildren(el('p', 'Loading…', 'mut'));
     const d = await api('/testers/' + id);
     if (stale()) return;
     const p = d.profile;
     topbar(who(p));
-    const out = [el('h2', who(p))];
-    if (p.unread.length) out.push(el('p', "Couldn't read " + p.unread.join(', ') + ', so app version, last seen or sources may be missing.', 'bad'));
-    out.push(el('p', [p.email, 'joined ' + date(p.joinedAt), p.invite ? 'invite: ' + (p.invite.kind || '') + ', used ' + date(p.invite.usedAt) : 'no invite on record', p.appVersion ? 'app ' + p.appVersion : null, p.lastSeenAt ? 'phone seen ' + ago(p.lastSeenAt) : null, p.access ? 'access: ' + p.access : null].filter(Boolean).join(' · '), 'mut'));
 
-    // Goals first: what they are trying to do.
-    out.push(el('h3', 'Goals'));
-    if (!d.goals.ok) out.push(failed(d.goals));
-    else if (d.goals.data.length === 0) out.push(el('p', 'No goals yet.', 'mut'));
-    else {
-      const order = { active: 0, achieved: 1 };
-      d.goals.data.slice().sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2)).forEach((g) => out.push(kids(el('div', null, 'goal'),
-        kids(el('div'), el('span', g.title, 't'), ' ', badge(g.status, toneOf(g.status), true)),
-        g.description ? el('div', g.description) : null,
-        el('div', ['set ' + date(g.createdAt), g.lastMentionedAt ? 'last mentioned ' + ago(g.lastMentionedAt) : null].filter(Boolean).join(' · '), 'mut'))));
-    }
-
-    // The pipeline: sources → what came in → what Retro read → what it learned → what it believes → what it gave back.
-    out.push(el('h3', 'Information pipeline'));
     const src = d.sources.ok ? d.sources.data : [];
     const live = src.filter((s) => s.status === 'connected');
     const intake = d.intake.ok ? d.intake.data : null;
-    const done = intake ? intake.byType.reduce((n, r) => n + r.done, 0) : 0;
-    const bad = intake ? intake.byType.reduce((n, r) => n + r.failed, 0) : 0;
-    const wait = intake ? intake.byType.reduce((n, r) => n + r.waiting, 0) : 0;
+    const sum = (k) => (intake ? intake.byType.reduce((n, r) => n + r[k], 0) : 0);
+    const done = sum('done'); const bad = sum('failed'); const wait = sum('waiting');
     const L = d.learned.ok ? d.learned.data : null;
-    const facts = L ? (L.facts.active || 0) : 0;
-    const livePatterns = L ? L.patterns.filter((x) => x.status === 'live').length : 0;
     const lines = d.portrait.ok ? d.portrait.data.sections.reduce((n, s) => n + s.lines.length, 0) : null;
     const gb = d.gaveBack.ok ? d.gaveBack.data : null;
-    out.push(kids(el('div', null, 'pipe'),
-      stage('1 · Sources', d.sources.ok ? live.length : '?', d.sources.ok ? (src.length - live.length ? (src.length - live.length) + ' need attention or were removed' : 'all connected') : 'not readable', !d.sources.ok || src.some((s) => s.status === 'error' || s.status === 'expired' || s.status === 'action_required')),
-      stage('2 · Came in', intake ? intake.total : '?', intake ? 'items, ' + intake.byType.length + ' kinds' : 'not readable', !intake),
-      stage('3 · Read by Retro', intake ? done : '?', intake ? (bad ? bad + ' failed, ' : '') + (wait ? wait + ' waiting' : 'none waiting') : '', !intake || bad > 0),
-      stage('4 · Learned', L ? facts : '?', L ? 'facts, ' + livePatterns + ' patterns, ' + L.answers + ' answers' : 'not readable', !L),
-      stage('5 · Believes', lines === null ? '?' : lines, lines === null ? 'portrait not readable' : 'portrait lines, ' + (d.portrait.data.empty.length) + ' of 7 areas empty', lines === null),
-      stage('6 · Gave back', gb ? (gb.briefs.ok ? gb.briefs.data.length : 0) + gb.episodes.length : '?', gb ? (gb.briefs.ok ? gb.briefs.data.length + ' briefs, ' : 'briefs not readable, ') + gb.episodes.length + ' episodes (latest 30)' : 'not readable', !gb || !gb.briefs.ok),
-    ));
-    if (intake && intake.read < intake.total) out.push(el('p', 'Counts by kind cover the newest ' + intake.read + ' of ' + intake.total + ' items.', 'mut'));
+    const look = () => badge('Needs a look', 'red', true);
 
-    const left = el('div'); const right = el('div');
-    // 1. Sources
-    left.append(el('h3', '1 · Sources'));
-    if (!d.sources.ok) left.append(failed(d.sources));
-    else if (src.length === 0) left.append(el('p', 'Nothing connected. Everything they have comes from the app itself (journal, voice, onboarding).', 'mut'));
-    else left.append(table([['Source'], ['How'], ['State'], ['Connected'], ['Last good sync'], ['Fails in a row', 'num']],
-      src.map((s) => [typeName(s.provider), ({ oauth_api: 'Signed in', native_ios: 'On the phone', data_export: 'Upload' })[s.mode] || s.mode || '', badge(s.status, toneOf(s.status), true), date(s.connectedAt),
-        s.sync.ok ? (s.sync.data ? ago(s.sync.data.lastSuccessAt) : 'never synced') : badge("couldn't read", 'red'),
-        s.sync.ok ? (s.sync.data && s.sync.data.failuresInARow ? badge(s.sync.data.failuresInARow, 'red') : '') : badge('?', 'red')])));
-    // 2-3. Intake
-    left.append(el('h3', '2 · What came in, and 3 · what Retro read'));
-    if (!intake) left.append(failed(d.intake));
-    else {
-      const max = Math.max(1, ...intake.perDay.map((x) => x.n));
-      left.append(kids(el('div', null, 'bars'), ...intake.perDay.map((x) => { const b = el('div'); b.style.height = Math.round((x.n / max) * 100) + '%'; b.title = x.day + ': ' + x.n; return b; })));
-      left.append(el('p', 'Items per day, last 30 days. Hover a bar for the day.', 'mut'));
-      left.append(table([['Kind'], ['Items', 'num'], ['Read', 'num'], ['Waiting', 'num'], ['Failed', 'num'], ['First'], ['Latest']],
-        intake.byType.map((r) => [typeName(r.type), r.total, r.done, r.waiting || '', r.failed ? badge(r.failed, 'red') : '', date(r.firstAt), ago(r.lastAt)])));
-    }
-    // 4. Learned
-    left.append(el('h3', '4 · What Retro learned'));
-    if (!L) left.append(failed(d.learned));
-    else {
-      left.append(el('p', 'Facts: ' + (Object.entries(L.facts).map(([k, v]) => v + ' ' + k).join(', ') || 'none') + '. Answers to its questions: ' + L.answers + '. Guesses: ' + (Object.entries(L.guesses).map(([k, v]) => v + ' ' + k).join(', ') || 'none') + '.'));
-      if (L.patterns.length) left.append(kids(el('div'), el('div', 'Patterns', 'mut'), ...L.patterns.map((x) => badge(x.label + (x.status === 'live' ? '' : ' (' + x.status + ')'), x.status === 'live' ? 'purple' : 'neutral', true))));
-    }
-    // 5. Believes
-    right.append(el('h3', '5 · What Retro believes about them'));
-    if (d.understanding.ok && d.understanding.data.at) right.append(el('p', 'Understanding version ' + d.understanding.data.version + ', rebuilt ' + ago(d.understanding.data.at) + '.', 'mut'));
-    else if (!d.understanding.ok) right.append(failed(d.understanding));
-    if (!d.portrait.ok) right.append(failed(d.portrait));
-    else {
-      const P = d.portrait.data;
-      right.append(el('p', 'Portrait built ' + ago(P.builtAt) + '. This is what the app shows them on "What Retro knows".', 'mut'));
-      P.sections.forEach((s) => right.append(kids(el('div', null, 'slot'), el('div', slotNames[s.slot] || s.slot, 'n'),
-        kids(el('ul'), ...s.lines.map((l) => kids(el('li'), el('span', l.text), l.evidence.length ? el('span', '  (' + l.evidence.length + ' source' + (l.evidence.length > 1 ? 's' : '') + ': ' + [...new Set(l.evidence.map((e) => e.via))].join(', ') + ')', 'mut') : null))))));
-      if (P.empty.length) right.append(el('p', 'Empty: ' + P.empty.map((s) => slotNames[s] || s).join(', ') + '.', 'mut'));
-    }
-    // 6. Gave back
-    right.append(el('h3', '6 · What Retro gave back'));
-    if (!gb) right.append(failed(d.gaveBack));
-    else {
-      const given = [
-        ...(gb.briefs.ok ? gb.briefs.data : []).map((b) => [b.date ? b.date + 'T12:00:00Z' : '', b.kind === 'quiet' ? 'Quiet day (no brief)' : 'Daily brief', b.audio === 'ready' ? 'audio ready' : b.audio || '']),
-        ...gb.episodes.map((e) => [e.at || '', 'Episode: ' + e.title, e.status || '']),
-      ].sort((a, b) => b[0].localeCompare(a[0])).map((r) => [date(r[0]), r[1], r[2] ? badge(r[2], r[2] === 'audio ready' ? 'green' : toneOf(r[2]), true) : '']);
-      if (!gb.briefs.ok) right.append(failed(gb.briefs));
-      right.append(given.length ? table([['When'], ['What'], ['State']], given) : el('p', 'Nothing yet.', 'mut'));
-    }
-    out.push(kids(el('div', null, 'cols'), left, right));
+    // Header slot: name, then the facts as badges (pair).
+    const head = kids(el('div', null, 'page-head'), el('h2', who(p)),
+      kids(el('div', null, 'meta'),
+        p.email && p.name ? badge(p.email) : null,
+        badge('Joined ' + date(p.joinedAt)),
+        p.invite ? badge((p.invite.kind || 'Invite') + ' invite, ' + date(p.invite.usedAt)) : badge('No invite on record'),
+        p.appVersion ? badge('App ' + p.appVersion) : null,
+        p.lastSeenAt ? badge('Phone seen ' + ago(p.lastSeenAt), Date.now() - Date.parse(p.lastSeenAt) < 7 * DAY ? 'green' : 'neutral', true) : badge('Phone never checked in', 'neutral', true),
+        p.access ? badge('Access: ' + p.access) : null));
 
-    // Usage, cost, invites.
-    out.push(el('h3', 'How they use the app'));
-    if (d.usage === null) out.push(el('div', 'Screens, sessions and session times start once usage history is on (pull request 456 merged and USAGE_EVENTS_ENABLED set). Until then this shows nothing rather than a guess.', 'note'));
-    else if (!d.usage.ok) out.push(failed(d.usage));
+    // Focal: the pipeline. Each step is an option that opens its detail below.
+    const pipeHolder = el('div');
+    const pick = (tab) => () => { view.tab = tab; drawDetail(); drawPipe(); detailHolder.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    const on = (tab) => view.tab === tab;
+    const drawPipe = () => pipeHolder.replaceChildren(kids(el('div', null, 'pipe'),
+      stat('Sources', d.sources.ok ? live.length : '?', d.sources.ok ? (src.length - live.length ? (src.length - live.length) + ' not connected' : (live.length ? 'all connected' : 'app only')) : 'not readable',
+        { flag: !d.sources.ok || src.some((s) => ['error', 'expired', 'action_required'].includes(s.status) || !s.sync.ok) ? look() : null, onClick: pick('sources'), on: on('sources') }),
+      stat('Came in', intake ? intake.total : '?', intake ? plural(intake.byType.length, 'kind', 'kinds') + ' of item' : 'not readable', { flag: !intake ? look() : null, onClick: pick('sources'), on: on('sources') }),
+      stat('Read by Retro', intake ? done : '?', intake ? (bad ? bad + ' failed' : 'none failed') + (wait ? ', ' + wait + ' waiting' : '') : '', { flag: !intake || bad ? look() : null, onClick: pick('sources'), on: on('sources') }),
+      stat('Learned', L ? (L.facts.active || 0) : '?', L ? 'facts, ' + plural(L.patterns.filter((x) => x.status === 'live').length, 'pattern', 'patterns') : 'not readable', { flag: !L ? look() : null, onClick: pick('knows'), on: on('knows') }),
+      stat('Believes', lines === null ? '?' : lines, lines === null ? 'portrait not readable' : 'portrait lines in ' + (7 - d.portrait.data.empty.length) + ' of 7 areas', { flag: lines === null ? look() : null, onClick: pick('knows'), on: on('knows') }),
+      stat('Gave back', gb ? (gb.briefs.ok ? gb.briefs.data.length : 0) + gb.episodes.length : '?', gb ? (gb.briefs.ok ? plural(gb.briefs.data.length, 'brief', 'briefs') : 'briefs not readable') + ', ' + plural(gb.episodes.length, 'episode', 'episodes') : 'not readable',
+        { flag: !gb || !gb.briefs.ok ? look() : null, onClick: pick('gave'), on: on('gave') })));
+
+    // Goals: rows in one panel, active first.
+    let goalsBody;
+    if (!d.goals.ok) goalsBody = failed(d.goals);
+    else if (d.goals.data.length === 0) goalsBody = panel(el('div', 'No goals yet. They appear once Retro hears one in onboarding, the journal or a session.', 'empty'));
     else {
-      const U = d.usage.data;
-      out.push(kids(el('div', null, 'tiles'), tile(U.events.length, 'Recent events'), tile(U.sessions, 'Sessions'), tile(Object.keys(U.byName).length, 'Different actions')));
-      out.push(table([['When'], ['What'], ['Kind'], ['From']], U.events.slice(0, 60).map((e) => [new Date(e.at).toLocaleString(), e.name, e.kind, e.source])));
+      const order = { active: 0, achieved: 1 };
+      goalsBody = panel(kids(el('div', null, 'rows'), ...d.goals.data.slice().sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2)).map((g) => kids(el('div'),
+        kids(el('div', null, 'row-title'), el('span', g.title), badge(g.status, toneOf(g.status), true)),
+        g.description ? el('p', g.description, 'sub') : null,
+        el('p', ['Set ' + date(g.createdAt), g.lastMentionedAt ? 'last mentioned ' + ago(g.lastMentionedAt) : null].filter(Boolean).join(' · '), 'mut')))));
     }
-    out.push(el('h3', 'AI cost'));
-    if (!d.spend.ok) out.push(failed(d.spend));
-    else {
-      const S = d.spend.data;
-      out.push(el('p', money(S.last30Usd) + ' in the last 30 days, ' + money(S.totalUsd) + ' in all. These totals are the same sum the daily spend cap uses: the ledger, pipeline runs and question research.'));
-      const kinds = Object.entries(S.ledgerByKind).sort((a, b) => b[1] - a[1]);
-      if (kinds.length) out.push(el('p', 'Ledger alone, by kind' + (S.ledgerCapped ? ' (newest ' + S.ledgerRows + ' rows only)' : '') + ': ' + kinds.map(([k, v]) => k.replace(/_/g, ' ') + ' ' + money(v)).join(', ') + '.', 'mut'));
-    }
-    out.push(el('h3', 'Invites they made'));
-    if (!d.invitesMade.ok) out.push(failed(d.invitesMade));
-    else if (d.invitesMade.data.length === 0) out.push(el('p', 'None.', 'mut'));
-    else out.push(table([['Made'], ['Kind'], ['State']], d.invitesMade.data.map((i) => [date(i.createdAt), i.kind || '', i.revokedAt ? badge('revoked', 'red', true) : i.usedAt ? badge('used ' + date(i.usedAt), 'green', true) : badge('unused', 'neutral', true)])));
-    out.push(el('p', 'User id ' + p.userId, 'mut'));
-    app.replaceChildren(...out);
+
+    // Detail: one step at a time, chosen by the tabs or the pipeline.
+    const detail = {
+      sources: () => {
+        const sourcesBody = !d.sources.ok ? failed(d.sources) : panel(table([['Source'], ['How'], ['State'], ['Connected'], ['Last good sync'], ['Fails in a row', 'num']],
+          src.map((s) => [typeName(s.provider), ({ oauth_api: 'Signed in', native_ios: 'On the phone', data_export: 'Upload' })[s.mode] || s.mode || '', badge(s.status, toneOf(s.status), true), date(s.connectedAt),
+            s.sync.ok ? (s.sync.data ? ago(s.sync.data.lastSuccessAt) : 'never synced') : badge("couldn't read", 'red'),
+            s.sync.ok ? (s.sync.data && s.sync.data.failuresInARow ? badge(s.sync.data.failuresInARow, 'red') : '') : '']),
+          null, 'Nothing connected. Everything comes from the app itself: journal, voice and onboarding.'));
+        let intakeBody;
+        if (!intake) intakeBody = failed(d.intake);
+        else {
+          const max = Math.max(1, ...intake.perDay.map((x) => x.n));
+          intakeBody = panel(
+            kids(el('div', null, 'panel-body'),
+              kids(el('div', null, 'bars'), ...intake.perDay.map((x) => { const b = el('div', null, x.n ? '' : 'zero'); b.style.height = x.n ? Math.round((x.n / max) * 100) + '%' : '2px'; b.title = x.day + ': ' + x.n; return b; })),
+              kids(el('div', null, 'axis'), el('span', date(intake.perDay[0].day + 'T12:00:00Z')), el('span', 'Items per day, last 30 days'), el('span', 'Today'))),
+            table([['Kind'], ['Items', 'num'], ['Read', 'num'], ['Waiting', 'num'], ['Failed', 'num'], ['First'], ['Latest']],
+              intake.byType.map((r) => [typeName(r.type), r.total, r.done, r.waiting || '', r.failed ? badge(r.failed, 'red', true) : '', date(r.firstAt), ago(r.lastAt)]), null, 'Nothing has come in yet.'));
+        }
+        return [
+          section('Sources', 'What they connected, and whether it is still syncing.', sourcesBody),
+          section('What came in, and what Retro read', intake && intake.read < intake.total ? 'Counts by kind cover the newest ' + intake.read + ' of ' + intake.total + ' items.' : 'Every item, by kind.', intakeBody),
+        ];
+      },
+      knows: () => {
+        const learnedBody = !L ? failed(d.learned) : kids(el('div', null, 'stats'),
+          stat('Facts', L.facts.active || 0, Object.entries(L.facts).filter(([k]) => k !== 'active').map(([k, v]) => v + ' ' + k).join(', ') || 'all current'),
+          stat('Answers', L.answers, 'to its questions'),
+          stat('Guesses', Object.values(L.guesses).reduce((a, b) => a + b, 0), Object.entries(L.guesses).map(([k, v]) => v + ' ' + k).join(', ') || 'none yet'),
+          stat('Patterns', L.patterns.filter((x) => x.status === 'live').length, plural(L.patterns.filter((x) => x.status !== 'live').length, 'candidate', 'candidates')));
+        const patterns = L && L.patterns.length ? panel(kids(el('div', null, 'panel-body'), kids(el('div', null, 'badges'), ...L.patterns.map((x) => badge(x.label + (x.status === 'live' ? '' : ' (' + x.status + ')'), x.status === 'live' ? 'purple' : 'neutral', true))))) : null;
+        let portraitBody;
+        if (!d.portrait.ok) portraitBody = failed(d.portrait);
+        else {
+          const P = d.portrait.data;
+          portraitBody = panel(kids(el('div', null, 'panel-body'),
+            ...P.sections.map((s) => kids(el('div', null, 'slot'), el('span', slotNames[s.slot] || s.slot, 'n'),
+              kids(el('ul'), ...s.lines.map((l) => kids(el('li'), el('span', l.text), l.evidence.length ? el('span', '  ' + plural(l.evidence.length, 'source', 'sources') + ': ' + [...new Set(l.evidence.map((e) => e.via))].join(', '), 'mut') : null))))),
+            P.sections.length === 0 ? el('p', 'Nothing yet.', 'mut') : null,
+            P.empty.length ? el('p', 'Empty: ' + P.empty.map((s) => slotNames[s] || s).join(', ') + '.', 'mut') : null));
+        }
+        const u = d.understanding.ok && d.understanding.data.at ? 'Understanding version ' + d.understanding.data.version + ', rebuilt ' + ago(d.understanding.data.at) + '. ' : '';
+        return [
+          section('What Retro learned', 'Counted from the brain, never copied out of it.', [learnedBody, patterns].filter(Boolean)),
+          section('What Retro believes', u + (d.portrait.ok ? 'The same portrait the app shows them, built ' + ago(d.portrait.data.builtAt) + '.' : ''), [d.understanding.ok ? null : failed(d.understanding), portraitBody].filter(Boolean)),
+        ];
+      },
+      gave: () => {
+        if (!gb) return [section('What Retro gave back', null, failed(d.gaveBack))];
+        const given = [
+          ...(gb.briefs.ok ? gb.briefs.data : []).map((b) => [b.date ? b.date + 'T12:00:00Z' : '', b.kind === 'quiet' ? 'Quiet day (no brief)' : 'Daily brief', b.audio === 'ready' ? 'audio ready' : b.audio || '']),
+          ...gb.episodes.map((e) => [e.at || '', 'Episode: ' + e.title, e.status || '']),
+        ].sort((a, b) => b[0].localeCompare(a[0])).map((r) => [date(r[0]), r[1], r[2] ? badge(r[2], r[2] === 'audio ready' ? 'green' : toneOf(r[2]), true) : '']);
+        return [section('What Retro gave back', 'Briefs and episodes, newest first (latest 30 of each).', [gb.briefs.ok ? null : failed(gb.briefs), panel(table([['When'], ['What'], ['State']], given, null, 'Nothing yet.'))].filter(Boolean))];
+      },
+      usage: () => {
+        if (d.usage === null) return [section('App usage', null, el('div', 'Screens, sessions and session times start once usage history is on (pull request 456 merged and USAGE_EVENTS_ENABLED set). Until then this shows nothing rather than a guess.', 'quiet'))];
+        if (!d.usage.ok) return [section('App usage', null, failed(d.usage))];
+        const U = d.usage.data;
+        return [section('App usage', 'Their most recent events.', [
+          kids(el('div', null, 'stats'), stat('Sessions', U.sessions, 'with a session id'), stat('Recent events', U.events.length, 'newest 200'), stat('Different actions', Object.keys(U.byName).length, 'screens and doors')),
+          panel(table([['When'], ['What'], ['Kind'], ['From']], U.events.slice(0, 60).map((e) => [new Date(e.at).toLocaleString(), e.name, e.kind, e.source]), null, 'No events yet.')),
+        ])];
+      },
+      cost: () => {
+        const S = d.spend.ok ? d.spend.data : null;
+        const kinds = S ? Object.entries(S.ledgerByKind).sort((a, b) => b[1] - a[1]) : [];
+        return [
+          section('AI cost', 'The same sum the daily spend cap uses: the ledger, pipeline runs and question research.', !S ? failed(d.spend) : [
+            kids(el('div', null, 'stats'), stat('Last 30 days', money(S.last30Usd)), stat('All time', money(S.totalUsd))),
+            kinds.length ? panel(table([['Ledger, by kind'], ['Spent', 'num']], kinds.map(([k, v]) => [k.replace(/_/g, ' '), money(v)]))) : null,
+            S.ledgerCapped ? el('p', 'The by-kind list covers the newest ' + S.ledgerRows + ' ledger rows only.', 'mut') : null,
+          ].filter(Boolean)),
+          section('Invites they made', null, !d.invitesMade.ok ? failed(d.invitesMade) : panel(table([['Made'], ['Kind'], ['State']],
+            d.invitesMade.data.map((i) => [date(i.createdAt), i.kind || '', i.revokedAt ? badge('revoked', 'red', true) : i.usedAt ? badge('used ' + date(i.usedAt), 'green', true) : badge('unused', 'neutral', true)]), null, 'None.'))),
+        ];
+      },
+    };
+    const detailHolder = el('div', null, 'detail');
+    const drawDetail = () => {
+      const t = tabs([['sources', 'Sources and intake'], ['knows', 'What Retro knows'], ['gave', 'What it gave back'], ['usage', 'App usage'], ['cost', 'Cost and invites']], view.tab, (k) => { view.tab = k; drawDetail(); drawPipe(); });
+      detailHolder.replaceChildren(t, ...detail[view.tab]());
+    };
+    drawPipe();
+    drawDetail();
+
+    app.replaceChildren(...[
+      head,
+      p.unread.length ? el('div', "Couldn't read " + p.unread.join(', ') + ', so app version, last seen or sources may be missing.', 'callout') : null,
+      section('Information pipeline', 'How their information flows, left to right. Open a step for its detail.', pipeHolder),
+      section('Goals', null, goalsBody),
+      detailHolder,
+      el('p', 'User id ' + p.userId, 'mut'),
+    ].filter(Boolean));
     window.scrollTo(0, 0);
   }
 
@@ -301,8 +435,9 @@
     const mine = ++nav;
     const stale = () => mine !== nav;
     const m = /^#person\/([0-9a-f-]{36})$/i.exec(location.hash);
+    if (!m) view.tab = 'sources';
     try { if (m) await person(m[1], stale); else await people(stale); }
-    catch (e) { if (e.status === 401 || e.status === 403) throw e; if (mine === nav) $('app').replaceChildren(el('p', 'Could not load: ' + e.message, 'bad')); }
+    catch (e) { if (e.status === 401 || e.status === 403) throw e; if (mine === nav) $('app').replaceChildren(el('div', 'Could not load: ' + e.message, 'callout')); }
   }
   window.addEventListener('hashchange', () => { if (SECRET) route().catch(() => undefined); });
   async function open() {
