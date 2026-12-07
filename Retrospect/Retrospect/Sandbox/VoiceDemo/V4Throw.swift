@@ -136,9 +136,16 @@ struct V4ThrowHost<Content: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            card(size)
-                .modifier(V4ThrowProbeEffect(dx: dx, dy: dy, shrink: shrink, tilt: tilt, probe: probe))
-                .position(x: size.width / 2 + dx, y: size.height / 2 + dy)
+            Group {
+                if V4Corner.one {
+                    // N28 (76 A): one card geometry per frame, see V4ThrowCardGeometry
+                    oneMoveCard(size)
+                } else {
+                    card(size)
+                        .modifier(V4ThrowProbeEffect(dx: dx, dy: dy, shrink: shrink, tilt: tilt, probe: probe))
+                        .position(x: size.width / 2 + dx, y: size.height / 2 + dy)
+                }
+            }
                 .onAppear { open(in: size) }
                 .onChange(of: size) { _, now in full = now }
         }
@@ -216,6 +223,31 @@ struct V4ThrowHost<Content: View>: View {
             .opacity(gone ? 0 : appear)
     }
 
+    /// N28 (76 A): "fit onto the screen in one smooth move". Measured in the film, today's open lifts the words to
+    /// 117 pt the moment the card's top enters the status bar, then they creep down to 126 over 0.35 s. The page's
+    /// layout followed where the card was drawn; here it is hosted apart and drawn with one geometry per frame.
+    private func oneMoveCard(_ full: CGSize) -> some View {
+        let target = spot ?? target()
+        let insets = Self.windowInsets
+        // N28: the page is hosted with no safe area of its own from the window. In flight the page's scroll view
+        // took the window's top inset by where the card was *drawn*: the moment the card's top crossed into the
+        // status bar it reached 60 pt up, then crept back as the card settled ("up, then down", today as well).
+        // Here the page gets only the fixed insets below, so it lays out the same in flight as at rest.
+        return V4NoWindowSafeArea(
+            content(lifted, $atTop)
+                .safeAreaPadding(.top, insets.top)
+                .safeAreaPadding(.bottom, V4BarMove.current == .host ? max(keyboardHeight, insets.bottom) : (keyboardUp ? 0 : insets.bottom))
+                .environment(\.v4KeyboardHeight, V4BarMove.current == .host ? keyboardHeight : 0)
+        )
+            .frame(width: full.width, height: full.height)
+            // in flight the page's controls rest under a clear shield (a touch on it still catches the card)
+            .overlay { if flying || moving { Color.clear.contentShape(Rectangle()) } }
+            .modifier(V4ThrowCardGeometry(dx: dx, dy: dy, shrink: shrink, tilt: tilt, full: full, tile: target.frame.size,
+                                          face: target.face, raised: lifted || flying, lift: lift, probe: probe))
+            .simultaneousGesture(drag(full))
+            .opacity(gone ? 0 : appear)
+    }
+
     // MARK: The touch
 
     private func drag(_ full: CGSize) -> some Gesture {
@@ -271,8 +303,12 @@ struct V4ThrowHost<Content: View>: View {
         shrink = 1
         moving = true
         let id = flight
-        withAnimation(RMotion.throwFlight) { dx = 0 }
-        withAnimation(RMotion.throwFlight) { dy = 0 }
+        // N28 (76 A): "fit onto the screen in one smooth move", not up and then down. Today the place rides a
+        // bouncy flight (0.84) that overshoots past rest while the size settles faster; under 76 A the place and
+        // the size share the size's critically damped spring, so every edge travels one way and stops.
+        let ride = V4Corner.one ? RMotion.throwShrink : RMotion.throwFlight
+        withAnimation(ride) { dx = 0 }
+        withAnimation(ride) { dy = 0 }
         withAnimation(RMotion.throwShrink, completionCriteria: .logicallyComplete) { shrink = 0 } completion: {
             if id == flight { moving = false }
         }
@@ -402,6 +438,69 @@ final class V4ThrowProbe {
     var tilt = 0.0
 }
 
+/// N28 (76 A): the card's whole geometry from one set of in-between values. SwiftUI calls this body every frame with
+/// the animated dx, dy, shrink and tilt, so the crop, the corner, the scale and the place are computed together and
+/// can't drift apart (today they are separate modifiers that each interpolate on their own). It also fills the probe.
+private struct V4ThrowCardGeometry: ViewModifier, Animatable {
+    var dx: CGFloat
+    var dy: CGFloat
+    var shrink: CGFloat
+    var tilt: Double
+    let full: CGSize
+    let tile: CGSize
+    let face: AnyView
+    let raised: Bool
+    let lift: CGFloat
+    let probe: V4ThrowProbe
+
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, Double>> {
+        get { AnimatablePair(AnimatablePair(dx, dy), AnimatablePair(shrink, tilt)) }
+        set {
+            dx = newValue.first.first
+            dy = newValue.first.second
+            shrink = newValue.second.first
+            tilt = newValue.second.second
+        }
+    }
+
+    func body(content: Content) -> some View {
+        probe.dx = dx
+        probe.dy = dy
+        probe.shrink = shrink
+        probe.tilt = tilt
+        let across = full.width / max(tile.width, 1)
+        let scale = V4ThrowHost<EmptyView>.lerp(1, 1 / across, shrink)
+        let tileHeight = tile.height * across
+        let cropHeight = V4ThrowHost<EmptyView>.lerp(full.height, tileHeight, shrink)
+        let radius = V4ThrowHost<EmptyView>.lerp(V4ThrowHost<EmptyView>.screenRadius, V4Look.tileRadius * across, shrink)
+        return content
+            .overlay(alignment: .top) {
+                face
+                    .frame(width: tile.width, height: tile.height)
+                    .scaleEffect(across, anchor: .topLeading)
+                    .frame(width: full.width, height: tileHeight, alignment: .topLeading)
+                    .opacity(Double(V4ThrowHost<EmptyView>.smoothstep((shrink - V4ThrowRule.faceFrom) / V4ThrowRule.faceSpan)))
+                    .allowsHitTesting(false)
+            }
+            // the crop is a mask and the move is drawn, so the page is laid out once at the screen's size
+            .mask(alignment: .top) { RShape.rect(radius).frame(height: cropHeight) }
+            .contentShape(Path(roundedRect: CGRect(x: 0, y: 0, width: full.width, height: cropHeight), cornerRadius: radius, style: .continuous))
+            .background(alignment: .top) {
+                RBoxShadows(layers: RElevation.tierOverlay, radius: radius).opacity(raised ? 1 : 0).frame(height: cropHeight)
+            }
+            // drawn moves only (visualEffect): nothing here changes layout
+            .visualEffect { [tilt, scale, lift, dx, dy, cropHeight, full] view, _ in
+                view
+                    .rotationEffect(.degrees(tilt), anchor: UnitPoint(x: 0.5, y: cropHeight / 2 / max(full.height, 1)))
+                    // the crop's centre lands where today's card centre does: (middle + dx, middle + dy)
+                    .scaleEffect(scale * lift, anchor: .topLeading)
+                    .offset(x: full.width / 2 + dx - full.width / 2 * scale * lift,
+                            y: full.height / 2 + dy - cropHeight / 2 * scale * lift)
+            }
+            .position(x: full.width / 2, y: full.height / 2)
+    }
+}
+
 /// Reads the animated values as SwiftUI draws them and leaves them in the probe. It changes nothing on screen.
 private struct V4ThrowProbeEffect: ViewModifier, Animatable {
     var dx: CGFloat
@@ -436,7 +535,26 @@ extension EnvironmentValues {
     @Entry var v4KeyboardHeight: CGFloat = 0
 }
 
+/// N28 (76 A): hosts a view with no safe area from the window (`safeAreaRegions = []`), so where the view is drawn
+/// (scaled, moved) never changes how it lays out. The view brings its own insets with `safeAreaPadding`.
+struct V4NoWindowSafeArea<Content: View>: UIViewControllerRepresentable {
+    let content: Content
+    init(_ content: Content) { self.content = content }
+
+    func makeUIViewController(context: Context) -> UIHostingController<Content> {
+        let host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        return host
+    }
+
+    func updateUIViewController(_ host: UIHostingController<Content>, context: Context) {
+        host.rootView = content
+    }
+}
+
 /// N23: the last keyboard's height, kept across pages (a generic host can't hold a static).
 @MainActor enum V4KeyboardMemory {
     static var height: CGFloat = 0
 }
+
