@@ -330,7 +330,16 @@ extension View {
     }
 
     /// N9's convex face, now only on the N10 foot's wells and chips. The cards use `rRaised` (N21: he did not approve the gradient face on cards).
-    func v4Physical(_ radius: CGFloat = V4Look.tileRadius) -> some View {
+    @ViewBuilder func v4Physical(_ radius: CGFloat = V4Look.tileRadius) -> some View {
+        if V4ButtonFace.current == .raised {
+            // buttons A / N24: the app's own raised button (the cream secondary control), not a face of our own
+            rSecondary(radius)
+        } else {
+            v4ConvexFace(radius)
+        }
+    }
+
+    private func v4ConvexFace(_ radius: CGFloat) -> some View {
         background {
             ZStack {
                 RShape.rect(radius).fill(RColor.backgroundRaised)
@@ -339,6 +348,21 @@ extension View {
         }
         .rBoxShadows(V4TileLook.skeuStack, radius: radius)
     }
+}
+
+/// buttons A / N24 ("Footer round buttons and chips": A, the app's existing raised button): the foot's wells and
+/// chips wear `rSecondary`, the cream raised control the rest of the app uses. `-DemoButtonFace today|A`.
+enum V4ButtonFace: String {
+    /// Today: N9's convex face (a gradient made up for these controls).
+    case today
+    /// A: the app's raised button.
+    case raised = "A"
+
+    static let current: V4ButtonFace = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoButtonFace"), index + 1 < args.count else { return .today }
+        return V4ButtonFace(rawValue: args[index + 1]) ?? .today
+    }()
 }
 
 /// One stand-in picture, filling its box. A clip drifts a little while it plays, as in the prototype.

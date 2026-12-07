@@ -496,10 +496,17 @@ struct RGuessFold: ViewModifier, Animatable {
         content
             .blur(radius: RGuessRule.foldBlur * shut)
             .opacity(1 - shut)
+            // the mask overhangs the card by the raised shadow's reach, so a kept card (never folded) keeps its whole
+            // shadow and its round corners: a mask the card's own size cut the shadow square at its foot (N24, O1 A)
             .mask(alignment: .top) {
-                Rectangle().scaleEffect(x: 1, y: 1 - shut, anchor: .top)
+                Rectangle()
+                    .padding(-Self.shadowReach)
+                    .scaleEffect(x: 1, y: 1 - shut, anchor: .top)
             }
     }
+
+    /// How far `rRaised`'s ambient shadow reaches past the card: its 30 blur and 24 drop.
+    static let shadowReach: CGFloat = 54 // literal-ok: RDepth rRaised ambient, radius 30 + y 24
 }
 
 /// O1 B, not quite: the thrown card's flight, down and a little across, leaning, fading over the end of the fall.

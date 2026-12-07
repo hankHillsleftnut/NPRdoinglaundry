@@ -232,6 +232,10 @@ final class V4Run {
         owed = []
     }
 
+    /// 76 / N24 and journal A / N24: Retro still owes words of this written answer. In the container the wash stays
+    /// behind it until its last burst; in a new journal a later answer waits for it before it arrives in the thread.
+    func isWriting(_ id: String) -> Bool { owed.contains { $0.id == id } }
+
     /// T1 standard 13: Retro answers 0.6 s after the line lands (designed; the mock's gap is 0.3–0.8 s).
     static let answerDelay = 0.6
     /// T1 standard 12: three words a burst, one burst every 120 ms (designed).

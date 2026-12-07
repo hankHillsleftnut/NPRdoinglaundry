@@ -117,12 +117,20 @@ struct D1W1LookTests {
     @Test func theWelcomeFlagDefaultsToTodayAndReadsEveryOption() {
         #expect(WelcomeLook.current == .today)
         #expect(WelcomeLook.flag == "-DemoWelcome")
-        #expect(WelcomeLook.allCases.map(\.rawValue) == ["today", "B", "C"])
+        #expect(WelcomeLook.allCases.map(\.rawValue) == ["today", "B", "C", "B1", "B2", "B3"])
         #expect(WelcomeLook.read([]) == .today)
         #expect(WelcomeLook.read(["-DemoWelcome", "A"]) == .today, "A was not asked for")
         #expect(WelcomeLook.read(["-DemoWelcome", "B"]) == .noticed)
         #expect(WelcomeLook.read(["-DemoWelcome", "C"]) == .question)
         #expect(WelcomeLook.read(["-DemoWelcome", "b"]) == .noticed)
+        // W1 / N24: the three richer B's, in either case; a B that was never made is today
+        #expect(WelcomeLook.read(["-DemoWelcome", "B1"]) == .detailed)
+        #expect(WelcomeLook.read(["-DemoWelcome", "B2"]) == .flip)
+        #expect(WelcomeLook.read(["-DemoWelcome", "B3"]) == .digest)
+        #expect(WelcomeLook.read(["-DemoWelcome", "b1"]) == .detailed)
+        #expect(WelcomeLook.read(["-DemoWelcome", "b2"]) == .flip)
+        #expect(WelcomeLook.read(["-DemoWelcome", "b3"]) == .digest)
+        #expect(WelcomeLook.read(["-DemoWelcome", "B4"]) == .today)
     }
 
     /// Today passes the card's own header, line and letter through, on the first day and on an empty later day.
@@ -159,6 +167,109 @@ struct D1W1LookTests {
         #expect(WelcomeLook.lineWords == 12)
         #expect(WelcomeLook.words(WelcomeLook.questionLine) <= WelcomeLook.lineWords)
         #expect(WelcomeLook.words(FirstDay.welcome(name: "sam") + " " + WelcomeLook.questionLine) <= WelcomeLook.lineWords)
+    }
+
+    // MARK: W1 / N24 (B1, B2, B3)
+
+    private static let rich: [WelcomeLook] = [.detailed, .flip, .digest]
+
+    private static func copy(_ look: WelcomeLook, _ areas: [FirstDayLearned.Area]) -> WelcomeLook.Copy {
+        look.copy(header: FirstDay.recapTitle, line: FirstDay.welcomeLine, areas: areas)
+    }
+
+    /// The older looks carry none of the richer card's parts.
+    @Test func theOlderLooksStayOneLine() {
+        for look in [WelcomeLook.today, .noticed, .question] {
+            let copy = Self.copy(look, FirstHomeScenario.firstHomeAreas.learned.areas)
+            #expect(copy.shape == .line)
+            #expect(copy.insights.isEmpty && copy.source == nil && copy.row == nil && copy.lead == 0)
+        }
+    }
+
+    /// Nothing learned: all three ask C's question, exactly as B does.
+    @Test func theRicherLooksAskTheQuestionWhenNothingIsLearned() {
+        let question = WelcomeLook.Copy(header: nil, line: WelcomeLook.questionLine, lineLimit: nil, letter: false)
+        #expect(WelcomeLook.insights([]).isEmpty)
+        for look in Self.rich {
+            #expect(Self.copy(look, []) == question)
+            #expect(Self.copy(look, []) == Self.copy(.noticed, []))
+            // an area with nothing in it is nothing learned
+            #expect(Self.copy(look, Self.areas(["  "])) == question)
+        }
+    }
+
+    /// Every insight is the letter's own words under the area's own title; repeats are dropped as the letter drops them.
+    @Test func theInsightsAreOnlyWhatWasLearned() {
+        let letter = WelcomeLook.insights(Self.areas(Self.long))
+        #expect(letter.map(\.area) == [FirstDayLearned.letterTitle, FirstDayLearned.letterTitle])
+        #expect(letter.map(\.sentences) == Self.long.map { [$0.lowercased()] })
+        #expect(letter.map(\.chip) == ["who you are 1", "who you are 2"], "one area, so its chips are numbered")
+        #expect(letter.map(\.id) == [0, 1])
+        let again = [
+            FirstDayLearned.Area(title: "Work", lines: [Self.long[0]]),
+            FirstDayLearned.Area(title: "work again", lines: [Self.long[0]]),
+            FirstDayLearned.Area(title: "place", lines: [Self.long[1]]),
+        ]
+        #expect(WelcomeLook.insights(again).map(\.chip) == ["work", "place"])
+        #expect(WelcomeLook.sentences(" One. Two?  Three! ") == ["One.", "Two?", "Three!"])
+        #expect(WelcomeLook.moreRow(0) == "see it all on you")
+        #expect(WelcomeLook.moreRow(1) == "1 more thing we noticed")
+        #expect(WelcomeLook.moreRow(3) == "3 more things we noticed")
+    }
+
+    /// B1: the header, the insight that says the most in up to three sentences, where it came from, the real count.
+    @Test func detailedTellsOneInsightAndCountsTheRest() {
+        let sample = FirstHomeScenario.firstHomeAreas.learned.areas
+        let copy = Self.copy(.detailed, sample)
+        #expect(copy.header == "here's what we know about you")
+        #expect(copy.shape == .detailed && !copy.letter && copy.line.isEmpty)
+        #expect(copy.insights.count == 1)
+        #expect(copy.insights[0].area == "work")
+        #expect(copy.insights[0].sentences.count == 3)
+        #expect(copy.insights[0].said(WelcomeLook.detailSentences) == sample[0].lines[0].lowercased())
+        #expect(copy.source == "work · from what you've told us")
+        #expect(copy.row == "3 more things we noticed")
+        // the one that says the most leads, wherever it is in the letter
+        let later = [FirstDayLearned.Area(title: "place", lines: ["You're in london."]), sample[0]]
+        #expect(Self.copy(.detailed, later).insights[0].area == "work")
+        #expect(Self.copy(.detailed, later).row == "1 more thing we noticed")
+        // one thing learned: the row still opens You, and counts nothing
+        let one = Self.copy(.detailed, Self.areas([Self.long[1]]))
+        #expect(one.insights.map(\.chip) == ["who you are"])
+        #expect(one.row == WelcomeLook.allRow)
+    }
+
+    /// B2: every insight, a chip each, opening on the one that says the most; a sentence or two is shown.
+    @Test func flipCarriesEveryInsightAsAChip() {
+        let sample = FirstHomeScenario.firstHomeAreas.learned.areas
+        let copy = Self.copy(.flip, sample)
+        #expect(copy.header == WelcomeLook.knowHeader)
+        #expect(copy.shape == .flip && copy.row == nil && copy.source == nil)
+        #expect(copy.insights.map(\.chip) == ["work", "place", "rest", "people"])
+        #expect(copy.insights.map(\.id) == [0, 1, 2, 3])
+        #expect(copy.lead == 0)
+        // two of the work paragraph's three sentences (counted on the words as written: the lowercased card text
+        // does not split at "app. right")
+        #expect(copy.insights[0].said(WelcomeLook.flipSentences)
+            == "you're building your own product, a small studio's first app. "
+            + "right now you're deciding when to stop building and start showing it to people.")
+        #expect(copy.insights[2].said(WelcomeLook.flipSentences) == sample[2].lines[0].lowercased())
+        #expect(Self.copy(.flip, [sample[1], sample[0]]).lead == 1)
+    }
+
+    /// B3: up to three insights in the letter's order, one sentence each, and the rest counted on the row.
+    @Test func digestShowsUpToThreeAndCountsTheRest() {
+        let sample = FirstHomeScenario.firstHomeAreas.learned.areas
+        let copy = Self.copy(.digest, sample)
+        #expect(copy.header == WelcomeLook.knowHeader)
+        #expect(copy.shape == .digest && copy.source == nil)
+        #expect(WelcomeLook.digestMost == 3)
+        #expect(copy.insights.map(\.area) == ["work", "place", "rest"])
+        #expect(copy.insights[0].said(WelcomeLook.digestSentences) == "you're building your own product, a small studio's first app.")
+        #expect(copy.insights[2].said(WelcomeLook.digestSentences) == "sleep is the thing you keep trading away.")
+        #expect(copy.row == "1 more thing we noticed")
+        let two = Self.copy(.digest, Self.areas(Self.long))
+        #expect(two.insights.count == 2 && two.row == WelcomeLook.allRow)
     }
 
     /// The launcher's sample for filming B opens with a sentence that fits the line.

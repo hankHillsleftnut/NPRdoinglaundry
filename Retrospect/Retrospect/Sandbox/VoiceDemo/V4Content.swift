@@ -22,11 +22,147 @@ enum V4Block: Hashable, Sendable {
     case figure(V4Media, caption: String)
 }
 
+/// 76 / N24 (7 Dec, "the container that's going to hold the person's most important things, like all their tweets
+/// and research and behavior patterns and other images and clips"): one thing the written piece carries, as a card
+/// after the paragraph it supports. One family, seven kinds. Dummy data; nothing is looked up.
+struct V4Card: Hashable, Sendable {
+    enum Kind: String, CaseIterable, Hashable, Sendable { case clip, post, pattern, photo, source, quote, episode }
+    /// N24: posts are his own or ones he saved from others; sources are ones he saved or ones Retro brought from
+    /// the web, and the card always says which.
+    enum Origin: String, Hashable, Sendable { case own, saved, web }
+
+    let kind: Kind
+    /// The small line that names the kind: "clip · 0:12", "source · from the web".
+    let label: String
+    var title: String?
+    /// The words: a caption, a post's text, a quote, what a pattern or a source means.
+    let line: String
+    var scene: V4Scene?
+    var length: String?
+    var origin: Origin?
+    /// A post's author, and the real handle (N24: shown for his own and for saved ones).
+    var name: String?
+    var handle: String?
+    /// A source's site name (N24: every source card shows where it is from). A quote's "from" line.
+    var site: String?
+    /// A pattern: how many days, which of them are lit (0 the oldest), and the words under its two ends.
+    var days = 0
+    var lit: [Int] = []
+    var ends: [String] = []
+
+    static func clip(_ scene: V4Scene, length: String, title: String? = nil, line: String) -> V4Card {
+        V4Card(kind: .clip, label: "clip · \(length)", title: title, line: line, scene: scene, length: length)
+    }
+
+    static func photo(_ scene: V4Scene, when: String? = nil, line: String) -> V4Card {
+        V4Card(kind: .photo, label: when.map { "photo · \($0)" } ?? "photo", line: line, scene: scene)
+    }
+
+    static func episode(_ scene: V4Scene, length: String, title: String, line: String) -> V4Card {
+        V4Card(kind: .episode, label: "your episode · \(length)", title: title, line: line, scene: scene, length: length)
+    }
+
+    /// N24: his own post or one he saved from someone else, with the handle it was posted under.
+    static func post(_ origin: Origin, when: String, name: String, handle: String, text: String) -> V4Card {
+        V4Card(kind: .post, label: (origin == .own ? "your post" : "saved post") + " · \(when)", line: text, origin: origin, name: name, handle: handle)
+    }
+
+    /// N24: a source he saved, or one Retro brought from the web; the label says which and the site is named.
+    static func source(_ origin: Origin, title: String, site: String, line: String) -> V4Card {
+        V4Card(kind: .source, label: "source · " + (origin == .web ? "from the web" : "saved"), title: title, line: line, origin: origin, site: site)
+    }
+
+    /// N24: a quote is a line he saved from someone else. His own live words are never a card in the writing;
+    /// they are only in the folded conversation.
+    static func quote(when: String, from: String, text: String) -> V4Card {
+        V4Card(kind: .quote, label: "quote · saved \(when)", line: text, origin: .saved, site: from)
+    }
+
+    static func pattern(_ span: String, days: Int, lit: [Int], ends: [String], line: String) -> V4Card {
+        V4Card(kind: .pattern, label: "pattern · \(span)", line: line, days: days, lit: lit, ends: ends)
+    }
+
+    /// 76: a figure of today's page is a photo or clip card in the container.
+    init(figure media: V4Media, caption: String) {
+        if let length = media.clip {
+            self = V4Card.clip(media.scene, length: length, line: caption)
+        } else {
+            self = V4Card.photo(media.scene, line: caption)
+        }
+    }
+
+    /// 76: what Retro shows while he talks is the same card, landing under the sentence he is saying. His own
+    /// words are not a card (N24), so that kind gives none.
+    init?(show: V4Show) {
+        let kind: Kind
+        switch show.kind {
+        case .image: kind = .photo
+        case .clip: kind = .clip
+        case .episode: kind = .episode
+        case .article: kind = .source
+        case .ownWords: return nil
+        }
+        self.init(kind: kind, label: show.label, title: show.title, line: show.why, scene: show.scene, length: show.length,
+                  origin: kind == .source ? .saved : nil)
+    }
+
+    init(kind: Kind, label: String, title: String? = nil, line: String, scene: V4Scene? = nil, length: String? = nil,
+         origin: Origin? = nil, name: String? = nil, handle: String? = nil, site: String? = nil,
+         days: Int = 0, lit: [Int] = [], ends: [String] = []) {
+        self.kind = kind
+        self.label = label
+        self.title = title
+        self.line = line
+        self.scene = scene
+        self.length = length
+        self.origin = origin
+        self.name = name
+        self.handle = handle
+        self.site = site
+        self.days = days
+        self.lit = lit
+        self.ends = ends
+    }
+
+    /// The picture kinds are drawn by the thread's own print (`V4ShowPrint`), so D1's paper pick reaches them too.
+    var show: V4Show? {
+        switch kind {
+        case .photo: V4Show(kind: .image, label: label, title: title, why: line, scene: scene)
+        case .clip: V4Show(kind: .clip, label: label, title: title, why: line, scene: scene, length: length)
+        case .episode: V4Show(kind: .episode, label: label, title: title, why: line, scene: scene, length: length)
+        case .post, .pattern, .source, .quote: nil
+        }
+    }
+
+    /// What VoiceOver says: the kind first, then who or where it is from, then the words. One element a card.
+    var spoken: String {
+        var parts = [label]
+        if let title { parts.append(title) }
+        if kind == .post, let name, let handle { parts.append("\(name), \(handle)") }
+        if kind == .pattern { parts.append("\(lit.count) of \(days) days") }
+        parts.append(line)
+        if let site { parts.append(kind == .quote ? site : "from \(site)") }
+        return parts.joined(separator: ". ")
+    }
+
+    /// The card as one plain line, for Retro.
+    var told: String {
+        var parts = [label]
+        if let title { parts.append(title) }
+        if let handle { parts.append(handle) }
+        if let site { parts.append(site) }
+        parts.append(line)
+        return "(" + parts.joined(separator: ", ") + ")"
+    }
+}
+
 struct V4Chapter: Hashable, Sendable {
     let at: String
     let heading: String
     let marker: V4Scene
     let blocks: [V4Block]
+    /// 76 / N24: the cards after a paragraph, by that paragraph's place in `blocks`. Today's page does not draw them.
+    var cards: [Int: [V4Card]] = [:]
 }
 
 /// What Retro shows in the thread (F636): one family of prints.
@@ -57,6 +193,8 @@ struct V4Session: Identifiable, Hashable, Sendable {
     var conversation: [(Bool, [String])] = []
     /// S1 A: one line Retro keeps from a session saved today, under the tile's title (it whooshes in as the tile lands).
     var recap: String?
+    /// 76: the heading of the chapter Retro writes while he talks (sample; the live model would name it).
+    var liveHeading: String?
 
     static func == (lhs: V4Session, rhs: V4Session) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -92,11 +230,13 @@ struct V4Session: Identifiable, Hashable, Sendable {
         var parts = ["Title: \(title) (\(meta))", V4.opening, lede]
         for chapter in chapters {
             parts.append("[\(chapter.at)] \(chapter.heading)")
-            for block in chapter.blocks {
+            for (offset, block) in chapter.blocks.enumerated() {
                 switch block {
                 case let .paragraph(p): parts.append(p)
                 case let .figure(_, caption): parts.append("(picture: \(caption))")
                 }
+                // 76: in the container Retro is told what sits under each paragraph, so he can point at it
+                if V4Container.current == .cards { parts += (chapter.cards[offset] ?? []).map(\.told) }
             }
         }
         return parts.joined(separator: "\n")
@@ -120,7 +260,7 @@ enum V4 {
             id: "saved-\(index)", title: source?.title ?? "new journal", day: "today", time: time, minutes: run.minutes,
             art: source?.art ?? "weekly", lead: source?.lead, lede: source?.lede ?? his, chapters: source?.chapters ?? [],
             conversation: (source?.conversation ?? []) + said,
-            recap: source?.isNew == true ? readyRecap : recap(of: his)
+            recap: source?.isNew == true ? readyRecap : recap(of: his), liveHeading: source?.liveHeading
         )
     }
 
@@ -168,11 +308,28 @@ enum V4 {
                 .paragraph("You were up at seven, and the phone stayed in the kitchen until eight. That is an hour you have not had to yourself since the summer, and you did not fill it with anything clever."),
                 .figure(V4Media(scene: .desk), caption: "The kitchen, 7:04 this morning. The phone stayed here until eight."),
                 .paragraph("It is one morning, so I would not call it a habit yet. But it is the first day this week that started with you and not with the screen."),
+            ], cards: [
+                // 76 / N24: sample cards, one of every kind across this session (the photo is the figure above)
+                0: [.pattern("the last 14 mornings", days: 14, lit: [13], ends: ["two weeks ago", "today"],
+                             line: "The phone stayed out of the bedroom on 1 of 14 mornings: this one.")],
+                2: [
+                    .source(.web, title: "Morning light and the body clock", site: "sleepnotes.example (sample)",
+                            line: "Why ten minutes outside early can move the evening earlier too."),
+                    .post(.saved, when: "2 Dec", name: "Slow Mornings", handle: "@slowmornings (sample)",
+                          text: "the first hour sets the tone. give it to yourself before you give it to anyone else."),
+                ],
             ]),
             V4Chapter(at: "today", heading: "the one thing", marker: .road, blocks: [
                 .paragraph("Yesterday you said there should be one thing before the phone, and you never said what it was. So that is where I would like to start. What was the one thing?"),
+            ], cards: [
+                0: [
+                    .clip(.dusk, length: "0:12", line: "The walk home, 6:20 pm yesterday. Twelve seconds on the bridge."),
+                    .quote(when: "30 Nov", from: "a line you underlined (sample)", text: "Begin the day before the day begins on you."),
+                    .episode(.dusk, length: "4 min", title: "the walk home before dark", line: "Yesterday, where this started."),
+                ],
             ]),
-        ]
+        ],
+        liveHeading: "the one thing, answered"
     )
 
     static let earlier: [V4Session] = [
@@ -181,19 +338,34 @@ enum V4 {
             lead: V4Media(scene: .dusk, clip: "0:12"),
             lede: "You left before dark for the first time this week, and somewhere on the walk home an idea about mornings came loose.",
             chapters: [
-                V4Chapter(at: "6:12 pm", heading: "leaving before dark", marker: .dusk, blocks: [.paragraph("You closed the laptop at six with the list half done, which is not like you. The walk felt long in a good way. You said the light was the reason, and that you had forgotten the street has a colour at this hour.")]),
-                V4Chapter(at: "6:20 pm", heading: "the bridge", marker: .sea, blocks: [.paragraph("You stopped on the bridge and stayed a while. You told me you had not stood still outside since the summer, and that it felt strange to do nothing with your hands.")]),
+                V4Chapter(at: "6:12 pm", heading: "leaving before dark", marker: .dusk, blocks: [.paragraph("You closed the laptop at six with the list half done, which is not like you. The walk felt long in a good way. You said the light was the reason, and that you had forgotten the street has a colour at this hour.")], cards: [
+                    // 76 / N24: the prototype's sample cards (batch5-7dec/76/proto/scene.js CARDS)
+                    0: [.pattern("the last 14 evenings", days: 14, lit: [10, 12, 13], ends: ["two weeks ago", "this week"],
+                                 line: "Left before dark on 3 of 14 evenings, all of them this week.")],
+                ]),
+                V4Chapter(at: "6:20 pm", heading: "the bridge", marker: .sea, blocks: [.paragraph("You stopped on the bridge and stayed a while. You told me you had not stood still outside since the summer, and that it felt strange to do nothing with your hands.")], cards: [
+                    0: [
+                        .clip(.dusk, length: "0:12", line: "The bridge, 6:20 pm. Twelve seconds of standing still."),
+                        .post(.own, when: "6:24 pm", name: "you", handle: "@you (sample)",
+                              text: "stood on the bridge for ten minutes doing nothing with my hands. forgot the street has a colour at this hour."),
+                    ],
+                ]),
                 V4Chapter(at: "6:30 pm", heading: "smaller mornings", marker: .path, blocks: [
                     .paragraph("The idea you kept turning over is a small one: one thing before the phone, then the day."),
                     .figure(V4Media(scene: .path), caption: "The path by the park, 6:30 pm. This is where you said “mornings”."),
                     .paragraph("You were not asking for a routine. You were asking for the first ten minutes back, and you said it twice to make sure I had it."),
                 ]),
                 V4Chapter(at: "6:34 pm", heading: "what gets in the way", marker: .table, blocks: [.paragraph("The phone is on the pillow. You named that yourself, and laughed, and then went quiet, because it is the whole problem in one sentence.")]),
-                V4Chapter(at: "6:38 pm", heading: "what it would take", marker: .desk, blocks: [.paragraph("A charger in the kitchen. Shoes by the door. Nothing else. You were firm about the nothing else, so I have written it down the way you said it.")]),
+                V4Chapter(at: "6:38 pm", heading: "what it would take", marker: .desk, blocks: [.paragraph("A charger in the kitchen. Shoes by the door. Nothing else. You were firm about the nothing else, so I have written it down the way you said it.")], cards: [
+                    0: [.source(.saved, title: "Where the charger lives", site: "habitnotes.example (sample)",
+                                line: "You saved this in October: move the charger, and the phone follows it.")],
+                ]),
                 V4Chapter(at: "6:41 pm", heading: "four days", marker: .road, blocks: [
                     .paragraph("You want to try it for four days and see what holds."),
                     .figure(V4Media(scene: .desk), caption: "Your desk at home, 6:41 pm, where you told me this."),
                     .paragraph("Four is short enough to start tomorrow and long enough to learn something."),
+                ], cards: [
+                    2: [.episode(.road, length: "6 min", title: "smaller mornings", line: "For tomorrow, before the phone.")],
                 ]),
             ],
             conversation: [

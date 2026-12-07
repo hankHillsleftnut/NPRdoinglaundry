@@ -5,6 +5,8 @@
 //  framed figures with the wash under them; the sentence being read is washed and the page follows the voice.
 //  Under the article, the thread: his words on the right, Retro's paragraphs, a print between two of them.
 //  The bar rests at the foot: the session pill, pause, stop. An earlier session offers "carry on from here".
+//  76 A / N24 (`-DemoContainer A`, V4Container.swift): the written piece carries its cards, what Retro writes while
+//  they talk is a new chapter at its end, and the conversation is one folded line, "how this was made · N turns".
 //
 #if DEBUG
 import SwiftUI
@@ -38,6 +40,12 @@ struct V4SessionPage: View {
     /// Retro's first lines never nudge his words. Both in screen points.
     @State private var blankBottom: CGFloat = 0
     @State private var footTop: CGFloat = .infinity
+    /// 76 A / N24: the folded conversation at the end of the written piece is open.
+    @State private var foldOpen = false
+    /// 76 / N24: today's page, or the container (`-DemoContainer today|A`).
+    private let container = V4Container.current
+    /// Journal A / N24: when Retro writes on a new journal's page (`-DemoJournalWrite today|A`).
+    private let journalWrite = V4JournalWrite.current
     @Environment(\.v4KeyboardHeight) private var keyboardHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -57,10 +65,9 @@ struct V4SessionPage: View {
                 VStack(alignment: .leading, spacing: RDimension.space0) {
                     if let session {
                         header(session)
-                        V4Article(session: session, readIndex: run.readIndex, frames: frames)
+                        V4Article(session: session, readIndex: run.readIndex, frames: frames, container: container)
                             .padding(.top, V4Look.group)
-                        thread
-                            .padding(.top, V4Look.section)
+                        afterArticle(session)
                         // N10 "one bar": the ways back in wait at the end of the page, labelled
                         if V4FootLook.current == .one, !run.isRunning {
                             endActions
@@ -130,15 +137,15 @@ struct V4SessionPage: View {
             }
             .onChange(of: run.turns.count) { _, _ in
                 guard Date().timeIntervalSince(lastDrag) > 4, follows else { return }
-                withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { proxy.scrollTo("end", anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { followEnd(proxy) }
             }
             .onChange(of: run.turns.filter(\.showShown).count) { _, _ in
                 guard Date().timeIntervalSince(lastDrag) > 4, follows else { return }
-                withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { proxy.scrollTo("end", anchor: .bottom) }
+                withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { followEnd(proxy) }
             }
             .onChange(of: run.turns.last?.paragraphs) { _, _ in
                 guard !run.reading, Date().timeIntervalSince(lastDrag) > 4, follows else { return }
-                proxy.scrollTo("end", anchor: .bottom)
+                followEnd(proxy)
             }
         }
         .background(V4Look.canvas.ignoresSafeArea())
@@ -257,6 +264,18 @@ struct V4SessionPage: View {
         .accessibilityAction(named: "keep going") { if run.quietEndsAt != nil || run.settled { run.keepGoing() } }
     }
 
+    /// The page follows what is new. Today that is the thread's end. 76 A (S10): the end of what Retro has written,
+    /// kept above the bar (and above the keys when they are up) with room for the fold's line under it, so the
+    /// count's tick is seen when his own words go into the fold.
+    private func followEnd(_ proxy: ScrollViewProxy) {
+        guard container == .cards, session != nil, pageHeight > 0 else {
+            proxy.scrollTo("end", anchor: .bottom)
+            return
+        }
+        let clear = footTop.isFinite ? (footTop - V4Look.section - V4Look.foldRow - V4Look.group) / pageHeight : V4Look.liveLine
+        proxy.scrollTo("liveEnd", anchor: UnitPoint(x: UnitPoint.center.x, y: min(V4Look.liveLine, max(clear, 0))))
+    }
+
     static func lowerKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
@@ -329,6 +348,11 @@ struct V4SessionPage: View {
         var isRetro: Bool { if case .retro = self { true } else { false } }
     }
 
+    /// Journal A / N24: where each of Retro's replies comes in his replies, 0 the first.
+    private var replyOrder: [String: Int] {
+        Dictionary(uniqueKeysWithValues: run.turns.filter(\.isRetro).enumerated().map { ($0.element.id, $0.offset) })
+    }
+
     /// Nothing of his and nothing of Retro's on the page: the invitation's page.
     /// An earlier session always keeps its end in view; the blank page only once its words reach the bar.
     private var follows: Bool { session != nil || blankBottom + V4Look.group > footTop }
@@ -345,8 +369,14 @@ struct V4SessionPage: View {
     }
 
     private var rows: [Row] {
-        var rows: [Row] = run.turns.map { turn in
-            if turn.isRetro { return .retro(turn) }
+        let order = replyOrder
+        var rows: [Row] = run.turns.compactMap { turn -> Row? in
+            if turn.isRetro {
+                // journal A / N24: a reply after the first is not written on the page. It goes to the thread as a
+                // whole line, so a written answer waits for its last burst before it is drawn
+                if !journalWrite.onPage(reply: order[turn.id] ?? 0), run.isWriting(turn.id) { return nil }
+                return .retro(turn)
+            }
             if stillSaying(turn) { return .writing(id: turn.id, ledger: spoken[turn.id] ?? V4InkLedger(), caret: false) }
             return .his(turn)
         }
@@ -359,12 +389,23 @@ struct V4SessionPage: View {
 
     private var blankThread: some View {
         let rows = rows
+        let order = replyOrder
         return VStack(alignment: .leading, spacing: RDimension.space0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 Group {
                     switch row {
                     case let .retro(turn):
-                        V4RetroReply(paragraphs: turn.paragraphs, show: turn.show, showShown: turn.showShown, wet: turn.written)
+                        let reply = order[turn.id] ?? 0
+                        if journalWrite.onPage(reply: reply) {
+                            // journal A / N24: only Retro's first reply is written onto the page, and it always inks
+                            // in; today every reply is drawn here and only a typed one inks
+                            V4RetroReply(paragraphs: turn.paragraphs, show: turn.show, showShown: turn.showShown,
+                                         wet: journalWrite.inks(reply: reply, written: turn.written))
+                        } else {
+                            // journal A / N24: later replies go to the thread as usual: a line that arrives whole
+                            V4RetroReply(paragraphs: turn.paragraphs, show: turn.show, showShown: turn.showShown)
+                                .modifier(V4ThreadLands())
+                        }
                     case let .writing(_, ledger, caret):
                         V4PageWords(ledger: ledger, caret: caret, lastKey: lastKey)
                     case let .his(turn):
@@ -396,7 +437,33 @@ struct V4SessionPage: View {
 
     // MARK: The thread under the article
 
-    @ViewBuilder private var thread: some View {
+    /// What follows the article. Today: the thread, a section below. 76 A / N24: what Retro writes while they talk as
+    /// the next chapter of the written piece, then the conversation (his words too) as one folded line.
+    @ViewBuilder private func afterArticle(_ session: V4Session) -> some View {
+        if container == .cards {
+            // 76 A: what Retro writes while they talk is the next chapter of the written piece, and
+            // the conversation (his words too, N24) is one folded line after it
+            liveWriting
+            Color.clear.frame(height: RDimension.sizeBorderHairline).id("liveEnd")
+            // a session nothing was said in yet has no conversation, so it has no fold to open
+            let turns = V4Container.turns(past: session.conversation, live: run.turns)
+            Group {
+                if turns > 0 {
+                    V4MadeFold(turns: turns, open: $foldOpen) { thread(folded: true) }
+                        .padding(.top, V4Look.section)
+                        .transition(.opacity.animation(RMotion.standard(V4Look.lineArrive)))
+                }
+            }
+            .animation(reduceMotion ? nil : RMotion.standard(V4Look.lineArrive), value: turns > 0)
+        } else {
+            thread(folded: false)
+                .padding(.top, V4Look.section)
+        }
+    }
+
+    /// `folded` (76 A / N24): the thread is the conversation under "how this was made". Its turns arrive 55 ms apart
+    /// when the fold opens (Whoosh, S11), and it holds words only: a card Retro named is in the written piece.
+    @ViewBuilder private func thread(folded: Bool) -> some View {
         VStack(alignment: .leading, spacing: RDimension.space0) {
             let past = session?.conversation ?? []
             ForEach(Array(past.enumerated()), id: \.offset) { index, turn in
@@ -410,22 +477,41 @@ struct V4SessionPage: View {
                     }
                 }
                 .padding(.top, index == .zero ? RDimension.space0 : (isRetro && previousIsHim ? V4Look.item : V4Look.group))
+                .v4FoldArrives(folded, open: foldOpen, order: index)
             }
             ForEach(Array(run.turns.enumerated()), id: \.element.id) { index, turn in
                 let previousIsHim = index > 0 ? !run.turns[index - 1].isRetro : (past.last.map { !$0.0 } ?? false)
                 let first = index == 0 && past.isEmpty
                 Group {
                     if turn.isRetro {
-                        V4RetroReply(paragraphs: turn.paragraphs, show: turn.show, showShown: turn.showShown, wet: turn.written)
+                        V4RetroReply(paragraphs: turn.paragraphs, show: folded ? nil : turn.show, showShown: !folded && turn.showShown, wet: turn.written)
                     } else {
                         V4HisWords(text: turn.paragraphs.first ?? "")
                     }
                 }
                 .padding(.top, first ? RDimension.space0 : (turn.isRetro && previousIsHim ? V4Look.item : V4Look.group))
+                .v4FoldArrives(folded, open: foldOpen, order: past.count + index)
                 .transition(.opacity.combined(with: .offset(y: 8)))
             }
         }
         .animation(reduceMotion ? nil : RMotion.standard(V4Look.lineArrive), value: run.turns.count)
+    }
+
+    /// 76 A (S6 to S9): the chapter Retro writes while they talk, a group under the last chapter. Nothing is drawn
+    /// until he has written something; his own words are only under the fold (N24).
+    @ViewBuilder private var liveWriting: some View {
+        let written = V4Container.written(run.turns)
+        if !written.isEmpty {
+            V4LiveWriting(turns: written, running: run.isRunning, heading: session?.liveHeading, fresh: freshReply(written))
+                .padding(.top, V4Look.group)
+        }
+    }
+
+    /// The reply that keeps the wash: Retro's newest while he is saying it, or while a written answer still grows.
+    private func freshReply(_ written: [V4Run.Turn]) -> String? {
+        guard let last = written.last, last.id == run.turns.last?.id else { return nil }
+        if run.isWriting(last.id) { return last.id }
+        return run.pill == .retro && !run.reading ? last.id : nil
     }
 
     // MARK: The top: paper fading out, the grid (closes) and more
@@ -591,12 +677,25 @@ private extension View {
     func v4Track(_ id: String, in frames: V4Frames?) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frames?.byID[id] = $0 }
     }
+
+    /// 76 A (S11): a turn under the fold arrives when the fold opens, 55 ms after the one before it. Today's thread
+    /// is not under a fold, so it is left exactly as it was.
+    @ViewBuilder func v4FoldArrives(_ folded: Bool, open: Bool, order: Int) -> some View {
+        if folded {
+            modifier(V4Arrives(shown: open, order: order))
+        } else {
+            self
+        }
+    }
 }
 
 struct V4Article: View {
     let session: V4Session
     let readIndex: Int?
     var frames: V4Frames?
+    /// 76 A / N24: the container. Each paragraph is followed by the cards it supports, a figure is a card of the
+    /// same family, and the chapters lose their decorative marker prints (O-2304: cards are content, not ornament).
+    var container = V4Container.today
 
     var body: some View {
         let layout = Self.layout(session)
@@ -626,10 +725,10 @@ struct V4Article: View {
                 .lineSpacing(V4Look.inkSpacing(22, 26))
                 .tracking(-0.2)
                 .foregroundStyle(V4Look.text)
-                .padding(.trailing, V4Look.markerRoom)
+                .padding(.trailing, container == .cards ? RDimension.space0 : V4Look.markerRoom)
                 .padding(.top, V4Look.pair)
             ForEach(Array(chapter.blocks.enumerated()), id: \.offset) { offset, block in
-                let afterFigure = offset > 0 && { if case .figure = chapter.blocks[offset - 1] { return true } else { return false } }()
+                let afterFigure = offset > 0 && Self.endsInCard(chapter, at: offset - 1, container: container)
                 switch block {
                 case let .paragraph(text):
                     let start = starts[offset] ?? 0
@@ -638,17 +737,39 @@ struct V4Article: View {
                         .v4Track("p\(start)", in: frames)
                         .padding(.top, offset == .zero ? V4Look.pair : (afterFigure ? V4Look.group : V4Look.item))
                 case let .figure(media, caption):
-                    V4Figure(media: media, caption: caption)
-                        .padding(.top, V4Look.item)
+                    if container == .cards {
+                        // 76 A: a still or a clip is a card of the one family, after the paragraph before it
+                        V4CardFace(card: V4Card(figure: media, caption: caption))
+                            .padding(.top, V4Look.item)
+                    } else {
+                        V4Figure(media: media, caption: caption)
+                            .padding(.top, V4Look.item)
+                    }
+                }
+                if container == .cards {
+                    // 76 A / N24 (S3): each card 12 under the paragraph it supports; what follows is 24 under it
+                    ForEach(Array(V4Container.cards(after: offset, in: chapter).enumerated()), id: \.offset) { _, card in
+                        V4CardFace(card: card)
+                            .padding(.top, V4Look.item)
+                    }
                 }
             }
         }
         .overlay(alignment: .topTrailing) {
-            V4Print(small: true) { V4Picture(scene: chapter.marker) }
-                .frame(width: V4Look.marker, height: V4Look.marker)
-                .rotationEffect(.degrees(index % 2 == 1 ? 2 : -2))
-                .padding(.top, V4Look.optical)
+            if container == .today {
+                V4Print(small: true) { V4Picture(scene: chapter.marker) }
+                    .frame(width: V4Look.marker, height: V4Look.marker)
+                    .rotationEffect(.degrees(index % 2 == 1 ? 2 : -2))
+                    .padding(.top, V4Look.optical)
+            }
         }
+    }
+
+    /// Whether the block at `offset` ends in a figure or a card, so the paragraph after it sits a group below (S3).
+    static func endsInCard(_ chapter: V4Chapter, at offset: Int, container: V4Container) -> Bool {
+        if container == .cards, !V4Container.cards(after: offset, in: chapter).isEmpty { return true }
+        if case .figure = chapter.blocks[offset] { return true }
+        return false
     }
 
     /// For each chapter, each paragraph's first sentence number in the read text (nil for figures).

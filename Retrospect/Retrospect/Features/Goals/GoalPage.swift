@@ -62,6 +62,36 @@ struct GoalPage: View {
                     .rText(.metaLine)
                     .foregroundStyle(RColor.textLabel)
             }
+            GoalPageSections(model: model, detail: detail, openEntry: openEntry)
+        }
+        .padding(.horizontal, RDimension.spaceScreenMargin)
+        .padding(.top, REdgeAnchor.firstRowRest) // F563: the one resting line under every bar (REdgeAnchor.firstRowRest)
+        .padding(.bottom, RDimension.space6)
+        .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: detail)
+    }
+
+    /// "turn off" (1G40-0): the neutral pill, centred, 8 above the bottom safe area.
+    private var foot: some View {
+        RPill(title: "turn off", style: .neutral) {
+            Task { await model.turnOff() }
+        }
+        .accessibilityHint("takes the goal off your list")
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, RDimension.spaceScreenMargin)
+        .padding(.bottom, RDimension.space2)
+    }
+}
+
+/// What the goal's page says under its name: "did this week" over one grouped panel of evidence rows, then the
+/// pattern guess. Laid out by the column it is put in (the pushed page's, or the lifted card's under its bars).
+struct GoalPageSections: View {
+    let model: GoalModel
+    let detail: GoalDetail
+    /// Opens an entry (JR-4) by id; nil while there is nowhere to show one.
+    var openEntry: ((String) -> Void)?
+
+    var body: some View {
+        Group {
             if !detail.evidence.isEmpty {
                 VStack(alignment: .leading, spacing: RDimension.space2) {
                     Text(detail.didHeading)
@@ -87,10 +117,6 @@ struct GoalPage: View {
             }
             patternGuess(detail.pattern)
         }
-        .padding(.horizontal, RDimension.spaceScreenMargin)
-        .padding(.top, REdgeAnchor.firstRowRest) // F563: the one resting line under every bar (REdgeAnchor.firstRowRest)
-        .padding(.bottom, RDimension.space6)
-        .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.settle, value: detail)
     }
 
     /// The pattern guess. O1 (`-DemoGuess`): today's grey card, or (A / B) the one shared guess card, as on the
@@ -119,16 +145,5 @@ struct GoalPage: View {
     private func destination(for evidence: GoalEvidence) -> (() -> Void)? {
         guard let entryID = evidence.entryID, let openEntry else { return nil }
         return { openEntry(entryID) }
-    }
-
-    /// "turn off" (1G40-0): the neutral pill, centred, 8 above the bottom safe area.
-    private var foot: some View {
-        RPill(title: "turn off", style: .neutral) {
-            Task { await model.turnOff() }
-        }
-        .accessibilityHint("takes the goal off your list")
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, RDimension.spaceScreenMargin)
-        .padding(.bottom, RDimension.space2)
     }
 }

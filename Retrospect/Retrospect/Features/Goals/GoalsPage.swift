@@ -21,6 +21,9 @@ struct GoalsPage: View {
     var openGoal: ((GoalSummary) -> Void)?
     /// Which goals have a GL-2 to open; the others are plain cards. No by default (GL-D11).
     var canOpen: (GoalSummary) -> Bool = { _ in false }
+    /// Goals B (`-DemoGoalMorph B`): the cards keep the four-week grid and lift into the goal's page in place
+    /// (`GoalMorphShell`, drawn by the stack); nil is today's ring card and push.
+    var morph: GoalMorphModel?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
@@ -86,9 +89,20 @@ struct GoalsPage: View {
             // F614: after the lock the cards settle in from the top, one after another
             let first = overview.guess == nil ? 0 : 1
             ForEach(Array(overview.goals.enumerated()), id: \.element.id) { index, goal in
-                GoalRingCard(ring: GoalRing(goal), opens: canOpen(goal) ? openGoal.map { open in { open(goal) } } : nil, arrivalOrder: first + index)
-                    .transition(.opacity)
-                    .rLockArrival(.piece(first + index))
+                Group {
+                    if let morph {
+                        GoalMorphCard(
+                            goal: goal,
+                            lifted: morph.isLifted(goal.id),
+                            open: canOpen(goal) ? { opened in morph.open(opened, reduceMotion: reduceMotion) } : nil,
+                            moved: { frame in morph.slotMoved(goal.id, to: frame) }
+                        )
+                    } else {
+                        GoalRingCard(ring: GoalRing(goal), opens: canOpen(goal) ? openGoal.map { open in { open(goal) } } : nil, arrivalOrder: first + index)
+                    }
+                }
+                .transition(.opacity)
+                .rLockArrival(.piece(first + index))
             }
             if let ended = overview.endedLine {
                 GoalEndedRow(line: ended)
