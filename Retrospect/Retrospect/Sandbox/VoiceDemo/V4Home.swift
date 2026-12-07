@@ -306,7 +306,7 @@ struct V4ReadyCard: View {
                 // turned over, the picture rests at the "dimmed" level: a session that's done, not one that's off
                 .opacity(done ? RNumber.opacityPending : 1)
                 .overlay(alignment: .bottomTrailing) {
-                    V4Well(size: V4Look.playWell) { Image(systemName: "play.fill").font(V4Look.symbol(15)) }
+                    V4Well(size: V4Look.playWell, lit: true) { Image(systemName: "play.fill").font(V4Look.symbol(15)) }
                         .offset(x: -16, y: 22)
                         .opacity(done ? 0 : 1)
                 }

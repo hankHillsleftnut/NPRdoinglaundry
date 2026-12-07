@@ -85,13 +85,25 @@ struct V4GuidelineAuditTests {
 
     /// N8 ("a weird treatment for the cards"): tiles sit at the card level, not the grab level.
     @Test func tilesSitOnTheCardLevel() throws {
-        #expect(V4TileLook.current == .card)
+        // N9 (7 Dec, "They need to be skeuomorphic"): the physical card is the default; card stays as a switch
+        #expect(V4TileLook.current == .skeu)
+        #expect(V4TileLook.skeuStack == RElevation.boxShadowComposerRest + [V4TileLook.skeuStack.last!])
+        #expect(V4TileLook.skeuStack.last?.inset == true)
+        #expect(V4Look.faceLight < V4Look.faceShade)
         #expect(V4TileLook.cardStack.count == 5)
         #expect(V4TileLook.cardStack.contains { $0.inset })
         let home = try Self.source("V4Home.swift")
         #expect(home.contains(".v4TileSurface()"))
         #expect(home.contains(".v4ReadySurface()"))
         #expect(!home.contains(".rRaised(V4Look.tileRadius)"))
+    }
+
+    /// N9 ("we need the play button to be blue as well"): the ready card's play well is lit like the +.
+    @Test func thePlayWellIsLit() throws {
+        let home = try Self.source("V4Home.swift")
+        #expect(home.contains("V4Well(size: V4Look.playWell, lit: true)"))
+        let look = try Self.source("V4Look.swift")
+        #expect(look.contains(".rLit(size / 2)"))
     }
 
     /// F3: a frame never reported still gives the page somewhere on screen to go.

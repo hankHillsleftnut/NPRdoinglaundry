@@ -113,6 +113,11 @@ enum V4Look {
     static let freshTop: CGFloat = 118
     /// Rule 7: his words keep the bubble's text measure (286 less its 16 each side), so the gather never rewraps (O).
     static let wordsMeasure: CGFloat = bubbleMeasure - 2 * tileInset
+    // N9 (7 Dec, "They need to be skeuomorphic"): the physical card's convex face (D).
+    /// The top light fades out by 45% of the card's height.
+    static let faceLight: CGFloat = 0.45
+    /// The foot's shade starts at 60% and deepens to the sunken shade at the foot.
+    static let faceShade: CGFloat = 0.6
     /// SF 17 on a 23 line: one line down, where the invitation steps on focus (rule 3, D).
     static let wordsLine: CGFloat = 23
     /// Rule 2: the invitation's ink, the page's text at 0.30 (light) / 0.32 (dark) (D).
@@ -238,14 +243,33 @@ enum V4Look {
 /// - card: level 1, the box-shadow look: top light, inner ring, outer hairline, contact and the card cast pulled in by its spread
 /// - page: no surface; the prints and words sit on the page (wash before raise, content lives on the page)
 /// - wash: level 0.5, the warm tint, no shadow, no stroke
+/// - skeu (7 Dec, N9: "They need to be skeuomorphic"): the default. A physical card: a convex face (lit at the top,
+///   shaded toward the bottom), the composer's stack (top light, inner ring, outer hairline, contact, cast and ambient
+///   pulled in by their spreads, so no haze) and a bevel at the foot, so it reads as a thing with a thickness.
 enum V4TileLook: String {
-    case card, page, wash
+    case skeu, card, page, wash
 
     static let current: V4TileLook = {
         let args = ProcessInfo.processInfo.arguments
-        guard let index = args.firstIndex(of: "-DemoTileLook"), index + 1 < args.count else { return .card }
-        return V4TileLook(rawValue: args[index + 1]) ?? .card
+        guard let index = args.firstIndex(of: "-DemoTileLook"), index + 1 < args.count else { return .skeu }
+        return V4TileLook(rawValue: args[index + 1]) ?? .skeu
     }()
+
+    /// The physical card's stack: the composer at rest, plus the foot's bevel (inset 0 −1 0, the sunken shade).
+    static let skeuStack: [RShadowLayer] = RElevation.boxShadowComposerRest + [
+        RShadowLayer(color: RColor.depthShadowSunken, x: RDimension.space0, y: -RDimension.sizeBorderHairline * 2, blur: RDimension.space0, spread: RDimension.space0, inset: true),
+    ]
+
+    /// The convex face: the top light fades out by the middle, the sunken shade comes in toward the foot.
+    static let skeuFace = LinearGradient(
+        stops: [
+            .init(color: RColor.depthStrokeInner, location: 0),
+            .init(color: RColor.depthStrokeInner.opacity(0), location: V4Look.faceLight),
+            .init(color: RColor.depthShadowSunken.opacity(0), location: V4Look.faceShade),
+            .init(color: RColor.depthShadowSunken, location: 1),
+        ],
+        startPoint: .top, endPoint: .bottom
+    )
 
     /// The card stack: the three strokes over the level-1 shadows (all existing tokens).
     static let cardStack: [RShadowLayer] = RElevation.boxShadowStrokeInnerTop + RElevation.boxShadowStrokeInner
@@ -259,6 +283,8 @@ extension View {
     /// An earlier session's tile, in the chosen look.
     @ViewBuilder func v4TileSurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
         switch V4TileLook.current {
+        case .skeu:
+            v4Physical(radius)
         case .card:
             background(RColor.backgroundRaised, in: RShape.rect(radius))
                 .rBoxShadows(V4TileLook.cardStack, radius: radius)
@@ -278,9 +304,24 @@ extension View {
 
     /// The ready session's media card: the first-home episode card's stack (the same job: the one session ready to
     /// play), in place of `rRaised`'s climbing shadow.
-    func v4ReadySurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
-        background(RColor.backgroundRaised, in: RShape.rect(radius))
-            .rBoxShadows(RElevation.boxShadowFirstHomeEpisodeCard, radius: radius)
+    @ViewBuilder func v4ReadySurface(_ radius: CGFloat = V4Look.tileRadius) -> some View {
+        if V4TileLook.current == .skeu {
+            v4Physical(radius)
+        } else {
+            background(RColor.backgroundRaised, in: RShape.rect(radius))
+                .rBoxShadows(RElevation.boxShadowFirstHomeEpisodeCard, radius: radius)
+        }
+    }
+
+    /// N9's physical card (V4TileLook.skeu): the raised face, its convex light and shade, then the stack.
+    func v4Physical(_ radius: CGFloat = V4Look.tileRadius) -> some View {
+        background {
+            ZStack {
+                RShape.rect(radius).fill(RColor.backgroundRaised)
+                RShape.rect(radius).fill(V4TileLook.skeuFace)
+            }
+        }
+        .rBoxShadows(V4TileLook.skeuStack, radius: radius)
     }
 }
 
@@ -441,9 +482,23 @@ struct V4Glow: View {
 struct V4Well<Content: View>: View {
     var size: CGFloat = 56
     var ring = false
+    /// N9 ("we need the play button to be blue as well"): the lit well, the same blue as the + (`rLit`).
+    var lit = false
     @ViewBuilder var content: Content
 
     var body: some View {
+        if lit {
+            content
+                .foregroundStyle(RColor.glowPrimaryForeground)
+                .frame(width: size, height: size)
+                .rLit(size / 2)
+                .contentShape(.circle)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         content
             .foregroundStyle(V4Look.text)
             .frame(width: size, height: size)
