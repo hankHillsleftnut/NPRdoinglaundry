@@ -42,6 +42,8 @@ struct TalkPage: View {
     @State private var gridTop = ScrollPosition(edge: .top)
     /// S4 A: the blank tile a new journal is born in. It becomes the saved session, or folds away if nothing was said.
     @State private var blank: V4Session?
+    /// N39: times he has opened the ready session (listening counts as being in it).
+    @State private var readyVisits = 0
     @Environment(\.rShellTabEdge) private var shellTabEdge
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// O2 B: the shell's pill at the foot (nil under any other look).
@@ -101,7 +103,7 @@ struct TalkPage: View {
     private var scroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: V4Look.group) {
-                V4ReadyCard(session: V4.ready, done: readyDone) { if !readyDone { open(V4.ready, .read) } }
+                V4ReadyCard(session: V4.ready, done: readyDone, progress: readyProgress) { if !readyDone { open(V4.ready, .read) } }
                     .v4ThrowSlot(V4.ready.id, open: hidden, frames: tileFrames)
                 VStack(alignment: .leading, spacing: V4Look.pair) {
                     Text("earlier")
@@ -143,6 +145,17 @@ struct TalkPage: View {
             opens: { openFresh() },
             lit: { openFresh() }
         ), for: .podcasts)
+    }
+
+    /// N31, N39 ("a more subtle way to signify ... it's already had progress done"): how far into the ready session
+    /// he is, once he has talked to it (nil until then). Demo numbers: a quarter for the first exchange and a little
+    /// more for each turn after, never full (the session is his to finish). `-DemoReadyProgress 0.4` starts there.
+    private var readyProgress: Double? {
+        if readyVisits > 0 {
+            let turns = added[V4.ready.id]?.count ?? 0
+            return min(V4ReadyMark.most, V4ReadyMark.first + V4ReadyMark.perTurn * Double(turns + readyVisits - 1))
+        }
+        return V4ReadyMark.seeded
     }
 
     /// Every tile in "earlier": what was saved today first.
@@ -207,7 +220,7 @@ struct TalkPage: View {
             return V4ThrowTarget(frame: frame, face: AnyView(V4LitFace()), radius: min(frame.width, frame.height) / 2)
         }
         if id == V4.ready.id {
-            return V4ThrowTarget(frame: frame, face: AnyView(V4ReadyCard(session: V4.ready) {}))
+            return V4ThrowTarget(frame: frame, face: AnyView(V4ReadyCard(session: V4.ready, progress: readyProgress) {}))
         }
         if let session = tiles.first(where: { $0.id == id }) {
             return V4ThrowTarget(frame: frame == .zero ? Self.fallback : frame, face: AnyView(V4Tile(session: session, recapIn: recapped.contains(id)) {}))
@@ -311,6 +324,7 @@ struct TalkPage: View {
     /// the confirmation.
     private func ended() {
         lastRun?.stop()
+        if lastRun?.session?.id == V4.ready.id { readyVisits += 1 }
         // what he typed into an earlier session stays with it (stop has written out Retro's answers first)
         if let run = lastRun, let id = run.session?.id, id != V4.ready.id || V4ReadySave.current == .keep, !run.written.isEmpty {
             added[id] = run.written
@@ -340,9 +354,14 @@ struct V4ReadyCard: View {
     var done = false
     let open: () -> Void
 
-    init(session: V4Session, done: Bool = false, open: @escaping () -> Void) {
+    /// N39: how far into it he is (nil: not started); shown by `-DemoReadyMark`.
+    var progress: Double?
+    private var mark: V4ReadyMark? { progress == nil || done ? nil : V4ReadyMark.current.shown }
+
+    init(session: V4Session, done: Bool = false, progress: Double? = nil, open: @escaping () -> Void) {
         self.session = session
         self.done = done
+        self.progress = progress
         self.open = open
     }
 
@@ -359,10 +378,23 @@ struct V4ReadyCard: View {
                     }
                     LinearGradient(stops: [.init(color: V4Look.scrim.opacity(0.26), location: 0), .init(color: .clear, location: 0.34), .init(color: .clear, location: 0.66), .init(color: V4Look.scrim.opacity(0.26), location: 1)], startPoint: .top, endPoint: .bottom)
                         .opacity(0.6)
+                    if mark == .thread, let progress {
+                        V4ReadyThread(progress: progress)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
                     HStack(spacing: V4Look.pair) {
-                        Circle().fill(V4Look.newDot).frame(width: V4Look.newDotSize, height: V4Look.newDotSize)
-                            .opacity(done ? 0 : 1)
-                        Text(done ? "next · tomorrow morning" : "new · ready")
+                        Group {
+                            if mark == .ring, let progress {
+                                V4ReadyRing(progress: progress)
+                            } else {
+                                Circle().fill(V4Look.newDot)
+                            }
+                        }
+                        // B: the ring is a little larger than the dot so its fill can be read (10 pt)
+                        .frame(width: mark == .ring ? V4Look.newDotSize + 3 : V4Look.newDotSize, height: mark == .ring ? V4Look.newDotSize + 3 : V4Look.newDotSize)
+                        .opacity(done ? 0 : 1)
+                        // N39: once he has been in it, it is no longer new
+                        Text(done ? "next · tomorrow morning" : mark != nil ? "ready" : "new · ready")
                             .contentTransition(.opacity)
                     }
                     .font(V4Look.geist(12, .medium))
@@ -382,6 +414,7 @@ struct V4ReadyCard: View {
                 .opacity(done ? RNumber.opacityPending : 1)
                 .overlay(alignment: .bottomTrailing) {
                     V4Well(size: V4Look.playWell, lit: true) { Image(systemName: "play.fill").font(V4Look.symbol(15)) }
+                        .overlay { if mark == .arc, let progress { V4ReadyArc(progress: progress) } }
                         .offset(x: -16 - (Self.bare ? V4Look.pair : 0), y: 22)
                         .opacity(done ? 0 : 1)
                 }
@@ -419,8 +452,107 @@ struct V4ReadyCard: View {
         .rPress(haptic: RHaptic.press)
         .disabled(done)
         .accessibilityRemoveTraits(done ? .isButton : [])
-        .accessibilityLabel(done ? "next: tomorrow’s session. retro makes it from what you said today" : "\(session.title), new, ready. \(session.sub ?? "")")
+        .accessibilityLabel(done ? "next: tomorrow’s session. retro makes it from what you said today" : progress != nil ? "\(session.title), ready, started. \(session.sub ?? "")" : "\(session.title), new, ready. \(session.sub ?? "")")
         .accessibilityHint(done ? Text(verbatim: "") : Text("retro reads it to you, and you can talk"))
+    }
+}
+
+/// N31 / N39 ("for the ready card ... a more subtle way to signify like it's already had progress done"; not the
+/// word "continued"). Three quiet marks, `-DemoReadyMark today|A|B|C` (default today: no mark). The label drops
+/// "new" in all three. Each draws in from nothing on the standard slow curve when it first appears.
+enum V4ReadyMark: String {
+    case today
+    /// A: a hairline along the picture's foot, filled as far as he has got.
+    case thread = "A"
+    /// B: the blue "new" dot becomes a small ring, filled as far as he has got.
+    case ring = "B"
+    /// C: a thin arc around the play button, as far as he has got.
+    case arc = "C"
+
+    var shown: V4ReadyMark? { self == .today ? nil : self }
+
+    static let first = 0.25
+    static let perTurn = 0.08
+    static let most = 0.85
+
+    static let current: V4ReadyMark = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoReadyMark"), index + 1 < args.count else { return .today }
+        return V4ReadyMark(rawValue: args[index + 1]) ?? .today
+    }()
+
+    /// `-DemoReadyProgress 0.4`: the card starts as if he had already been in it (for stills).
+    static let seeded: Double? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-DemoReadyProgress"), index + 1 < args.count else { return nil }
+        return Double(args[index + 1])
+    }()
+}
+
+/// Draws a progress value in from 0 the first time it shows (Reduce Motion: there at once). The marks are shapes
+/// whose `trim` SwiftUI animates itself, so only the number changes.
+private struct V4Drawn<Mark: View>: View {
+    let progress: Double
+    @ViewBuilder let mark: (Double) -> Mark
+    @State private var shown = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        mark(shown)
+            .task(id: progress) {
+                if reduceMotion { shown = progress; return }
+                try? await Task.sleep(for: .seconds(0.25))
+                withAnimation(RMotion.standard(RNumber.motionDurationSlow)) { shown = progress }
+            }
+    }
+}
+
+/// A: the thread at the picture's foot: a 2 pt track in white at 0.22, the part he has done in white at 0.9.
+struct V4ReadyThread: View {
+    let progress: Double
+    var body: some View {
+        V4Drawn(progress: progress) { p in
+            ZStack {
+                Capsule().fill(Color.white.opacity(0.22)) // literal-ok: a track on the picture
+                V4Line().trim(from: 0, to: p).stroke(Color.white.opacity(0.9), lineWidth: 2) // literal-ok: the done part, 2 pt
+            }
+        }
+        .frame(height: 2) // literal-ok: hairline thread, 2 pt
+        .allowsHitTesting(false)
+    }
+}
+
+/// A straight line across the middle of its frame (A's thread).
+private struct V4Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { $0.move(to: CGPoint(x: rect.minX, y: rect.midY)); $0.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)) }
+    }
+}
+
+/// B: the "new" dot as a ring: a 1.5 pt track in white at 0.45, the done part in the dot's blue.
+struct V4ReadyRing: View {
+    let progress: Double
+    var body: some View {
+        V4Drawn(progress: progress) { p in
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.45), lineWidth: 1.5) // literal-ok: ring track on the picture
+                Circle().trim(from: 0, to: p).stroke(V4Look.newDot, style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).rotationEffect(.degrees(-90)) // literal-ok: ring 1.5
+            }
+        }
+    }
+}
+
+/// C: a 2 pt arc 3 pt outside the play button, in the dot's blue, from the top clockwise.
+struct V4ReadyArc: View {
+    let progress: Double
+    var body: some View {
+        V4Drawn(progress: progress) { p in
+            Circle().trim(from: 0, to: p)
+                .stroke(V4Look.newDot, style: StrokeStyle(lineWidth: 2, lineCap: .round)) // literal-ok: arc 2
+                .rotationEffect(.degrees(-90))
+                .padding(-5) // literal-ok: 3 pt clear of the well plus half the stroke
+        }
+        .allowsHitTesting(false)
     }
 }
 
