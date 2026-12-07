@@ -345,7 +345,8 @@ final class DemoVoiceSession {
                     "instructions": brief.instructions,
                     "audio": ["format": ["type": "audio/pcm", "rate": 24000], "output": ["voice": "marin"]],
                     "delegation": ["type": "client"],
-                    "input": [["type": "message", "role": "developer", "content": [["type": "input_text", "text": firstWords]]]],
+                    // S4 A: with no first words (a blank journal) Retro waits for him
+                    "input": firstWords.isEmpty ? [] : [["type": "message", "role": "developer", "content": [["type": "input_text", "text": firstWords]]]],
                     "store": false,
                 ] as [String: Any],
             ])
@@ -413,8 +414,10 @@ final class DemoVoiceSession {
         case "session.created":
             socket?.send(["type": "session.update", "session": realtimeSession])
             began()
-            // Retro speaks first
-            socket?.send(["type": "response.create", "response": ["instructions": firstWords]])
+            // Retro speaks first, unless there is nothing to say first (S4 A: the blank journal waits for him)
+            if !firstWords.isEmpty {
+                socket?.send(["type": "response.create", "response": ["instructions": firstWords]])
+            }
         case "response.output_item.added":
             if let item = event["item"] as? [String: Any], item["type"] as? String == "message" {
                 retroItemID = item["id"] as? String

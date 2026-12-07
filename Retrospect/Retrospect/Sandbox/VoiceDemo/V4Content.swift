@@ -62,6 +62,8 @@ struct V4Session: Identifiable, Hashable, Sendable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
     var meta: String { sub ?? "\(day) \(time) · \(minutes) min" }
+    /// S4 A: a new journal's tile before anything is in it.
+    var isBlank: Bool { id.hasPrefix("blank-") }
 
     /// The pictures on the card's fan: the lead, then figures, at most three.
     var prints: [V4Media] {
@@ -120,6 +122,12 @@ enum V4 {
             conversation: (source?.conversation ?? []) + said,
             recap: source?.isNew == true ? readyRecap : recap(of: his)
         )
+    }
+
+    /// S4 A: the blank tile a new journal is born in, before anything is said.
+    static func blank(index: Int, at date: Date = Date()) -> V4Session {
+        V4Session(id: "blank-\(index)", title: "new journal", day: "today", time: date.formatted(.dateTime.hour().minute()).lowercased(),
+                  minutes: 0, art: "weekly", lead: nil, lede: "", chapters: [])
     }
 
     /// What Retro keeps from the ready session (the S1 prototype's line).
@@ -286,6 +294,12 @@ enum V4 {
         let seconds: Double
     }
 
+    /// S4 A, filming only (`-DemoFreshSpeech`): he talks into the blank journal and Retro answers once.
+    static let freshScript: [ScriptTurn] = [
+        ScriptTurn(isRetro: false, paragraphs: ["I finally fixed the bike chain today. took me an hour and two videos"], seconds: 3.2),
+        ScriptTurn(isRetro: true, paragraphs: ["An hour well spent. What made today the day you did it?"], seconds: 0),
+    ]
+
     static let readyScript: [ScriptTurn] = [
         ScriptTurn(isRetro: false, paragraphs: ["oh, my Band-Aid is still out there. I should go get that. I shouldn’t litter."], seconds: 4.0),
         ScriptTurn(isRetro: true, paragraphs: ["Go and get it. I’ll keep our place. While you are out there, look at the path: it is where this whole idea began, with you half talking to yourself about how the day gets taken before it starts.", "You were not planning anything then. You were only walking, and that may be the point."], show: 0, seconds: 4.6),
@@ -311,7 +325,8 @@ enum V4 {
         case .talk:
             return DemoVoiceSession.Brief(instructions: text, opener: "He came back to \(title) to carry on. Say one short sentence that picks up where you two left off, then ask him one question.")
         case .fresh:
-            return DemoVoiceSession.Brief(instructions: text, opener: "He just started a new journal by voice. Say one short, warm sentence, then ask what is on his mind today. If it connects to something below, you may say so, in one line.")
+            // S4 A (N4.3): the new journal is blank; Retro doesn't speak first. It waits for him, then answers.
+            return DemoVoiceSession.Brief(instructions: text + "\n\nHe just opened a new, blank journal. Don't speak first: wait for him, then answer what he says in one or two warm sentences.", opener: "")
         }
     }
 

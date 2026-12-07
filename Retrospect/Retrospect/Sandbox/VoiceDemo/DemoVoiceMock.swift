@@ -13,6 +13,8 @@ import Foundation
 @MainActor
 final class DemoVoiceMock {
     static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-DemoVoiceMock") }
+    /// S4 A, filming only: in a new journal he talks (V4.freshScript) instead of the page staying quiet.
+    static var freshSpeech: Bool { ProcessInfo.processInfo.arguments.contains("-DemoFreshSpeech") }
 
     /// Characters per second of Retro's (silent) voice, about a calm reading pace.
     static let charsPerSecond = 14.0

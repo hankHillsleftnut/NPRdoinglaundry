@@ -40,6 +40,8 @@ struct TalkPage: View {
     @State private var tileFrames = V4TileFrames()
     /// The grid goes back to its top under the page as a session is saved, so the new top tile is on screen (C1, B7).
     @State private var gridTop = ScrollPosition(edge: .top)
+    /// S4 A: the blank tile a new journal is born in. It becomes the saved session, or folds away if nothing was said.
+    @State private var blank: V4Session?
     @Environment(\.rShellTabEdge) private var shellTabEdge
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -56,7 +58,7 @@ struct TalkPage: View {
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .bottom) {
-            V4ComposeBar(placeholder: "new journal", lit: "plus", jotting: $jotting) { open(nil, .fresh) }
+            V4ComposeBar(placeholder: "new journal", lit: "plus", jotting: $jotting) { openFresh() }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tileFrames.byID["fresh"] = $0 }
                 .padding(.horizontal, V4Look.gutter)
                 .padding(.bottom, V4Look.barLift)
@@ -86,6 +88,10 @@ struct TalkPage: View {
                         ForEach(tiles) { session in
                             V4Tile(session: session, recapIn: recapped.contains(session.id)) { open(session, nil) }
                                 .v4ThrowSlot(session.id, open: hidden, frames: tileFrames)
+                                // S4 A rule 21: a blank tile nothing was said in folds away (0.92, 200 ms); the grid
+                                // closes up on the transaction's own spring
+                                .transition(.asymmetric(insertion: .opacity, removal: .scale(scale: V4Look.foldScale).combined(with: .opacity)
+                                        .animation(reduceMotion ? nil : RMotion.standard(V4Look.foldTime))))
                         }
                     }
                 }
@@ -107,11 +113,34 @@ struct TalkPage: View {
     /// The slot that's an empty wash: the new tile while the page flies into it, else the card the page came from.
     private var hidden: String? { saving?.id ?? opening?.id }
 
-    private func open(_ session: V4Session?, _ way: V4.Way?) {
+    private func open(_ session: V4Session?, _ way: V4.Way?, from id: String? = nil) {
         let run = V4Run(session: session, kept: session.flatMap { added[$0.id] } ?? [])
         lastRun = run
         closeNow = false
-        Self.instantly { opening = Opening(id: session?.id ?? "fresh", run: run, way: way) }
+        Self.instantly { opening = Opening(id: id ?? session?.id ?? "fresh", run: run, way: way) }
+    }
+
+    /// S4 A (round 2 B, kept): a blank tile is born in the first slot of "earlier" (the grid makes room on the sheet
+    /// spring), and the page grows out of it 60 ms later. Reduce Motion: the tile is there at once.
+    private func openFresh() {
+        guard opening == nil else { return }
+        // a blank tile whose page never opened (a cover the system dropped) goes, so it can't be left on the grid
+        if let stale = blank {
+            Self.instantly { shelf.removeAll { $0.id == stale.id } }
+            blank = nil
+        }
+        let tile = V4.blank(index: shelf.count)
+        Self.instantly { gridTop.scrollTo(edge: .top) }
+        if reduceMotion {
+            Self.instantly { shelf.insert(tile, at: 0) }
+        } else {
+            withAnimation(RMotion.sheet) { shelf.insert(tile, at: 0) }
+        }
+        blank = tile
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(V4Look.bornLead))
+            open(nil, .fresh, from: tile.id)
+        }
     }
 
     /// The cover comes and goes with no system animation: the page's own springs are the whole move.
@@ -150,13 +179,22 @@ struct TalkPage: View {
     /// An earlier session goes back into its own tile; with nothing said, back where it came from.
     private func closing(_ opening: Opening) {
         let run = opening.run
-        guard saving == nil, run.heSaidSomething, opening.id == V4.ready.id || opening.id == "fresh" else { return }
+        guard saving == nil, run.heSaidSomething, opening.id == V4.ready.id || opening.id == "fresh" || opening.id == blank?.id else { return }
+        let session = V4.saved(from: run, index: shelf.count)
+        // S4 A: a new journal was born in its own blank tile, so it lands there and the tile becomes the saved session
+        // in place (nothing moves; the slot stays a wash until the page lands)
+        if let blank, opening.id == blank.id, let slot = shelf.firstIndex(of: blank) {
+            savingFrame = tileFrames.byID[blank.id].map { $0.offsetBy(dx: 0, dy: tileFrames.scrolled) } ?? Self.fallback
+            Self.instantly { gridTop.scrollTo(edge: .top) }
+            saving = session
+            Self.instantly { shelf[slot] = session }
+            return
+        }
         // the new top slot is where the first tile will be with the grid at its top: the grid goes back up under the
         // full page (nobody sees it move), so the landing is on screen however far down he was (C1, B7)
         let scrolled = tileFrames.scrolled
         savingFrame = tiles.first.flatMap { tileFrames.byID[$0.id] }.map { $0.offsetBy(dx: 0, dy: scrolled) } ?? Self.fallback
         Self.instantly { gridTop.scrollTo(edge: .top) }
-        let session = V4.saved(from: run, index: shelf.count)
         saving = session
         // the tiles make room on the page's own shrink spring: one beat, so they open the slot as the page arrives
         // (Reduce Motion: no move; the new slot is there at once, a wash until the page lands)
@@ -175,6 +213,11 @@ struct TalkPage: View {
     private func caught() {
         guard let session = saving else { return }
         saving = nil
+        // S4 A: the blank tile it was born in comes back
+        if let blank, let slot = shelf.firstIndex(of: session) {
+            Self.instantly { shelf[slot] = blank }
+            return
+        }
         if reduceMotion {
             Self.instantly { shelf.removeAll { $0.id == session.id } }
         } else {
@@ -188,11 +231,21 @@ struct TalkPage: View {
     /// The page has landed: the cover goes, the new tile shows its face, and its recap whooshes in.
     private func landed() {
         let session = saving
+        let from = opening?.id
         // one transaction: the cover goes and the new tile shows in the same frame
         Self.instantly {
             opening = nil
             saving = nil
         }
+        // S4 A rule 21: nothing was said, so the blank tile it landed in folds away and the grid closes up
+        if session == nil, let tile = blank, from == tile.id {
+            if reduceMotion {
+                Self.instantly { shelf.removeAll { $0.id == tile.id } }
+            } else {
+                withAnimation(RMotion.sheet) { shelf.removeAll { $0.id == tile.id } }
+            }
+        }
+        blank = nil
         guard let session else { return }
         withAnimation(V4Whoosh.animation(reduceMotion: reduceMotion)) { _ = recapped.insert(session.id) }
     }
@@ -312,7 +365,9 @@ struct V4Tile: View {
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: RDimension.space0) {
+                // S4 A: a blank tile is paper with nothing on it yet
                 V4Fan(session: session)
+                    .opacity(session.isBlank ? 0 : 1)
                     .frame(height: V4Look.tileHero)
                 Text(session.title)
                     .font(V4Look.ink(16))

@@ -15,6 +15,9 @@ import UIKit
 struct V4SessionBar: View {
     let run: V4Run
     let title: String
+    /// S4 A: the blank journal's page is the field. The pill keeps the field's focus, its mic and send, but what he
+    /// types is drawn on the page, so the pill says "writing" instead of showing the words twice.
+    var onPage = false
     let stop: () -> Void
 
     @FocusState private var focused: Bool
@@ -68,6 +71,10 @@ struct V4SessionBar: View {
         }
         .onChange(of: run.typing) { _, now in
             if !now { focused = false }
+        }
+        .onChange(of: run.focusRequests) { _, _ in
+            run.beginTyping()
+            focused = true
         }
     }
 
@@ -125,13 +132,28 @@ struct V4SessionBar: View {
     /// The pill as the field: what he types, and at its end the mic (back to voice) or, with words in it, send.
     private var field: some View {
         HStack(spacing: V4Look.pair) {
-            TextField("add to this journal…", text: Binding(get: { run.draft }, set: { run.draft = $0 }))
-                .font(.body)
-                .foregroundStyle(V4Look.text)
-                .focused($focused)
-                .submitLabel(.send)
-                .onSubmit(send)
-                .padding(.leading, V4Look.fieldInset)
+            Group {
+                if onPage {
+                    // rule 20: Return is a new line on the page; send is the lit circle. The field is drawn on the
+                    // page, so here its words and caret are clear and the pill says what's happening
+                    TextField("", text: Binding(get: { run.draft }, set: { run.draft = $0 }))
+                        .onSubmit {
+                            run.draft += "\n"
+                            focused = true
+                        }
+                        .foregroundStyle(.clear)
+                        .tint(.clear)
+                        .overlay(alignment: .leading) { writingLabel }
+                } else {
+                    TextField("add to this journal…", text: Binding(get: { run.draft }, set: { run.draft = $0 }))
+                        .foregroundStyle(V4Look.text)
+                        .submitLabel(.send)
+                        .onSubmit(send)
+                }
+            }
+            .font(.body)
+            .focused($focused)
+            .padding(.leading, V4Look.fieldInset)
             Button {
                 if hasWords { send() } else { focused = false }
             } label: {
@@ -151,6 +173,27 @@ struct V4SessionBar: View {
     }
 
     private var hasWords: Bool { !run.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// Rule 19: the merged pill on the blank page: "new journal / writing · 0:12" after a caret glyph.
+    private var writingLabel: some View {
+        HStack(spacing: V4Look.pair) {
+            Image(systemName: "character.cursor.ibeam")
+                .font(V4Look.symbol(15, .medium))
+                .foregroundStyle(V4Look.accent)
+            VStack(alignment: .leading, spacing: V4Look.optical / 2) { // literal-ok: the two lines touch (barV3 1 pt)
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(V4Look.text)
+                Text("writing · \(Duration.seconds(run.elapsed).formatted(.time(pattern: .minuteSecond)))")
+                    .font(V4Look.geist(12))
+                    .foregroundStyle(V4Look.label)
+                    .monospacedDigit()
+            }
+            .lineLimit(1)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
     /// Send: the field empties in the same frame and keeps the keyboard. Return on an empty field goes back to voice.
     private func send() {

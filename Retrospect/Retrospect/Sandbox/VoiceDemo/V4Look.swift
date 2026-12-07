@@ -107,6 +107,48 @@ enum V4Look {
     static let stopGlyph: CGFloat = 14
     static let stopGlyphRadius: CGFloat = 3
 
+    // S4 A (N7.2, "For the first one, we can do A. Like the new journal thing."): the new journal opens blank, and
+    // what he writes lands on the page and inks in. batch3-7dec/S4/NOTES §4; D designed, O ours, M measured.
+    /// Rule 7: his words start on the page's first line, 118 down (D).
+    static let freshTop: CGFloat = 118
+    /// Rule 7: his words keep the bubble's text measure (286 less its 16 each side), so the gather never rewraps (O).
+    static let wordsMeasure: CGFloat = bubbleMeasure - 2 * tileInset
+    /// SF 17 on a 23 line: one line down, where the invitation steps on focus (rule 3, D).
+    static let wordsLine: CGFloat = 23
+    /// Rule 2: the invitation's ink, the page's text at 0.30 (light) / 0.32 (dark) (D).
+    static let inviteLight = 0.30
+    static let inviteDark = 0.32
+    /// Rule 2: in over 350 ms, rising 6, 80 ms after the page lands (D; the rise is round 2's whoosh).
+    static let inviteIn = 0.35
+    static let inviteRise: CGFloat = 6
+    static let inviteAfter = 0.08
+    /// Round 2 B: the page lands listening at +423 ms after the tap (O, measured in round 2's film).
+    static let pageLands = 0.42
+    /// Rule 3: on focus the invitation drops to 0.6 of itself over 200 ms (D).
+    static let inviteFocus = 0.6
+    /// Rule 4: out over 200 ms, drifting 6 down (D).
+    static let inviteOut = 0.2
+    /// Rule 6: back after 1.2 s with nothing on the page, over 400 ms (D).
+    static let inviteBack = 1.2
+    static let inviteBackFade = 0.4
+    /// Rule 9: a letter in an unfinished word: the text at 0.55 (D).
+    static let wet = 0.55
+    /// Rule 10: a word is finished on a space, punctuation, or a 450 ms pause; it goes 0.55 → 1 over 200 ms (D).
+    static let wordPause = 0.45
+    static let inkRise = 0.2
+    /// Rule 11: a block (paste, dictation) inks word by word, 40 ms apart (D).
+    static let inkStep = 0.04
+    /// Rule 16: the wash forms round his words in 140 ms, then the bubble goes to the right edge (O, F506).
+    static let gatherWash = RNumber.motionDurationFast
+    /// The caret: 2 wide, blinking once a second after half a second idle (system caret, D).
+    static let caretWidth: CGFloat = 2
+    static let caretBlink = 0.5
+    /// Rule 21: a blank tile folds to 0.92 over 200 ms when nothing was said (D).
+    static let foldScale: CGFloat = 0.92
+    static let foldTime = 0.2
+    /// Round 2 B: the page grows out of the new tile 60 ms after it's born (O).
+    static let bornLead = 0.06
+
     // the prototype's colours (RColor light / dark)
     static let paper = Color(red: 0.992, green: 0.988, blue: 0.980) // literal-ok: the demo's palette, the prototype's token value #FDFCFA
     static let printInk = Color(red: 0.106, green: 0.102, blue: 0.094) // literal-ok: the demo's palette, the prototype's token value #1B1A18

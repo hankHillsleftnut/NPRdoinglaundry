@@ -38,7 +38,8 @@ struct V4TypingTests {
         try await Task.sleep(for: .seconds(2.5))
         let reply = try #require(run.turns.last)
         #expect(reply.isRetro && reply.written)
-        #expect(reply.paragraphs.first == V4Run.writtenReply(0, live: false))
+        // S4 A: a blank journal (no session) answers what he wrote, with its own lines
+        #expect(reply.paragraphs.first == V4Run.writtenReply(0, live: false, fresh: true))
     }
 
     @Test func typingWithoutARunningSessionHoldsNothing() {

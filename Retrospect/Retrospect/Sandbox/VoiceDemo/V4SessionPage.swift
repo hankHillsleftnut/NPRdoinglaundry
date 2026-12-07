@@ -25,6 +25,19 @@ struct V4SessionPage: View {
     @State private var pageHeight: CGFloat = 0
     /// Where each paragraph of the article sits in the visible scroll view (kept out of the view's state: it changes on every frame of a scroll).
     @State private var frames = V4Frames()
+    // S4 A: the blank journal's page. What he is typing, word by word wet or inked; what he says, as it arrives
+    @State private var ledger = V4InkLedger()
+    @State private var lastKey: TimeInterval = 0
+    @State private var spoken: [String: V4InkLedger] = [:]
+    /// His sent words: the wash has formed round them, then they have gone right (rule 16's two beats).
+    @State private var washed: Set<String> = []
+    @State private var slid: Set<String> = []
+    /// The invitation has risen in (and is back after the page was emptied).
+    @State private var inviteShown = false
+    /// Rule 16: the blank page follows its end only once the last line would pass under the bar, so the gather and
+    /// Retro's first lines never nudge his words. Both in screen points.
+    @State private var blankBottom: CGFloat = 0
+    @State private var footTop: CGFloat = .infinity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(run: V4Run, startWith: V4.Way? = nil, lifted: Bool = false, atTop: Binding<Bool>? = nil, close: @escaping () -> Void) {
@@ -45,18 +58,33 @@ struct V4SessionPage: View {
                         header(session)
                         V4Article(session: session, readIndex: run.readIndex, frames: frames)
                             .padding(.top, V4Look.group)
+                        thread
+                            .padding(.top, V4Look.section)
                     } else {
-                        freshHeader
+                        // S4 A: blank. No title, date, buttons or first line; his words start on the first line
+                        blankThread
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { blankBottom = $0 }
                     }
-                    thread
-                        .padding(.top, V4Look.section)
                     Color.clear.frame(height: V4Look.threadEnd).id("end")
                 }
+                .overlay(alignment: .topLeading) {
+                    if session == nil {
+                        V4Invitation(state: inviteState, shown: inviteShown)
+                            .animation(reduceMotion ? nil : RMotion.standard(V4Look.inviteOut), value: inviteState)
+                            .padding(.top, V4Look.item)
+                    }
+                }
                 .padding(.horizontal, V4Look.gutter)
-                .padding(.top, V4Look.pageTop)
+                // the first line at 118: his words and the bubble they become both sit an item inside their row
+                .padding(.top, session == nil ? V4Look.freshTop - V4Look.item : V4Look.pageTop)
                 // S1 A: the empty paper takes a touch too (a touch anywhere keeps a quiet session going)
                 .frame(maxWidth: .infinity, minHeight: pageHeight, alignment: .topLeading)
                 .contentShape(Rectangle())
+                // S4 A: the blank page is where he writes, so a touch on it puts the caret there
+                .onTapGesture {
+                    if session == nil, run.isRunning, !run.typing { run.focusRequests += 1 }
+                    if run.quietEndsAt != nil { run.keepGoing() }
+                }
             }
             .scrollIndicators(.hidden)
             // T1 A: a scroll lowers the keyboard with the finger, and with it the field becomes the pill again
@@ -74,7 +102,9 @@ struct V4SessionPage: View {
             })
             // tapping out of the field lowers the keyboard from that frame
             .simultaneousGesture(TapGesture().onEnded {
-                if run.typing || jotting { Self.lowerKeyboard() }
+                if session == nil, run.isRunning {
+                    // S4 A: the blank page is where he writes: a touch puts the caret there, and never lowers it
+                } else if run.typing || jotting { Self.lowerKeyboard() }
                 // S1 A: a touch keeps a quiet session going
                 if run.quietEndsAt != nil { run.keepGoing() }
             })
@@ -87,26 +117,31 @@ struct V4SessionPage: View {
             }
             // the keyboard coming up keeps the thread's end in view above the field
             .onChange(of: run.typing || jotting) { _, now in
-                guard now else { return }
+                guard now, follows else { return }
                 // P1: no curve of its own; the scroll rides the keyboard's own transaction
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: run.turns.count) { _, _ in
-                guard Date().timeIntervalSince(lastDrag) > 4 else { return }
+                guard Date().timeIntervalSince(lastDrag) > 4, follows else { return }
                 withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: run.turns.filter(\.showShown).count) { _, _ in
-                guard Date().timeIntervalSince(lastDrag) > 4 else { return }
+                guard Date().timeIntervalSince(lastDrag) > 4, follows else { return }
                 withAnimation(reduceMotion ? nil : RMotion.standard(V4Look.threadFollow)) { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: run.turns.last?.paragraphs) { _, _ in
-                guard !run.reading, Date().timeIntervalSince(lastDrag) > 4 else { return }
+                guard !run.reading, Date().timeIntervalSince(lastDrag) > 4, follows else { return }
                 proxy.scrollTo("end", anchor: .bottom)
             }
         }
         .background(V4Look.canvas.ignoresSafeArea())
         // C3 A: the page's buttons fade as it lifts (140 ms) and come back if it's put down
-        .overlay(alignment: .top) { top.opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted) }
+        .overlay(alignment: .top) {
+            // S4 A: the blank journal has no buttons; it closes by a drag, by stop, or VoiceOver's close
+            if session != nil {
+                top.opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted)
+            }
+        }
         .overlay {
             // the paper rises under the bar, so the words fade before they reach it
             VStack(spacing: RDimension.space0) {
@@ -118,7 +153,7 @@ struct V4SessionPage: View {
             .ignoresSafeArea(.container)
             .allowsHitTesting(false)
         }
-        .overlay(alignment: .bottom) { foot.opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted) }
+        .overlay(alignment: .bottom) { foot.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { footTop = $0 }.opacity(lifted ? 0 : 1).animation(RMotion.standard(RNumber.motionDurationFast), value: lifted) }
         .sheet(item: $keyAsked) { way in
             V4KeySheet { usePreview in
                 keyAsked = nil
@@ -128,7 +163,55 @@ struct V4SessionPage: View {
         }
         .onAppear {
             if let startWith, !run.isRunning { begin(startWith) }
+            // rule 2: the invitation rises in 80 ms after the page lands
+            guard session == nil else { return }
+            washed.formUnion(run.turns.map(\.id))
+            slid.formUnion(run.turns.map(\.id))
+            withAnimation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(V4Look.inviteIn).delay(V4Look.pageLands + V4Look.inviteAfter)) {
+                inviteShown = true
+            }
         }
+        .onChange(of: run.draft) { _, draft in
+            guard session == nil else { return }
+            let now = Date().timeIntervalSinceReferenceDate
+            ledger.take(draft, at: now)
+            lastKey = now
+        }
+        // rule 10: a 450 ms pause finishes the word he stopped on
+        .task(id: lastKey) {
+            guard lastKey > 0 else { return }
+            try? await Task.sleep(for: .seconds(V4Look.wordPause))
+            guard !Task.isCancelled else { return }
+            ledger.finishAll(at: Date().timeIntervalSinceReferenceDate)
+        }
+        .onChange(of: run.turns) { _, turns in
+            guard session == nil else { return }
+            let now = Date().timeIntervalSinceReferenceDate
+            for turn in turns where !turn.isRetro && !turn.written {
+                // spoken words arrive whole, so each one inks as it lands
+                var words = spoken[turn.id] ?? V4InkLedger()
+                words.take((turn.paragraphs.first ?? "") + " ", at: now)
+                spoken[turn.id] = words
+            }
+            gather()
+        }
+        .onChange(of: run.pill) { _, _ in if session == nil { gather() } }
+        // rule 6: emptied, the invitation comes back after 1.2 s, at the focus level
+        .task(id: blankPage) {
+            guard session == nil else { return }
+            guard blankPage else {
+                // gone (rule 4) fades it on its own; once out of sight it is reset, so it can rise in again
+                try? await Task.sleep(for: .seconds(V4Look.inviteOut))
+                guard !Task.isCancelled else { return }
+                TalkPage.instantly { inviteShown = false }
+                return
+            }
+            guard run.isRunning || lastKey > 0 else { return }
+            try? await Task.sleep(for: .seconds(V4Look.inviteBack))
+            guard !Task.isCancelled, blankPage else { return }
+            withAnimation(RMotion.standard(V4Look.inviteBackFade)) { inviteShown = true }
+        }
+        .accessibilityAction(.escape) { if session == nil { close() } }
         // a drag never closes the session while the keyboard is up (T1 standard 17)
         .interactiveDismissDisabled(run.typing || jotting)
         // one soft tap as his typed line lands in the thread (F504)
@@ -200,14 +283,86 @@ struct V4SessionPage: View {
         .foregroundStyle(V4Look.label)
     }
 
-    private var freshHeader: some View {
-        VStack(alignment: .leading, spacing: V4Look.pair) {
-            Text("new journal")
-                .font(V4Look.ink(30))
-                .foregroundStyle(V4Look.text)
-            Text("today · \(Date().formatted(.dateTime.hour().minute()).lowercased())")
-                .font(V4Look.geist(12))
-                .foregroundStyle(V4Look.label)
+    // MARK: S4 A, the blank journal
+
+    /// One row of the blank journal: Retro's reply, his words still on the page, or his words gathered into a bubble.
+    private enum Row: Identifiable {
+        case retro(V4Run.Turn)
+        case writing(id: String, ledger: V4InkLedger, caret: Bool)
+        case his(V4Run.Turn)
+
+        var id: String {
+            switch self {
+            case let .retro(turn), let .his(turn): turn.id
+            case let .writing(id, _, _): id
+            }
+        }
+
+        var isRetro: Bool { if case .retro = self { true } else { false } }
+    }
+
+    /// Nothing of his and nothing of Retro's on the page: the invitation's page.
+    /// An earlier session always keeps its end in view; the blank page only once its words reach the bar.
+    private var follows: Bool { session != nil || blankBottom + V4Look.group > footTop }
+
+    private var blankPage: Bool { run.turns.isEmpty && run.draft.isEmpty }
+
+    private var inviteState: V4Invitation.State {
+        blankPage ? (run.typing ? .focused : .rest) : .gone
+    }
+
+    /// A spoken turn of his is still being said while it is the last one and Retro is listening (rule 3a).
+    private func stillSaying(_ turn: V4Run.Turn) -> Bool {
+        !turn.isRetro && !turn.written && turn.id == run.turns.last?.id && run.pill == .listening
+    }
+
+    private var rows: [Row] {
+        var rows: [Row] = run.turns.map { turn in
+            if turn.isRetro { return .retro(turn) }
+            if stillSaying(turn) { return .writing(id: turn.id, ledger: spoken[turn.id] ?? V4InkLedger(), caret: false) }
+            return .his(turn)
+        }
+        // what he is typing sits where his next line goes, as the row it will become (one object, F506)
+        if run.typing || !run.draft.isEmpty {
+            rows.append(.writing(id: run.nextTypedID, ledger: ledger, caret: run.typing))
+        }
+        return rows
+    }
+
+    private var blankThread: some View {
+        let rows = rows
+        return VStack(alignment: .leading, spacing: RDimension.space0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                Group {
+                    switch row {
+                    case let .retro(turn):
+                        V4RetroReply(paragraphs: turn.paragraphs, show: turn.show, showShown: turn.showShown, wet: turn.written)
+                    case let .writing(_, ledger, caret):
+                        V4PageWords(ledger: ledger, caret: caret, lastKey: lastKey)
+                    case let .his(turn):
+                        V4GatheredWords(text: turn.paragraphs.first ?? "", washed: washed.contains(turn.id), slid: slid.contains(turn.id))
+                    }
+                }
+                // rule 18: the next line waits a group gap under Retro's reply; Retro answers an item under him
+                .padding(.top, index == .zero ? RDimension.space0 : (row.isRetro ? V4Look.item : V4Look.group))
+            }
+        }
+    }
+
+    /// Rule 16: his words that are done (sent, or said and answered) gather: the wash forms round them where they are
+    /// in 140 ms, then the bubble goes to the right edge on the sheet spring. Reduce Motion: both at once, no slide.
+    private func gather() {
+        let done = run.turns.filter { !$0.isRetro && !stillSaying($0) && !washed.contains($0.id) }.map(\.id)
+        guard !done.isEmpty else { return }
+        if reduceMotion {
+            washed.formUnion(done)
+            slid.formUnion(done)
+            return
+        }
+        withAnimation(RMotion.standard(V4Look.gatherWash)) { washed.formUnion(done) }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(V4Look.gatherWash))
+            withAnimation(RMotion.sheet) { slid.formUnion(done) }
         }
     }
 
@@ -292,7 +447,7 @@ struct V4SessionPage: View {
                     .padding(.horizontal, V4Look.gutter)
             }
             if run.isRunning {
-                V4SessionBar(run: run, title: session?.title ?? "new journal") {
+                V4SessionBar(run: run, title: session?.title ?? "new journal", onPage: session == nil) {
                     run.stop()
                     close()
                 }

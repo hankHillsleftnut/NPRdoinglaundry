@@ -41,6 +41,8 @@ final class V4Run {
     private(set) var typing = false
     /// What he has typed and not sent. Kept when the keyboard goes down ("draft kept · listening").
     var draft = ""
+    /// S4 A: a touch on the blank page asks the bar to put the caret there (the bar owns the field's focus).
+    var focusRequests = 0
 
     private let live = DemoVoiceSession()
     private var preview: V4Preview?
@@ -74,6 +76,9 @@ final class V4Run {
     var endedQuiet: Bool { live.endedQuiet }
     /// A touch on the page keeps a quiet session going.
     func keepGoing() { live.keepGoing() }
+    /// S4 A: the id his next typed line will have, so the words on the page and the bubble they become are one row.
+    var nextTypedID: String { "typed-\(written.filter { !$0.isRetro }.count)" }
+
     /// Something of his is in it (any word, spoken or typed): only then is the session saved (S1 D5).
     var heSaidSomething: Bool {
         turns.contains { !$0.isRetro && !$0.paragraphs.joined().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -97,7 +102,9 @@ final class V4Run {
             engineLabel = "preview · the phone’s voice"
             preview.play(session: session, way: way)
         } else {
-            live.mockScript = (session?.isNew == true && way == .read) ? V4.readyScript : nil
+            // S4 A: a new journal says nothing first; only the filming script has him talk into it
+            live.mockScript = (session?.isNew == true && way == .read) ? V4.readyScript
+                : way == .fresh ? (DemoVoiceMock.freshSpeech ? V4.freshScript : []) : nil
             live.start(V4.brief(session, way))
             engineLabel = nil
         }
@@ -128,6 +135,7 @@ final class V4Run {
     func stop() {
         typing = false
         heldForTyping = false
+        keepDraft()
         settleWriting()
         guard isRunning || ticking != nil else { return }
         preview?.stop()
@@ -168,7 +176,7 @@ final class V4Run {
         guard !line.isEmpty else { return }
         let count = written.filter { !$0.isRetro }.count
         append(Turn(id: "typed-\(count)", isRetro: false, paragraphs: [line], began: Date(), written: true))
-        let reply = Self.writtenReply(count, live: isRunning)
+        let reply = Self.writtenReply(count, live: isRunning, fresh: session == nil)
         let id = "written-\(count)"
         owed.append((id, reply))
         // B6: answers queue behind each other; a second send never cuts the first one off
@@ -185,6 +193,16 @@ final class V4Run {
             }
             self.owed.removeAll { $0.id == id }
         }
+    }
+
+    /// S4 A (T1's open gap): words still on the page when he stops are his, so they are kept as his last line, with
+    /// no answer owed; the tile's line and the saved thread both have them.
+    private func keepDraft() {
+        let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = ""
+        guard !line.isEmpty else { return }
+        let count = written.filter { !$0.isRetro }.count
+        append(Turn(id: "typed-\(count)", isRetro: false, paragraphs: [line], began: Date(), written: true))
     }
 
     /// Stop: whatever Retro still owes is written out whole at once, so the saved thread has every answer.
@@ -216,8 +234,13 @@ final class V4Run {
     }
 
     /// The demo has no text path to the live engine yet: Retro's written answers are designed lines.
-    static func writtenReply(_ index: Int, live: Bool) -> String {
-        let replies = live ? [
+    static func writtenReply(_ index: Int, live: Bool, fresh: Bool = false) -> String {
+        // S4 A: in a blank journal Retro answers what he wrote, not an article
+        let replies = fresh ? [
+            "Kept, in your words. What made today the day you did it?",
+            "That's on the page now. Keep writing, or say the next part out loud.",
+            "Noted. I'll hold onto that for tonight's read.",
+        ] : live ? [
             "Kept, in your words. Shorter how: less of it, or did it go by faster?",
             "That's on the page now. Say the next part out loud when you're ready, or keep writing.",
             "Noted. I'll hold onto that for tonight's read.",
@@ -389,6 +412,10 @@ final class V4Preview: NSObject, AVSpeechSynthesizerDelegate {
                 if session.isNew {
                     await playScript()
                 }
+            } else if way == .fresh {
+                // S4 A: the blank journal waits for him
+                pill = .listening
+                return
             } else {
                 await wait(0.6)
                 let line = way == .fresh
