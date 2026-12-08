@@ -627,7 +627,7 @@ struct GettingReadyModelTests {
     func callbackCopy() {
         #expect(GettingReadyModel.title == "i'm dreaming about you.")
         #expect(
-            GettingReadyModel.body == "this takes a few minutes. go live your day, and i'll call you back when your first story is ready."
+            GettingReadyModel.body == "this takes a few minutes. go live your day, and i'll let you know when your first story is ready."
         )
         #expect(GettingReadyModel.thinkingLabel == "what i'm thinking about")
         #expect(GettingReadyModel.callMeBack == "call me back")
@@ -732,6 +732,7 @@ struct GettingReadyModelTests {
         await model.callMeBackTapped()
         #expect(callback.requests == 1)
         #expect(callback.arms == 1)
+        #expect(callback.armedWith != nil, "the answers go with it, for the notification's line")
         #expect(leaves.count == 1)
         #expect(listening.listens == 0, "leaving never opened the mic")
         #expect(calls.ready == 0)
@@ -864,6 +865,7 @@ private final class RecordingCallback: Flows.StoryCallback {
     var granted: Flows.NotificationPermission
     private(set) var requests = 0
     private(set) var arms = 0
+    private(set) var armedWith: [Flows.QuestionKey: String]?
 
     init(permission: Flows.NotificationPermission = .granted) {
         granted = permission
@@ -878,8 +880,9 @@ private final class RecordingCallback: Flows.StoryCallback {
         granted = .granted
     }
 
-    func arm() {
+    func arm(answers: [Flows.QuestionKey: String]) {
         arms += 1
+        armedWith = answers
     }
 }
 

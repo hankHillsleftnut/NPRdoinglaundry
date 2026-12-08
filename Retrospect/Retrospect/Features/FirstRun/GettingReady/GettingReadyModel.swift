@@ -10,7 +10,7 @@
 //  look (founder decision 10). Nothing here logs: the words are the person's.
 //  Change 48 (dreaming E1, F243): while it waits, Retro thinks aloud, one line at a time.
 //  Dreaming callback (founder, 7 Dec; tester F021): the page opens on its promise, "i'm dreaming about you." and
-//  "go live your day, and i'll call you back", with no sources or counts. Under "what i'm thinking about" one
+//  "go live your day, and i'll let you know", with no sources or counts. Under it, quietly, one
 //  thought at a time, built from the person's own onboarding answers (neutral lines when there are none); the read's
 //  calendar and mail lines are no longer shown here. "call me back" asks iOS for notifications the first time (the
 //  button is the reason), arms the callback (`Flows.StoryCallback`: one local notification when the first story is
@@ -260,7 +260,7 @@ final class GettingReadyModel {
         }
         isCallingBack = false
         guard !hasExited else { return }
-        callback.arm()
+        callback.arm(answers: answers)
         leave()
     }
 
@@ -535,8 +535,8 @@ final class GettingReadyModel {
 
     /// The dreaming callback's promise (founder, 7 Dec), the first thing on screen.
     static let title = "i'm dreaming about you."
-    static let body = "this takes a few minutes. go live your day, and i'll call you back when your first story is ready."
-    /// The small label over the thought.
+    static let body = "this takes a few minutes. go live your day, and i'll let you know when your first story is ready."
+    /// What VoiceOver calls the thought (never shown: the page has one title and one line, founder 7 Dec).
     static let thinkingLabel = "what i'm thinking about"
     /// The one primary button.
     static let callMeBack = "call me back"

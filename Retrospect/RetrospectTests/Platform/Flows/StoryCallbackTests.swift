@@ -93,12 +93,49 @@ struct StoryCallbackTests {
         }
     }
 
-    @Test("the words: lowercase, the title found, or the plain line")
+    @Test("founder 7 Dec: the title, and one line naming the person's most specific topic with a reason to open")
     func words() {
-        #expect(LiveStoryCallback.title == "i finished dreaming.")
-        #expect(LiveStoryCallback.body(title: "Your Week in Motion.") == "i found something about your week in motion.")
-        #expect(LiveStoryCallback.body(title: nil) == "your first story is ready.")
-        #expect(LiveStoryCallback.body(title: "  ") == "your first story is ready.")
+        #expect(LiveStoryCallback.title == "your first story is ready.")
+        let sam = GettingReadyScenario.gettingReady.answers
+        #expect(
+            LiveStoryCallback.body(answers: sam, storyTitle: "Sunday Walks")
+                == "\u{201C}a small studio's first app\u{201D}, and what your week says about it.",
+            "their own words first"
+        )
+        #expect(
+            LiveStoryCallback.body(answers: [.keepMeaning: "the portfolio I keep putting off", .workingOn: "work"], storyTitle: nil)
+                == "\u{201C}the portfolio i keep putting off\u{201D}, and one small way into it this week.",
+            "the most specific answer wins; \"I\" is not a name"
+        )
+        #expect(LiveStoryCallback.body(answers: [:], storyTitle: "your week in motion.") == "your week in motion: what i found, in a few minutes.")
+        #expect(
+            LiveStoryCallback.body(answers: [:], storyTitle: "Lunch With Priya") == LiveStoryCallback.fallbackBody,
+            "a title-case title can't tell a name from a word, so it is passed over"
+        )
+        #expect(LiveStoryCallback.body(answers: [:], storyTitle: nil) == "it's about you, and it's short. open it when you have a minute.")
+        #expect(LiveStoryCallback.body(answers: [:], storyTitle: "  ") == LiveStoryCallback.fallbackBody)
+    }
+
+    @Test("lock-screen rule: a topic, never a name, a number, money or health; where, who and what hurts are never named")
+    func lockScreenSafe() {
+        let unsafe = [
+            "lunch with Priya on friday", "my therapy sessions", "paying off my debt", "losing 5 kg", "saving $2,000",
+            "my anxiety at work", "the rent going up",
+        ]
+        for answer in unsafe {
+            #expect(LiveStoryCallback.body(answers: [.onYourMind: answer], storyTitle: nil) == LiveStoryCallback.fallbackBody, "\(answer)")
+        }
+        let never: [Flows.QuestionKey: String] = [
+            .namePlace: "london", .people: "my sister", .struggle: "sleeping badly", .yesterday: "a long walk",
+        ]
+        #expect(LiveStoryCallback.body(answers: never, storyTitle: nil) == LiveStoryCallback.fallbackBody)
+        let lone = LiveStoryCallback.body(answers: [.onYourMind: "Priya"], storyTitle: nil)
+        #expect(lone != LiveStoryCallback.fallbackBody, "a lone first word may be capitalised")
+        #expect(LiveStoryCallback.safeTopic("one two three four five six seven eight") == "one two three four five six\u{2026}")
+        for line in [LiveStoryCallback.title, LiveStoryCallback.fallbackBody] + LiveStoryCallback.answerReasons.map(\.reason) {
+            #expect(line == line.lowercased())
+            #expect(!line.contains("\u{2014}"))
+        }
     }
 
     @Test("what a first-episode state means: wait, send with its title, or nothing is coming")
@@ -115,7 +152,7 @@ struct StoryCallbackTests {
         let notifier = RecordingNotifier(.granted)
         let marks = MemoryMarks()
         let callback = LiveStoryCallback(episode: episode, marks: marks, notifier: notifier, clock: clock)
-        callback.arm()
+        callback.arm(answers: [:])
         await settle { episode.refreshes == 1 && clock.pendingSleeps >= 1 }
         #expect(notifier.sent.isEmpty)
         #expect(await marks.armed)
@@ -126,11 +163,11 @@ struct StoryCallbackTests {
         clock.advance(by: LiveStoryCallback.watchEvery)
         await settle { !notifier.sent.isEmpty }
         #expect(notifier.sent == [.init(
-            id: LiveStoryCallback.notificationID, title: "i finished dreaming.", body: "i found something about sunday walks.", after: nil
+            id: LiveStoryCallback.notificationID, title: "your first story is ready.", body: LiveStoryCallback.fallbackBody, after: nil
         )])
         #expect(await marks.sent)
         // arming again never sends a second
-        callback.arm()
+        callback.arm(answers: [:])
         await settle { episode.refreshes >= 3 }
         #expect(notifier.sent.count == 1)
         callback.stop()
@@ -177,7 +214,7 @@ struct StoryCallbackTests {
         let episode = MovingEpisode(SampleFirstEpisode.readyState)
         let callback = LiveStoryCallback(episode: episode, marks: MemoryMarks(), notifier: notifier, clock: clock)
         callback.stop()
-        callback.arm()
+        callback.arm(answers: [:])
         await callback.watchUntilReady()
         #expect(notifier.sent.isEmpty)
         #expect(episode.refreshes == 0)
@@ -188,7 +225,7 @@ struct StoryCallbackTests {
         let notifier = RecordingNotifier(.granted)
         let episode = MovingEpisode(.waiting(since: Date()))
         let callback = LiveStoryCallback(episode: episode, marks: MemoryMarks(), notifier: notifier, clock: clock, soon: true)
-        callback.arm()
+        callback.arm(answers: [:])
         await settle { !notifier.sent.isEmpty }
         #expect(notifier.sent.first?.after == LiveStoryCallback.soonAfter)
         #expect(notifier.sent.first?.body == LiveStoryCallback.fallbackBody)

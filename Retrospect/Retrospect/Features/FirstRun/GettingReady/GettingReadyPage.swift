@@ -140,7 +140,7 @@ struct GettingReadyPage: View {
 
     // MARK: - E1
 
-    /// The column: room above, the dot, the promise (title and body), the small label and the thought in a fixed box
+    /// The column: room above, the dot, the promise (one title, one line), the quiet thought in a fixed box
     /// (so a new thought never moves anything), room, then the foot: the field once the person stays, "call me back",
     /// and the quiet way to stay.
     private var dreamingColumn: some View {
@@ -183,19 +183,18 @@ struct GettingReadyPage: View {
         .accessibilityIdentifier("gettingReady.promise")
     }
 
-    /// "what i'm thinking about", and one thought at a time. VoiceOver reads it as one element whose value is the
+    /// One thought at a time, quietly, under the promise. VoiceOver reads it as one element whose value is the
     /// thought: the value changes quietly, never an announcement each time.
     private var thinking: some View {
+        // founder 7 Dec ("2 titles and 2 subtitles, and they're reversed"): no label over the thought, and the thought
+        // is a quiet line under the promise, never a second title. Its fade is unchanged.
         VStack(spacing: RSpace.pair) {
-            Text(GettingReadyModel.thinkingLabel)
-                .rText(.label)
-                .foregroundStyle(RColor.textLabel)
             ZStack {
                 if let thought = model.thought {
                     // a hyphenated word never breaks at its hyphen ("one-on-ones"): non-breaking hyphens
                     Text(thought.text.replacingOccurrences(of: "-", with: "\u{2011}"))
-                        .rText(.inkCard)
-                        .foregroundStyle(RColor.textPrimary)
+                        .rText(.textMd)
+                        .foregroundStyle(RColor.textTertiary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .id(thought.id)

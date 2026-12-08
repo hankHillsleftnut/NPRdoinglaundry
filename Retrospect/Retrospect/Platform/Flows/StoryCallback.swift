@@ -3,7 +3,8 @@
 //  Getting ready's "call me back" (founder, 7 Dec: the dreaming step promises a call back instead of a wait). The
 //  page asks iOS once, the first time the person taps the button (the reason is the button itself), then the
 //  person leaves. From then on the callback watches the first episode the way the page did (`Flows.FirstEpisode`)
-//  and, once it is made, sends one local notification: "i finished dreaming." Never twice: the person's flags keep
+//  and, once it is made, sends one local notification: "your first story is ready.", with one line about what Retro learned
+//  (`StoryCallback+Line.swift`). Never twice: the person's flags keep
 //  that it went, across launches. Never without permission. Titles are the person's: nothing here logs.
 //
 import Foundation
@@ -45,8 +46,9 @@ extension Flows {
     protocol StoryCallback: AnyObject {
         func permission() async -> NotificationPermission
         func requestPermission() async
-        /// The person chose to be called back: watch, and notify once when the first story is ready.
-        func arm()
+        /// The person chose to be called back: watch, and notify once when the first story is ready. `answers` are
+        /// their onboarding answers, for the notification's line (kept in memory only, never logged).
+        func arm(answers: [Flows.QuestionKey: String])
     }
 }
 
@@ -61,7 +63,7 @@ final class NoStoryCallback: Flows.StoryCallback {
     }
 
     func requestPermission() async {}
-    func arm() {}
+    func arm(answers _: [Flows.QuestionKey: String]) {}
 }
 
 /// The live callback on the first-episode seam, the person's flags and the system's notifications.
@@ -81,6 +83,8 @@ final class LiveStoryCallback: Flows.StoryCallback {
     /// DEBUG only (`-CallbackSoon`): skip the watch and send `soonAfter` seconds after arming.
     private let soon: Bool
     private var watch: Task<Void, Never>?
+    /// The person's answers, from `arm`, for the line; empty after a relaunch (then the story's title or the plain line).
+    private var answers: [Flows.QuestionKey: String] = [:]
     private var stopped = false
 
     init(
@@ -112,17 +116,7 @@ final class LiveStoryCallback: Flows.StoryCallback {
 
     // MARK: - Words (lowercase, the onboarding voice)
 
-    static let title = "i finished dreaming."
-    static let fallbackBody = "your first story is ready."
-
-    /// The one line under the title: what was found, from the first story's title; the plain line without one.
-    static func body(title: String?) -> String {
-        let trimmed = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: ".!?…"))
-            .lowercased()
-        guard !trimmed.isEmpty else { return fallbackBody }
-        return "i found something about \(trimmed)."
-    }
+    static let title = "your first story is ready."
 
     /// What a first-episode state means for the callback: wait, send (with the title), or nothing is coming.
     enum Outcome: Equatable {
@@ -150,8 +144,9 @@ final class LiveStoryCallback: Flows.StoryCallback {
         await notifier.requestPermission()
     }
 
-    func arm() {
+    func arm(answers: [Flows.QuestionKey: String]) {
         guard !stopped else { return }
+        self.answers = answers
         let marks = marks
         Task { await marks.markCallbackArmed() }
         if soon {
@@ -218,6 +213,6 @@ final class LiveStoryCallback: Flows.StoryCallback {
         guard !stopped, await notifier.permission() == .granted, await !marks.callbackSent(), await marks.markCallbackSent() else {
             return
         }
-        await notifier.schedule(id: Self.notificationID, title: Self.title, body: Self.body(title: title), after: after)
+        await notifier.schedule(id: Self.notificationID, title: Self.title, body: Self.body(answers: answers, storyTitle: title), after: after)
     }
 }

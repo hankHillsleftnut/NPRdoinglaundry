@@ -6,7 +6,7 @@
 //  on a silent ~8 s sample read-aloud, after which the page moves on; `-State connect|connect-3of6`
 //  opens ON-6 on the sample sources (calendar connected, or all three); `-State getting-ready|
 //  getting-ready-still|getting-ready-slow-read` opens ON-10 on the sample answers, listening and episode (add
-//  `-CallbackSoon` for the "i finished dreaming." notification ~8 s after "call me back"); `-State paywall|paywall-still|
+//  `-CallbackSoon` for the "your first story is ready." notification ~8 s after "call me back"); `-State paywall|paywall-still|
 //  paywall-nudge` opens ON-12 on the sample (dummy) plans; `-State first-home|
 //  first-home-still` opens ON-13 (the journal's first day) on the day-one sample and Paper's recap. Nothing is mounted in the
 //  app yet (FR.root): when a page is left it says so in a quiet line.
@@ -199,7 +199,7 @@ struct PaywallLaunch: View {
 /// ON-10 on the sample seams, on the real clock: `getting-ready` thinks about the sample answers and is made about
 /// 30 s later; `getting-ready-still` holds; `getting-ready-slow-read` has no answers (the neutral thoughts). "call me
 /// back" asks iOS for notifications and arms the callback on the sample episode, then the page says it was left.
-/// Add `-CallbackSoon` to get "i finished dreaming." about 8 s after the tap (for filming; background the app).
+/// Add `-CallbackSoon` to get "your first story is ready." about 8 s after the tap (for filming; background the app).
 struct GettingReadyLaunch: View {
     let scenario: GettingReadyScenario
     @State private var firstRun = SampleFirstRunData(scenario: .questions)
@@ -221,7 +221,7 @@ struct GettingReadyLaunch: View {
     var body: some View {
         if left {
             // stands in for the host's journal
-            Text("getting ready left: we'll call you back")
+            Text("getting ready left: i'll let you know")
                 .rText(.textMd)
                 .foregroundStyle(RColor.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
