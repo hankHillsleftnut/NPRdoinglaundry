@@ -48,8 +48,6 @@ struct TalkPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// O2 B: the shell's pill at the foot (nil under any other look).
     @Environment(\.shellFootInput) private var foot
-    /// N32: the room under the page's end where the shell's tab bar sits (0 outside the shell).
-    @Environment(\.shellBarRoom) private var barRoom
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -58,24 +56,8 @@ struct TalkPage: View {
             scroll
         }
         .shellPageCanvas()
-        .overlay(alignment: .bottom) {
-            // N26: in 76 A the tiles are gone by the bar's top edge (the session page's curve), so no title shows
-            // under the bar or in the gap beside its well
-            LinearGradient(stops: V4Corner.one
-                ? [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.92), location: 0.55), .init(color: V4Look.canvas, location: 1)]
-                : [.init(color: V4Look.canvas.opacity(0), location: 0), .init(color: V4Look.canvas.opacity(0.9), location: 1)],
-                startPoint: .top, endPoint: .bottom)
-                .frame(height: V4Corner.one ? V4Look.footFadeRest : V4Look.gridFootFade)
-                // N32 ("this bottom area ... so broken"): the tiles run on past the page's end (the scroll is not
-                // clipped, for their shadows) and showed as blurred blobs under the tab labels, below a hard seam
-                // where this fade stopped. In 76 A the fade carries on as solid canvas through the bar's room
-                .overlay(alignment: .bottom) {
-                    if V4Corner.one {
-                        V4Look.canvas.frame(height: barRoom).offset(y: barRoom)
-                    }
-                }
-                .allowsHitTesting(false)
-        }
+        // N53 (founder, 8 Dec: "we still need a blur on this page, like we have on the goals page"): no solid canvas
+        // fade over the foot. The page's own edges (`rPageEdges` on the scroll) blur the tiles into the foot, as goals does
         .overlay(alignment: .bottom) {
             V4ComposeBar(placeholder: "new journal", lit: "plus", jotting: $jotting) { openFresh() }
                 .litCircle(frame: { tileFrames.byID[Self.lit] = $0 }, out: opening?.id == Self.lit && saving == nil)
