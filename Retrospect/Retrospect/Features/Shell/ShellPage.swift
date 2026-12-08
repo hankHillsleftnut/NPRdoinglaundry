@@ -176,6 +176,8 @@ struct ShellPage: View {
     @State private var drawerFootRow: ShellDrawerFootRow?
     @State private var arbiter = ShellSwipeArbiter()
     @State private var trace = ShellSwipeTrace()
+    /// O2 B (`-DemoInput B`): what the one pill at the foot is on each page; the pages write it, the pill reads it.
+    @State private var footInput = ShellFootInput()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -198,6 +200,15 @@ struct ShellPage: View {
         }
     }
 
+    private func selectionChanged(to tab: RTab) {
+        // F568: a tab change from outside mid-landing (the landing's own change comes after it): the strip rests on the new tab
+        if motion.landing != nil {
+            withTransaction(\.disablesAnimations, true) { motion.dropLanding() }
+        }
+        guard playerTab != nil, playerTab != tab, tappedTab == nil else { return } // from outside a swipe or tap: a link, the player
+        withAnimation(RMotion.standard(RNumber.motionDurationFast)) { playerTab = tab }
+    }
+
     private func shell(bottomInset: CGFloat, screenHeight: CGFloat) -> some View {
         // The pages, then the bar under them, with no plate and no background of its own: a page ends
         // at the bar's top (its own bottom part, the journal's composer, sits above the bar, and its
@@ -210,6 +221,7 @@ struct ShellPage: View {
             pages
                 .environment(\.rShellTabEdge, .tabBarBlend)
                 .environment(\.shellSwipe, arbiter)
+                .environment(\.shellFootInput, RInputLook.current.pinsToFoot ? footInput : nil)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 // F568: the strip itself takes a swipe, so one can start while the last is still landing
                 .contentShape(Rectangle())
@@ -223,17 +235,10 @@ struct ShellPage: View {
                 .modifier(ShellNeighbours(model: model, arbiter: arbiter, motion: motion, busy: heldPull != 0 || keyboardUp))
                 // F570: after the Face ID lock the mini-player develops in place, with the journal's box
                 .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight).rLockArrival(.box) }
+                // O2 B: the one pill at the foot of every page; the pages move under it, it stays
+                .overlay(alignment: .bottom) { footPill(centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
-                .onChange(of: model.selection) { _, tab in
-                    // F568: a tab change from outside while a landing is on its way (the landing's own change comes
-                    // after it is finished): the strip rests on the new tab, whichever tab that is
-                    if motion.landing != nil {
-                        withTransaction(\.disablesAnimations, true) { motion.dropLanding() }
-                    }
-                    // a tab change from outside a swipe or a tap (a link, the mini-player's own ask)
-                    guard playerTab != nil, playerTab != tab, tappedTab == nil else { return }
-                    withAnimation(RMotion.standard(RNumber.motionDurationFast)) { playerTab = tab }
-                }
+                .onChange(of: model.selection) { _, tab in selectionChanged(to: tab) }
             if !keyboardUp {
                 // F570: after the Face ID lock the tabs develop in place
                 ridingBar(bottomInset: bottomInset).rLockArrival(.tabs)
@@ -307,6 +312,14 @@ struct ShellPage: View {
         }
     }
 
+    /// O2 B: the pill over the pages' end, 16 above the bar (and above the keyboard while it types).
+    @ViewBuilder
+    private func footPill(centreAbove: CGFloat) -> some View {
+        if RInputLook.current.pinsToFoot {
+            ShellFootPill(motion: motion, input: footInput, turn: restTurn, rides: rides, keyboardUp: keyboardUp, centreAbove: centreAbove)
+        }
+    }
+
     /// The tabs' pages, every visited one kept and only the selected one shown.
     private var pages: some View {
         ZStack {
@@ -326,6 +339,7 @@ struct ShellPage: View {
                             }
                         }
                         .environment(\.shellTab, context)
+                        .environment(\.shellFootTab, tab)
                         // the shell's host draws the page's sheets (over the bar); pages present AppSheets here
                         .environment(\.rSheetHostAbove, true)
                         .appSheetPresent(motion.present)
@@ -343,6 +357,9 @@ struct ShellPage: View {
         // only the journal's drawer moves the bar, and only while the journal is up
         ShellBarSlot(motion: motion, model: model, turn: restTurn, tapped: tappedTab, rides: rides, bottomInset: bottomInset)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+            // C1 A, B: after a swipe lowered the keyboard, the bar rides back with it (as before otherwise). The bar
+            // is drawn anew each time the keyboard goes, so this is read once, as it comes back
+            .modifier(ShellBarKeyRise(rides: arbiter.keyLowered))
     }
 
     /// The pages' feet in the bar's room (F259), beneath the pages and the bar: from the bar's top to the
@@ -473,8 +490,10 @@ struct ShellPage: View {
                 var still = Transaction()
                 still.disablesAnimations = true
                 withTransaction(still) {
+                    // C1 B: on a touch that began with the keyboard up, the first 64 pt only leans the page
                     motion.pull = ShellSwipeRule.pull(
-                        ShellSwipeRule.caught(value.translation.width, slop: motion.slop), index: index, count: strip.count, width: pageWidth
+                        arbiter.followed(ShellSwipeRule.caught(value.translation.width, slop: motion.slop)),
+                        index: index, count: strip.count, width: pageWidth
                     )
                 }
             }
@@ -488,7 +507,8 @@ struct ShellPage: View {
                 trace.released()
                 let target = ShellSwipeRule.landing(
                     // judged on the frame the person sees: the finger's projected travel, less what the strip never followed
-                    from: index, projected: ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: motion.slop),
+                    // (C1 B: and less the keyboard's turn, so the landing is judged on the page's own travel)
+                    from: index, projected: arbiter.followed(ShellSwipeRule.caught(value.predictedEndTranslation.width, slop: motion.slop)),
                     width: pageWidth, count: strip.count
                 )
                 if reduceMotion {
@@ -496,9 +516,11 @@ struct ShellPage: View {
                     return
                 }
                 // F568: the strip springs on to the landing page and the tab changes there, not at the lift
-                let release = ShellSwipeRule.release(
-                    pull: motion.pull, from: index, to: target, width: pageWidth, velocity: value.velocity.width
+                // C1 B: a lift inside the keyboard's turn starts the spring at the page's own speed, not the finger's
+                let speed = arbiter.followedSpeed(
+                    value.velocity.width, caught: ShellSwipeRule.caught(value.translation.width, slop: motion.slop)
                 )
+                let release = ShellSwipeRule.release(pull: motion.pull, from: index, to: target, width: pageWidth, velocity: speed)
                 var landing: ShellSwipeRule.Landing?
                 let released = CACurrentMediaTime()
                 if target != index {

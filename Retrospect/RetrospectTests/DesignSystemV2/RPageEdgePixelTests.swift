@@ -55,6 +55,8 @@ struct RPageEdgePixelTests {
         let type: PageType
         /// The page as it was before the fix (`.tabEdge`, the shell's edge only inside the shell): the control.
         var before = false
+        /// N1.2 (V1 A): podcasts' glass foot; every other page's foot is plain.
+        var foot: RPageFoot = .plain
 
         var body: some View {
             Group {
@@ -94,7 +96,7 @@ struct RPageEdgePixelTests {
             if before {
                 rows.rProgressiveBlur(.pageTop()).scrollClipDisabled().rProgressiveBlur(.tabEdge)
             } else {
-                rows.rPageEdges()
+                rows.rPageEdges(foot: foot)
             }
         }
     }
@@ -148,17 +150,24 @@ struct RPageEdgePixelTests {
         }
     }
 
-    private func read(_ type: PageType, style: UIUserInterfaceStyle, before: Bool = false) async throws -> (veil: Double, step: Double) {
-        let middle = try await luma(Page(type: type, before: before), style: style, x: type == .journalAlone ? 14 : Int(Self.size.width) / 2)
-        let beside = try await luma(Page(type: type, before: before), style: style, x: 2)
-        let (veiled, ramp) = regions(type)
+    /// How much of the content shows through at every row: 1 whole, 0 the page's surface.
+    private func shows(_ type: PageType, style: UIUserInterfaceStyle, before: Bool = false, foot: RPageFoot = .plain) async throws -> [Double] {
+        let page = Page(type: type, before: before, foot: foot)
+        let middle = try await luma(page, style: style, x: type == .journalAlone ? 14 : Int(Self.size.width) / 2)
+        let beside = try await luma(page, style: style, x: 2)
         // the content at rest, mid page, and the page's surface beside the column at the same rows
         let content = middle[Int(Self.size.height) / 3]
         let surface = beside[Int(Self.size.height) / 3]
         let contrast = abs(content - surface)
         #expect(contrast > 60, "the content stands out from the page (\(content) vs \(surface))")
-        let veil = veiled.map { abs(middle[$0] - beside[$0]) / contrast }.max() ?? 1
-        let step = ramp.dropLast().map { abs(middle[$0 + 1] - middle[$0]) / contrast }.max() ?? 1
+        return zip(middle, beside).map { abs($0 - $1) / max(contrast, 1) }
+    }
+
+    private func read(_ type: PageType, style: UIUserInterfaceStyle, before: Bool = false) async throws -> (veil: Double, step: Double) {
+        let shown = try await shows(type, style: style, before: before)
+        let (veiled, ramp) = regions(type)
+        let veil = veiled.map { shown[$0] }.max() ?? 1
+        let step = ramp.dropLast().map { abs(shown[$0 + 1] - shown[$0]) }.max() ?? 1
         return (veil, step)
     }
 
@@ -170,9 +179,32 @@ struct RPageEdgePixelTests {
         let (veil, step) = try await read(type, style: style)
         // a solid block of the text colour the page's whole width is the worst case: real rows show far less. In
         // dark the bright block keeps ~20% through the blur at 0.94 (F276: very slightly see-through); before the
-        // fix it showed whole (the control below: over 50%)
+        // fix it showed whole (the control below: over 50%). Every page but podcasts keeps this plain foot (N1.2).
         #expect(veil < 0.3, "\(type.rawValue): content shows through at \(Int(veil * 100))% under the bar, box or controls")
         #expect(step < 0.12, "\(type.rawValue): a hard line, a \(Int(step * 100))% step between two rows")
+    }
+
+    @Test(
+        "N1.2 glass foot (podcasts): rows under the bar stay seen, the veil only deepens toward the screen's foot",
+        arguments: [UIUserInterfaceStyle.light, .dark]
+    )
+    func glassFoot(style: UIUserInterfaceStyle) async throws {
+        let shown = try await shows(.tabPage, style: style, foot: .glass)
+        let height = Int(Self.size.height)
+        let barTop = height - Int(Self.barRoom)
+        // seen just under the bar's top: the plain foot is near its peak 12 in (about 20% shows), the glass one
+        // keeps about half (measured 7 Dec: 48% light, 46% dark). This is what fails if the glass foot is lost, or if
+        // it reaches every page.
+        #expect(shown[barTop + 12] > 0.35, "the glass foot hides the rows under the bar: \(Int(shown[barTop + 12] * 100))% shows")
+        // strongest at the screen's very edge (blur.edge.peakFoot, 0.88): softened to nearly the surface, never whole
+        let foot = shown[height - 4 ..< height - 1].max() ?? 1
+        #expect(foot < 0.4, "the glass foot is not strongest at the screen's edge: \(Int(foot * 100))% shows there")
+        // one ramp from the clear line to the screen's foot: never lighter further down, and no hard line
+        let band = (barTop - Int(RDimension.blurEdgeClearBottom)) ..< (height - 1)
+        for row in band.dropLast() {
+            #expect(shown[row + 1] <= shown[row] + 0.03, "the glass foot lightens again at row \(row + 1)")
+            #expect(abs(shown[row + 1] - shown[row]) < 0.12, "a hard line at row \(row + 1)")
+        }
     }
 
     @Test(

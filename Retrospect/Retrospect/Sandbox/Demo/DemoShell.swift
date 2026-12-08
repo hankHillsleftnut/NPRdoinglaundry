@@ -35,7 +35,7 @@ struct DemoShell: View {
     }
 
     var body: some View {
-        ShellPage(model: model, miniPlayer: firstHome.flatMap { SampleFirstHomeTab.miniPlayer(flow: $0, shell: model) }) { tab, context in
+        ShellPage(model: model, miniPlayer: firstHome.flatMap { SampleFirstHomeTab.miniPlayer(flow: $0, shell: model) } ?? briefMiniPlayer) { tab, context in
             switch tab {
             case .journal:
                 if let flow = firstHome {
@@ -45,7 +45,13 @@ struct DemoShell: View {
                     AnyView(DemoJournalTab(samples: samples))
                 }
             // PC-1 on the sample library (its play joins the player once the shared play button lands)
-            case .podcasts: AnyView(PodcastsLaunch(scenario: .rest))
+            case .podcasts:
+                #if RETRO_DEMO
+                // Retro Demo: the podcasts tab is the live voice page
+                AnyView(TalkPage())
+                #else
+                AnyView(PodcastsLaunch(scenario: .rest))
+                #endif
             case .goals: AnyView(DemoGoalsTab(samples: samples))
             case .you: AnyView(DemoYouTab(samples: samples))
             }
@@ -61,6 +67,19 @@ struct DemoShell: View {
 }
 
 extension DemoShell {
+    /// S5 A, B: once the brief has been started (the card's play, or play in JR-2) it is the shell's one mini player
+    /// (F274), rising as the sheet goes down; its body raises JR-2 again. Nil today, on first home, and while JR-2 is up.
+    private var briefMiniPlayer: AnyView? {
+        let playback = samples.brief.playback
+        guard firstHome == nil, model.sheet == nil,
+              samples.briefOpen.showsMini(state: playback.state, position: playback.position) else { return nil }
+        let reopen = samples.briefOpener { [model] in model.present(.brief(id: nil)) }
+        return AnyView(
+            LiveMiniPlayer(shell: model, reopen: reopen)
+                .environment(\.playback, playback)
+        )
+    }
+
     /// What the system's way in shows: EX-1 or JR-2 over the shell.
     private func open(_ way: DemoOutside?) {
         switch way {
@@ -100,7 +119,8 @@ private struct DemoJournalRoot: View {
             JournalPageContainer(
                 today: SampleJournalContent.today,
                 openDrawer: { isOpen = true },
-                openBrief: router.presenter(.brief(id: nil))
+                openBrief: samples.briefOpener(router.presenter(.brief(id: nil))),
+                playBrief: samples.briefPlayer
             )
         }
         .onAppear(perform: makeDrawer)

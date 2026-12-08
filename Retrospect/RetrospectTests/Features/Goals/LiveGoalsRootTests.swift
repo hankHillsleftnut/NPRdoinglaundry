@@ -74,7 +74,7 @@ struct LiveGoalsRootTests {
         // the card marks a guessed title and status at rest, as its open lines do; the four weeks sit under them (F536)
         #expect(card.contains("if ring.titleIsGuess {\n                    Text(GoalReadWords.guess)"))
         #expect(card.contains("if let status = ring.statusLine {"))
-        #expect(card.contains("GoalWeeksGrid(weeks: ring.weeks)"))
+        #expect(card.contains("GoalWeeksGrid(weeks: ring.weeks, arrivalOrder: arrivalOrder)"))
         #expect(card.contains(".accessibilityLabel(ring.spoken(open: open))"))
         #expect(card.contains("GoalReadWords.guess"))
         #expect(!card.contains("evidence") && !page.contains("evidence"))

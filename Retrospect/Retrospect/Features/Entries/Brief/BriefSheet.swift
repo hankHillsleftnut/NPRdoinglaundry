@@ -14,6 +14,8 @@ import SwiftUI
 
 struct BriefSheet: View {
     let model: BriefSheetModel
+    /// S5 B: the play button pulses once when the sheet opens paused, so a still screen says "not playing yet".
+    var pulsesPlay = false
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -29,7 +31,7 @@ struct BriefSheet: View {
             if model.canControlPlayback {
                 RScrubber(playback: model.playback, partLabel: .counted)
                     .padding(.top, model.isQuiet ? RDimension.space8 : RDimension.space5)
-                RTransport(playback: model.playback, more: moreRows)
+                RTransport(playback: model.playback, more: moreRows, pulsesWell: pulsesPlay)
                     .padding(.top, RDimension.space6)
             }
         }

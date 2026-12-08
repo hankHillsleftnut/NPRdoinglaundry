@@ -111,7 +111,28 @@ export function scanSource(appRoot) {
  *     (plain or conditional, e.g. `[sdk=iphoneos*]`) may hold DEBUG, and no OTHER_SWIFT_FLAGS (string or list,
  *     plain or conditional) may pass `-D DEBUG`;
  *   - no configuration may be based on an .xcconfig (this reader does not follow them).
+ * One exception (founder, 8 Dec, N50: "keep it a separate app for now"): configurations named exactly `Demo` build
+ * the Retro Demo, a separate app installed straight onto a phone, and may define DEBUG, but only while every
+ * `Demo` configuration that names a bundle ID names the demo's own (`com.shauryanarang.RetroDemo` or under it) or a
+ * test bundle (`.tests`, `.uitests`, never shipped), and at least one names the demo's. Demo with Retrospect's ID
+ * fails like any other configuration. Archives still must use Release (scanProject), so Demo never reaches an upload.
  */
+export const DEMO_CONFIGURATION = 'Demo';
+export const DEMO_BUNDLE_ID = 'com.shauryanarang.RetroDemo';
+
+/** Problems with the Demo configurations' bundle IDs; empty when DEBUG in Demo is allowed. */
+export function demoIdentityProblems(blocks) {
+  const ids = blocks
+    .filter(([, , rawName]) => rawName.trim().replace(/^"(.*)"$/, '$1') === DEMO_CONFIGURATION)
+    .flatMap(([, settings]) => [...`${settings}\n`.matchAll(/"?PRODUCT_BUNDLE_IDENTIFIER[^=\n]*=\s*"?([^";\n]+)"?;\n/g)].map((m) => m[1].trim()));
+  const demo = (id) => id === DEMO_BUNDLE_ID || id.startsWith(`${DEMO_BUNDLE_ID}.`);
+  const test = (id) => /\.(ui)?tests$/.test(id);
+  const problems = ids.filter((id) => !demo(id) && !test(id))
+    .map((id) => `project file: the Demo configuration defines DEBUG but builds ${id}, not the Retro Demo's own bundle ID`);
+  if (!ids.some(demo)) problems.push(`project file: the Demo configuration defines DEBUG but no target builds ${DEMO_BUNDLE_ID}`);
+  return problems;
+}
+
 export function projectProblems(pbxproj) {
   const total = (pbxproj.match(/isa = XCBuildConfiguration;/g) ?? []).length;
   if (!total) return ['project file: no build configurations found (the check would prove nothing)'];
@@ -125,6 +146,7 @@ export function projectProblems(pbxproj) {
   if (/baseConfigurationReference/.test(pbxproj)) {
     problems.push('project file: a build configuration is based on an .xcconfig, which this check does not read; DEBUG could be defined there');
   }
+  const demoProblems = demoIdentityProblems(blocks);
   for (const [, settings, rawName] of blocks) {
     const name = rawName.trim().replace(/^"(.*)"$/, '$1');
     if (name === 'Debug') continue;
@@ -135,7 +157,10 @@ export function projectProblems(pbxproj) {
       const words = value.replace(/[()",\\]/g, ' ').split(/\s+/).filter((word) => word && word !== '-Xfrontend');
       return words.some((word, index) => word === '-DDEBUG' || (word === '-D' && words[index + 1] === 'DEBUG'));
     });
-    if (inConditions || inFlags) {
+    if (!(inConditions || inFlags)) continue;
+    if (name === DEMO_CONFIGURATION) {
+      for (const problem of demoProblems) if (!problems.includes(problem)) problems.push(problem);
+    } else {
       problems.push(`project file: the ${name} configuration defines DEBUG for Swift, so #if DEBUG code would ship`);
     }
   }

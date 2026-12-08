@@ -37,6 +37,8 @@ struct JournalPageContainer: View {
     var voice = false
     /// The brief card's sheet when the host has one (JR-2); nil: JR-2 over the live player.
     var openBrief: (() -> Void)?
+    /// The brief card's play when the host has its own player for it (the demo's shell, S5 A and B); nil: the one player.
+    var playBrief: (() -> Void)?
     /// The thread's long-press "open this entry ›" (JR-4). Nil: the menu offers copy only (add-only, JR.live.entry).
     var openEntry: ((Flows.Journal.Entry) -> Void)?
     @Environment(\.journalData) private var data
@@ -70,6 +72,7 @@ extension JournalPageContainer {
         model.firstDay = firstDay
         model.welcome = welcome
         model.openBrief = openBrief
+        model.playBrief = playBrief
         model.openEntry = openEntry
         model.voice = voice
         model.playback = playback
@@ -114,6 +117,7 @@ struct JournalPage: View {
     /// F299: the mini-player is this page's now-playing surface, so first home's episode card steps out.
     @Environment(\.shellJournalMiniPlayer) private var miniPlayerShows
     @State private var activationToken = 0
+    @State private var guessVisit = JournalGuessVisit() // O1 A / B: the guesses answered, folded or thrown on this visit
     @Namespace private var briefGeometry
 
     init(model: JournalViewModel) {
@@ -152,7 +156,7 @@ struct JournalPage: View {
                 .accessibilityHidden(model.isWriting)
                 // over the brief as well as the thread: the writing page takes them both
                 .overlay(alignment: .bottom) {
-                    composer(rows: items.count)
+                    JournalFoot(model: model, margin: margin) { composer(rows: items.count) } // O2 A, B: the one field
                         // F570: after the lock the box develops in place
                         .rLockArrival(.box)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -251,7 +255,9 @@ struct JournalPage: View {
         // change 55: the brief stays docked while the keyboard is up for the box
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in model.composing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in model.composing = false }
-        .modifier(JournalHeaderFollow(target: model.titleCollapsed, drawn: $headerCollapsed))
+        .modifier(JournalHeaderFollow(
+            target: model.titleCollapsed, focused: model.boxFocused, draftEmpty: model.draft.isEmpty, keyboardUp: model.composing, drawn: $headerCollapsed
+        ))
         .accessibilityIdentifier("screen.JR-1")
     }
 
@@ -430,12 +436,11 @@ struct JournalPage: View {
                 model.collapsed = JournalViewModel.collapsed(distanceToBottom: CGFloat(steps) * RDimension.space2)
             }
         }
-        // F258: the same page edges as every other page (F241): the top always on, strongest at the
-        // status bar and clear under the title; the bottom the shell's tab edge, running behind the
-        // box and the tabs (the box floats over it with its whole shadow, change 7). rPageEdges, not `.tabEdge`:
-        // the bottom is anchored to the screen's foot in the shell and out of it (JR-1 alone), so no band
-        // stops short with a hard top line and no row shows sharp below the box (walkthrough 16 Nov)
-        .rPageEdges()
+        // F258: the same page edges as every other page (F241): the top always on, strongest at the status bar and clear under
+        // the title (HD edge B: milk glass, the journal's own); the bottom the shell's tab edge, behind the box and the tabs (the
+        // box floats over it, change 7). rPageEdges, not `.tabEdge`: the bottom is anchored to the screen's foot in the shell and
+        // out of it (JR-1 alone), so no band stops short with a hard top line and no row shows sharp below the box (16 Nov)
+        .rPageEdges(top: .milk)
         .accessibilityIdentifier("journal.thread")
     }
 
@@ -491,18 +496,20 @@ struct JournalPage: View {
         // the line rides on the entry it opens, in one row with it
         let opens = JournalViewModel.opensTopic(items)
         // F570: after the lock the lines settle in newest first, so each row knows how far it is from the newest
-        let rows = Array(items.filter { !$0.isTopicBreak }.enumerated())
+        let rows = Array(items.filter { !$0.isTopicBreak && !guessVisit.gone($0) }.enumerated())
         let newest = rows.count - 1
         if rows.count >= Self.lazyThreadFrom {
             LazyVStack(spacing: RDimension.space8) {
                 ForEach(rows, id: \.element.id) { index, row in
                     threadRow(row, opens: opens, earlier: earlier).rLockArrival(.line(fromNewest: newest - index))
+                        .rGuessLeaves(JournalGuessVisit.holdsOne(row), reduceMotion: reduceMotion) // O1 A / B: folds or is thrown
                 }
             }
         } else {
             VStack(spacing: RDimension.space8) {
                 ForEach(rows, id: \.element.id) { index, row in
                     threadRow(row, opens: opens, earlier: earlier).rLockArrival(.line(fromNewest: newest - index))
+                        .rGuessLeaves(JournalGuessVisit.holdsOne(row), reduceMotion: reduceMotion) // O1 A / B: folds or is thrown
                 }
             }
         }
@@ -546,14 +553,7 @@ struct JournalPage: View {
                         : .rSetDown(reduceMotion: reduceMotion)
                 )
         case let .guess(guess):
-            RGuessCard(
-                question: guess.question,
-                from: JournalViewModel.sourceLine(count: guess.restsOn.count),
-                sureness: guess.framework.name,
-                phase: JournalViewModel.phase(guess),
-                answer: { verdict in await model.answer(guess, verdict) }
-            )
-            .accessibilityIdentifier("journal.guess")
+            JournalGuess(guess: guess, model: model, visit: $guessVisit) // O1: today's card, or the one shared card
         }
     }
 

@@ -16,6 +16,8 @@ enum GoalsRoute: Hashable {
 struct GoalsStack: View {
     let model: GoalsModel
     @State private var path: [GoalsRoute]
+    /// Goals B (`-DemoGoalMorph B`): the goal that is lifted out of its card into its page, over this stack.
+    @State private var morph = GoalMorphModel()
     /// Builds an entry (JR-4) for GL-2's "your words" row; nil while there is nowhere to show one.
     let entryPage: ((String) -> AnyView)?
     /// Which goals have a GL-2 (the host's data knows); the others are plain cards. No by default, so a
@@ -42,7 +44,7 @@ struct GoalsStack: View {
         NavigationStack(path: $path) {
             GoalsPage(model: model, openGoal: { goal in
                 path.append(.goal(id: goal.id))
-            }, canOpen: { canOpen($0.id) })
+            }, canOpen: { canOpen($0.id) }, morph: GoalMorphLook.current.isMorph ? morph : nil)
                 .rPushedPage()
                 // change 14 (F241): the column runs on behind the tab bar into the shell's tab edge, never cut at
                 // the stack's foot (UIKit clips a NavigationStack's content there, f194; the journal's fix, f281)
@@ -69,13 +71,22 @@ struct GoalsStack: View {
                     .shellMiniPlayerRoom()
                 }
         }
+        // Goals B: the lifted card is drawn over the whole stack, from its slot to the page and home again
+        .overlay {
+            if GoalMorphLook.current.isMorph {
+                GoalMorphShell(model: morph, data: model.data) {
+                    Task { await model.refresh() }
+                }
+            }
+        }
         // F614: with a goal pushed, the page under the Face ID lock is not the goals page alone: it dissolves in whole
         .transformPreference(LockArrivalStagedKey.self) { $0 = $0 && path.isEmpty }
-        .onChange(of: path.isEmpty, initial: true) { _, isEmpty in
-            onDepthChange(!isEmpty)
+        // a lifted goal is a page over the tab, as a pushed one is (never lifted outside Goals B)
+        .onChange(of: path.isEmpty && !morph.isBusy, initial: true) { _, atRoot in
+            onDepthChange(!atRoot)
         }
         // F554: a goal pushed over the tab: a swipe goes back, not to the next tab
-        .shellReportsPushed(.goals, !path.isEmpty)
+        .shellReportsPushed(.goals, !path.isEmpty || morph.isBusy)
     }
 
     /// Back from `route`: removes it and anything pushed above it (a late "gone" never pops another page).

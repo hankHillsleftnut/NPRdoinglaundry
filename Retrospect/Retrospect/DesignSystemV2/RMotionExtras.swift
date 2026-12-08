@@ -29,6 +29,20 @@ extension RMotion {
         .linear(duration: duration)
     }
 
+    /// C1 (7 Dec): the system keyboard going down, measured (Spotted in Prod 84 and 1039: 0.36 · 0.88, rms 0.5%,
+    /// gone in about 270 ms). For what rides the keyboard down beside it (the tab bar coming back after a swipe
+    /// lowered the keys); the keyboard itself is the system's.
+    static let keyboardFall: Animation = .spring(response: 0.36, dampingFraction: 0.88)
+
+    /// N46 (Retro Demo): iOS's own app open, measured frame by frame (width and centre fit one spring, rms 0.002).
+    static let appOpen: Animation = .spring(response: 0.28, dampingFraction: 0.96)
+
+    /// N47 (Retro Demo): the genie's pour, one critically damped move of about half a second (designed, near macOS's).
+    static let geniePour: Animation = .spring(response: 0.46, dampingFraction: 1)
+
+    /// N23 (Retro Demo): the keyboard's own rise, measured from the film (19% at 23 ms, 64% at 83 ms, 93% at 178 ms).
+    static let keyboardRise: Animation = .timingCurve(0.2, 0.6, 0.2, 1, duration: 0.3)
+
     /// F507: wet ink thins in-out over its settle (the stream prototype's ease-in-out), read as a unit curve.
     static let inkSettle = UnitCurve.easeInOut
 }
@@ -51,6 +65,12 @@ extension RMotion {
     /// `motion.spring.sheetDismiss` carrying a release (a sheet leaving after a flick).
     static func sheetDismissReleased(velocity: Double) -> Animation {
         released(response: RNumber.motionSpringSheetDismissResponse, damping: RNumber.motionSpringSheetDismissDamping, velocity: velocity)
+    }
+
+    /// `motion.spring.throwFlight` carrying a release on one axis (C3 A: a page thrown into its tile keeps the
+    /// finger's own speed on each axis).
+    static func throwFlightReleased(velocity: Double) -> Animation {
+        released(response: RNumber.motionSpringThrowFlightResponse, damping: RNumber.motionSpringThrowFlightDamping, velocity: velocity)
     }
 
     /// The one Reduce Motion gate: a spatial motion becomes the 140ms cross-fade (principle 8).

@@ -207,3 +207,23 @@ test('a line that says #if DEBUG inside a multi-line string is text, not a compi
   assert.deepEqual(flags, [false]);
   assert.equal(wholeFileProblems('a.swift', `#if DEBUG\nlet a = """\n#endif\n"""\nlet b = 1\n#endif\n`).length, 0, 'an #endif inside a string does not end the block');
 });
+
+test('N50: a Demo configuration may define DEBUG only while it builds the Retro Demo, never Retrospect', () => {
+  const demoDebug = configuration('Demo', '\t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited) RETRO_DEMO";');
+  const demoApp = (id) => configuration('Demo', `\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = ${id};`);
+  // the demo's own app, extensions and test bundles: allowed
+  assert.deepEqual(projectProblems(DEBUG_OK + demoDebug + demoApp('com.shauryanarang.RetroDemo') + demoApp('com.shauryanarang.RetroDemo.widgets')
+    + demoApp('com.shauryanarang.retrospect.2026a1b7.tests')), []);
+  // Retrospect's ID (or any other app's) under Demo: fails
+  assert.equal(projectProblems(DEBUG_OK + demoDebug + demoApp('com.shauryanarang.RetroDemo') + demoApp('com.shauryanarang.Retrospect')).length, 1);
+  assert.equal(projectProblems(DEBUG_OK + demoDebug + demoApp('com.shauryanarang.RetroDemoX')).length, 2, 'a look-alike prefix is not the demo');
+  // no target builds the demo: fails
+  assert.equal(projectProblems(DEBUG_OK + demoDebug).length, 1);
+  // only the exact name Demo
+  assert.equal(projectProblems(DEBUG_OK + configuration('"Demo Store"', '\t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;') + demoApp('com.shauryanarang.RetroDemo')).length, 1);
+});
+
+test('N50: a scheme that archives with Demo still fails', () => {
+  const pbxproj = DEBUG_OK + configuration('Release', '\t\t\t\tSWIFT_COMPILATION_MODE = wholemodule;');
+  assert.equal(scanned({ pbxproj, schemes: { 'Retro Demo.xcscheme': scheme('Demo') } }).length, 1);
+});

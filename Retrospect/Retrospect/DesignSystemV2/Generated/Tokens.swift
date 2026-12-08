@@ -12,6 +12,8 @@ public enum RColor {
     public static let backgroundCanvas = dynamic(UIColor(red: 0.9569, green: 0.949, blue: 0.9333, alpha: 1), UIColor(red: 0.0824, green: 0.0784, blue: 0.0706, alpha: 1))
     /// Anything that floats above the page: mini-player, sheets, floating pills.
     public static let backgroundRaised = dynamic(UIColor(red: 0.9765, green: 0.9686, blue: 0.9608, alpha: 1), UIColor(red: 0.1412, green: 0.1333, blue: 0.1216, alpha: 1))
+    /// The milk glass at a page's top edge, under the title: a touch lighter than the page in light, a lifted night in dark.
+    public static let backgroundMilk = dynamic(UIColor(red: 0.9843, green: 0.9804, blue: 0.9725, alpha: 1), UIColor(red: 0.1412, green: 0.1333, blue: 0.1216, alpha: 1))
     /// Wells you type or search into.
     public static let backgroundSunken = dynamic(UIColor(red: 0.9373, green: 0.9255, blue: 0.9059, alpha: 1), UIColor(red: 0.0588, green: 0.0549, blue: 0.051, alpha: 1))
     /// What sits behind something lifted over it: the page behind a sheet, the journal drawer behind its sliding page, a segmented track behind its thumb. The same as surface.control in light; below the canvas in dark, so the thing on top reads as raised.
@@ -868,6 +870,12 @@ public enum RDimension {
     public static let blurEdgeRamp: CGFloat = 64
     /// A page's top edge: how far below the title the band is clear (where the first row rests).
     public static let blurEdgeClearTop: CGFloat = 20
+    /// A page's top edge, milk glass: how much further below the title the band reaches once it is awake (a row under the bar is softened too). Asleep it is clear at clearTop.
+    public static let blurEdgeReachTop: CGFloat = 24
+    /// A page's top edge, milk glass: it grows in over this much content passing under it, never switching on, so there is no hairline.
+    public static let blurEdgeWakeTop: CGFloat = 32
+    /// A page's top edge, milk glass: blur at the band's outer edge (the material steps scale from blur.tab.max).
+    public static let blurEdgeMaxTop: CGFloat = 32
     /// A page's bottom edge: how far above the mini-player, the journal's box or the tabs the band is clear.
     public static let blurEdgeClearBottom: CGFloat = 36
     /// Material steps: how far the steps run on under the solid colour past the blur zone, so no step ends in sight.
@@ -916,6 +924,14 @@ public enum RMotion {
     public static let sheet: Animation = .spring(response: 0.4, dampingFraction: 0.86)
     /// A sheet leaving after a flick or a drag past the threshold.
     public static let sheetDismiss: Animation = .spring(response: 0.32, dampingFraction: 0.9)
+    /// The journal's title stepping small and back with the keyboard (N4.8 A): critically damped, started on the keyboard's first frame, and never overshoots. Slower than the keyboard by design: it trails the keys and settles after them, as filmed and picked.
+    public static let titleFollow: Animation = .spring(response: 0.38, dampingFraction: 1)
+    /// A page thrown closed flying into its tile, x and y apart, from the finger's own last speed (C3 A); also its tilt straightening.
+    public static let throwFlight: Animation = .spring(response: 0.55, dampingFraction: 0.84)
+    /// A thrown page shrinking to its tile's size and shape: it shrinks first, arrives second (C3 A).
+    public static let throwShrink: Animation = .spring(response: 0.38, dampingFraction: 1)
+    /// A page let go short of closing springing back to full (C3 A): within 1 pt in about 240 ms.
+    public static let throwCancel: Animation = .spring(response: 0.34, dampingFraction: 0.85)
     /// A menu growing out of the thing you tapped: settles in about 230ms with a slight overshoot (about 3%).
     public static let popover: Animation = .spring(response: 0.3, dampingFraction: 0.74)
     /// Firm and immediate, ~1% overshoot: press release, toggles, segmented thumb, checkmarks, tab icon.
@@ -1056,6 +1072,10 @@ public enum RNumber {
     public static let motionDurationFollowResume: Double = 4
     /// Play becoming pause and back (the two bars and the triangle morph, never a swap).
     public static let motionDurationPlayMorph: Double = 0.18
+    /// G1: a goal card's month starts filling this long after the card itself starts to arrive.
+    public static let motionDurationGoalFillLead: Double = 0.12
+    /// G1: the gap between one day of a goal card's month filling and the next, oldest day first, ending on today.
+    public static let motionDurationGoalFillStep: Double = 0.01
     /// The time bubble appearing above the thumb while scrubbing.
     public static let motionDurationScrubPreview: Double = 0.12
     /// A menu closing back into its source: faster than it opened, ease-in.
@@ -1174,8 +1194,12 @@ public enum RNumber {
     public static let blurTranscriptBottomLineSolid: Double = 0.55
     /// A page's top edge: the page colour at the band's strongest, at the status bar. Under 1, so content stays barely visible through it.
     public static let blurEdgePeak: Double = 0.92
+    /// A page's top edge, milk glass: the milk at the band's strongest, at the status bar. Lighter than the page's own peak so the frost reads as glass.
+    public static let blurEdgePeakMilk: Double = 0.82
     /// A page's bottom edge: the page colour at the band's strongest, behind the mini-player and the tabs. Under 1, so content stays barely visible through it.
     public static let blurEdgePeakBottom: Double = 0.94
+    /// A page's foot (the band under the mini-player and the tabs): the page colour at the screen's very bottom. The colour ramps over the whole foot, from the clear line to the screen's edge, so rows show through the glass and are only blurred, never hidden.
+    public static let blurEdgePeakFoot: Double = 0.88
     /// Material steps: step 1 of 5 (the lightest: text just softens). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
     public static let blurStepsScale1: Double = 0.08
     /// Material steps: step 2 of 5 (the second). The material is drawn at this share of its size, so its blur on screen shrinks by the same share. Tuned for blur.tab.max; a lighter edge scales every step down, never below step 1.
@@ -1234,6 +1258,22 @@ public enum RNumber {
     public static let motionSpringSheetDismissResponse: Double = 0.32
     /// sheetDismiss spring: damping fraction.
     public static let motionSpringSheetDismissDamping: Double = 0.9
+    /// titleFollow spring: response (seconds).
+    public static let motionSpringTitleFollowResponse: Double = 0.38
+    /// titleFollow spring: damping fraction.
+    public static let motionSpringTitleFollowDamping: Double = 1
+    /// throwFlight spring: response (seconds).
+    public static let motionSpringThrowFlightResponse: Double = 0.55
+    /// throwFlight spring: damping fraction.
+    public static let motionSpringThrowFlightDamping: Double = 0.84
+    /// throwShrink spring: response (seconds).
+    public static let motionSpringThrowShrinkResponse: Double = 0.38
+    /// throwShrink spring: damping fraction.
+    public static let motionSpringThrowShrinkDamping: Double = 1
+    /// throwCancel spring: response (seconds).
+    public static let motionSpringThrowCancelResponse: Double = 0.34
+    /// throwCancel spring: damping fraction.
+    public static let motionSpringThrowCancelDamping: Double = 0.85
     /// popover spring: response (seconds).
     public static let motionSpringPopoverResponse: Double = 0.3
     /// popover spring: damping fraction.

@@ -118,7 +118,8 @@ struct PerfP4Tests {
             let code = try ReleaseRouteTableTests.stripped(#require(files.first { $0.path == path }).text)
             #expect(code.contains(".padding(.top, REdgeAnchor.firstRowRest)"), "\(path) rests its first row on the line")
             #expect(code.contains(".shellPageCanvas()"), "\(path) leaves its canvas to the shell")
-            #expect(code.contains(".rPageEdges()"), "\(path) keeps its edges on by the one rule")
+            // N1.2 (V1 A): podcasts tells its bottom edge the room it runs on under in the shell (`bottomInset:`)
+            #expect(code.contains(".rPageEdges()") || code.contains(".rPageEdges(bottomInset:"), "\(path) keeps its edges on by the one rule")
         }
         let journal = try ReleaseRouteTableTests.stripped(#require(files.first { $0.path == "Features/Journal/JournalPage/JournalPage.swift" }).text)
         #expect(journal.contains(".padding(.top, REdgeAnchor.firstRowRest)"))

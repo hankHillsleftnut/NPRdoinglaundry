@@ -46,6 +46,8 @@ struct GoalRingCard: View {
     let ring: GoalRing
     /// Opens the goal somewhere else (GL-2 on the demo's stack); nil opens the card in place.
     var opens: (() -> Void)?
+    /// G1 (N4.1): where this card comes in the page's arrival (`LockArrivalRole.piece`), so its month fills after it.
+    var arrivalOrder = 0
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -106,7 +108,7 @@ struct GoalRingCard: View {
                         .lineLimit(Self.lineLimits(for: ring, open: open, typeSize: typeSize).status)
                 }
             }
-            GoalWeeksGrid(weeks: ring.weeks)
+            GoalWeeksGrid(weeks: ring.weeks, arrivalOrder: arrivalOrder)
             if open {
                 VStack(alignment: .leading, spacing: RDimension.space3) {
                     ForEach(ring.details.indices, id: \.self) { index in
@@ -152,9 +154,18 @@ struct GoalRingCard: View {
 /// strengths (opacity.goalDayLight, opacity.goalDayMid, full). The colour is goal.did; this week's row alone turns
 /// text.secondary once the week cools, so the weeks before keep their record. Today is ringed in ink; days after
 /// today, and days before the goal was named, keep their place and draw nothing.
+///
+/// G1 (N4.1, 7 Dec: "1. A"): as the card arrives with its page (the lock's arrival, or its replay once per opening,
+/// F659), its month fills in colour only, oldest day first and ending on today, `goalFillStep` apart, starting
+/// `goalFillLead` after the card. Nothing moves or scales and today's ring stays. It reads the same arrival as the
+/// card, so it plays exactly when the card does: once per opening, never on a scroll or a swipe back, and a card
+/// the lazy column builds later is simply full. Reduce Motion and the quick path: the month is simply full.
 struct GoalWeeksGrid: View {
     let weeks: GoalWeeks
+    var arrivalOrder = 0
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.lockArrival) private var arrival
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let letters = ["M", "T", "W", "T", "F", "S", "S"]
     /// How far today's ring stands off its day: the ring's gap, then the ring's own line.
@@ -196,26 +207,107 @@ struct GoalWeeksGrid: View {
         }
     }
 
-    private func day(_ index: Int, cooled: Bool) -> some View {
-        RShape.rect(RDimension.radiusSmall)
-            .fill(fill(weeks.days[index], cooled: cooled))
-            .aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: .infinity)
-            .overlay {
-                if index == weeks.today {
-                    // today: a thin ink ring standing just off the day, inside the gap
-                    RShape.rect(Self.todayRingRadius)
-                        .strokeBorder(RColor.textPrimary, lineWidth: RDimension.sizeBorderDefault)
-                        .padding(-Self.todayRingInset)
-                }
+    /// How a day's fill runs to `filled`: at once, on a touch's hurry, or on its own step after the card starts.
+    enum FillMotion: Equatable {
+        case instant
+        case hurry
+        case step(after: Double)
+
+        var animation: Animation? {
+            switch self {
+            case .instant: nil
+            case .hurry: RMotion.lockArrivalHurry
+            case let .step(after): RMotion.standard(RNumber.motionDurationFast).delay(after)
             }
+        }
     }
 
-    private func fill(_ day: GoalWeeks.Day, cooled: Bool) -> Color {
-        guard case let .level(level) = day else { return .clear }
-        guard let strength = Self.strength(level: level, increasedContrast: contrast == .increased) else {
-            return RColor.surfaceTrack
+    /// The month is filled unless the card is at its arrival's start (and the arrival is staged, not a dissolve).
+    /// Reduce Motion and the quick path: always full.
+    static func filled(_ arrival: LockArrival, reduceMotion: Bool) -> Bool {
+        !(arrival.hidden && arrival.staged) || reduceMotion || arrival.pace == .short
+    }
+
+    /// When day `index` fills: after the card starts, oldest first. A touch's hurry finishes it with everything else
+    /// (the hurry also closes what is left of a fill already on its way: `GoalDaySwatch`).
+    static func fillMotion(_ index: Int, arrival: LockArrival, arrivalOrder: Int, reduceMotion: Bool) -> FillMotion {
+        if arrival.hidden || reduceMotion || arrival.pace == .short {
+            return .instant
         }
-        return (cooled ? RColor.textSecondary : RColor.goalDid).opacity(strength)
+        if arrival.hurried {
+            return .hurry
+        }
+        let start = arrival.delay + LockArrivalRole.piece(arrivalOrder).delay + RNumber.motionDurationGoalFillLead
+        return .step(after: start + RNumber.motionDurationGoalFillStep * Double(index))
+    }
+
+    /// How strongly the empty track shows under a day's shade as it fills (`shown` 0 to 1, the shade at its own
+    /// `strength`): the two together are always the straight blend from the track to the filled day, so a day only
+    /// ever darkens toward its colour, never dips lighter mid-way, and rests exactly as the still grid draws it.
+    static func trackOpacity(shown: Double, strength: Double) -> Double {
+        let fill = min(max(shown, 0), 1)
+        guard fill < 1 else { return 0 }
+        return (1 - fill) / (1 - min(max(strength, 0), 1) * fill)
+    }
+
+    private func day(_ index: Int, cooled: Bool) -> some View {
+        let shade = fill(weeks.days[index], cooled: cooled)
+        let filled = Self.filled(arrival, reduceMotion: reduceMotion)
+        // an active day starts as the empty track and takes its colour; colour only, nothing moves
+        return GoalDaySwatch(
+            progress: !weeks.days[index].isActive || filled ? 1 : 0,
+            hurry: arrival.hurried ? 1 : 0,
+            shade: shade.colour,
+            strength: shade.strength
+        )
+        // nearest the day, so a touch mid-arrival finishes every day's fill with the rest of the arrival
+        .animation(arrival.hidden ? nil : RMotion.lockArrivalHurry, value: arrival.hurried)
+        .animation(Self.fillMotion(index, arrival: arrival, arrivalOrder: arrivalOrder, reduceMotion: reduceMotion).animation, value: filled)
+        .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: .infinity)
+        .overlay {
+            if index == weeks.today {
+                // today: a thin ink ring standing just off the day, inside the gap
+                RShape.rect(Self.todayRingRadius)
+                    .strokeBorder(RColor.textPrimary, lineWidth: RDimension.sizeBorderDefault)
+                    .padding(-Self.todayRingInset)
+            }
+        }
+    }
+
+    /// A day's colour, and the strength it is drawn at (the track and a blank day are opaque in their own way).
+    private func fill(_ day: GoalWeeks.Day, cooled: Bool) -> (colour: Color, strength: Double) {
+        guard case let .level(level) = day else { return (.clear, 1) }
+        guard let strength = Self.strength(level: level, increasedContrast: contrast == .increased) else {
+            return (RColor.surfaceTrack, 1)
+        }
+        return ((cooled ? RColor.textSecondary : RColor.goalDid).opacity(strength), strength)
+    }
+}
+
+/// One day of the month as it fills (G1): its shade over the empty track, both from one animatable progress and a
+/// touch's hurry beside it, as the lock's parts are (`LockArrivalEffect`), so a hurry closes what is left of a day's
+/// own delayed fill from wherever it is. The look is a pure function of the two.
+private struct GoalDaySwatch: View, Animatable {
+    var progress: Double
+    var hurry: Double
+    let shade: Color
+    let strength: Double
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(progress, hurry) }
+        set {
+            progress = newValue.first
+            hurry = newValue.second
+        }
+    }
+
+    var body: some View {
+        let shown = LockArrivalLook.hurried(progress, by: hurry)
+        ZStack {
+            RShape.rect(RDimension.radiusSmall).fill(RColor.surfaceTrack)
+                .opacity(GoalWeeksGrid.trackOpacity(shown: shown, strength: strength))
+            RShape.rect(RDimension.radiusSmall).fill(shade).opacity(shown)
+        }
     }
 }

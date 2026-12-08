@@ -7,7 +7,8 @@
 //  opens ON-6 on the sample sources (calendar connected, or all three); `-State getting-ready|
 //  getting-ready-still` opens ON-10 on the sample listening and episode; `-State paywall|paywall-still|
 //  paywall-nudge` opens ON-12 on the sample (dummy) plans; `-State first-home|
-//  first-home-still` opens ON-13 (the journal's first day) on the day-one sample and Paper's recap. Nothing is mounted in the
+//  first-home-still` opens ON-13 (the journal's first day) on the day-one sample and Paper's recap; `-State first-home-areas
+//  -DemoWelcome B1|B2|B3` shows the richer welcome cards (W1 / N24) on four sample areas. Nothing is mounted in the
 //  app yet (FR.root): when a page is left it says so in a quiet line.
 //
 #if DEBUG
@@ -226,6 +227,11 @@ enum FirstHomeScenario: String, CaseIterable {
     /// F345: a long welcome letter, with lines that repeat each other (the card condenses them, scrolls inside, the
     /// arrow goes and the box types its prompts).
     case firstHomeLong = "first-home-long"
+    /// W1 B: a letter that opens with one short sentence, so the card's one thing noticed fits its line whole.
+    case firstHomeNoticed = "first-home-noticed"
+    /// W1 / N24: four areas with a paragraph each (no letter), so B1 counts "3 more things we noticed", B2 has a chip
+    /// an area and B3 shows three with one more on its row. With `-DemoWelcome B1|B2|B3`.
+    case firstHomeAreas = "first-home-areas"
 
     private static let longLetter = [
         "You're building your own product, a small studio's first app, and you're at the point of deciding when to stop "
@@ -239,9 +245,35 @@ enum FirstHomeScenario: String, CaseIterable {
 
     /// The sample of what Retro learned, for the long state: four paragraphs, two of them saying the same thing.
     var learned: FirstDayLearned {
-        guard self == .firstHomeLong else { return FirstDayLearned() }
-        return FirstDayLearned(sample: [FirstDayLearned.Area(title: "who you are", lines: Self.longLetter)])
+        switch self {
+        case .firstHomeLong: FirstDayLearned(sample: [FirstDayLearned.Area(title: FirstDayLearned.letterTitle, lines: Self.longLetter)])
+        case .firstHomeNoticed: FirstDayLearned(sample: [FirstDayLearned.Area(title: FirstDayLearned.letterTitle, lines: Self.shortLetter)])
+        case .firstHomeAreas: FirstDayLearned(sample: Self.areas)
+        case .firstHome, .firstHomeStill: FirstDayLearned()
+        }
     }
+
+    /// W1 B's sample: the long letter's first paragraph, opening with the one thing noticed as its own sentence.
+    /// W1 / N24's sample: the long letter's four things, each under the area it was learned in. Work says the most,
+    /// in three sentences, so it is the one B1 tells in full and B2 opens on.
+    private static let areas = [
+        FirstDayLearned.Area(title: "work", lines: [
+            "You're building your own product, a small studio's first app. Right now you're deciding when to stop building "
+                + "and start showing it to people. You keep moving the date.",
+        ]),
+        // its first sentence stands alone, so B3's one line is never cut mid-thought
+        FirstDayLearned.Area(title: "place", lines: [
+            "You're in london for now, but you picture a year out with more room in it. Slower mornings, a garden, "
+                + "and friends close enough to walk to.",
+        ]),
+        FirstDayLearned.Area(title: "rest", lines: [longLetter[3]]),
+        FirstDayLearned.Area(title: "people", lines: [longLetter[4]]),
+    ]
+
+    private static let shortLetter = [
+        "You're deciding when to stop building and start showing it. It's your own product, a small studio's first app.",
+        longLetter[2],
+    ]
 }
 
 /// ON-13 on the journal's day-one sample, with Paper's recap words (the flow passes the person's own).

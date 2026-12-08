@@ -136,4 +136,58 @@ struct ShellTabBlendTests {
         #expect(edge != .tabBarBlend)
         #expect(EnvironmentValues().rShellTabEdge == nil)
     }
+
+    @Test("N1.2 glass foot: clear above the mini-player, then one ramp over the whole foot to peakFoot at the screen's edge")
+    func glassFoot() throws {
+        // podcasts in the shell: the page runs on under the bar (given), the mini-player's room is the safe area
+        let miniPlayerRoom = RDimension.sizeTouchTarget + RDimension.space8
+        let barRoom = RDimension.space12 + RDimension.space8
+        let anchor = REdgeAnchor(outside: 0, inset: miniPlayerRoom + barRoom)
+        let height = anchor.height(.bottom)
+        #expect(height == miniPlayerRoom + barRoom + RDimension.blurEdgeClearBottom)
+        let glass = RProgressiveBlurStyle.pageBottom(foot: .glass)
+        #expect(glass.glassFoot)
+        let style = anchor.style(from: glass, ramp: REdgeAnchoredModifier.ramp(glass, colourOnly: false))
+        let tint = try #require(style.tint)
+        // never held: strongest only at the screen's very edge, and never solid
+        #expect(tint.solidFrom.resolved(in: height) == 1)
+        #expect(tint.endOpacity == RNumber.blurEdgePeakFoot)
+        #expect(RNumber.blurEdgePeakFoot < RNumber.blurEdgePeakBottom)
+        // the top keeps its 64 ramp
+        #expect(REdgeAnchor.ramp(.top) == RDimension.blurEdgeRamp)
+    }
+
+    @Test("N1.2 is podcasts' alone: every other page's foot is the plain one, held over the 64 ramp at peakBottom")
+    func plainFoot() throws {
+        let plain = RProgressiveBlurStyle.pageBottom()
+        #expect(plain == .tabBarBlend)
+        #expect(!plain.glassFoot)
+        #expect(plain.tint?.endOpacity == RNumber.blurEdgePeakBottom)
+        #expect(REdgeAnchoredModifier.ramp(plain, colourOnly: false) == RDimension.blurEdgeRamp)
+        #expect(REdgeAnchor.ramp(.bottom) == RDimension.blurEdgeRamp)
+        let anchor = REdgeAnchor(outside: 94, inset: 76)
+        let height = anchor.height(.bottom)
+        let tint = try #require(anchor.style(from: plain).tint)
+        #expect(abs((1 - tint.solidFrom.resolved(in: height)) * height - (height - RDimension.blurEdgeRamp)) < 0.001, "held to the edge")
+        // only podcasts asks for the glass foot
+        let files = ReleaseRouteTableTests.swiftFiles(in: ReleaseRouteTableTests.appRoot)
+        let glassCallers = files.compactMap { file -> String? in
+            let caller = !file.path.hasPrefix("Sandbox/") && file.path != "DesignSystemV2/REdgeAnchor.swift"
+            return caller && ReleaseRouteTableTests.stripped(file.text).contains("foot: .glass") ? file.path : nil
+        }
+        #expect(glassCallers == ["Features/Podcasts/PodcastsPage.swift"])
+    }
+
+    @Test("N1.2: Reduce Transparency turns the glass foot solid as before, Increase Contrast draws the plain foot")
+    func glassFootAccessibility() {
+        let glass = RProgressiveBlurStyle.pageBottom(foot: .glass)
+        #expect(REdgeAnchoredModifier.ramp(glass, colourOnly: true) == RDimension.blurEdgeRamp, "colour alone: held, then opaque")
+        #expect(REdgeAnchoredModifier.ramp(glass, colourOnly: false) == .infinity)
+        let contrast = REdgeAnchoredModifier.drawn(glass, increasedContrast: true)
+        #expect(contrast == .pageBottom())
+        #expect(contrast.tint?.endOpacity == RNumber.blurEdgePeakBottom)
+        #expect(REdgeAnchoredModifier.drawn(glass, increasedContrast: false) == glass)
+        let underlay = RProgressiveBlurStyle.pageBottom(tint: RColor.backgroundUnderlay, foot: .glass)
+        #expect(REdgeAnchoredModifier.drawn(underlay, increasedContrast: true) == .pageBottom(tint: RColor.backgroundUnderlay))
+    }
 }

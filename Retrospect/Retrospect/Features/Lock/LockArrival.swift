@@ -366,18 +366,7 @@ private struct ArrivalReplayModifier: ViewModifier {
                     hide()
                 }
             }
-            .onChange(of: paging) { _, paging in
-                guard !shown else { return }
-                // a swipe begins: a neighbour's parts whoosh in as it slides in; if the swipe went elsewhere (or
-                // back) they go back to their start, still unplayed, for the first time it really comes in
-                if paging {
-                    release()
-                } else if swiping {
-                    played = false
-                    hide()
-                }
-                swiping = paging && played
-            }
+            .onChange(of: paging) { _, paging in pagingChanged(paging) }
             .onChange(of: scenePhase) { _, phase in
                 // back to the app on this page (a lock, if any, plays its own at yes)
                 if phase == .background { wasAway = true }
@@ -391,6 +380,19 @@ private struct ArrivalReplayModifier: ViewModifier {
     }
 
     /// Hidden at once, off screen or under nothing: the next arrival starts from here.
+    /// A swipe begins: a neighbour's parts whoosh in as it slides in; if the swipe went elsewhere (or back) they go
+    /// back to their start, still unplayed, for the first time it really comes in.
+    private func pagingChanged(_ paging: Bool) {
+        guard !shown else { return }
+        if paging {
+            release()
+        } else if swiping {
+            played = false
+            hide()
+        }
+        swiping = paging && played
+    }
+
     private func hide() {
         guard ready, !lockUp, !played else { return }
         withTransaction(\.disablesAnimations, true) {

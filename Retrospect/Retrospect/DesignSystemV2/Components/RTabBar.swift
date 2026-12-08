@@ -36,7 +36,11 @@ enum RTab: String, CaseIterable, Identifiable, Sendable {
 
     /// The label (lowercase, key 2).
     var title: String {
-        rawValue
+        #if RETRO_DEMO
+        // Retro Demo: the podcasts tab is the sessions page (voice journal v4)
+        if self == .podcasts { return "sessions" }
+        #endif
+        return rawValue
     }
 
     /// The SF Symbol standing in for Paper's glyph (B4C-0, B48-0, B44-0, B40-0).

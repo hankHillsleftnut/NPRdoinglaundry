@@ -299,6 +299,10 @@ final class JournalViewModel {
     /// turns until it plays); a tap while it plays pauses it, another resumes it. With no player (the
     /// sample) or no audio, or when the player can't get the sound (offline, failed), the sheet opens.
     func play() async {
+        if let playBrief {
+            playBrief()
+            return
+        }
         await readShapeRecord()
         guard let brief, let audio = brief.audio, let playback else {
             await showBrief()
@@ -416,6 +420,9 @@ final class JournalViewModel {
     var welcome: JournalWelcome?
     /// Opens today's brief in the host's player sheet (JR-2, the demo's shell); nil: JR-2 over the live player (`briefSheet`).
     var openBrief: (() -> Void)?
+    /// Plays today's brief on the host's own player (the demo's shell, S5 A and B: the card's play starts it in
+    /// place, the card's body only opens it); nil: the one player, or the host's sheet.
+    var playBrief: (() -> Void)?
 
     // MARK: - The mappings (pure)
 
@@ -570,21 +577,6 @@ final class JournalViewModel {
     /// The top edge's blur band grows with the scroll, up to blur.journalTop.band.
     static func topBand(steps: Int) -> CGFloat {
         Swift.min(RDimension.blurJournalTopBand, CGFloat(Swift.max(steps, 0)) * RDimension.space2)
-    }
-}
-
-extension JournalViewModel {
-    /// F541 V1: the title steps small to the bar's centre when the box takes focus and stays small while a draft
-    /// is in the box, focused or not (F503); it comes back once the box is empty and unfocused (after a send, or
-    /// cleared). The box's own focus, not the keyboard: a search in the drawer or a field in a sheet never moves it,
-    /// and a hardware keyboard does. Scrolling never changes it: that is the brief card's `collapsed`.
-    var titleCollapsed: Bool {
-        Self.titleCollapsed(focused: boxFocused, draft: draft)
-    }
-
-    /// A draft of only spaces still counts: the box shows its send for it too (`RVoiceComposer.cornerTap`).
-    static func titleCollapsed(focused: Bool, draft: String) -> Bool {
-        focused || !draft.isEmpty
     }
 }
 

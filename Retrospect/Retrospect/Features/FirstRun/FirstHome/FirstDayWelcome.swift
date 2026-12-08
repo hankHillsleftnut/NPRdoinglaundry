@@ -22,6 +22,8 @@ struct FirstDayWelcome: View {
     let name: String?
     /// F658: the journal's welcome on a later day says its own line under the name.
     var line = FirstDay.welcomeLine
+    /// W1 B: a noticed sentence longer than the card's one line is held to two; nil lets the line run.
+    var lineLimit: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -32,6 +34,7 @@ struct FirstDayWelcome: View {
             Text(line)
                 .rText(.welcomeLine)
                 .foregroundStyle(RColor.textSecondary)
+                .lineLimit(lineLimit)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

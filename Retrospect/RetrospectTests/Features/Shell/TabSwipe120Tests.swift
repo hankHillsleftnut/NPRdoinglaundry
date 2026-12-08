@@ -202,4 +202,19 @@ struct TabSwipe120Tests {
         #expect(PodcastsPage.loadsNow(shown: true, asked: false))
         #expect(!PodcastsPage.loadsNow(shown: true, asked: true))
     }
+
+    @Test("C4: a page is cut at its own sides only, so a goal's back move never shows in the next tab's place")
+    func pageIsCutAtItsSidesOnly() {
+        let page = CGRect(x: 0, y: 0, width: width, height: 874)
+        let cut = ShellSideClip().path(in: page).boundingRect
+        #expect(cut.minX == page.minX)
+        #expect(cut.maxX == page.maxX)
+        #expect(cut.minY < page.minY)
+        #expect(cut.maxY > page.maxY)
+        let source = (try? String(contentsOfFile: #filePath.replacingOccurrences(
+            of: "RetrospectTests/Features/Shell/TabSwipe120Tests.swift",
+            with: "Retrospect/Features/Shell/ShellEnvironment.swift"
+        ), encoding: .utf8)) ?? ""
+        #expect(source.contains(".clipShape(ShellSideClip())\n            .modifier(ShellPagePlace("))
+    }
 }

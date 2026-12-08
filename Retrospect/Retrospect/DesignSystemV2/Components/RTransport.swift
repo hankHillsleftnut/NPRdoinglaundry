@@ -133,6 +133,29 @@ struct RTransport: View {
     /// The "…" menu's rows (Paper 26OB-0; build note: chapters ›, download). Nil leaves the slot
     /// empty, as before; the menu opens through the page's `rMenuHost()`.
     var more: [RMenuRow]?
+    /// S5 B: the well pulses once when the transport appears paused (a sheet that opens without playing): the one
+    /// beat that says "this is waiting for you". Off by default; never while playing, loading or ended.
+    var pulsesWell = false
+
+    // S5 B, the pulse (designed, batch4-7dec/S5 NOTES §4)
+    /// From the tap to the pulse: the sheet's rise (about 0.42 s) and a 0.1 s rest after it lands.
+    static let pulseDelay: Double = 0.52
+    /// How far the well swells, and how long the swell takes (ease-out) before `RMotion.pop` brings it home.
+    static let pulseScale: Double = 1.06
+    static let pulseRise: Double = 0.16
+    /// The accent ring: it starts at this opacity on the well's edge, grows to this scale and fades out over this long.
+    static let pulseRingOpacity: Double = 0.32
+    static let pulseRingGrow: Double = 1.42
+    static let pulseRingFade: Double = 0.7
+
+    /// The pulse runs only for a transport asked to pulse that is resting paused.
+    static func pulses(_ asked: Bool, state: Flows.PlaybackState) -> Bool {
+        asked && state == .paused
+    }
+
+    @State private var wellSwollen = false
+    /// The ring's way out, 0 (not drawn) to 1 (grown and gone).
+    @State private var ringOut: Double = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -282,12 +305,35 @@ struct RTransport: View {
             .contentShape(Rectangle())
         }
         .rButtonStyle(WellPressStyle())
+        // S5 B: the ring leaves from behind the well, and the well swells once
+        .background {
+            Circle()
+                .stroke(RColor.accentDefault, lineWidth: RDimension.sizeBorderRing)
+                .modifier(WellPulseRing(out: ringOut, grows: !reduceMotion))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .scaleEffect(wellSwollen ? Self.pulseScale : 1)
+        .task { await pulseOnce() }
         .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationPlayMorph), value: look.well)
         .accessibilityLabel(look.wellLabel)
         .accessibilityIdentifier("transport.well")
         #if DEBUG
         .accessibilityValue(playback.state == .playing ? "playing" : "not playing")
         #endif
+    }
+
+    /// S5 B: one pulse per appearance, after the sheet has landed, and only if it is still resting paused then (a
+    /// play pressed in the meantime needs no hint). Reduce Motion keeps the ring's fade and drops both scales.
+    private func pulseOnce() async {
+        guard Self.pulses(pulsesWell, state: playback.state) else { return }
+        try? await Task.sleep(for: .seconds(Self.pulseDelay))
+        guard !Task.isCancelled, Self.pulses(pulsesWell, state: playback.state) else { return }
+        withAnimation(RMotion.standard(Self.pulseRingFade)) { ringOut = 1 }
+        guard !reduceMotion else { return }
+        withAnimation(RMotion.standard(Self.pulseRise)) { wellSwollen = true }
+        try? await Task.sleep(for: .seconds(Self.pulseRise))
+        withAnimation(RMotion.pop) { wellSwollen = false }
     }
 
     private func inkGlyph(_ well: Well) -> RGlyph {
@@ -424,6 +470,24 @@ private struct SkipPressStyle: ButtonStyle {
 
 /// The raised play well (Paper 1FMY-0: inner-top 1, inner 1, outer 0.5, contact 0 1 1.5, cast
 /// 0 10 24 −10). Pressed, it shrinks to 0.94 and the cast collapses to the contact. Never lit.
+/// S5 B: the pulse's ring on its way out. Not drawn at rest (`out` 0); from the first frame it stands at the ring's
+/// opacity on the well's edge, then grows and fades together.
+private struct WellPulseRing: ViewModifier, Animatable {
+    var out: Double
+    let grows: Bool
+
+    var animatableData: Double {
+        get { out }
+        set { out = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(grows ? 1 + (RTransport.pulseRingGrow - 1) * out : 1)
+            .opacity(out > 0 ? RTransport.pulseRingOpacity * (1 - out) : 0)
+    }
+}
+
 private struct WellPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
