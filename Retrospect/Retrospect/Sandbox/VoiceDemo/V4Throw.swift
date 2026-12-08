@@ -654,7 +654,6 @@ private struct V4ThrowProbeEffect: ViewModifier, Animatable {
         return content
     }
 }
-#endif
 
 
 /// N23 `host`: the keyboard's height over the page, for what runs past the safe area (the paper under the bar).
@@ -747,3 +746,4 @@ struct V4GenieEffect: ViewModifier, Animatable {
             }
     }
 }
+#endif

@@ -696,7 +696,6 @@ struct V4KeySheet: View {
         .presentationBackground(V4Look.canvas)
     }
 }
-#endif
 
 
 /// N23 ("the blue ring ... floats for a second. It's not anchored to the component"): how the bar's fold is animated.
@@ -772,7 +771,6 @@ enum V4PlusLook: String {
     }()
 }
 
-#if DEBUG
 /// N36: the lit circle's face, which comes in as a new journal with nothing in it shrinks back into the circle (and
 /// goes out as one grows from it).
 struct V4LitFace: View {
@@ -783,7 +781,6 @@ struct V4LitFace: View {
             .rLit(V4Look.barRadius, halo: false)
     }
 }
-#endif
 
 
 /// N39 (founder, 13B "talk only"): the session's controls are one start/stop button, and the mute sits inside the
@@ -794,3 +791,4 @@ enum V4TalkButton: String {
     case today, mic = "A", wave = "B", word = "C"
     static let current = Self(rawValue: DemoPicks.string("DemoTalkButton") ?? "") ?? .today
 }
+#endif

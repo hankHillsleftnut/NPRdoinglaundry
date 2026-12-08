@@ -27,7 +27,7 @@ struct D1W1LookTests {
     @Test func thePrintFlagDefaultsToTodayAndReadsEveryOption() {
         #expect(V4PrintLook.current == .today)
         #expect(V4PrintLook.flag == "-DemoPrint")
-        #expect(V4PrintLook.allCases.map(\.rawValue) == ["today", "A", "B", "C"])
+        #expect(V4PrintLook.allCases.map(\.rawValue) == ["today", "A", "B", "C", "D", "E"])
         #expect(V4PrintLook.read([]) == .today)
         #expect(V4PrintLook.read(["-DemoPrint"]) == .today)
         #expect(V4PrintLook.read(["-DemoPrint", "nope"]) == .today)

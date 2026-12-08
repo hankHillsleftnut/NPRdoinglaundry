@@ -37,7 +37,10 @@ struct V4SaveTests {
         let home = try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Retrospect/Sandbox/VoiceDemo/V4Home.swift"), encoding: .utf8)
-        #expect(home.contains("run.keepDraft()\n        guard saving == nil, run.heSaidSomething"))
+        // the draft goes in before the "something said" guard reads it (N22 put the ready-save rule between them)
+        let kept = try #require(home.range(of: "run.keepDraft()"))
+        let guarded = try #require(home.range(of: "guard saving == nil, run.heSaidSomething"))
+        #expect(kept.upperBound < guarded.lowerBound)
     }
 
     @Test func aNewJournalIsSavedWithHisWordsAndTheirRecap() {

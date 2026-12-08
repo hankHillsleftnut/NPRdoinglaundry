@@ -625,7 +625,6 @@ struct V4Chip: View {
         .rPress(haptic: RHaptic.press)
     }
 }
-#endif
 
 /// N11 / 77 (7 Dec, "inside the new journal, or even when you're listening to a journal from the app, use the heat map
 /// animation behind any voice when you're talking back to the agent ... and then it should deliver everything else to
@@ -657,4 +656,4 @@ extension V4Look {
     /// N23: the keyboard's usual height as a share of the screen (335 of 874 on this phone), for its first rise.
     static let keyboardShare: CGFloat = 0.38
 }
-
+#endif

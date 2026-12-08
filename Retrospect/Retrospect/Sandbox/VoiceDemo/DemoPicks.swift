@@ -7,6 +7,8 @@
 //
 import Foundation
 
+#if DEBUG
+
 enum DemoPicks {
     /// The picks, as their launch flags and values.
     static let picks: [String: String] = [
@@ -44,3 +46,4 @@ enum DemoPicks {
         #endif
     }
 }
+#endif
