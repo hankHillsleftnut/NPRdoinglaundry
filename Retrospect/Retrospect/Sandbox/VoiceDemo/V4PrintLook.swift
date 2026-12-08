@@ -31,7 +31,7 @@ enum V4PrintLook: String, CaseIterable {
 
     static let flag = "-DemoPrint"
 
-    static let current = read(ProcessInfo.processInfo.arguments)
+    static let current = read(DemoPicks.arguments)
 
     /// The look a launch asked for; anything missing or unknown is today.
     static func read(_ args: [String]) -> V4PrintLook {

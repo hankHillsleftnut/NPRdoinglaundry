@@ -23,7 +23,7 @@ enum V4Container: String, CaseIterable {
 
     static let flag = "-DemoContainer"
 
-    static let current = read(ProcessInfo.processInfo.arguments)
+    static let current = read(DemoPicks.arguments)
 
     /// The container a launch asked for; anything missing or unknown is today.
     static func read(_ args: [String]) -> V4Container {
@@ -64,7 +64,7 @@ enum V4JournalWrite: String, CaseIterable {
 
     static let flag = "-DemoJournalWrite"
 
-    static let current = read(ProcessInfo.processInfo.arguments)
+    static let current = read(DemoPicks.arguments)
 
     static func read(_ args: [String]) -> V4JournalWrite {
         guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return .today }

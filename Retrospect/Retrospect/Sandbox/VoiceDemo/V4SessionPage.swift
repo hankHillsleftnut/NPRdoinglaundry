@@ -984,7 +984,7 @@ struct V4ShowPrint: View {
                     V4Wash(scene: scene).offset(y: height - V4Look.washTuck)
                 }
                 // the words start on the picture's edge inside the paper edge, not on the paper's own edge
-                words.padding(EdgeInsets(top: V4Look.pair, leading: look.framed ? V4Look.optical : 0, bottom: RDimension.space0, trailing: look.framed ? V4Look.optical : 0))
+                words.padding(EdgeInsets(top: V4Look.pair, leading: look.framed ? V4Look.optical : RDimension.space0, bottom: RDimension.space0, trailing: look.framed ? V4Look.optical : RDimension.space0))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

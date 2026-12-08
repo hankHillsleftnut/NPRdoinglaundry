@@ -90,11 +90,11 @@ enum V4OpenLook: String {
     /// (V4Genie.metal), with the ios veil behind. `-DemoOpen genie`.
     case genie
     /// N47: one critically damped move for the whole pour (designed: about macOS's half second).
-    static let genieMove: Animation = .spring(response: 0.46, dampingFraction: 1)
+    static let genieMove: Animation = RMotion.geniePour
     static var veils: Bool { current == .ios || current == .genie }
-    static let current = Self(rawValue: UserDefaults.standard.string(forKey: "DemoOpen") ?? "") ?? .today
+    static let current = Self(rawValue: DemoPicks.string("DemoOpen") ?? "") ?? .today
     /// M: the fitted spring (response 0.28 s, damping 0.96).
-    static let spring: Animation = .spring(response: 0.28, dampingFraction: 0.96)
+    static let spring: Animation = RMotion.appOpen
     /// M: the wallpaper's light fell from 36 to 19 (about 47%) in dark. Light: D, a softer 18% so the cream grid
     /// doesn't go grey.
     static let dimDark = 0.45
@@ -611,7 +611,7 @@ private struct V4ThrowCardGeometry: ViewModifier, Animatable {
             }
             // the crop is a mask and the move is drawn, so the page is laid out once at the screen's size
             .mask(alignment: .top) { RShape.rect(radius).frame(height: cropHeight) }
-            .contentShape(Path(roundedRect: CGRect(x: 0, y: 0, width: full.width, height: cropHeight), cornerRadius: radius, style: .continuous))
+            .contentShape(RShape.rect(radius).path(in: CGRect(x: 0, y: 0, width: full.width, height: cropHeight)))
             .background(alignment: .top) {
                 RBoxShadows(layers: RElevation.tierOverlay, radius: radius).opacity(raised ? 1 : 0).frame(height: cropHeight)
             }

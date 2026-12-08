@@ -40,7 +40,7 @@ struct DemoLaunch: Equatable {
     /// `-DemoOutside <way>`: the system opened the signed-in app this way.
     var outside: DemoOutside?
 
-    static let current = parse(ProcessInfo.processInfo.arguments)
+    static let current = parse(DemoPicks.arguments)
 
     /// An unknown stage, tab or way is ignored.
     static func parse(_ arguments: [String]) -> Self {

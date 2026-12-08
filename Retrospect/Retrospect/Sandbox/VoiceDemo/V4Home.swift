@@ -397,7 +397,7 @@ struct V4ReadyCard: View {
                             }
                         }
                         // B: the ring is a little larger than the dot so its fill can be read (10 pt)
-                        .frame(width: mark == .ring ? V4Look.newDotSize + 3 : V4Look.newDotSize, height: mark == .ring ? V4Look.newDotSize + 3 : V4Look.newDotSize)
+                        .frame(width: mark == .ring ? V4Look.newDotSize + 3 : V4Look.newDotSize, height: mark == .ring ? V4Look.newDotSize + 3 : V4Look.newDotSize) // literal-ok: N39 B, the ring 3 pt larger than the dot
                         .opacity(done ? 0 : 1)
                         // N39: once he has been in it, it is no longer new
                         Text(done ? "next · tomorrow morning" : mark != nil ? "ready" : "new · ready")
@@ -411,11 +411,11 @@ struct V4ReadyCard: View {
                     .padding(.top, V4ReadyEyebrow.current.top(bare: bare))
                 }
                 // N38: no frame, the picture runs to the card's top and sides (the card's own top corners)
-                .frame(height: V4Look.readyPicture + (bare ? V4Look.pair : 0))
+                .frame(height: V4Look.readyPicture + (bare ? V4Look.pair : RDimension.space0))
                 .clipShape(bare
-                    ? AnyShape(UnevenRoundedRectangle(topLeadingRadius: V4Look.tileRadius, topTrailingRadius: V4Look.tileRadius, style: .continuous))
+                    ? AnyShape(RShape.top(V4Look.tileRadius))
                     : AnyShape(RShape.rect(V4Look.panelRadius)))
-                .padding([.top, .horizontal], bare ? -V4Look.pair : 0)
+                .padding([.top, .horizontal], bare ? -V4Look.pair : RDimension.space0)
                 // turned over, the picture rests at the "dimmed" level: a session that's done, not one that's off
                 .opacity(done ? RNumber.opacityPending : 1)
                 .overlay(alignment: .bottomTrailing) {
@@ -469,7 +469,7 @@ struct V4ReadyCard: View {
 /// B: on the title's column (8 in from the picture, 16 from the card), dropped to 12 down so it leaves the curve.
 enum V4ReadyEyebrow: String {
     case today, mirror = "A", column = "B"
-    static let current = Self(rawValue: UserDefaults.standard.string(forKey: "DemoReadyEyebrow") ?? "") ?? .today
+    static let current = Self(rawValue: DemoPicks.string("DemoReadyEyebrow") ?? "") ?? .today
     /// N48: the frameless ready card as an alternative (`-DemoReadyBare`), prints keep their frames.
     static let bareCard = ProcessInfo.processInfo.arguments.contains("-DemoReadyBare")
 
@@ -511,7 +511,7 @@ enum V4ReadyMark: String {
     static let most = 0.85
 
     static let current: V4ReadyMark = {
-        let args = ProcessInfo.processInfo.arguments
+        let args = DemoPicks.arguments
         guard let index = args.firstIndex(of: "-DemoReadyMark"), index + 1 < args.count else { return .today }
         return V4ReadyMark(rawValue: args[index + 1]) ?? .today
     }()
@@ -548,7 +548,7 @@ struct V4ReadyThread: View {
     var body: some View {
         V4Drawn(progress: progress) { p in
             ZStack {
-                Capsule().fill(Color.white.opacity(0.22)) // literal-ok: a track on the picture
+                RShape.pill.fill(Color.white.opacity(0.22)) // literal-ok: a track on the picture
                 V4Line().trim(from: 0, to: p).stroke(Color.white.opacity(0.9), lineWidth: 2) // literal-ok: the done part, 2 pt
             }
         }

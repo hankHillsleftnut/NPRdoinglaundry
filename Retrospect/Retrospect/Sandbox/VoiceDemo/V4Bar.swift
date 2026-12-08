@@ -221,7 +221,7 @@ struct V4SessionBar: View {
 
     /// The pill while voice runs. A tap turns it into the field.
     private var voice: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: RDimension.space0) {
             voiceMain
             muteInPill
         }
@@ -260,7 +260,7 @@ struct V4SessionBar: View {
                 .allowsHitTesting(talkButton == .wave)
                 .accessibilityAddTraits(talkButton == .wave ? .isButton : [])
                 .accessibilityLabel(talkButton == .wave ? (run.isPaused ? "unmute" : "mute") : "")
-                .padding(.leading, talkButton == .wave ? V4Look.fieldInset - (44 - V4Look.group) / 2 : V4Look.fieldInset)
+                .padding(.leading, talkButton == .wave ? V4Look.fieldInset - (44 - V4Look.group) / 2 : V4Look.fieldInset) // literal-ok: centres the 44 pt wave target on the field's inset
                 VStack(alignment: .leading, spacing: V4Look.optical / 2) { // literal-ok: the two lines touch (barV3 1 pt)
                     Text(title)
                         .font(.subheadline.weight(.medium))
@@ -498,7 +498,7 @@ private struct V4QuietRingFill: View {
             .onAppear {
                 let left = max(endsAt.timeIntervalSinceNow, 0)
                 filled = min(max(1 - left / DemoVoiceSession.quietWarning, 0), 1)
-                withAnimation(.linear(duration: left)) { filled = 1 }
+                withAnimation(RMotion.clock(left)) { filled = 1 }
             }
     }
 }
@@ -740,7 +740,7 @@ enum V4BornFrom: String {
     case tile, button
 
     static let current: V4BornFrom = {
-        let args = ProcessInfo.processInfo.arguments
+        let args = DemoPicks.arguments
         guard let index = args.firstIndex(of: "-DemoBorn"), index + 1 < args.count else { return .tile }
         return V4BornFrom(rawValue: args[index + 1]) ?? .tile
     }()
@@ -766,7 +766,7 @@ enum V4PlusLook: String {
     }
 
     static let current: V4PlusLook = {
-        let args = ProcessInfo.processInfo.arguments
+        let args = DemoPicks.arguments
         guard let index = args.firstIndex(of: "-DemoPlus"), index + 1 < args.count else { return .today }
         return V4PlusLook(rawValue: args[index + 1]) ?? .today
     }()
@@ -792,5 +792,5 @@ struct V4LitFace: View {
 /// In the demo the mute holds the session the way pause did.
 enum V4TalkButton: String {
     case today, mic = "A", wave = "B", word = "C"
-    static let current = Self(rawValue: UserDefaults.standard.string(forKey: "DemoTalkButton") ?? "") ?? .today
+    static let current = Self(rawValue: DemoPicks.string("DemoTalkButton") ?? "") ?? .today
 }

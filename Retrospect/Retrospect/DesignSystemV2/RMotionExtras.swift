@@ -34,6 +34,15 @@ extension RMotion {
     /// lowered the keys); the keyboard itself is the system's.
     static let keyboardFall: Animation = .spring(response: 0.36, dampingFraction: 0.88)
 
+    /// N46 (Retro Demo): iOS's own app open, measured frame by frame (width and centre fit one spring, rms 0.002).
+    static let appOpen: Animation = .spring(response: 0.28, dampingFraction: 0.96)
+
+    /// N47 (Retro Demo): the genie's pour, one critically damped move of about half a second (designed, near macOS's).
+    static let geniePour: Animation = .spring(response: 0.46, dampingFraction: 1)
+
+    /// N23 (Retro Demo): the keyboard's own rise, measured from the film (19% at 23 ms, 64% at 83 ms, 93% at 178 ms).
+    static let keyboardRise: Animation = .timingCurve(0.2, 0.6, 0.2, 1, duration: 0.3)
+
     /// F507: wet ink thins in-out over its settle (the stream prototype's ease-in-out), read as a unit curve.
     static let inkSettle = UnitCurve.easeInOut
 }

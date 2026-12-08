@@ -288,7 +288,7 @@ struct SetupRecapCard: View {
             ZStack(alignment: .topLeading) {
                 insight(copy.insights[index].said(WelcomeLook.flipSentences))
                     .id(index)
-                    .transition(.opacity)
+                    .transition(.opacity.animation(RMotion.standard(RNumber.motionDurationFast)))
             }
             .modifier(FirstDayEntranceLine(index: Self.firstInsightLine, waiting: waiting))
         }

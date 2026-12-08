@@ -642,7 +642,7 @@ enum V4HeatLook: String {
     var glows: Bool { self == .glow }
 
     static let current: V4HeatLook = {
-        let args = ProcessInfo.processInfo.arguments
+        let args = DemoPicks.arguments
         guard let index = args.firstIndex(of: "-DemoHeat"), index + 1 < args.count else { return .glow }
         return V4HeatLook(rawValue: args[index + 1]) ?? .glow
     }()
@@ -653,7 +653,7 @@ extension V4Look {
     /// N23: the keyboard's own move, measured (ours) from the simulator film: it starts at full speed and eases out
     /// (a curve fitted to its top: 0.2, 0.6, 0.2, 1 over 0.35 s; 0.3 s here). The bar starts it as the field asks
     /// for the keys, a few frames before UIKit raises them, so it is never under them.
-    static let keyboardMove = Animation.timingCurve(0.2, 0.6, 0.2, 1, duration: 0.3)
+    static let keyboardMove = RMotion.keyboardRise
     /// N23: the keyboard's usual height as a share of the screen (335 of 874 on this phone), for its first rise.
     static let keyboardShare: CGFloat = 0.38
 }

@@ -41,7 +41,7 @@ enum RInputLook: String, CaseIterable {
 
     static let current: RInputLook = {
         #if DEBUG
-        return parse(ProcessInfo.processInfo.arguments)
+        return parse(DemoPicks.arguments)
         #else
         return .today
         #endif
