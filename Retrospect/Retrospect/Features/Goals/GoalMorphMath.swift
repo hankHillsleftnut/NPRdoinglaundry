@@ -159,7 +159,7 @@ struct GoalMorphLayout: Equatable {
         2 * GoalMorphSpec.padY + gridTop + gridHeight
     }
 
-    // the page, from the name's top
+    /// the page, from the name's top
     var trendTop: CGFloat {
         headHeight + GoalMorphSpec.headGap
     }

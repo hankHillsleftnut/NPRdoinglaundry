@@ -57,7 +57,7 @@ struct RRetroField: View {
         case search
     }
 
-    // O2 standard row 1 (T1 as built). The pill is the well plus its inset above and below: 40 + 2 × 8 = 56.
+    /// O2 standard row 1 (T1 as built). The pill is the well plus its inset above and below: 40 + 2 × 8 = 56.
     /// The well: 40 (the send, or the mic).
     static let well = RDimension.sizeComposerWell
     /// The well sits 8 in from the pill's edge, so its 20 radius plus the 8 is the pill's 28 (concentric).

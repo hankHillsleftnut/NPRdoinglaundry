@@ -200,6 +200,15 @@ struct ShellPage: View {
         }
     }
 
+    private func selectionChanged(to tab: RTab) {
+        // F568: a tab change from outside mid-landing (the landing's own change comes after it): the strip rests on the new tab
+        if motion.landing != nil {
+            withTransaction(\.disablesAnimations, true) { motion.dropLanding() }
+        }
+        guard playerTab != nil, playerTab != tab, tappedTab == nil else { return } // from outside a swipe or tap: a link, the player
+        withAnimation(RMotion.standard(RNumber.motionDurationFast)) { playerTab = tab }
+    }
+
     private func shell(bottomInset: CGFloat, screenHeight: CGFloat) -> some View {
         // The pages, then the bar under them, with no plate and no background of its own: a page ends
         // at the bar's top (its own bottom part, the journal's composer, sits above the bar, and its
@@ -229,16 +238,7 @@ struct ShellPage: View {
                 // O2 B: the one pill at the foot of every page; the pages move under it, it stays
                 .overlay(alignment: .bottom) { footPill(centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
-                .onChange(of: model.selection) { _, tab in
-                    // F568: a tab change from outside while a landing is on its way (the landing's own change comes
-                    // after it is finished): the strip rests on the new tab, whichever tab that is
-                    if motion.landing != nil {
-                        withTransaction(\.disablesAnimations, true) { motion.dropLanding() }
-                    }
-                    // a tab change from outside a swipe or a tap (a link, the mini-player's own ask)
-                    guard playerTab != nil, playerTab != tab, tappedTab == nil else { return }
-                    withAnimation(RMotion.standard(RNumber.motionDurationFast)) { playerTab = tab }
-                }
+                .onChange(of: model.selection) { _, tab in selectionChanged(to: tab) }
             if !keyboardUp {
                 // F570: after the Face ID lock the tabs develop in place
                 ridingBar(bottomInset: bottomInset).rLockArrival(.tabs)

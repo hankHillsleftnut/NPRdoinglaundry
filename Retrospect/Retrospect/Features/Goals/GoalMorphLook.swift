@@ -38,6 +38,7 @@ enum GoalMorphLook: String, CaseIterable {
 
 /// Every number of the B morph, each with its kind and source. Springs are (response, damping).
 enum GoalMorphSpec {
+
     // MARK: springs
 
     /// The lift, card to page: 0.40 · 1.0 (O, round 2 container C; NOTES "what stays", scene.js SP.open).

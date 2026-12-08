@@ -139,7 +139,6 @@ struct LiveJournalRoot: View {
         }
     }
 
-
     static func firstHomeRecap(doneDay: String?, today: String, accountName: String?) -> SetupRecap? {
         doneDay == today ? SetupRecap.make(accountName: accountName) : nil
     }

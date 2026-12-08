@@ -84,7 +84,7 @@
       buildConfiguration = "Demo">
    </AnalyzeAction>
    <ArchiveAction
-      buildConfiguration = "Demo"
+      buildConfiguration = "Release"
       revealArchiveInOrganizer = "YES">
    </ArchiveAction>
 </Scheme>

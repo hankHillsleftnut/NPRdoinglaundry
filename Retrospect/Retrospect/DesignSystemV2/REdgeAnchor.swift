@@ -136,7 +136,7 @@ struct REdgeAnchoredModifier: ViewModifier {
     /// (Reduce Transparency), where the foot turns solid over `blur.edge.ramp` as every edge does.
     static func ramp(_ style: RProgressiveBlurStyle, colourOnly: Bool) -> CGFloat {
         // N41: the firmer feet reach solid canvas sooner (A over 120 pt, B over 80 pt from the clear line)
-        if style.glassFoot && !colourOnly {
+        if style.glassFoot, !colourOnly {
             switch RGlassFootFirmness.current {
             case .firm: return 120 // literal-ok: N41 demo version A
             case .solidUnderBar: return 80 // literal-ok: N41 demo version B
@@ -316,7 +316,6 @@ extension View {
     }
 }
 
-
 /// N41: how firm the podcasts glass foot is. Today (0.88 over the whole foot) stays the default.
 /// A: solid canvas 120 pt below the clear line (rows show faintly under the mini player, none under the tabs).
 /// B: solid 80 pt below it (only the top of the foot shows rows through).
@@ -332,5 +331,6 @@ enum RGlassFootFirmness: String {
         default: 0.93 // literal-ok: N47 demo
         }
     }
+
     static var current: Self { Self(rawValue: UserDefaults.standard.string(forKey: "DemoFootGlass") ?? "") ?? .today }
 }

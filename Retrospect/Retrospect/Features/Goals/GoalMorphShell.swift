@@ -203,7 +203,10 @@ private struct GoalMorphScene: View {
             }
             .frame(width: layout.pageColumn, alignment: .leading)
             .padding(.leading, origin.x)
-            .padding(.top, max(top + layout.sectionsTop + GoalMorphSpec.sectionsRise * CGFloat(1 - sections), RDimension.space0)) // literal-ok: 1 - progress, not a size
+            .padding( // literal-ok: 1 - progress, not a size
+                .top,
+                max(top + layout.sectionsTop + GoalMorphSpec.sectionsRise * CGFloat(1 - sections), RDimension.space0)
+            )
             .padding(.bottom, insets.bottom + RDimension.space16)
             .opacity(sections)
         }
