@@ -8,12 +8,14 @@
 //  FirstEpisodeModel, moved here); the card's line follows the wait against "~2 min". Once made, the
 //  host hears `onReady` exactly once (the tease, ON-11, opens there). No back, no slow, no failed
 //  look (founder decision 10). Nothing here logs: the words are the person's.
-//  Change 48 (dreaming E1, F243 F260): while it waits, Retro thinks aloud, one line at a time, from
-//  `Flows.Dreaming`: lines from the first real read of the person's calendar and mail, checked on the brain.
-//  The page never makes a read line up; with no read line yet, the dot writes and the field asks.
-//  F370 (and F342): the page always says its own calm line under the dot, "feel free to close the app, we'll ping
-//  you", from the first frame. It is the page's, not the read's: it shows with no lines, with a failed ask, and
-//  beside the read's lines when they come.
+//  Change 48 (dreaming E1, F243): while it waits, Retro thinks aloud, one line at a time.
+//  Dreaming callback (founder, 7 Dec; tester F021): the page opens on its promise, "i'm dreaming about you." and
+//  "go live your day, and i'll let you know", with no sources or counts. Under it, quietly, one
+//  thought at a time, built from the person's own onboarding answers (neutral lines when there are none); the read's
+//  calendar and mail lines are no longer shown here. "call me back" asks iOS for notifications the first time (the
+//  button is the reason), arms the callback (`Flows.StoryCallback`: one local notification when the first story is
+//  made) and lets the person go, at any time: no 15-minute gate. The mic never opens on arrival; only "or stay, and
+//  keep talking" opens the conversation.
 //
 import Foundation
 import Observation
@@ -24,12 +26,10 @@ final class GettingReadyModel {
 
     /// The page's one state. `making` is the drawn one; `ready` is the moment before the host moves on.
     enum Phase: Equatable {
-        /// The episode is being made; the person keeps talking.
+        /// The episode is being made; the person can leave (and be called back) or stay and talk.
         case making
         /// The episode is made: unfinished answers stay editable before the host is told.
         case ready
-        /// Still being made after `slowAfter`: the card's line stays, and the person can go to the journal.
-        case slow
         /// The week ended quiet, so no episode is coming: the server's line, and the way out.
         case quiet(line: String)
     }
@@ -58,18 +58,18 @@ final class GettingReadyModel {
     static let expectedWait: TimeInterval = 120
     /// While making, the line never reaches the end on its own: only "made" fills it.
     static let makingCap = 0.95
-    /// After this long still waiting, the page offers the journal (founder, F-Q1).
-    static let slowAfter: TimeInterval = 15 * 60
-    /// How long one thinking-aloud line stays before the next takes over (two of the prototype's 1.6 s beats:
-    /// real lines are read, not glanced at).
+    /// How long one thought stays before the next takes over (two of the prototype's 1.6 s beats: read, not glanced at).
     static let lineHold: Duration = .milliseconds(3200)
-    /// How often the page asks for new lines: the episode watch's 10 s, as the contract says (review L1). Lines are
-    /// handed over every `lineHold` in between, from what the page already has.
-    static let dreamAskEvery: Duration = refreshEvery
 
     private(set) var phase: Phase = .making
-    /// The thinking-aloud line on screen (change 48), or nil: no line yet, never a made-up one.
+    /// The thoughts the page goes round, from the person's own answers (`thoughts(from:)`).
+    private(set) var thoughts: [Flows.DreamLine]
+    /// The thought on screen: the first from the first frame.
     private(set) var thought: Flows.DreamLine?
+    /// "or stay, and keep talking" was tapped: the conversation (the field and the mic) is open.
+    private(set) var isStaying = false
+    /// "call me back" is asking iOS: the button waits, so a second tap does nothing.
+    private(set) var isCallingBack = false
     /// The words under the question: the utterance being heard, or the last typed answer.
     private(set) var words: [Word] = []
     /// What the "going in" bubble shows: a real summary of what the person said (F54). No backend source
@@ -97,19 +97,21 @@ final class GettingReadyModel {
         }
     }
 
-    /// The composer's look: listening on arrival; muted (the field) after the mic-off corner.
-    private(set) var composerMode: RVoiceComposer.Mode = .listening
+    /// The composer's look: muted (no mic) on arrival (F021); listening once the person stays, with an ear.
+    private(set) var composerMode: RVoiceComposer.Mode = .muted
 
     /// Each answer the seam kept, for a host that keeps the words (the sample flow).
     @ObservationIgnored var onAnswered: (Key, String) -> Void = { _, _ in }
     /// The episode is made. Called once.
     @ObservationIgnored var onReady: () -> Void = {}
-    /// The person chose the journal ("go to my journal"). Called once, and never after `onReady`.
+    /// The person left ("call me back", or "go to my journal" on a quiet week). Called once, and never after `onReady`.
     @ObservationIgnored var onLeave: () -> Void = {}
 
     @ObservationIgnored private let firstRun: any Flows.FirstRun
     @ObservationIgnored private let episode: any Flows.FirstEpisode
-    @ObservationIgnored private let dreaming: any Flows.Dreaming
+    @ObservationIgnored private let callback: any Flows.StoryCallback
+    /// The person's onboarding answers the thoughts are built from; `this.week` joins when it is kept here.
+    @ObservationIgnored private var answers: [Key: String]
     /// Nil until the live ear exists: the page is then a typed page.
     @ObservationIgnored private let listening: (any Flows.Listening)?
     @ObservationIgnored private let clock: any Clock<Duration>
@@ -131,24 +133,30 @@ final class GettingReadyModel {
     @ObservationIgnored private var hasExited = false
 
     /// `kept`: the `this.week` answer from an earlier launch (resume): it shows, and the chip holds it.
+    /// `answers`: the person's onboarding answers, for the thoughts (never logged, never sent from here).
     init(
         firstRun: any Flows.FirstRun,
         episode: any Flows.FirstEpisode,
-        dreaming: any Flows.Dreaming,
         listening: (any Flows.Listening)?,
+        callback: any Flows.StoryCallback = NoStoryCallback(),
+        answers: [Flows.QuestionKey: String] = [:],
         kept: String? = nil,
         clock: any Clock<Duration> = ContinuousClock(),
         now: @escaping () -> Date = { Date() }
     ) {
         self.firstRun = firstRun
         self.episode = episode
-        self.dreaming = dreaming
         self.listening = listening
+        self.callback = callback
         self.clock = clock
         self.now = now
-        if listening == nil {
-            composerMode = .muted
+        var answers = answers
+        if let kept, !kept.isEmpty, answers[.thisWeek] == nil {
+            answers[.thisWeek] = kept
         }
+        self.answers = answers
+        thoughts = Self.thoughts(from: answers)
+        thought = thoughts.first
         if let kept, !kept.isEmpty {
             self.kept = kept
             words = Self.words(Self.split(kept), utterance: 0, pendingLast: false)
@@ -158,11 +166,9 @@ final class GettingReadyModel {
         switch episode.state {
         case let .waiting(since):
             episodeProgress = Self.progress(since: since, now: now())
-            if now().timeIntervalSince(since) >= Self.slowAfter {
-                phase = .slow
-            }
         case let .quiet(line):
             phase = .quiet(line: line)
+            thought = Flows.DreamLine(id: "quiet", text: line)
             episodeProgress = 0
         case .ready, .unavailable:
             episodeProgress = 1
@@ -188,8 +194,7 @@ final class GettingReadyModel {
         }
     }
 
-    /// Pure: which line comes next. In order; after the last it goes round again (only real lines, so going
-    /// round is the read said again, never a new claim); one line stays.
+    /// Pure: which thought comes next. In order; after the last it goes round again; one thought stays.
     static func nextThought(after current: String?, in lines: [Flows.DreamLine]) -> Flows.DreamLine? {
         guard !lines.isEmpty else { return nil }
         guard let current, let index = lines.firstIndex(where: { $0.id == current }) else { return lines[0] }
@@ -203,7 +208,8 @@ final class GettingReadyModel {
 
     // MARK: - Page events
 
-    /// The page's `.task`: listen, and watch the episode until it is made or the page goes away.
+    /// The page's `.task`: watch the episode until it is made or the page goes away. The mic stays closed (F021):
+    /// it opens only once the person stays (or comes back to a page where they had).
     func run() async {
         isOnScreen = true
         if composerMode == .listening {
@@ -212,55 +218,59 @@ final class GettingReadyModel {
         await watch()
     }
 
-    /// The page's second `.task` (change 48): ask for lines and hand them over one at a time until the page goes away
-    /// (it outlives the episode watch: a ready page can still be waiting on the person's last words). A quiet week
-    /// shows the server's own line instead. Asks on arrival, then once every `dreamAskEvery` (10 s), never more often.
-    func dream() async {
-        var sinceAsk: Duration?
+    /// The page's second `.task`: one thought at a time, each held `lineHold`, round and round until the page goes
+    /// away (it outlives the episode watch: a ready page can still be waiting on the person's last words).
+    func think() async {
         while !Task.isCancelled {
-            if sinceAsk.map({ $0 >= Self.dreamAskEvery }) ?? true {
-                await dreaming.refresh()
-                guard !Task.isCancelled else { return }
-                sinceAsk = .zero
-            }
-            showNextThought()
             do {
                 try await clock.sleep(for: Self.lineHold)
             } catch {
                 return
             }
-            sinceAsk = (sinceAsk ?? .zero) + Self.lineHold
+            guard !Task.isCancelled else { return }
+            showNextThought()
         }
     }
 
-    /// F370: the page's own line under the dot, there from the first frame whatever the read is doing (no lines yet,
-    /// a failed ask, lines arriving). Nil only when the week ended quiet: no episode is coming, so there is nothing
-    /// to ping about, and the server's own line says so.
-    var waitLine: String? {
-        if case .quiet = phase {
-            return nil
-        }
-        return Self.waitLine
-    }
-
-    /// The next line onto the page.
+    /// The next thought onto the page; a quiet week holds the server's own line.
     func showNextThought() {
         if case let .quiet(line) = phase {
             thought = Flows.DreamLine(id: "quiet", text: line)
             return
         }
-        let next = Self.nextThought(after: thought?.id, in: dreaming.state.lines)
+        let next = Self.nextThought(after: thought?.id, in: thoughts)
         if next != thought {
             thought = next
         }
     }
 
-    /// The page went off screen: no listening without the page; the watch ends with the `.task`.
-    /// "go to my journal": the host ends the run. Fires once, and never once the episode has handed off.
-    func leaveTapped() {
-        guard canLeave, !hasExited else { return }
-        hasExited = true
-        onLeave()
+    /// "call me back": the first time, iOS is asked for notifications (the button is the reason); granted or not,
+    /// the callback is armed (it only sends with permission) and the person leaves the way "go to my journal" did.
+    /// A quiet week has nothing to call back about: the button is "go to my journal" and just leaves. Fires once,
+    /// and never once the episode has handed off.
+    func callMeBackTapped() async {
+        guard !hasExited, !isCallingBack else { return }
+        if case .quiet = phase {
+            leave()
+            return
+        }
+        isCallingBack = true
+        if await callback.permission() == .notDetermined {
+            await callback.requestPermission()
+        }
+        isCallingBack = false
+        guard !hasExited else { return }
+        callback.arm(answers: answers)
+        leave()
+    }
+
+    /// "or stay, and keep talking": the conversation opens, and only now the mic (with an ear; typed without one).
+    func stayTapped() {
+        guard !isStaying, !hasExited else { return }
+        isStaying = true
+        if hasEar {
+            setComposerMode(.listening)
+        }
     }
 
     /// Whether there is an ear: without one the mic corner is hidden and the page is typed.
@@ -268,12 +278,12 @@ final class GettingReadyModel {
         listening != nil
     }
 
-    /// Whether the way out is drawn: after 15 minutes of waiting, or when the week ended quiet.
-    var canLeave: Bool {
-        switch phase {
-        case .slow, .quiet: true
-        case .making, .ready: false
+    /// The primary button's words: "call me back", or "go to my journal" when no story is coming.
+    var leaveTitle: String {
+        if case .quiet = phase {
+            return Self.journalPill
         }
+        return Self.callMeBack
     }
 
     /// The card's line: the server's own when the week ended quiet, else the making line.
@@ -289,7 +299,6 @@ final class GettingReadyModel {
         switch phase {
         case .making: nil
         case .ready: Self.readyAnnouncement
-        case .slow: Self.slowAnnouncement
         case let .quiet(line): "\(line) \(Self.journalPill)"
         }
     }
@@ -421,6 +430,9 @@ final class GettingReadyModel {
         case .saved:
             kept = words
             isFailing = false
+            // this week joins the thoughts; the one on screen keeps its place
+            answers[.thisWeek] = words
+            thoughts = Self.thoughts(from: answers)
             onAnswered(.thisWeek, words)
         case let .failedKept(failure):
             failedOffline = failure.isOffline
@@ -451,15 +463,22 @@ final class GettingReadyModel {
         }
     }
 
+    /// Out: no more listening, and the host hears it once.
+    private func leave() {
+        hasExited = true
+        stopListening()
+        onLeave()
+    }
+
     private func stopListening() {
         listener?.cancel()
         listener = nil
         listening?.stop()
     }
 
-    /// Still waiting for the episode (making, or slow): the watch carries on.
+    /// Still waiting for the episode: the watch carries on.
     private var isWaiting: Bool {
-        phase == .making || phase == .slow
+        phase == .making
     }
 
     /// #191's watch: settle, then ask every `refreshEvery` until made or quiet; a cancelled page ends it.
@@ -483,12 +502,10 @@ final class GettingReadyModel {
         switch episode.state {
         case let .waiting(since):
             episodeProgress = Self.progress(since: since, now: now())
-            if now().timeIntervalSince(since) >= Self.slowAfter, phase == .making {
-                phase = .slow
-            }
         case let .quiet(line):
             guard isWaiting else { return }
             phase = .quiet(line: line)
+            thought = Flows.DreamLine(id: "quiet", text: line)
             episodeProgress = 0
         case .ready, .unavailable:
             await becomeReady()
@@ -514,20 +531,26 @@ final class GettingReadyModel {
         onReady()
     }
 
-    // MARK: - Words (Paper ON-10 26LG-0, verbatim; lowercase is the design system's)
+    // MARK: - Words (lowercase is the design system's; no em dashes)
 
+    /// The dreaming callback's promise (founder, 7 Dec), the first thing on screen.
+    static let title = "i'm dreaming about you."
+    static let body = "this takes a few minutes. go live your day, and i'll let you know when your first story is ready."
+    /// What VoiceOver calls the thought (never shown: the page has one title and one line, founder 7 Dec).
+    static let thinkingLabel = "what i'm thinking about"
+    /// The one primary button.
+    static let callMeBack = "call me back"
+    /// The quiet way to stay; only this opens the mic.
+    static let stay = "or stay, and keep talking"
+    /// The field's prompt once the person stays (Paper ON-10 26LG-0).
     static let question = "while i get your first episode ready: what's one thing you want this week to go well?"
     static let cardTitle = "your first episode"
     static let cardLine = "weaving in what you just said · ~2 min"
     static let keepTalking = "keep talking; it all goes in."
-    /// F370, F342 (founder: "feel free to close the app. We'll ping you when your dream is ready"): always shown.
-    static let waitLine = "this takes a few minutes. feel free to close the app, we'll ping you when it's ready."
-    /// Read when the page arrives: where you are, then the question.
-    static let arrival = "getting your first episode ready. \(waitLine) \(question)"
+    /// Read when the page arrives: the promise.
+    static let arrival = "\(title) \(body)"
     /// Read when the episode is made.
     static let readyAnnouncement = "your first episode is ready."
-    /// The way out after 15 minutes of waiting (and when the week ended quiet).
+    /// The way out when the week ended quiet (no story is coming, so nothing to call back about).
     static let journalPill = "go to my journal"
-    /// Read once when the wait turns slow.
-    static let slowAnnouncement = "this is taking longer than usual. you can go to your journal."
 }

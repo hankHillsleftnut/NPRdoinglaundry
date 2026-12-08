@@ -5,7 +5,8 @@
 //  scenario (still / quick: Paper's listening and quick-answers frames); `-State privacy` opens ON-5
 //  on a silent ~8 s sample read-aloud, after which the page moves on; `-State connect|connect-3of6`
 //  opens ON-6 on the sample sources (calendar connected, or all three); `-State getting-ready|
-//  getting-ready-still` opens ON-10 on the sample listening and episode; `-State paywall|paywall-still|
+//  getting-ready-still|getting-ready-slow-read` opens ON-10 on the sample answers, listening and episode (add
+//  `-CallbackSoon` for the "your first story is ready." notification ~8 s after "call me back"); `-State paywall|paywall-still|
 //  paywall-nudge` opens ON-12 on the sample (dummy) plans; `-State first-home|
 //  first-home-still` opens ON-13 (the journal's first day) on the day-one sample and Paper's recap. Nothing is mounted in the
 //  app yet (FR.root): when a page is left it says so in a quiet line.
@@ -195,25 +196,66 @@ struct PaywallLaunch: View {
     }
 }
 
-/// ON-10 on the sample seams, on the real clock: `getting-ready` hears an invented answer and is made
-/// about 30 s later; `getting-ready-still` holds Paper's frame. Nothing is mounted after it yet (the
-/// tease, ON-11): when it is made the line fills, VoiceOver hears it, and the page stays.
+/// ON-10 on the sample seams, on the real clock: `getting-ready` thinks about the sample answers and is made about
+/// 30 s later; `getting-ready-still` holds; `getting-ready-slow-read` has no answers (the neutral thoughts). "call me
+/// back" asks iOS for notifications and arms the callback on the sample episode, then the page says it was left.
+/// Add `-CallbackSoon` to get "your first story is ready." about 8 s after the tap (for filming; background the app).
 struct GettingReadyLaunch: View {
     let scenario: GettingReadyScenario
     @State private var firstRun = SampleFirstRunData(scenario: .questions)
     @State private var episode: SampleFirstEpisode
     @State private var listening: SampleListening
-    @State private var dreaming: SampleDreaming
+    @State private var callback: LiveStoryCallback
+    @State private var left = false
 
     init(scenario: GettingReadyScenario) {
         self.scenario = scenario
-        _episode = State(initialValue: SampleFirstEpisode(scenario: scenario.episode))
+        let episode = SampleFirstEpisode(scenario: scenario.episode)
+        _episode = State(initialValue: episode)
         _listening = State(initialValue: SampleListening(ends: scenario.utteranceEnds, waits: scenario.utteranceEnds))
-        _dreaming = State(initialValue: SampleDreaming(lines: scenario.dreamLines))
+        _callback = State(initialValue: LiveStoryCallback(
+            episode: episode, marks: LaunchCallbackMarks(), notifier: SystemNotifier(), soon: LiveStoryCallback.soonRequested
+        ))
     }
 
     var body: some View {
-        GettingReadyPageContainer(firstRun: firstRun, episode: episode, dreaming: dreaming, listening: listening)
+        if left {
+            // stands in for the host's journal
+            Text("getting ready left: i'll let you know")
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RColor.backgroundCanvas)
+                .accessibilityIdentifier("gettingReady.left")
+        } else {
+            GettingReadyPageContainer(
+                firstRun: firstRun, episode: episode, listening: listening, callback: callback, answers: scenario.answers,
+                onLeave: { left = true }
+            )
+        }
+    }
+}
+
+/// The launcher's call-back marks, in memory: every launch can be called back once.
+private actor LaunchCallbackMarks: Flows.CallbackMarks {
+    private var armed = false
+    private var sent = false
+
+    func callbackArmed() -> Bool {
+        armed
+    }
+
+    func markCallbackArmed() {
+        armed = true
+    }
+
+    func callbackSent() -> Bool {
+        sent
+    }
+
+    func markCallbackSent() -> Bool {
+        sent = true
+        return true
     }
 }
 

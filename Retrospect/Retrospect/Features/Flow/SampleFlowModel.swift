@@ -42,9 +42,6 @@ final class SampleFlowModel {
     let connect: SampleConnect
     /// ON-10's simulated listening.
     let listening: SampleListening
-    /// F328: ON-10's thinking-aloud lines on the sample read, so the walked flow shows the dreaming screen as the
-    /// live first run does (there the lines come from the brain's first read).
-    let dreaming = SampleDreaming()
     /// ON-10's episode, built the first time the page asks (see `gettingReadyEpisode()`).
     @ObservationIgnored private var episode: SampleFirstEpisode?
     /// ON-11's sheet for this visit (see `teaseSheet()`).

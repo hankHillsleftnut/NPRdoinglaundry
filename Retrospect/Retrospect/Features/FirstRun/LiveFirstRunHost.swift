@@ -267,8 +267,10 @@ struct LiveFirstRunHost: View {
     private func gettingReady(seam: LiveFirstRunData) -> some View {
         if let episode = platform.person?.firstEpisode {
             GettingReadyPageContainer(
-                firstRun: seam, episode: episode, dreaming: platform.person?.dreaming as (any Flows.Dreaming)? ?? NoDreaming(),
-                listening: seam.listening(for: .thisWeek), kept: seam.kept[.thisWeek],
+                firstRun: seam, episode: episode,
+                listening: seam.listening(for: .thisWeek),
+                callback: platform.person?.storyCallback as (any Flows.StoryCallback)? ?? NoStoryCallback(),
+                answers: seam.kept, kept: seam.kept[.thisWeek],
                 onAnswered: { _, _ in },
                 onReady: { gettingReadyFinished(episode: episode) },
                 onLeave: { onDone() },

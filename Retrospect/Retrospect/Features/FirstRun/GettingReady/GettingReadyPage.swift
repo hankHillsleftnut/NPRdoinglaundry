@@ -3,15 +3,13 @@
 //  ON-10 getting ready, as change 48's dreaming E1 (F233 F236 F238 F243, picked from
 //  videos/options/onboarding/48-dreaming/E1-prompt-in-field.mp4; ported from proto/onboarding-v2-14nov
 //  15b514a3 ProtoOnbDreamE2.swift, layout 1): no header; the blue dot with the quill writing in it; Retro
-//  thinking aloud as the hero, one line at a time, the old line out and then the new one in (F236); and at
-//  the foot the question as the field's own two-line prompt in a tall soft field, with the mic. The lines
-//  are live from the first read of the person's calendar and mail (F260, `Flows.Dreaming`); the page never
-//  makes one up, so before the first line (a slow read: founder's pick A) there is the dot, the page's own calm
-//  line under it (F370: "feel free to close the app, we'll ping you", always there), and the field.
-//  There is no "nothing connected" branch: connecting is required before this page (F263). The flow's progress row stays
-//  at the top (the bar is the flow's, not this page's). Answers still go in by voice or typing, the episode
-//  watch still hands off once, and "go to my journal" still shows after 15 minutes or a quiet week. Data and
-//  decisions come only through `GettingReadyModel`.
+//  thinking aloud, one line at a time, the old line out and then the new one in (F236). The page never
+//  makes one up.
+//  Dreaming callback (founder, 7 Dec; F021): the page opens on its promise ("i'm dreaming about you." and the call
+//  back), with no sources or counts; under "what i'm thinking about" one thought at a time from the person's own
+//  answers, cross-fading. The foot is "call me back" (ask once, then leave, at any time) and "or stay, and keep
+//  talking", which alone opens the field and the mic. The flow's progress row stays at the top. Data and decisions
+//  come only through `GettingReadyModel`.
 //
 import SwiftUI
 
@@ -19,15 +17,17 @@ import SwiftUI
 struct GettingReadyPageContainer: View {
     let firstRun: any Flows.FirstRun
     let episode: any Flows.FirstEpisode
-    /// Change 48: the thinking-aloud lines; none by default (previews and the sample flow).
-    var dreaming: any Flows.Dreaming = NoDreaming()
     /// Nil until the live ear exists: the page is then a typed page.
     var listening: (any Flows.Listening)?
+    /// "call me back": none by default (previews and the sample flow), so nothing is asked of iOS.
+    var callback: any Flows.StoryCallback = NoStoryCallback()
+    /// The person's onboarding answers, for the thoughts.
+    var answers: [Flows.QuestionKey: String] = [:]
     /// The `this.week` answer kept from an earlier launch (the sample flow's resume).
     var kept: String?
     var onAnswered: (Flows.QuestionKey, String) -> Void = { _, _ in }
     var onReady: () -> Void = {}
-    /// "go to my journal" (after 15 minutes of waiting, or a quiet week).
+    /// "call me back" (or "go to my journal" on a quiet week): the person leaves the first run.
     var onLeave: () -> Void = {}
     /// The page stays mounted under the tease but must not listen: true turns the ear off, false back on.
     var listeningPaused = false
@@ -47,7 +47,9 @@ struct GettingReadyPageContainer: View {
     }
 
     private func makeModel() -> GettingReadyModel {
-        let model = GettingReadyModel(firstRun: firstRun, episode: episode, dreaming: dreaming, listening: listening, kept: kept)
+        let model = GettingReadyModel(
+            firstRun: firstRun, episode: episode, listening: listening, callback: callback, answers: answers, kept: kept
+        )
         model.onAnswered = onAnswered
         model.onReady = onReady
         model.onLeave = onLeave
@@ -75,17 +77,17 @@ struct GettingReadyPage: View {
         reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.standard(RNumber.motionDurationSlow)
     }
 
-    /// F236: the old line leaves first, then the new one arrives; they never overlap (the prototype's hand-over).
-    /// F353 (founder: "make sure all animations are like this", 120 fps): no blur is animated. The new line fades in
-    /// as it rises a few points into place; the old one fades out.
+    /// F236: the old thought leaves first, then the new one arrives; they never overlap (the prototype's hand-over).
+    /// F353 (120 fps): no blur is animated. A plain cross-fade: the old one fades out, the new one fades in after it.
+    /// Reduce Motion: a short plain fade.
     private var handOver: AnyTransition {
         if reduceMotion {
             return AnyTransition.opacity.animation(RMotion.standard(RNumber.motionDurationFast))
         }
         return .asymmetric(
-            insertion: AnyTransition.opacity.combined(with: .offset(y: RDimension.space2))
+            insertion: AnyTransition.opacity
                 .animation(RMotion.standard(RNumber.motionDurationSlow).delay(RNumber.motionDurationBase)),
-            removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationFast))
+            removal: AnyTransition.opacity.animation(RMotion.exit(RNumber.motionDurationBase))
         )
     }
 
@@ -100,15 +102,20 @@ struct GettingReadyPage: View {
                 id: "gettingReady",
                 margin: margin
             )
-            // O.dreaming (change 48): the E1 dreaming column replaces the scrolling column and composer
-            dreamingColumn
+            // O.dreaming (change 48): the E1 dreaming column replaces the scrolling column and composer. At the
+            // largest text sizes, where it no longer fits, the same column scrolls
+            ViewThatFits(in: .vertical) {
+                dreamingColumn
+                ScrollView { dreamingColumn }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         // an answer that wasn't kept: the error haptic, and VoiceOver hears where the words went
         .rErrorHaptic(isFailing: model.isFailing)
         .rErrorAnnouncement(model.failureLine, attempt: model.failures)
         .task { await model.run() }
-        .task { await model.dream() }
+        .task { await model.think() }
         .onAppear {
             shownProgress = progress.to
             AccessibilityNotification.Announcement(GettingReadyModel.arrival).post()
@@ -133,55 +140,92 @@ struct GettingReadyPage: View {
 
     // MARK: - E1
 
-    /// The prototype's column: room above, the dot, the page's own calm line under it (F370: always there, its room
-    /// kept even when a quiet week hides it), the read's line in a fixed box (so a new line never moves the dot or
-    /// the calm line), room, then the field.
+    /// The column: room above, the dot, the promise (one title, one line), the quiet thought in a fixed box
+    /// (so a new thought never moves anything), room, then the foot: the field once the person stays, "call me back",
+    /// and the quiet way to stay.
     private var dreamingColumn: some View {
         VStack(spacing: RDimension.space0) {
-            Spacer(minLength: RDimension.space16)
+            Spacer(minLength: RDimension.space8)
             DreamingDot()
                 .accessibilityIdentifier("gettingReady.dot")
-            Text(model.waitLine ?? GettingReadyModel.waitLine)
+            promise
+                .padding(.top, RSpace.group)
+            thinking
+                .padding(.top, RSpace.section)
+            Spacer(minLength: RDimension.space8)
+            if model.isStaying {
+                promptInField
+                    .padding(.bottom, RDimension.space4)
+                    .transition(AnyTransition.opacity.animation(motion))
+            }
+            foot
+                .padding(.bottom, RDimension.space6)
+        }
+        .padding(.horizontal, margin)
+        .animation(motion, value: model.isStaying)
+    }
+
+    /// The first thing on screen: it takes a while, and Retro calls back. One VoiceOver element.
+    private var promise: some View {
+        VStack(spacing: RSpace.pair) {
+            Text(GettingReadyModel.title)
+                .rText(.inkTitle)
+                .foregroundStyle(RColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(GettingReadyModel.body)
                 .rText(.textMd)
                 .foregroundStyle(RColor.textSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, RDimension.space6)
-                .padding(.horizontal, RDimension.space8)
-                .opacity(model.waitLine == nil ? 0 : 1)
-                .animation(motion, value: model.waitLine)
-                .accessibilityHidden(model.waitLine == nil)
-                .accessibilityIdentifier("gettingReady.waitLine")
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, RDimension.space4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("gettingReady.promise")
+    }
+
+    /// One thought at a time, quietly, under the promise. VoiceOver reads it as one element whose value is the
+    /// thought: the value changes quietly, never an announcement each time.
+    private var thinking: some View {
+        // founder 7 Dec ("2 titles and 2 subtitles, and they're reversed"): no label over the thought, and the thought
+        // is a quiet line under the promise, never a second title. Its fade is unchanged.
+        VStack(spacing: RSpace.pair) {
             ZStack {
                 if let thought = model.thought {
                     // a hyphenated word never breaks at its hyphen ("one-on-ones"): non-breaking hyphens
                     Text(thought.text.replacingOccurrences(of: "-", with: "\u{2011}"))
-                        .rText(.inviteTitle)
-                        .foregroundStyle(RColor.textPrimary)
+                        .rText(.textMd)
+                        .foregroundStyle(RColor.textTertiary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .id(thought.id)
                         .transition(handOver)
-                        .accessibilityIdentifier("gettingReady.thought")
                 }
             }
-            .frame(height: RDimension.space16 * 2, alignment: .top) // literal-ok: the prototype's line box, two dot-heights
-            .padding(.top, RDimension.space6)
-            .padding(.horizontal, RDimension.space4)
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: RDimension.space8)
-            if model.canLeave {
-                RPill(title: GettingReadyModel.journalPill, style: .neutral, size: .medium, action: { model.leaveTapped() })
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, RDimension.space4)
-                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
-                    .accessibilityIdentifier("gettingReady.journal")
-            }
-            promptInField
-                .padding(.bottom, RDimension.space8)
+            .frame(maxWidth: .infinity, minHeight: RDimension.space16, alignment: .top)
         }
-        .padding(.horizontal, margin)
-        .animation(motion, value: model.canLeave)
+        .padding(.horizontal, RDimension.space4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(GettingReadyModel.thinkingLabel)
+        .accessibilityValue(model.thought?.text ?? "")
+        .accessibilityIdentifier("gettingReady.thought")
+    }
+
+    /// "call me back" (it asks iOS the first time, then the person goes), and "or stay, and keep talking" until they do.
+    private var foot: some View {
+        VStack(spacing: RSpace.pair) {
+            RButton(title: model.leaveTitle, status: model.isCallingBack ? .pending : .rest) {
+                Task { await model.callMeBackTapped() }
+            }
+            .accessibilityIdentifier("gettingReady.callMeBack")
+            if !model.isStaying {
+                RButton(title: GettingReadyModel.stay, variant: .text) {
+                    model.stayTapped()
+                    typing = !model.hasEar
+                }
+                .accessibilityIdentifier("gettingReady.stay")
+                .transition(AnyTransition.opacity.animation(motion))
+            }
+        }
     }
 
     /// What the field shows when nothing is being typed: the words heard (or the last kept answer), else the question.
