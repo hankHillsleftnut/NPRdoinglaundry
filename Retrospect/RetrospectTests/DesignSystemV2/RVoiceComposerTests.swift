@@ -102,4 +102,12 @@ struct RVoiceComposerTests {
         #expect(RVoiceComposer.heardLabel(words: "slept badly") == "listening. so far: slept badly")
         #expect(RVoiceComposer.transitionAnnouncement(from: .listening, to: .muted, keepsAnswer: journal.keepsAnswer, text: "slept badly") != nil)
     }
+
+    @Test("founder 9 Dec: one waveform while listening, next to \"listening\"; the mic beside it is plain")
+    func plainMicBesideTheBars() {
+        #expect(!RVoiceComposer.micBreathes(mode: .listening, isSend: false, showsBars: true), "the bars already show the voice")
+        #expect(RVoiceComposer.micBreathes(mode: .listening, isSend: false, showsBars: false), "the journal's heat row has no bars")
+        #expect(!RVoiceComposer.micBreathes(mode: .muted, isSend: false, showsBars: false))
+        #expect(!RVoiceComposer.micBreathes(mode: .listening, isSend: true, showsBars: false), "send never breathes")
+    }
 }

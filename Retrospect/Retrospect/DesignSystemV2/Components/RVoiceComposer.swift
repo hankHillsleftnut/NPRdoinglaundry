@@ -440,12 +440,14 @@ struct RVoiceComposer: View {
                     .scaleEffect(isSend || reduceMotion ? 1 : RNumber.motionScalePopoverFrom)
                     .blur(radius: isSend || reduceMotion ? 0 : RDimension.motionAppearBlurFrom / 2) // literal-ok: half the appear blur (4)
                 if DesignV2.inkIcons, let glyph = RGlyph(symbol: cornerSymbol) {
-                    // one ink icon whose glyph changes (PLAN.md §2.5); while it listens the mic breathes (D7)
+                    // one ink icon whose glyph changes (PLAN.md §2.5). While it listens the mic breathes (D7) only where
+                    // nothing else shows the voice: founder 9 Dec, "there should be no waveforms inside the mic since
+                    // there's a waveform next to listening", so beside the bars it stays a plain mic.
                     RIcon(
                         glyph,
                         tint: isSend ? RColor.glowPrimaryForeground : RColor.iconDefault,
                         weight: .medium,
-                        ambient: mode == .listening && !isSend
+                        ambient: Self.micBreathes(mode: mode, isSend: isSend, showsBars: heat == nil)
                     )
                 } else {
                     // Paper's 18 marks, as the composer's mic (C12, C13)
