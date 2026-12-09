@@ -417,7 +417,7 @@ struct RVoiceComposer: View {
     private var resumeButton: some View {
         Button(action: resumeListening) {
             ZStack {
-                Circle().fill(RColor.surfaceWash)
+                RShape.rect(RDimension.radiusField).fill(RColor.surfaceWash)
                 RSymbol(name: "mic", tint: RColor.iconDefault, weight: .medium, glyphScale: 0.74) // literal-ok: as the corner's mic
             }
             .frame(width: RDimension.sizeControlSmall, height: RDimension.sizeControlSmall)
@@ -430,12 +430,13 @@ struct RVoiceComposer: View {
     private var cornerButton: some View {
         Button(action: cornerAction) {
             ZStack {
-                Circle()
+                // founder 9 Dec: the well is a squircle too, concentric with the bar (radius.composer − 12)
+                RShape.rect(RDimension.radiusField)
                     .fill(RColor.surfaceWash)
                     .opacity(isSend ? 0 : 1)
                 // send rises in: scale 0.86 → 1, blur 4 → 0, on popover (composer.md)
                 Color.clear
-                    .rLit()
+                    .rLit(RDimension.radiusField)
                     .opacity(isSend ? 1 : 0)
                     .scaleEffect(isSend || reduceMotion ? 1 : RNumber.motionScalePopoverFrom)
                     .blur(radius: isSend || reduceMotion ? 0 : RDimension.motionAppearBlurFrom / 2) // literal-ok: half the appear blur (4)

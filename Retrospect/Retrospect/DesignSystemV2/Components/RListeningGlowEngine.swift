@@ -139,7 +139,7 @@ enum RListeningGlowSprite {
             let away = size.width + 64
             context.setShadow(offset: CGSize(width: away, height: 0), blur: sigma * 2, color: UIColor.white.cgColor)
             let rect = CGRect(x: pad - away, y: pad, width: box.width, height: box.height)
-            context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: box.height / 2).cgPath)
+            context.addPath(RListeningGlowRimShape.outline(in: rect))
             context.setFillColor(UIColor.white.cgColor)
             context.fillPath()
         }
@@ -379,7 +379,7 @@ struct RListeningGlowBackdrop: View {
     var body: some View {
         ZStack {
             if style.shadow > 0 {
-                RShape.pill.fill(Color.black.opacity(style.shadow)) // literal-ok: his shadow, F257
+                RListeningGlowRimShape(amount: 0, phase: 0).fill(Color.black.opacity(style.shadow)) // literal-ok: his shadow, F257
                     .frame(width: pill.width * 0.92, height: pill.height * 0.7) // literal-ok: the lab's shadow shape
                     .blur(radius: style.shadowRadius)
                     .offset(y: pill.height * 0.35)
@@ -412,7 +412,7 @@ struct RListeningGlowGlass: View {
             if Self.showsField(style) {
                 RListeningGlowField(style: style, pill: pill, light: light, time: time, still: still)
                     .frame(width: pill.width, height: pill.height)
-                    .mask(RShape.pill)
+                    .mask(RListeningGlowRimShape(amount: 0, phase: 0))
                     .blendMode(.softLight)
                     .opacity(1 - style.glass)
             }
@@ -455,12 +455,27 @@ struct RListeningGlowGlass: View {
     }
 }
 
-/// A pill whose outline can wobble gently along its perimeter (the lab's liquid border, F252).
+/// The composer's outline, which the glow, its mask, its shadow and the rim all follow: a continuous (squircle)
+/// corner of `radius.composer`, never more than half the height (founder 9 Dec: "the iphone squircle feeling").
+/// The lab's liquid border (F252) can still wobble it gently along its perimeter; the app's styles never do.
 struct RListeningGlowRimShape: Shape {
     var amount: Double
     var phase: Double
 
+    /// The corner for a box this tall.
+    static func radius(for rect: CGRect) -> CGFloat {
+        min(RDimension.radiusComposer, rect.height / 2)
+    }
+
+    /// The still outline, as the composer draws it.
+    static func outline(in rect: CGRect) -> CGPath {
+        RShape.rect(radius(for: rect)).path(in: rect).cgPath
+    }
+
     func path(in rect: CGRect) -> Path {
+        guard amount != 0 else {
+            return Path(Self.outline(in: rect))
+        }
         let r = rect.height / 2
         let straight = max(rect.width - 2 * r, 0)
         let perimeter = 2 * straight + 2 * .pi * r

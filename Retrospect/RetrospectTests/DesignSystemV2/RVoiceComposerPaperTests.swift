@@ -76,10 +76,11 @@ struct RVoiceComposerPaperTests {
         let image = try render(RInsetShadows(layers: [RElevation.boxShadowStrokeInnerTop[0]], radius: RDimension.radiusComposer))
         #expect(image.alpha(x: 177, y: 0.5) > 0.9)
         #expect(image.alpha(x: 177, y: 1.5) == 0)
-        // on the left curve 6pt down the crescent is still there (edge at x 10.7, shifted edge at 12.0);
-        // the old strip stopped at the top row
-        #expect(image.alpha(x: 11.3, y: 6) > 0)
-        #expect(image.alpha(x: 14, y: 6) == 0)
+        // on the left curve 6pt down the crescent is still there, a thin sliver just inside the edge (the old strip
+        // stopped at the top row); measured, not fixed, so it holds for whatever the composer's corner is
+        let row = stride(from: 0.0, through: 20.0, by: 0.1)
+        let edge = try #require(row.first { image.alpha(x: $0, y: 6) > 0 }, "the crescent reaches 6pt down the curve")
+        #expect(image.alpha(x: edge + 3, y: 6) == 0, "and is thin")
     }
 
     // MARK: Rendering
