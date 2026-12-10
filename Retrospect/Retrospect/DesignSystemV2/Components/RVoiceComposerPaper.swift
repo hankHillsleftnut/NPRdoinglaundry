@@ -35,16 +35,16 @@ struct RComposerPaperSurface: View {
     static let litEdge = Array(listening.prefix(3)) // literal-ok: the stack's first three layers
 
     var body: some View {
-        let radius = RDimension.radiusComposer
-        let shape = RShape.rect(radius)
+        // founder 10 Dec: a pill with squircle ends; the shadows and the ring follow the same outline
+        let shape = RShape.composer
         // One fill that never fades (no see-through dip mid-change); only the two shadow stacks
         // cross-fade. Outer layers behind the fill, inset layers over it, each masked to its side.
         ZStack {
-            RBoxShadows(layers: Self.rest.filter { !$0.inset }, radius: radius).opacity(isLit ? 0 : 1)
-            RBoxShadows(layers: Self.litEdge.filter { !$0.inset }, radius: radius).opacity(isLit ? 1 : 0)
+            RBoxShadows(layers: Self.rest.filter { !$0.inset }, shape: shape).opacity(isLit ? 0 : 1)
+            RBoxShadows(layers: Self.litEdge.filter { !$0.inset }, shape: shape).opacity(isLit ? 1 : 0)
             shape.fill(RColor.backgroundRaised)
-            RInsetShadows(layers: Self.rest.filter(\.inset), radius: radius).opacity(isLit ? 0 : 1)
-            RInsetShadows(layers: Self.litEdge.filter(\.inset), radius: radius).opacity(isLit ? 1 : 0)
+            RInsetShadows(layers: Self.rest.filter(\.inset), shape: shape).opacity(isLit ? 0 : 1)
+            RInsetShadows(layers: Self.litEdge.filter(\.inset), shape: shape).opacity(isLit ? 1 : 0)
             // Increase Contrast: a 1pt border.control ring at rest (voice-composer.md), as today
             if contrast == .increased, !isLit {
                 shape.strokeBorder(RColor.borderControl, lineWidth: RDimension.sizeBorderDefault)

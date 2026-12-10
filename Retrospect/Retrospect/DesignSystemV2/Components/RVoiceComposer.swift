@@ -241,7 +241,7 @@ struct RVoiceComposer: View {
         }
         // F257: the listening glow, a layer behind the bar (never inside it); the glass and rim over it
         .rListeningGlow(Self.glows(mode: mode, heat: heat)) { levelSource?() ?? level }
-        .contentShape(RShape.rect(RDimension.radiusComposer))
+        .contentShape(RShape.composer)
         .onTapGesture {
             if mode == .speaking {
                 onInterrupt()
@@ -417,7 +417,7 @@ struct RVoiceComposer: View {
     private var resumeButton: some View {
         Button(action: resumeListening) {
             ZStack {
-                RShape.rect(RDimension.radiusField).fill(RColor.surfaceWash)
+                RSquirclePill().fill(RColor.surfaceWash)
                 RSymbol(name: "mic", tint: RColor.iconDefault, weight: .medium, glyphScale: 0.74) // literal-ok: as the corner's mic
             }
             .frame(width: RDimension.sizeControlSmall, height: RDimension.sizeControlSmall)
@@ -430,13 +430,13 @@ struct RVoiceComposer: View {
     private var cornerButton: some View {
         Button(action: cornerAction) {
             ZStack {
-                // founder 9 Dec: the well is a squircle too, concentric with the bar (radius.composer − 12)
-                RShape.rect(RDimension.radiusField)
+                // founder 10 Dec: the well is the bar's pill too, which on a square is a squircle
+                RSquirclePill()
                     .fill(RColor.surfaceWash)
                     .opacity(isSend ? 0 : 1)
                 // send rises in: scale 0.86 → 1, blur 4 → 0, on popover (composer.md)
                 Color.clear
-                    .rLit(RDimension.radiusField)
+                    .rLit(in: RSquirclePill())
                     .opacity(isSend ? 1 : 0)
                     .scaleEffect(isSend || reduceMotion ? 1 : RNumber.motionScalePopoverFrom)
                     .blur(radius: isSend || reduceMotion ? 0 : RDimension.motionAppearBlurFrom / 2) // literal-ok: half the appear blur (4)
@@ -518,10 +518,10 @@ struct RVoiceComposer: View {
 
     /// Raised white in every state; listening and thinking add the edge and the glows outside.
     private var surface: some View {
-        let shape = RShape.rect(RDimension.radiusComposer)
+        let shape = RShape.composer
         return ZStack {
             Color.clear
-                .rRaised(RDimension.radiusComposer)
+                .rRaised(in: shape)
                 .opacity(isLit ? 0 : 1)
             ZStack {
                 // the one listening glow is F257's, behind the bar (`rListeningGlow`); the four pale Paper glows that

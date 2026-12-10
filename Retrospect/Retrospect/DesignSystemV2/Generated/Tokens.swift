@@ -802,8 +802,8 @@ public enum RDimension {
     public static let radiusBehindSheet: CGFloat = 12
     /// The corner of a menu.
     public static let radiusPopover: CGFloat = 22
-    /// The input card. Founder 9 Dec ("add the iphone squircle feeling"): 24 on a 56pt bar, under half its height, so the continuous corner reads as a squircle, not a pill. Its 32pt wells sit 12pt in, so they take radius.field (24 − 12).
-    public static let radiusComposer: CGFloat = 24
+    /// The input card: concentric with its 40pt wells at 12pt inset (28 − 12 = 16 … wells are round).
+    public static let radiusComposer: CGFloat = 28
     /// Drag a sheet down this far, or flick faster than dismissVelocity, and it closes.
     public static let motionGestureDismissDistance: CGFloat = 140
     /// A held scrub this close to a part's start lands on the start.

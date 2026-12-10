@@ -33,9 +33,8 @@ struct RLongTextTests {
         let box = RDimension.sizeControlSmall + 2 * RDimension.space3 // RVoiceComposer's rest height
         // as far from the box's top and bottom as from its leading edge
         #expect(RLongTextCard.composerPill + 2 * RLongTextCard.composerInset == box)
-        // concentric: the pill's corner is the box's corner, less the gap between them (founder 9 Dec: squircles)
-        #expect(RLongTextCard.composerPillRadius == RDimension.radiusComposer - RLongTextCard.composerInset)
-        #expect(RLongTextCard.composerPillRadius < RLongTextCard.composerPill / 2, "a squircle, not a pill")
+        // concentric: the pill's end radius is the box's corner, less the gap between them
+        #expect(RLongTextCard.composerPill / 2 == RDimension.radiusComposer - RLongTextCard.composerInset)
         // the rows inside keep the 44 touch target; the trim is what brings the pill down to its height
         #expect(RDimension.sizeTouchTarget + 2 * RLongTextCard.composerTrim == RLongTextCard.composerPill)
         // the pill steps back out of the box's text padding, so that padding has to be the one the box really uses

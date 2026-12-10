@@ -565,7 +565,7 @@ Generated from `tokens.json` by `validate.mjs`. Do not edit by hand. For the cou
 | `radius.widget` | Corner of a widget background shape. | 22pt |  | to set: app need |
 | `radius.behindSheet` | Corner the screen behind a sheet takes while the sheet is up. | 12pt |  | to set: choreography |
 | `radius.popover` | The corner of a menu. | 22pt |  | to set: from the title-menu recording (20 Oct) |
-| `radius.composer` | The input card. Founder 9 Dec ("add the iphone squircle feeling"): 24 on a 56pt bar, under half its height, so the continuous corner reads as a squircle, not a pill. Its 32pt wells sit 12pt in, so they take radius.field (24 − 12). | 24pt |  | current app input bar (MinimalJournalInput.swift), founder 20 Oct |
+| `radius.composer` | The input card: concentric with its 40pt wells at 12pt inset (28 − 12 = 16 … wells are round). | 28pt |  | current app input bar (MinimalJournalInput.swift), founder 20 Oct |
 
 ## motion
 

@@ -22,8 +22,6 @@ struct RLongTextCard: View {
     /// F565: the composer's pill, concentric in the 56 box (8 in on three sides).
     static let composerPill = RDimension.space10
     static let composerInset = RDimension.space2
-    /// Its corner: the box's, less the gap between them (concentric), so it is a squircle like the box.
-    static let composerPillRadius = RDimension.radiusComposer - composerInset
     /// The box (RVoiceComposer) pads its words this far from its leading edge; the pill steps back out to `composerInset`.
     /// Read from the composer, so a change to its inset moves the pill with it.
     static let composerBoxPadding = RVoiceComposer.leadingInset
@@ -74,8 +72,8 @@ struct RLongTextCard: View {
                 // both rows keep their 44 touch; the pill is 40 at rest and grows with the words at larger text
                 // sizes (a fixed height would let them spill out of it)
                 .padding(.vertical, Self.composerTrim)
-                // founder 9 Dec: concentric with the squircle box, radius.composer less the 8 between them
-                .background(RColor.messageMine, in: RShape.rect(Self.composerPillRadius))
+                // founder 10 Dec: the same pill with squircle ends as the bar around it
+                .background(RColor.messageMine, in: RShape.composer)
                 // the box pads its words 20 from its edge; the pill sits 8 in, as far as it is from top and bottom
                 .padding(.leading, Self.composerInset - Self.composerBoxPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -455,21 +455,16 @@ struct RListeningGlowGlass: View {
     }
 }
 
-/// The composer's outline, which the glow, its mask, its shadow and the rim all follow: a continuous (squircle)
-/// corner of `radius.composer`, never more than half the height (founder 9 Dec: "the iphone squircle feeling").
-/// The lab's liquid border (F252) can still wobble it gently along its perimeter; the app's styles never do.
+/// The composer's outline, which the glow, its mask, its shadow and the rim all follow: the answer bar's pill with
+/// squircle ends (`RShape.composer`; founder 10 Dec, "it should still be a pill, but with squircle"). The lab's
+/// liquid border (F252) can still wobble a plain pill gently along its perimeter; the app's styles never do.
 struct RListeningGlowRimShape: Shape {
     var amount: Double
     var phase: Double
 
-    /// The corner for a box this tall.
-    static func radius(for rect: CGRect) -> CGFloat {
-        min(RDimension.radiusComposer, rect.height / 2)
-    }
-
     /// The still outline, as the composer draws it.
     static func outline(in rect: CGRect) -> CGPath {
-        RShape.rect(radius(for: rect)).path(in: rect).cgPath
+        RShape.composer.path(in: rect).cgPath
     }
 
     func path(in rect: CGRect) -> Path {

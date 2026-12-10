@@ -1,4 +1,5 @@
 @testable import Retrospect
+import SwiftUI
 import Testing
 
 /// C14: with voice off (nothing records yet) the corner is only the send: no mic, and a tap
@@ -109,5 +110,24 @@ struct RVoiceComposerTests {
         #expect(RVoiceComposer.micBreathes(mode: .listening, isSend: false, showsBars: false), "the journal's heat row has no bars")
         #expect(!RVoiceComposer.micBreathes(mode: .muted, isSend: false, showsBars: false))
         #expect(!RVoiceComposer.micBreathes(mode: .listening, isSend: true, showsBars: false), "send never breathes")
+    }
+
+    @Test("founder 10 Dec: the bar is still a pill, with squircle ends that ease into the flat top")
+    func squirclePill() {
+        let rect = CGRect(x: 0, y: 0, width: 354, height: 56)
+        let pill = RShape.composer.path(in: rect)
+        let capsule = Capsule(style: .circular).path(in: rect)
+        // still a pill: it reaches both ends at the middle and the full height in the middle
+        #expect(pill.contains(CGPoint(x: 0.5, y: 28)))
+        #expect(pill.contains(CGPoint(x: 353.5, y: 28)))
+        #expect(pill.contains(CGPoint(x: 177, y: 0.5)))
+        // squircle: near the corner it holds more than a capsule's half circle does
+        let corner = CGPoint(x: 10, y: 6)
+        #expect(pill.contains(corner))
+        #expect(!capsule.contains(corner))
+        // the same shape insets for strokes, and a square well is a whole squircle inside its box
+        #expect(RShape.composer.inset(by: 4).path(in: rect).boundingRect.insetBy(dx: -4, dy: -4).equalTo(rect))
+        let well = RSquirclePill().path(in: CGRect(x: 0, y: 0, width: 32, height: 32)).boundingRect
+        #expect(abs(well.width - 32) < 0.01 && abs(well.height - 32) < 0.01)
     }
 }
