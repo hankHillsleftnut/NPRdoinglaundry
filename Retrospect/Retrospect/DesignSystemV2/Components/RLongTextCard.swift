@@ -72,7 +72,8 @@ struct RLongTextCard: View {
                 // both rows keep their 44 touch; the pill is 40 at rest and grows with the words at larger text
                 // sizes (a fixed height would let them spill out of it)
                 .padding(.vertical, Self.composerTrim)
-                .background(RColor.messageMine, in: RShape.pill)
+                // founder 10 Dec: the same pill with squircle ends as the bar around it
+                .background(RColor.messageMine, in: RShape.composer)
                 // the box pads its words 20 from its edge; the pill sits 8 in, as far as it is from top and bottom
                 .padding(.leading, Self.composerInset - Self.composerBoxPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -19,6 +19,12 @@ extension RVoiceComposer {
         return (mode == .muted) == ink ? "mic.slash" : "mic"
     }
 
+    /// Whether the listening mic plays its ambient waves: never beside the listening bars (founder 9 Dec: one
+    /// waveform, next to "listening"), only where the box shows the voice another way (the journal's heat row).
+    static func micBreathes(mode: Mode, isSend: Bool, showsBars: Bool) -> Bool {
+        mode == .listening && !isSend && !showsBars
+    }
+
     /// The corner while Retro speaks switches to typing, by default.
     static let typeInstead = "type instead"
 

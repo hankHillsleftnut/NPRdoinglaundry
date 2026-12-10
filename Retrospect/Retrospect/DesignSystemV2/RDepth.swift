@@ -49,8 +49,12 @@ extension View {
 
     /// z 1 · floats above the page: cards, the composer, the mini-player.
     func rRaised(_ radius: CGFloat = RDimension.radiusCard) -> some View {
-        let shape = RShape.rect(radius)
-        return background(RColor.backgroundRaised, in: shape)
+        rRaised(in: RShape.rect(radius))
+    }
+
+    /// The same, on any outline (the answer bar's pill, `RShape.composer`).
+    func rRaised(in shape: some InsettableShape) -> some View {
+        background(RColor.backgroundRaised, in: shape)
             .overlay(shape.strokeBorder(RColor.depthStrokeInner, lineWidth: 1))
             .overlay(alignment: .top) { shape.strokeBorder(RColor.depthStrokeInnerTop, lineWidth: 1).mask(alignment: .top) { Rectangle().frame(height: 1) } }
             .overlay(shape.stroke(RColor.depthStrokeOuter, lineWidth: 0.5))
@@ -142,7 +146,11 @@ extension View {
     /// The one lit object on a screen (primary buttons, plan "yearly", the play well). `halo: false`
     /// leaves out the outer glow (the primary button, founder 26 Oct: the ring, no glow).
     func rLit(_ radius: CGFloat = RDimension.radiusControl, pressed: Bool = false, halo: Bool = true) -> some View {
-        let shape = RShape.rect(radius)
+        rLit(in: RShape.rect(radius), pressed: pressed, halo: halo)
+    }
+
+    /// The same, on any outline (the answer bar's send, `RSquirclePill`).
+    func rLit(in shape: some InsettableShape, pressed: Bool = false, halo: Bool = true) -> some View {
         let top = pressed ? RColor.glowPrimaryGradientTopPressed : RColor.glowPrimaryGradientTop
         let bottom = pressed ? RColor.glowPrimaryGradientBottomPressed : RColor.glowPrimaryGradientBottom
         return background(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom), in: shape)
@@ -200,12 +208,11 @@ public struct RShadowLayer: Equatable, Sendable {
 /// Outer box-shadows exactly as CSS paints them: the shape grown by the spread (negative pulls it
 /// in, with its radius), moved by the offset, blurred by half the CSS blur, and only ever drawn
 /// OUTSIDE the shape, so a translucent or cross-fading surface never shows its own shadow.
-struct RBoxShadows: View {
+struct RBoxShadows<S: InsettableShape>: View {
     let layers: [RShadowLayer]
-    let radius: CGFloat
+    let shape: S
 
     var body: some View {
-        let shape = RShape.rect(radius)
         let reach = layers.map(\.reach).max() ?? 0
         ZStack {
             // CSS paints the first layer on top, so draw from the last
@@ -229,12 +236,11 @@ struct RBoxShadows: View {
 /// Inset box-shadows exactly as CSS paints them: everything inside the shape except the shape
 /// itself pulled in by the spread and moved by the offset, blurred, clipped to the shape.
 /// `inset 0 1 0` is the top light: a crescent 1pt deep on the flat top that thins round the corners.
-struct RInsetShadows: View {
+struct RInsetShadows<S: InsettableShape>: View {
     let layers: [RShadowLayer]
-    let radius: CGFloat
+    let shape: S
 
     var body: some View {
-        let shape = RShape.rect(radius)
         ZStack {
             ForEach(Array(layers.enumerated().reversed()), id: \.offset) { _, layer in
                 Rectangle().inset(by: -layer.reach)
@@ -251,6 +257,18 @@ struct RInsetShadows: View {
         .clipShape(shape)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+extension RBoxShadows where S == RoundedRectangle {
+    init(layers: [RShadowLayer], radius: CGFloat) {
+        self.init(layers: layers, shape: RShape.rect(radius))
+    }
+}
+
+extension RInsetShadows where S == RoundedRectangle {
+    init(layers: [RShadowLayer], radius: CGFloat) {
+        self.init(layers: layers, shape: RShape.rect(radius))
     }
 }
 
