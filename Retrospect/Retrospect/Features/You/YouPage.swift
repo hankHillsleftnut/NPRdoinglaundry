@@ -36,6 +36,10 @@ struct YouPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
     @State private var titleCollapse = RTitleProgress()
+    @Environment(\.shellTab) private var shellTab
+    /// O2 B: the shell's pill at the foot is the ask (nil outside the shell and under any other look).
+    @Environment(\.shellFootInput) private var foot
+    @State private var footQuestion = ""
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
@@ -48,14 +52,24 @@ struct YouPage: View {
             .zIndex(1)
             ScrollView {
                 VStack(alignment: .leading, spacing: model.showsResults ? RDimension.space8 : RDimension.space6) {
-                    if model.showsAsk {
-                        RSearchField(
-                            placeholder: "ask anything about yourself",
-                            text: $model.query,
-                            onSubmit: { Task { await model.ask() } },
-                            // no listening for search is drawn: the mic opens the field and its dictation (YO-D6)
-                            micFocusesField: true
-                        )
+                    if model.showsAsk, foot == nil {
+                        Group {
+                            if RInputLook.current.usesOneField {
+                                // O2 A: the one field, in the ask's own place under the title. No clear ×: deleting
+                                // the words goes back to the map, as it does today
+                                RRetroField(placeholder: Self.askWords, text: $model.query, verb: .search) { _ in
+                                    Task { await model.ask() }
+                                }
+                            } else {
+                                RSearchField(
+                                    placeholder: Self.askWords,
+                                    text: $model.query,
+                                    onSubmit: { Task { await model.ask() } },
+                                    // no listening for search is drawn: the mic opens the field and its dictation (YO-D6)
+                                    micFocusesField: true
+                                )
+                            }
+                        }
                     }
                     Group {
                         if case let .failed(failure, _) = model.phase {
@@ -80,6 +94,8 @@ struct YouPage: View {
                 .rAnimation(RMotion.snappy, value: model.onlyCertain)
             }
             .scrollDismissesKeyboard(.interactively)
+            // O2 B: the last row rests clear of the pill at the foot
+            .shellFootRoom()
             // F256: a page that fits the screen doesn't move under a pull (it rubber-banded down 120 pt
             // and sprang back on the phone, read as the page jumping); it scrolls once it is taller
             .scrollBounceBehavior(.basedOnSize)
@@ -130,7 +146,37 @@ struct YouPage: View {
                 await model.load()
             }
         }
+        // O2 B: the ask is the shell's pill at the foot; a tap on the tab again goes back to the map
+        .onAppear(perform: registerFootAsk)
+        .onChange(of: shellTab.reselects) { _, _ in
+            if foot != nil, model.phase != .rest {
+                model.query = ""
+            }
+        }
         .accessibilityIdentifier("screen.you")
+    }
+
+    /// You's words in the field, the same in every look.
+    static let askWords = "ask anything about yourself"
+
+    /// O2 B: what the pill at the foot is on You. The question is asked from the foot and the pill empties; the
+    /// answer lands at the top of the page, where the field used to be. The asked question is kept as the model's
+    /// query, so emptying it (a tap on the you tab again, with or without VoiceOver) brings the map back.
+    private func registerFootAsk() {
+        guard let foot, model.showsAsk else { return }
+        let model = model
+        let draft = $footQuestion
+        foot.set(ShellFootInput.Entry(
+            placeholder: Self.askWords,
+            label: Self.askWords,
+            text: draft,
+            verb: .search,
+            submit: { words in
+                model.query = words
+                draft.wrappedValue = ""
+                Task { await model.ask() }
+            }
+        ), for: .you)
     }
 
     // MARK: YO-1 at rest

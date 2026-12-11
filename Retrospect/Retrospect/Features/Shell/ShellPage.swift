@@ -176,6 +176,8 @@ struct ShellPage: View {
     @State private var drawerFootRow: ShellDrawerFootRow?
     @State private var arbiter = ShellSwipeArbiter()
     @State private var trace = ShellSwipeTrace()
+    /// O2 B (`-DemoInput B`): what the one pill at the foot is on each page; the pages write it, the pill reads it.
+    @State private var footInput = ShellFootInput()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -210,10 +212,13 @@ struct ShellPage: View {
             pages
                 .environment(\.rShellTabEdge, .tabBarBlend)
                 .environment(\.shellSwipe, arbiter)
+                .environment(\.shellFootInput, RInputLook.current.pinsToFoot ? footInput : nil)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 // F568: the strip itself takes a swipe, so one can start while the last is still landing
                 .contentShape(Rectangle())
                 .simultaneousGesture(pager)
+                // O2 B: a tap on the page outside the pill lowers its keyboard; the words typed stay
+                .simultaneousGesture(TapGesture().onEnded { footInput.lowerIfFocused() })
                 .sensoryFeedback(RHaptic.tab, trigger: landings)
                 // F315: the pages a tap turns through are built by now; the strip slides to the tapped tab
                 .onChange(of: tapTurn) { _, ask in slide(ask) }
@@ -222,6 +227,8 @@ struct ShellPage: View {
                 .modifier(pageWords(bottomInset: bottomInset))
                 .modifier(ShellNeighbours(model: model, arbiter: arbiter, motion: motion, busy: heldPull != 0 || keyboardUp))
                 .overlay(alignment: .bottom) { ridingMiniPlayer(bottomInset: bottomInset, screenHeight: screenHeight) }
+                // O2 B: the one pill at the foot of every page; the pages move under it, it stays
+                .overlay(alignment: .bottom) { footPill(centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)) }
                 .animation(RMotion.standard(RNumber.motionDurationSlow), value: floatingMiniPlayer == nil)
                 .onChange(of: model.selection) { _, tab in
                     // F568: a tab change from outside while a landing is on its way (the landing's own change comes
@@ -256,12 +263,7 @@ struct ShellPage: View {
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .modifier(ShellTouches(arbiter: arbiter, lifted: touchLifted))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardUp = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardUp = false
-        }
+        .shellWatchesKeyboard($keyboardUp)
         .accessibilityIdentifier("shell")
     }
 
@@ -297,9 +299,20 @@ struct ShellPage: View {
                 rest: playerTab ?? model.selection,
                 journalLifts: !keyboardUp,
                 rides: rides,
-                centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight)
+                centreAbove: screenHeight / 2 - bottomInset - (keyboardUp ? RDimension.space0 : barHeight),
+                footRoom: { [footInput, keyboardUp] tab in
+                    ShellFootInput.playerRoom(look: .current, pushed: footInput.pushed.contains(tab), keyboardUp: keyboardUp)
+                }
             )
             .transition(miniPlayerArrives)
+        }
+    }
+
+    /// O2 B: the pill over the pages' end, 16 above the bar (and above the keyboard while it types).
+    @ViewBuilder
+    private func footPill(centreAbove: CGFloat) -> some View {
+        if RInputLook.current.pinsToFoot {
+            ShellFootPill(motion: motion, input: footInput, turn: restTurn, rides: rides, keyboardUp: keyboardUp, centreAbove: centreAbove)
         }
     }
 
@@ -322,6 +335,7 @@ struct ShellPage: View {
                             }
                         }
                         .environment(\.shellTab, context)
+                        .environment(\.shellFootTab, tab)
                         // the shell's host draws the page's sheets (over the bar); pages present AppSheets here
                         .environment(\.rSheetHostAbove, true)
                         .appSheetPresent(motion.present)
@@ -560,5 +574,17 @@ struct ShellPage: View {
     /// Rises space3 and fades in (mini-player.md motion); Reduce Motion: the fade only.
     private var miniPlayerArrives: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: RDimension.space3))
+    }
+}
+
+private extension View {
+    /// The keyboard's rise and fall, kept as the shell's `keyboardUp`.
+    func shellWatchesKeyboard(_ up: Binding<Bool>) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            up.wrappedValue = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            up.wrappedValue = false
+        }
     }
 }

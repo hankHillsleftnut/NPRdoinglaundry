@@ -38,6 +38,8 @@ struct GoalsPage: View {
                 }
             }
             .scrollIndicators(.hidden)
+            // O2 B: the last card rests clear of the pill at the foot
+            .shellFootRoom()
             .rCollapsesTitle(titleCollapse)
             // cards run on under the title and the tabs, where the page's edges soften them
             // F241 page edges, the bottom anchored to the screen's foot, behind the tabs in or out of the shell

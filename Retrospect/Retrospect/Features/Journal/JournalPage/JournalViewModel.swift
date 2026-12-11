@@ -219,13 +219,16 @@ final class JournalViewModel {
     }
 
     /// Sends the draft and watches it land (M08 v1). Empty words are not sent and keep the draft.
-    func send(_ text: String) async {
+    /// `keepsDraft`: a line carried from another page (O2 B, goals) is sent without touching the journal's unfinished words.
+    func send(_ text: String, keepsDraft: Bool = false) async {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        draft = ""
-        // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
-        pageOpen = false
-        writeDraft("", after: nil)
+        if !keepsDraft {
+            draft = ""
+            // done: the page closes and the kept draft goes (a send that saves nothing puts it back below)
+            pageOpen = false
+            writeDraft("", after: nil)
+        }
         let pending = claims.begin(words: words, today: data.today)
         let rested = arrival
         let outcome = await data.send(text: words)
