@@ -31,7 +31,7 @@ export function mountSourceDoors(router: Router, door: DoorFactory, deps: Source
     name: 'sources.list', bucket: 'read', request: z.object({}).strict(),
     call: async (ctx) => {
       const connections = await deps.sources.connections(ctx.userId);
-      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC', connectable(entry.id), ctx.now))) });
+      return SourcesResponse.parse({ sources: order(INTEGRATION_CATALOG.map((entry) => toSource(entry, connections.find((c) => c.provider_id === entry.id) ?? null, ctx.timeZone ?? 'UTC', connectable(entry.id, ctx.userId), ctx.now))) });
     },
     map: (r) => r,
     logCounts: (r) => ({
