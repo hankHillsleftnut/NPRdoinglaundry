@@ -5,7 +5,9 @@
  *   - the app is told `syncing` when at least one member connected, `error` when none did;
  *   - a member the person did not grant gets no row and no brain call;
  *   - a member that failed leaves no row saying `action_required` with nothing queued: whatever the app
- *     is told, the sources list (sources/map.ts) says the same thing about every row.
+ *     is told, the sources list (sources/map.ts) says the same thing about every row;
+ *   - Gmail, on its own switch while Google verification is pending, connects only for a user the switch
+ *     covers (SOURCE_CONNECT_GMAIL=true for everyone, or SOURCE_CONNECT_GMAIL_USERS listing the id).
  */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
@@ -43,7 +45,11 @@ before(async () => {
     redirect_uri text NOT NULL, expires_at timestamptz NOT NULL, consumed_at timestamptz
   )`);
 });
-after(async () => { await db?.close(); });
+after(async () => {
+  delete process.env.SOURCE_CONNECT_GMAIL;
+  delete process.env.SOURCE_CONNECT_GMAIL_USERS;
+  await db?.close();
+});
 
 /** The few PostgREST calls the route makes, run on the test database: filters, one row or none, `{ data, error }`. */
 function postgrest(target: PGlite): Deps['db'] {
@@ -101,11 +107,16 @@ interface Run {
   existing?: Partial<Record<Member, string>>;
   /** Which source's connect button started this (the state row's provider). */
   asked?: Member;
+  /** Gmail's switch: on for everyone (the default here), off, or on for this user's id only. */
+  gmail?: 'on' | 'off' | 'listed' | 'listedOther';
 }
 
 async function comeBack(run: Run) {
   const user = await insertUser(db);
   const asked = run.asked ?? 'google_docs';
+  const gmail = run.gmail ?? 'on';
+  process.env.SOURCE_CONNECT_GMAIL = gmail === 'on' ? 'true' : '';
+  process.env.SOURCE_CONNECT_GMAIL_USERS = gmail === 'listed' ? ` someone-else, ${user.toUpperCase()} ` : gmail === 'listedOther' ? 'someone-else' : '';
   for (const [member, status] of Object.entries(run.existing ?? {})) {
     await db.query(`INSERT INTO integration_connections (user_id, provider_id, collection_mode, status) VALUES ($1, $2, 'oauth_api', $3)`, [user, member, status]);
   }
@@ -206,6 +217,32 @@ test('Gmail left unticked: Gmail gets no row and no brain call; the other three 
   assert.equal(r.stored_status.gmail, undefined);
   assert.deepEqual(r.stranded, []);
   assert.deepEqual(r.logged, ['[integrations] OAuth callback: not granted, left unconnected: gmail']);
+});
+
+test('Gmail switched off: Google returns the Gmail permission, but only the other three connect', async () => {
+  for (const gmail of ['off', 'listedOther'] as const) {
+    const r = await comeBack({ granted: scopeFor(MEMBERS), asked: 'google_calendar', gmail });
+    assert.deepEqual([r.told, r.provider], ['syncing', 'google_calendar']);
+    assert.deepEqual(r.stored, ['google_calendar', 'google_docs', 'youtube']);
+    assert.deepEqual(r.queued, ['google_calendar', 'google_docs', 'youtube']);
+    assert.equal(r.stored_status.gmail, undefined, 'no Gmail row');
+    assert.deepEqual(r.stranded, []);
+    assert.deepEqual(r.logged, ['[integrations] OAuth callback: not switched on for this user, left unconnected: gmail']);
+  }
+});
+
+test('Gmail switched on for this user only (listed id, any case): all four connect', async () => {
+  const r = await comeBack({ granted: scopeFor(MEMBERS), asked: 'google_calendar', gmail: 'listed' });
+  assert.equal(r.told, 'syncing');
+  assert.deepEqual(r.stored, [...MEMBERS].sort());
+  assert.deepEqual(r.logged, []);
+});
+
+test('only Gmail granted, and Gmail switched off: nothing connects and the app is told error', async () => {
+  const r = await comeBack({ granted: scopeFor(['gmail']), gmail: 'off' });
+  assert.equal(r.told, 'error');
+  assert.deepEqual([r.stored, r.connections], [[], []]);
+  assert.equal(r.logged.at(-1), '[integrations] OAuth callback failed: Only switched-off members were granted');
 });
 
 // Review of #410, finding 1: a member that got its row but not its credentials or its first read.

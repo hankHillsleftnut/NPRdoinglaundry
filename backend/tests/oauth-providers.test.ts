@@ -47,3 +47,15 @@ test('B70: an unknown bundle member is never granted, with or without a scope li
   // a member is checked against its own scopes, not the bundle's: Gmail alone is granted by Gmail's scope alone
   assert.deepEqual(grantedMemberIds({ id: 'google', memberProviderIds: ['gmail', 'youtube'] }, `openid ${G}gmail.readonly`), ['gmail']);
 });
+
+test('withoutMembers: a dropped member leaves the consent scopes and the fan-out; shared and identity scopes stay', async () => {
+  const { getOAuthProvider, withoutMembers } = await import('../src/services/oauth-providers.js');
+  const google = getOAuthProvider('google_calendar');
+  const trimmed = withoutMembers(google, ['gmail']);
+  assert.deepEqual([...trimmed.memberProviderIds!], ['google_docs', 'youtube', 'google_calendar']);
+  assert.deepEqual(trimmed.scopes, google.scopes.filter((s: string) => !s.endsWith('gmail.readonly')));
+  assert.equal(trimmed.id, 'google_calendar');
+  assert.equal(withoutMembers(google, []), google);
+  const spotify = getOAuthProvider('spotify');
+  assert.equal(withoutMembers(spotify, ['gmail']), spotify, 'a provider with no members is unchanged');
+});
