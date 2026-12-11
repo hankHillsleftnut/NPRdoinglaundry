@@ -315,6 +315,29 @@ test('oauth switch: SOURCE_CONNECT_GMAIL_USERS offers Gmail to the listed user o
   }
 });
 
+test('oauth switch: GET /v2/sources shows Gmail notConnected to the listed user, comingSoon to another', async () => {
+  const listed = await insertUser(db);
+  const other = await insertUser(db);
+  const saved = process.env.SOURCE_CONNECT_GMAIL_USERS;
+  process.env.SOURCE_CONNECT_GMAIL_USERS = listed;
+  try {
+    await withFlags([], async () => {
+      const h = await startHarness({ sources: { connections: async () => [], markConnected: async () => {}, jobByKey: async () => false }, oauthStates: store() });
+      try {
+        const gmailFor = async (user: string) => {
+          const res = await h.request('GET', '/v2/sources', undefined, { Authorization: `Bearer ${h.asUser(user)}` });
+          assert.equal(res.status, 200);
+          return (res.body as { data: { sources: { id: string; status: string }[] } }).data.sources.find((source) => source.id === 'gmail')!.status;
+        };
+        assert.equal(await gmailFor(listed), 'notConnected');
+        assert.equal(await gmailFor(other), 'comingSoon');
+      } finally { await h.close(); }
+    });
+  } finally {
+    if (saved === undefined) delete process.env.SOURCE_CONNECT_GMAIL_USERS; else process.env.SOURCE_CONNECT_GMAIL_USERS = saved;
+  }
+});
+
 test('listedFor: exact ids from a trimmed comma list; no user or no list is never listed', () => {
   const { listedFor } = require('../src/sources/connect.js') as typeof import('../src/sources/connect.js');
   const env = { SOURCE_CONNECT_GMAIL_USERS: 'a-1, b-2 ,,' };
