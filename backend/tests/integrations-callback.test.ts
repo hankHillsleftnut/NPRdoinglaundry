@@ -242,6 +242,7 @@ test('only Gmail granted, and Gmail switched off: nothing connects and the app i
   const r = await comeBack({ granted: scopeFor(['gmail']), gmail: 'off' });
   assert.equal(r.told, 'error');
   assert.deepEqual([r.stored, r.connections], [[], []]);
+  assert.equal(r.logged.at(-1), '[integrations] OAuth callback failed: Only switched-off members were granted');
 });
 
 // Review of #410, finding 1: a member that got its row but not its credentials or its first read.

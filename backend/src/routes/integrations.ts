@@ -420,7 +420,10 @@ integrationsRouter.post('/imports/:importId/complete', async (req, res) => {
 
 integrationsRouter.post('/:providerId/connect/start', async (req, res) => {
   try {
-    const provider = withoutMembers(getOAuthProvider(req.params.providerId), blockedBundleMembers(req.user!.id));
+    const blocked = blockedBundleMembers(req.user!.id);
+    // Asking for a switched-off member by name is refused, the same as the v2 door, not turned into a Calendar/Docs/YouTube connect.
+    if (blocked.includes(req.params.providerId)) throw new Error(`${req.params.providerId} is not available`);
+    const provider = withoutMembers(getOAuthProvider(req.params.providerId), blocked);
     const state = base64url(randomBytes(32));
     const verifier = base64url(randomBytes(64));
     const challenge = base64url(createHash('sha256').update(verifier).digest());
@@ -588,7 +591,7 @@ export function createOauthCallbackRouter(deps: OauthCallbackDeps): Router {
       if (failed.length > 0) console.error(`[integrations] OAuth callback: ${failed.length} of ${memberProviderIds.length} members failed: ${failed.join(',')}`);
       if (skipped.length > 0) console.warn(`[integrations] OAuth callback: not granted, left unconnected: ${skipped.join(',')}`);
       if (held.length > 0) console.warn(`[integrations] OAuth callback: not switched on for this user, left unconnected: ${held.join(',')}`);
-      if (failed.length === memberProviderIds.length) throw new Error(memberProviderIds.length === 0 ? 'No requested permission was granted' : 'Every member failed to connect');
+      if (failed.length === memberProviderIds.length) throw new Error(memberProviderIds.length === 0 ? (held.length > 0 ? 'Only switched-off members were granted' : 'No requested permission was granted') : 'Every member failed to connect');
 
       const redirect = new URL(config.integrations.appRedirectUrl);
       redirect.searchParams.set('provider', provider.id);

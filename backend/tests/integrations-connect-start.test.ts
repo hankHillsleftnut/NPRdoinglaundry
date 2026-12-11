@@ -32,7 +32,7 @@ after(() => {
   }
 });
 
-async function scopeFor(user: string, providerId = 'google_calendar'): Promise<string> {
+async function start(user: string, providerId: string) {
   const app = express();
   app.use((req, _res, next) => { (req as unknown as { user: { id: string } }).user = { id: user }; next(); });
   app.use('/integrations', integrationsRouter);
@@ -41,26 +41,41 @@ async function scopeFor(user: string, providerId = 'google_calendar'): Promise<s
   try {
     const { port } = server.address() as AddressInfo;
     const res = await fetch(`http://127.0.0.1:${port}/integrations/${providerId}/connect/start`, { method: 'POST' });
-    const body = await res.json() as { success: boolean; data: { authorizationUrl: string } };
-    assert.equal(res.status, 200);
-    assert.equal(body.success, true);
-    return new URL(body.data.authorizationUrl).searchParams.get('scope')!;
+    return { status: res.status, body: await res.json() as { success: boolean; error?: string; data?: { authorizationUrl: string } } };
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+}
+
+async function scopeFor(user: string, providerId = 'google_calendar'): Promise<string> {
+  const { status, body } = await start(user, providerId);
+  assert.equal(status, 200);
+  assert.equal(body.success, true);
+  return new URL(body.data!.authorizationUrl).searchParams.get('scope')!;
 }
 
 test('legacy start: an unlisted user is not asked for Gmail; the other Google permissions stay', async () => {
   inserted = [];
   delete process.env.SOURCE_CONNECT_GMAIL;
   process.env.SOURCE_CONNECT_GMAIL_USERS = LISTED;
-  for (const providerId of ['google_calendar', 'google_docs', 'gmail']) {
+  for (const providerId of ['google_calendar', 'google_docs']) {
     const scope = await scopeFor(OTHER, providerId);
     assert.ok(!scope.includes('gmail'), `${providerId}: no Gmail permission`);
     for (const kept of ['calendar.readonly', 'drive.readonly', 'documents.readonly', 'youtube.readonly', 'openid', 'email']) assert.ok(scope.includes(kept), `${providerId}: ${kept}`);
   }
-  assert.equal(inserted.length, 3);
+  assert.equal(inserted.length, 2);
   assert.ok(inserted.every((row) => row.user_id === OTHER));
+});
+
+test('legacy start: an unlisted user asking for Gmail by name is refused and nothing is saved', async () => {
+  inserted = [];
+  delete process.env.SOURCE_CONNECT_GMAIL;
+  process.env.SOURCE_CONNECT_GMAIL_USERS = LISTED;
+  const { status, body } = await start(OTHER, 'gmail');
+  assert.equal(status, 400);
+  assert.equal(body.error, 'gmail is not available');
+  assert.equal(inserted.length, 0);
+  assert.ok((await scopeFor(LISTED, 'gmail')).includes('gmail.readonly'), 'the listed user can still start Gmail');
 });
 
 test('legacy start: a listed user (any case) is asked for Gmail', async () => {
