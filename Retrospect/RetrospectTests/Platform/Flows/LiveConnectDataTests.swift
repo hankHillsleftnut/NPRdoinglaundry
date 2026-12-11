@@ -286,6 +286,17 @@ struct LiveConnectDataTests {
         #expect(data.lastFailure == nil)
     }
 
+    @Test("an offered Gmail row asks for its own door, not the calendar sibling")
+    func gmailUsesItsOwnDoor() async throws {
+        let list = Listed(sources: [Backend.Sources.Source(id: "gmail", name: "email", place: .account, status: .notConnected)])
+        let data = try await loaded(list)
+        #expect(data.sources.map(\.id) == ["gmail"])
+        backend.script(Backend.Endpoints.ConnectSourceStart.self, [.success(Started(mode: .browser, authorizationUrl: authorize))])
+        signIn.results = [.cancelled]
+        #expect(await data.connect("gmail") == .notConnected)
+        #expect(backend.sent(Backend.Endpoints.ConnectSourceStart.self).map(\.id) == ["gmail"])
+    }
+
     @Test("account rows without a known offered door are hidden and cannot start a request")
     func unsupportedAccountHasNoTap() async throws {
         let list = Listed(sources: [Backend.Sources.Source(id: "unsupported", name: "account", place: .account, status: .needsYou)])

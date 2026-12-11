@@ -370,8 +370,10 @@ final class LiveConnectData: Flows.Connect {
 
     /// Only Google doors are guaranteed by this app's contract. Other account doors depend on server switches
     /// the list does not expose. Shared Google rows re-grant through the always-offered calendar sibling.
+    /// Gmail is the exception: its scope is not in the calendar grant, and the server lists it as connectable
+    /// only to people it is offered to (`SOURCE_CONNECT_GMAIL` or `SOURCE_CONNECT_GMAIL_USERS`), so it uses its own door.
     private static func accountDoor(for source: Backend.Sources.Source) -> String? {
-        if source.id == "google_calendar" || source.id == "google_docs" {
+        if source.id == "google_calendar" || source.id == "google_docs" || source.id == "gmail" {
             return source.id
         }
         return source.sharedGrant == "google" ? "google_calendar" : nil
