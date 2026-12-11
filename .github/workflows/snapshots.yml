@@ -2,8 +2,8 @@ name: snapshots
 # P.snapshots.a: every app PR gets its touched screens shot on ONE size (iPhone 17 Pro, light + dark) and
 # diffed against main's baseline. Pixel diffs inform; slot layout jumps fail. The report lands in the
 # job summary and `snapshots-pr-<n>`. The PR Mac job runs AFTER the
-# `Quality` workflow finishes (workflow_run), so it queues behind the `ios` job on the single self-hosted
-# Mac and never runs in parallel with it or shares its derived data mid-build. Each push to main refreshes the
+# `Quality` workflow finishes (workflow_run), on GitHub's hosted macOS runner (SEC0.ci-hosted-only, SEC-2:
+# no self-hosted fallback). Each push to main refreshes the
 # baseline artifact `snapshots-main` (kept 14 days): the smoke set plus every screen that merge touched.
 # Note: workflow_run uses this file from main, so this workflow first runs for PRs after it is merged.
 # Job names are prefixed `snapshots-`: quality.yml's `changes` is a required check and the gate resolves
@@ -36,18 +36,18 @@ jobs:
     # scripts or app directly, and on every workflow_run and main push.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: node --test scripts/snapshots/*.test.mjs
 
   snapshots-changes:
     # Every main push refreshes the baseline. PR capture follows a successful Quality run and
-    # requires Retrospect/** changes. Same-repo heads only on the self-hosted Mac.
+    # requires Retrospect/** changes. Same-repo heads only.
     if: github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
@@ -57,7 +57,7 @@ jobs:
       pr: ${{ steps.changed.outputs.pr }}
       main: ${{ steps.changed.outputs.main }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
@@ -89,23 +89,22 @@ jobs:
   snapshots:
     needs: snapshots-changes
     if: needs.snapshots-changes.outputs.app == 'true'
-    # Same runner, `ci` simulator and derived data as quality.yml's `ios` job. Leave it on the self-hosted Mac:
-    # on the hosted runner (`CI_HOSTED=true`) the matrix would be billed minutes once the repo goes private.
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'macos-26' || fromJSON('["self-hosted","macOS","retrospect"]') }}
+    # GitHub's hosted macOS 26 image, like quality.yml's `ios` job. Hosted macOS minutes are free only while
+    # the repo is public; see the note at the top of quality.yml.
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       # a literal here ($ is not expanded in env:); the shoot step splices it into shell text, as quality.yml does
-      DERIVED_DATA: ${{ vars.CI_HOSTED == 'true' && '$RUNNER_TEMP/dd' || '$HOME/actions-runner/dd-ci' }}
+      DERIVED_DATA: '$RUNNER_TEMP/dd'
       OUT: ${{ github.workspace }}/.snapshots
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.snapshots-changes.outputs.head }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Create the `ci` simulator (hosted runner only; the self-hosted Mac has it)
-        if: vars.CI_HOSTED == 'true'
+      - name: Create the `ci` simulator
         run: xcrun simctl create ci "iPhone 17 Pro"
       - name: Before-images from the newest `snapshots-main` (cases absent from it show as "new")
         if: needs.snapshots-changes.outputs.main != 'true'
@@ -129,7 +128,7 @@ jobs:
           [ -f "$OUT/report.md" ] && cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY" || echo "no report (the run did not get to compare)" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the PR's stills, diffs and report
         if: always() && needs.snapshots-changes.outputs.main != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: snapshots-pr-${{ needs.snapshots-changes.outputs.pr }}
           path: |
@@ -142,7 +141,7 @@ jobs:
           retention-days: 14
       - name: Upload the new baseline (push to main)
         if: needs.snapshots-changes.outputs.main == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: snapshots-main
           path: ${{ github.workspace }}/.snapshots/after
