@@ -315,6 +315,27 @@ test('oauth switch: SOURCE_CONNECT_GMAIL_USERS offers Gmail to the listed user o
   }
 });
 
+test('oauth switch: the Google consent screen asks for Gmail only when the Gmail switch covers the user', async () => {
+  const listed = await insertUser(db);
+  const other = await insertUser(db);
+  const saved = process.env.SOURCE_CONNECT_GMAIL_USERS;
+  process.env.SOURCE_CONNECT_GMAIL_USERS = listed.toUpperCase();
+  const scopeOf = async (user: string) => new URL(SourceConnectResponse.parse(await connectSource('google_calendar', user, NOW, store())).authorizationUrl).searchParams.get('scope')!;
+  try {
+    await withFlags([], async () => {
+      const unlisted = await scopeOf(other);
+      assert.ok(!unlisted.includes('gmail'), 'no Gmail permission for an unlisted user');
+      for (const kept of ['calendar.readonly', 'drive.readonly', 'documents.readonly', 'youtube.readonly', 'openid', 'email']) assert.ok(unlisted.includes(kept), kept);
+      assert.ok((await scopeOf(listed)).includes('gmail.readonly'), 'listed user (any case) is asked for Gmail');
+    });
+    await withFlags(['SOURCE_CONNECT_GMAIL'], async () => {
+      assert.ok((await scopeOf(other)).includes('gmail.readonly'), 'switch on for everyone');
+    });
+  } finally {
+    if (saved === undefined) delete process.env.SOURCE_CONNECT_GMAIL_USERS; else process.env.SOURCE_CONNECT_GMAIL_USERS = saved;
+  }
+});
+
 test('oauth switch: GET /v2/sources shows Gmail notConnected to the listed user, comingSoon to another', async () => {
   const listed = await insertUser(db);
   const other = await insertUser(db);

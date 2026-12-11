@@ -203,6 +203,22 @@ export function grantedMemberIds(provider: Pick<OAuthProvider, 'id' | 'memberPro
   return known.filter((memberId) => dataScopes(memberId).every((scope) => granted.has(scope)));
 }
 
+/**
+ * The same bundled provider with some members taken out: their data scopes leave the consent screen
+ * (unless another remaining member needs the same scope) and the callback no longer fans out to them.
+ * A provider with no members, or an empty list, comes back unchanged.
+ */
+export function withoutMembers(provider: OAuthProvider, excluded: readonly string[]): OAuthProvider {
+  if (!provider.memberProviderIds || excluded.length === 0) return provider;
+  const remaining = provider.memberProviderIds.filter((memberId) => !excluded.includes(memberId));
+  const kept = new Set(remaining.flatMap((memberId) => (Object.hasOwn(providers, memberId) ? providers[memberId]!.scopes : [])));
+  return {
+    ...provider,
+    scopes: provider.scopes.filter((scope) => IDENTITY_SCOPES.has(scope) || kept.has(scope)),
+    memberProviderIds: remaining,
+  };
+}
+
 export function getOAuthProviderReadiness(providerId: string) {
   const provider = providers[resolveProviderKey(providerId)];
   if (!provider) return null;
