@@ -19,6 +19,9 @@ import { supabaseAdmin } from './utils/supabase.js';
 import { supabaseDeletionStore } from './account/store.js';
 import { createAccountDeletion, createBrainSweep, startDeletionSweeper, supabaseGrantCheck } from './account/deletion.js';
 import { createAppleDeletionTools } from './services/apple-tokens.js';
+import { log } from './utils/log.js';
+import { createUsageWriter, flushOnShutdown, startUsagePurge, usageEventsEnabled, withUsage } from './usage/events.js';
+import { supabaseUsageInsert, supabaseUsagePurge } from './usage/supabase.js';
 
 const diagnostics = createDiagnosticsStore(supabaseDiagnosticsBackend(supabaseAdmin));
 const rpc = supabaseAdmin as unknown as AccessRpcClient;
@@ -38,6 +41,12 @@ const account = createAccountDeletion({
   report: (err, where) => captureException(err, { job: where }),
 });
 
+// Usage events (migration 048): the door log also kept in usage_events for the tester dashboard. Off unless
+// USAGE_EVENTS_ENABLED is exactly "true"; turn it on only after 048 is applied, or every write fails (reported, dropped).
+const usage = usageEventsEnabled(process.env.USAGE_EVENTS_ENABLED)
+  ? createUsageWriter({ insert: supabaseUsageInsert(supabaseAdmin), report: (err, dropped) => captureException(err, { job: 'usage.write', dropped }) })
+  : null;
+
 /** The real server: real dependencies, then listen. `npm start` reaches this through index.ts. */
 const app = createApp({
   agent: createAgentDoorClient({ baseUrl: config.agent.serviceUrl, internalSecret: config.agent.internalSecret }),
@@ -48,6 +57,7 @@ const app = createApp({
   invites: supabaseInviteStore(rpc),
   entries: supabaseEntryStore(rpc),
   account,
+  ...(usage ? { log: withUsage(log, usage, Date.now) } : {}),
 });
 
 console.log('Legacy backend crons are disabled. Agent crons own ingestion and podcasts.');
@@ -61,6 +71,15 @@ applyServerTimeouts(server);
 
 // Diagnostics reports are kept 30 days (DG.1).
 startDiagnosticsPurge(diagnostics, { now: Date.now, report: (err) => captureException(err, { job: 'diagnostics.purge' }) });
+
+// Usage events are kept 90 days.
+if (usage) {
+  flushOnShutdown(usage);
+  startUsagePurge({ purge: supabaseUsagePurge(supabaseAdmin), now: Date.now, report: (err) => captureException(err, { job: 'usage.purge' }) });
+  console.log('[usage] events on');
+} else {
+  console.log('[usage] events off (USAGE_EVENTS_ENABLED is not "true")');
+}
 
 // Unfinished deletions (a crash or a redeploy after the lock) are finished: at start, then every five minutes.
 startDeletionSweeper(account, { report: (err) => captureException(err, { job: 'account.delete.sweep' }) });
