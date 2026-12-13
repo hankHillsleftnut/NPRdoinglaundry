@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show the work</title>
+<meta name="claude:search" content="Lo-fi interaction options for showing how much an AI agent searched, read and explored before it speaks. Eight animated phone mock-ups (a sieve, a source deck, a made-from line, a live trail during voice, margin marks, an overnight log, a constellation cover, a found-needle reveal), then a plan for making it feel personal and honest, and what the code needs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif:opsz@12..24&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f1ea,#121212);--paper:light-dark(#fffdf8,#1d1c1a);--ink:light-dark(#1a1714,#f1ede6);--mute:light-dark(#6f685f,#a59e93);
+--line:light-dark(#e3ddd2,#2f2d29);--blue:#2a63f6;--blueSoft:light-dark(#dfe8ff,#1c2a52);--wash:light-dark(#fff2b8,#4a4020);--phone:light-dark(#d9d4ca,#050505)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.serif{font-family:"Hedvig Letters Serif",Georgia,serif;font-weight:400}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 16px}
+h2{font-size:clamp(28px,3.4vw,38px);line-height:1.1;margin:0 0 12px}
+h3{font-size:22px;line-height:1.2;margin:14px 0 6px}
+.band{padding-block:clamp(28px,4vw,64px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:18px;max-width:68ch}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+a{color:var(--blue)}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--paper);font-size:15px}
+nav.scroll a{flex:none;text-decoration:none}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px;align-items:center}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:36px 28px}
+.opt{display:flex;flex-direction:column;align-items:center}
+.opt .txt{width:100%;max-width:340px}
+.opt p{margin:4px 0;font-size:15px}
+.tag{display:inline-block;font-size:13px;padding:2px 10px;border-radius:99px;background:var(--blueSoft);color:var(--ink);margin:2px 4px 2px 0}
+.lean{background:var(--blue);color:#fff}
+/* phone */
+.phone{width:300px;height:600px;border-radius:46px;background:var(--phone);padding:10px;flex:none;box-shadow:0 20px 40px -24px #0006}
+.scr{position:relative;width:100%;height:100%;border-radius:37px;background:var(--paper);overflow:hidden;font-size:13px}
+.notch{position:absolute;top:10px;left:50%;width:84px;height:24px;margin-left:-42px;border-radius:20px;background:#000;z-index:5}
+.hd{position:absolute;top:50px;left:20px;right:20px}
+.hd b{font-family:"Hedvig Letters Serif",Georgia,serif;font-weight:400;font-size:26px;display:block;line-height:1.1}
+.hd span{color:var(--mute);font-size:12px}
+.card{background:light-dark(#fff,#262421);border-radius:20px;box-shadow:0 1px 0 var(--line),0 8px 18px -12px #0004;padding:8px}
+.art{border-radius:12px;height:120px;background:linear-gradient(140deg,#e9c58e,#c4734a 55%,#5b3a62);position:relative;overflow:hidden}
+.art.road{background:linear-gradient(160deg,#a9c7d8,#6d8fa6 50%,#2d3e55)}
+.ttl{font-family:"Hedvig Letters Serif",Georgia,serif;font-size:19px;line-height:1.15;margin:8px 4px 2px}
+.sub{color:var(--mute);font-size:12px;margin:0 4px 4px}
+.play{position:absolute;right:14px;bottom:-18px;width:40px;height:40px;border-radius:50%;background:var(--blue);box-shadow:inset 0 1px 0 #fff6,0 6px 12px -4px #2a63f6aa}
+.play:after{content:"";position:absolute;left:16px;top:12px;border-left:12px solid #fff;border-top:8px solid transparent;border-bottom:8px solid transparent}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;padding:4px 9px;border-radius:99px;background:light-dark(#f1ede5,#2c2a26);color:var(--ink);white-space:nowrap}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--mute);flex:none}
+.chip.on{background:var(--blueSoft)}.chip.on i{background:var(--blue)}
+.t{transition:opacity .5s ease,transform .7s cubic-bezier(.2,.8,.2,1),background .4s,filter .5s}
+.hide{opacity:0}
+.foot{position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,var(--paper) 50%)}
+.pill{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:150px;height:44px;border-radius:22px;background:light-dark(#fff,#2a2825);box-shadow:0 4px 14px -6px #0005;display:flex;align-items:center;justify-content:center;gap:3px}
+.pill s{display:block;width:3px;border-radius:2px;background:var(--blue);height:8px;text-decoration:none}
+/* option specifics */
+.mini{position:absolute;width:52px;height:38px;border-radius:8px;background:light-dark(#fff,#2b2926);box-shadow:0 0 0 1px var(--line);padding:5px}
+.mini:before,.mini:after{content:"";display:block;height:3px;border-radius:2px;background:var(--line);margin:3px 0}
+.mini.k{box-shadow:0 0 0 2px var(--blue)}
+.mini.cal:before{background:#e7a36b}.mini.doc:before{background:#8aa6e8}.mini.book:before{background:#c58ad1}
+.count{position:absolute;left:20px;right:20px;font-size:13px;color:var(--mute)}
+.count b{color:var(--ink);font-weight:600}
+.deck{position:absolute;width:200px;height:120px;left:50px;border-radius:16px;padding:12px;font-size:12px;line-height:1.35}
+.deck em{display:block;color:var(--mute);font-style:normal;font-size:11px;margin-bottom:4px}
+.essay{position:absolute;left:30px;right:20px;top:150px;font-family:"Hedvig Letters Serif",Georgia,serif;font-size:15px;line-height:1.5}
+.essay p{margin:0 0 10px;position:relative}
+.dot{position:absolute;left:-16px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--blue)}
+.wash{background:var(--wash);border-radius:3px}
+.pop{position:absolute;left:16px;right:16px;background:light-dark(#fff,#2b2926);border-radius:20px;padding:12px;box-shadow:0 10px 30px -10px #0006;font-size:12px}
+.pop .row{display:flex;gap:8px;align-items:center;margin:6px 0}
+.pop .row i{width:26px;height:26px;border-radius:7px;background:var(--blueSoft);flex:none}
+.log{position:absolute;left:20px;right:20px;top:118px}
+.log div{display:grid;grid-template-columns:58px 1fr;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.log span{color:var(--mute)}
+.cap{position:absolute;left:16px;right:16px;font-family:"Hedvig Letters Serif",Georgia,serif;font-size:16px;line-height:1.4}
+.me{position:absolute;right:16px;max-width:200px;background:var(--blueSoft);padding:8px 12px;border-radius:18px;font-size:13px}
+.trail{position:absolute;left:16px;right:16px;display:flex;flex-wrap:wrap;gap:6px}
+.hay{position:absolute;left:18px;right:18px;top:110px;font-size:8.5px;line-height:1.45;color:var(--mute);height:330px;overflow:hidden}
+.hay p{margin:0 0 4px}
+.scan{position:absolute;left:12px;right:12px;height:18px;border-radius:6px;background:#2a63f622}
+.needle{position:absolute;left:18px;right:18px;top:200px;font-family:"Hedvig Letters Serif",Georgia,serif;font-size:21px;line-height:1.25}
+/* plan */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.rule{border-top:1px solid var(--line);padding:14px 0}
+.rule b{font-family:"Hedvig Letters Serif",Georgia,serif;font-weight:400;font-size:20px;display:block;line-height:1.2;margin-bottom:4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600}
+.dark{background:light-dark(#1a1714,#0b0b0b);color:#f1ede6}
+.dark .mute{color:#a59e93}
+.dark a{color:#8fb0ff}
+code{font-size:13px;overflow-wrap:anywhere;background:light-dark(#ece7dd,#26241f);padding:1px 5px;border-radius:5px}
+.dark code{background:#2a2723}
+.bar{height:10px;border-radius:5px;background:var(--blue)}
+@media (prefers-reduced-motion:reduce){.t{transition:none}}
+</style>
+</head>
+<body>
+<nav class="scroll"><a href="#options">Eight options</a><a href="#moments">Where they show up</a><a href="#plan">The plan</a><a href="#honest">Keeping it honest</a><a href="#needs">What the code needs</a><a href="#voice">Where real-time voice lives</a><a href="#research">Research</a></nav>
+
+<section class="band">
+<div class="wrap hero">
+<div>
+<p class="mute small">Lo-fi options to pick a direction · 13 Dec 2026 · sample content from the Eli Navarro demo persona</p>
+<h1>Show the work: let people see how much Retro did for them</h1>
+<p class="lede">Eight ways to show how much Retro searched, read and explored before it speaks, at the moments that matter: a podcast arriving, opening a session, and talking to Retro live. Each phone plays on a loop. Pick the ones worth taking to hi-fi.</p>
+<p class="lede">My lean, a judgment and not tested: the <b>sieve</b> when a podcast arrives, the <b>live trail</b> while you talk to Retro, and <b>margin marks</b> with the folded "how this was made" inside a session. One quiet number everywhere else. The thing that moves people is not volume. It is seeing that Retro went through a lot of <i>their own life</i> and kept only what matters.</p>
+<p><span class="tag lean">My lean: 1, 4, 5</span><span class="tag">Reply with yes / no per number, plus notes</span></p>
+</div>
+<div class="opt" id="heroPhone"></div>
+</div>
+</section>
+
+<section class="band" id="options" style="background:var(--paper)">
+<div class="wrap">
+<h2>Eight options</h2>
+<p class="mute" style="max-width:70ch">Every number on these phones adds up from Eli's demo files (23 notes about Bea, 26 Saturdays on his calendar, 9 versions of his one-pager, 1 book: 59 things, 4 kept). In the real app, the numbers must come from what the brain actually read. Nothing animates that didn't happen.</p>
+<div class="grid" id="grid"></div>
+</div>
+</section>
+
+<section class="band" id="moments">
+<div class="wrap">
+<h2>Where they show up</h2>
+<p class="mute" style="max-width:70ch">Showing the work everywhere turns into noise. These are the moments where it earns its place, and which option fits each.</p>
+<div class="scroll"><table>
+<thead><tr><th>Moment</th><th>What the person feels right then</th><th>Fits</th><th>Where it is in the code today</th></tr></thead>
+<tbody id="mt"></tbody>
+</table></div>
+</div>
+</section>
+
+<section class="band dark" id="plan">
+<div class="wrap two">
+<div>
+<h2>The plan: make it feel like care, not computation</h2>
+<p class="mute">Seven rules for the emotional side. These come from the research below plus your standing rules (speak from knowing the person, every card explains itself). The research supports showing effort; it does not test these exact designs.</p>
+<div id="rules"></div>
+</div>
+<div>
+<h3 class="serif" style="font-size:26px">Steps, in your process</h3>
+<div id="steps"></div>
+<p class="mute small" style="margin-top:18px">No build code before your grade. The draft PR holds this plan only.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="honest">
+<div class="wrap two">
+<div>
+<h2>Keeping it honest</h2>
+<p>Showing reasoning makes people trust AI more, including when they should not. A 2025 experiment with 752 people found that showing an AI's reasoning raised agreement with it and led to over-trust, crowding out what people knew themselves. So the work display has to come with a way to push back.</p>
+<div id="honestRules"></div>
+</div>
+<div>
+<h3 class="serif" style="font-size:26px">What we can count truthfully today</h3>
+<div id="truth"></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="needs" style="background:var(--paper)">
+<div class="wrap">
+<h2>What the code needs</h2>
+<p class="mute" style="max-width:70ch">Checked against the app repo on 13 Dec 2026. The biggest gap: the episode contract already has a "made from" list, but the backend always sends it empty, because the brain does not record what it read.</p>
+<div class="scroll"><table>
+<thead><tr><th>Piece</th><th>Today</th><th>Needed</th><th>Size (my estimate)</th></tr></thead>
+<tbody id="nt"></tbody>
+</table></div>
+</div>
+</section>
+
+<section class="band" id="voice">
+<div class="wrap two">
+<div>
+<h2>Where the real-time voice experience is</h2>
+<p>It lives only in the <b>Retro Demo</b> app, a separate debug-only app, not in the TestFlight app.</p>
+<div id="voiceWhere"></div>
+</div>
+<div>
+<h3 class="serif" style="font-size:26px">What it needs for this work</h3>
+<div id="voiceNeeds"></div>
+<p class="mute small">The separate question (swap ElevenLabs for OpenAI real-time voice, ask questions, search) is being answered in its own thread.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="research">
+<div class="wrap">
+<h2>Research behind it</h2>
+<div id="res"></div>
+</div>
+</section>
+
+<script>
+{
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || location.hash === '#stills';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const phone = inner => `<div class="phone"><div class="scr"><div class="notch"></div>${inner}</div></div>`;
+const tile = (title, sub, extra='', art='') => `<div class="card"><div class="art ${art}"><div class="play"></div></div><div class="ttl">${title}</div><div class="sub">${sub}</div>${extra}</div>`;
+
+/* Each option: html (initial screen) and steps [[ms, fn(root)]]; the last state is the still. */
+const kinds = ['doc','cal','doc','book','cal','doc','cal','doc','cal','doc','cal','doc','doc','cal','doc','cal','doc','book','cal','doc','cal','doc','cal','doc'];
+const keep = new Set([2,7,17,21]);
+
+const O = [
+{ n:1, name:'The sieve', when:'A podcast arrives', lean:true,
+  say:'What Retro went through pours onto the screen as small cards: his notes, his Saturdays, his one-pager drafts, a book. Most dim. Four stay lit, then fold into the new episode.',
+  why:'Shows breadth and choice in one breath. "Kept 4" is the caring part: someone read all of it so you don\'t have to.',
+  html:()=>`<div class="hd"><b>Sunday</b><span>a new session is on its way</span></div>
+   ${kinds.map((k,i)=>`<div class="mini ${k} t hide" data-i="${i}" style="left:${20+(i%4)*66}px;top:${130+Math.floor(i/4)*48}px"></div>`).join('')}
+   <div class="count t hide" style="top:430px">Went through <b>59 things</b>: 23 notes about Bea, 26 Saturdays, 9 one-pager drafts, 1 book. <b>Kept 4.</b></div>
+   <div class="t hide" data-tile style="position:absolute;left:16px;right:16px;top:130px">${tile('the notes you don\'t count','a session · 7 min · made from 4 of 59')}</div>`,
+  steps:[
+    ...kinds.map((k,i)=>[120, r=>r.querySelector(`[data-i="${i}"]`).classList.remove('hide')]),
+    [700, r=>r.querySelectorAll('.mini').forEach(m=>{ if(!keep.has(+m.dataset.i)) m.style.opacity=.15; else m.classList.add('k'); })],
+    [500, r=>r.querySelector('.count').classList.remove('hide')],
+    [1600, r=>r.querySelectorAll('.mini').forEach(m=>{ if(keep.has(+m.dataset.i)){m.style.transform=`translate(${130-parseFloat(m.style.left)}px,${190-parseFloat(m.style.top)}px) scale(.4)`;m.style.opacity=0} else m.style.opacity=0 })],
+    [600, r=>{r.querySelector('[data-tile]').classList.remove('hide'); r.querySelector('.count').style.top='340px'}],
+  ]},
+{ n:2, name:'The source deck', when:'A podcast arrives, or opening it',
+  say:'The new tile arrives with a small fanned deck of what it is made from behind it. Swipe the deck sideways to thumb through the four real things: a note, a photo, a book, the Saturdays.',
+  why:'Tactile, like a folder someone prepared for you. Uses the design system\'s card, so it feels native.',
+  html:()=>`<div class="hd"><b>Podcasts</b><span>new today</span></div>
+   ${[['your note · 13 June','"She doesn\'t need more volunteers, she needs to know who\'s actually coming."'],['photo · yesterday, 8:02 am','The sheet that broke. Five people for three spots.'],['book · chapter 1','The Mom Test. You saved five questions in May.'],['calendar · since June','4 of 26 Saturday build blocks kept.']].map((d,i)=>`<div class="deck card t" data-d="${i}" style="top:${150+i*4}px;transform:rotate(${(i-1.5)*5}deg)"><em>${d[0]}</em>${d[1]}</div>`).join('')}
+   <div class="t" data-tile style="position:absolute;left:16px;right:16px;top:300px">${tile('the notes you don\'t count','made from 4 things · swipe the deck')}</div>`,
+  steps:[
+    [1200, r=>r.querySelectorAll('.deck').forEach((d,i)=>{d.style.transform=`translateX(${(i-0)*215}px) rotate(0deg)`; d.style.top='140px'})],
+    [1300, r=>r.querySelectorAll('.deck').forEach((d,i)=>{d.style.transform=`translateX(${(i-1)*215}px)`})],
+    [1300, r=>r.querySelectorAll('.deck').forEach((d,i)=>{d.style.transform=`translateX(${(i-2)*215}px)`})],
+    [1300, r=>r.querySelectorAll('.deck').forEach((d,i)=>{d.style.transform=`translateX(${(i-3)*215}px)`})],
+  ]},
+{ n:3, name:'The made-from line', when:'Any tile, everywhere',
+  say:'One quiet line under the title, counting up once when the tile first appears: 23 notes · 26 Saturdays · 1 book. Tap it to open "why this is here".',
+  why:'The cheapest and calmest option. Works as the baseline under every other one. Risk: easy to ignore.',
+  html:()=>`<div class="hd"><b>Podcasts</b><span>new today</span></div>
+   <div style="position:absolute;left:16px;right:16px;top:130px">${tile('the notes you don\'t count','a session · 7 min',`<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 4px 4px"><span class="chip on"><i></i><span data-c="23">0</span> notes about Bea</span><span class="chip on"><i></i><span data-c="26">0</span> Saturdays</span><span class="chip on"><i></i><span data-c="1">0</span> book</span></div>`)}
+   <div class="card" style="margin-top:14px">${'<div class="art road" style="height:70px"></div><div class="ttl" style="font-size:15px">the long run</div><div class="sub">made from 11 runs · 3 sessions</div>'}</div></div>`,
+  steps:[[400, r=>count(r)],[2600, r=>{}]]},
+{ n:4, name:'The live trail', when:'Talking to Retro live', lean:true,
+  say:'While Retro thinks, a thin trail of sources lights up under your words, in the order it looks: your one-pager drafts, then February, then the web. The answer comes, and the one source it used lands as a card after its sentence.',
+  why:'Fills the real wait in a live conversation with real work, which is exactly where the labor effect was measured. Makes "it knows me" visible in the moment.',
+  html:()=>`<div class="hd"><b>Session</b><span>you and Retro · live</span></div>
+   <div class="me t" style="top:120px">I mean... it's a spreadsheet. That's not a company.</div>
+   <div class="trail" style="top:180px"><span class="chip t hide" data-k="0"><i></i>your one-pager · 9 versions</span><span class="chip t hide" data-k="1"><i></i>February draft</span><span class="chip t hide" data-k="2"><i></i>calendar · October</span><span class="chip t hide" data-k="3"><i></i>the web · 2 studies</span></div>
+   <div class="cap t hide" style="top:272px">Version one of your one-pager, from February, said: "Bea needs a better way to fill Saturday shifts." That was you.</div>
+   <div class="card t hide" data-card style="position:absolute;left:16px;right:16px;top:385px;padding:12px"><div class="sub" style="margin:0">your one-pager · version 1 · February</div><div class="ttl" style="font-size:15px;margin:4px 0">"Bea needs a better way to fill Saturday shifts."</div><div class="sub" style="margin:0">Why this: the company part came later, in October.</div></div>
+   <div class="pill">${[8,14,20,12,18,9,15,11,7].map(h=>`<s style="height:${h}px"></s>`).join('')}</div>`,
+  steps:[
+    [700, r=>r.querySelector('[data-k="0"]').classList.remove('hide')],
+    [600, r=>r.querySelector('[data-k="0"]').classList.add('on')],
+    [500, r=>r.querySelector('[data-k="1"]').classList.remove('hide')],
+    [500, r=>r.querySelector('[data-k="1"]').classList.add('on')],
+    [500, r=>r.querySelector('[data-k="2"]').classList.remove('hide')],
+    [500, r=>r.querySelector('[data-k="3"]').classList.remove('hide')],
+    [600, r=>{r.querySelector('[data-k="2"]').classList.add('on');r.querySelector('.cap').classList.remove('hide')}],
+    [1400, r=>r.querySelector('[data-card]').classList.remove('hide')],
+  ]},
+{ n:5, name:'Margin marks', when:'Reading a session', lean:true,
+  say:'Sentences that rest on his data carry a small blue mark in the margin. Tap one: it opens what that sentence rests on. At the end, the folded "how this was made" line opens into the full list of what was read.',
+  why:'Builds on the session essay you already chose ("how this was made" is your label). Quiet until asked, so the writing stays the spine.',
+  html:()=>`<div class="hd"><b>the notes you don't count</b><span>a session · 7 min</span></div>
+   <div class="essay"><p><span class="dot"></span>On Tuesday you told me you haven't talked to a single user. You have.</p><p><span class="dot"></span><span data-w>You've talked to one every Saturday for two years, and you wrote it down twenty-three times.</span></p><p>That note was your twenty-third. They're specific in a way the one-pager never is.</p></div>
+   <div class="pop t hide" style="top:340px"><b>This rests on</b><div class="row"><i></i>23 notes about Bea · March 2025 to yesterday</div><div class="row"><i></i>26 Saturdays on your calendar since June</div><div class="sub" style="margin:4px 0 0">Not right? Tell Retro.</div></div>
+   <div class="card t" data-fold style="position:absolute;left:16px;right:16px;top:470px;padding:12px 14px;font-size:13px">how this was made · 59 things read · 4 kept</div>`,
+  steps:[
+    [900, r=>r.querySelector('[data-w]').classList.add('wash')],
+    [600, r=>r.querySelector('.pop').classList.remove('hide')],
+    [2000, r=>r.querySelector('.pop').classList.add('hide')],
+    [400, r=>{const f=r.querySelector('[data-fold]');f.style.top='345px';f.innerHTML='<b>how this was made</b><div class="sub" style="margin:6px 0">59 things read · 4 kept · 3 turns</div>'+[['23 notes about Bea',39],['26 Saturdays',44],['9 one-pager drafts',15],['1 book',2]].map(x=>`<div style="display:grid;grid-template-columns:120px 1fr;gap:8px;align-items:center;margin:5px 0"><span>${x[0]}</span><div class="bar" style="width:${x[1]*2}%"></div></div>`).join('')}],
+  ]},
+{ n:6, name:'While you slept', when:'Morning, before the first podcast',
+  say:'A morning card that reads like a work log with times: what Retro went through overnight, step by step, and the one thing it found. Then the episode.',
+  why:'Time is the clearest sign of effort. "At 2:10 am I compared your sleep with your notes" feels like someone stayed up for you. Risk: can feel surveilling if it lists too much.',
+  html:()=>`<div class="hd"><b>Good morning</b><span>while you slept</span></div>
+   <div class="log">${[['11:40 pm','Read your 3 new notes about Bea'],['12:15 am','Went back through 26 Saturdays since June'],['2:10 am','Lined up the 4 you kept with what happened that morning'],['3:30 am','Read 2 studies on side-started businesses'],['5:00 am','Found one thing worth your morning']].map((x,i)=>`<div class="t hide" data-l="${i}"><span>${x[0]}</span>${x[1]}</div>`).join('')}</div>
+   <div class="t hide" data-tile style="position:absolute;left:16px;right:16px;top:385px">${tile('the four saturdays','your episode · 5 min','','road')}</div>`,
+  steps:[...[0,1,2,3,4].map(i=>[700, r=>r.querySelector(`[data-l="${i}"]`).classList.remove('hide')]),[800, r=>r.querySelector('[data-tile]').classList.remove('hide')]]},
+{ n:7, name:'The constellation cover', when:'A podcast arrives; its cover art',
+  say:'The episode\'s cover is drawn from what it read: one faint dot per thing. The four it kept grow into small glass beads, joined by a thread. The pattern is different for every episode because the material is.',
+  why:'Turns the count into beauty instead of a number. Ties to the glass and gem language you picked for You. Risk: abstract, needs the made-from line to be readable.',
+  html:()=>`<div class="hd"><b>Podcasts</b><span>new today</span></div>
+   <div class="card" style="position:absolute;left:16px;right:16px;top:130px"><svg viewBox="0 0 252 200" style="display:block;width:100%;border-radius:12px;background:light-dark(#0f1630,#0b1022)">
+   ${Array.from({length:59},(_,i)=>{const a=i*2.4,rr=12+i*1.45;return `<circle class="t" data-p="${i}" cx="${126+Math.cos(a)*rr}" cy="${100+Math.sin(a)*rr*.72}" r="2" fill="#9fb6ff" opacity="0"/>`}).join('')}
+   <polyline class="t" data-th points="" fill="none" stroke="#cfe0ff" stroke-width="1" opacity="0"/></svg>
+   <div class="ttl">the notes you don't count</div><div class="sub">made from 59 things · 4 kept</div></div>`,
+  steps:[[300, r=>r.querySelectorAll('[data-p]').forEach(c=>c.setAttribute('opacity','.55'))],
+    [1200, r=>{const k=[9,23,40,52];const pts=[];k.forEach(i=>{const c=r.querySelector(`[data-p="${i}"]`);c.setAttribute('r','7');c.setAttribute('fill','#4f86ff');c.setAttribute('opacity','1');c.setAttribute('stroke','#e6eeff');pts.push(c.getAttribute('cx')+','+c.getAttribute('cy'))});const th=r.querySelector('[data-th]');th.setAttribute('points',pts.join(' '));th.setAttribute('opacity','.8')}],
+    [2400, r=>{}]]},
+{ n:8, name:'The found needle', when:'Opening a session, the first line',
+  say:'Before the first line, a dense page of his own notes scrolls by with a light scanning down it. One sentence lifts out, grows, and becomes the opening quote: "1 of 23 notes".',
+  why:'The most cinematic: you see the haystack, then the needle. It makes the moment of being understood land. Risk: one beat too long on repeat; play it once per episode.',
+  html:()=>`<div class="hd"><b>the notes you don't count</b><span>your Bea notes · 23 entries</span></div>
+   <div class="hay t">${Array.from({length:34},(_,i)=>`<p>${['sat · shift ran long, dish station short again','bea on the phone 40 min filling 8am','allergy labels missing from the walk-in','she tried signupgenius in 2023, too many clicks','halloween double-booking, two teams for one slot','she doesn\'t need more volunteers, she needs to know who\'s actually coming','freezer list in july, nobody owns it','older volunteers text, they don\'t open apps'][i%8]} · ${['3 mar','14 apr','2 may','13 jun','6 jul','20 aug','9 sep','31 oct'][i%8]}</p>`).join('')}</div>
+   <div class="scan t" style="top:110px"></div>
+   <div class="needle t hide">"She doesn't need more volunteers, she needs to know who's actually coming."<div class="sub" style="margin:10px 0 0;font-family:Inter,sans-serif;font-size:12px">your note · 13 June · 1 of 23 notes</div></div>`,
+  steps:[[400, r=>r.querySelector('.scan').style.top='300px'],[1100, r=>r.querySelector('.scan').style.top='190px'],[900, r=>{r.querySelector('.hay').style.opacity='.12';r.querySelector('.hay').style.filter='blur(1px)';r.querySelector('.scan').style.opacity=0;r.querySelector('.needle').classList.remove('hide')}],[2600, r=>{}]]},
+];
+
+function count(r){ r.querySelectorAll('[data-c]').forEach(s=>{const to=+s.dataset.c; if(reduce){s.textContent=to;return} let v=0; const t=setInterval(()=>{v=Math.min(to,v+Math.ceil(to/12)); s.textContent=v; if(v>=to) clearInterval(t)},50)}) }
+
+const grid = document.getElementById('grid');
+grid.innerHTML = O.map(o=>`<div class="opt" id="opt-${o.n}"><div data-ph>${phone(o.html())}</div><div class="txt"><h3>${o.n}. ${esc(o.name)}</h3><p><span class="tag${o.lean?' lean':''}">${esc(o.when)}</span>${o.lean?'<span class="tag lean">my lean</span>':''}</p><p>${esc(o.say)}</p><p class="mute">${esc(o.why)}</p></div></div>`).join('');
+
+function run(o, holder){
+  const reset = ()=>{ holder.innerHTML = phone(o.html()); };
+  const scr = ()=>holder.querySelector('.scr');
+  if(reduce){ reset(); o.steps.forEach(s=>s[1](scr())); return; }
+  let i = 0, timer;
+  const tick = ()=>{
+    if(i >= o.steps.length){ timer = setTimeout(()=>{ reset(); i = 0; timer = setTimeout(tick, 600); }, 2600); return; }
+    const [ms, fn] = o.steps[i++]; timer = setTimeout(()=>{ fn(scr()); tick(); }, ms);
+  };
+  reset(); tick();
+}
+O.forEach(o=>run(o, document.querySelector(`#opt-${o.n} [data-ph]`)));
+run(O[0], document.getElementById('heroPhone'));
+
+const mt = [
+ ['A podcast arrives (home sessions area, podcasts tab)','Something was made for me. Is it worth my time?','1 sieve, 2 deck, 7 constellation, 3 line','EpisodeTiles.swift, PodcastsPage.swift; demo: DemoShell sessions area'],
+ ['Opening a session or episode','Does this actually know me?','8 needle (once), 5 margin marks','V4SessionPage.swift (demo); player + WhyThisIsHerePage.swift (app)'],
+ ['Talking back to Retro live','Is it listening? Is it making things up?','4 live trail','DemoVoiceSession.swift + V4SessionPage.swift, demo only'],
+ ['End of a session','What was that built on? Can I trust it?','5 "how this was made" fold','V4Container.swift fold line (demo, your 76 A pick)'],
+ ['Morning','Did anything happen while I was away?','6 while you slept','Brief card on the journal home (RBriefCard)'],
+ ['"Why this is here"','Prove it.','3 line opens it; rows already exist','WhyThisIsHerePage.swift: evidence rows drawn, sources inert'],
+];
+document.getElementById('mt').innerHTML = mt.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+
+const rules = [
+ ['Count their life, not our machinery','"23 notes about Bea" and "26 Saturdays" land. "2,341 tokens" or "searched 40 sites" does not. Units are things the person recognises as theirs: notes, days, weeks, runs, conversations, books.'],
+ ['Breadth, then the choice','Show how much was gone through, then how little was kept. "Read 59, kept 4" says someone did the sorting for you. The keeping is the care.'],
+ ['Always land on one found thing','The count is the setup; the payoff is one specific line from their life they had forgotten. Without it, a big number is just a big number.'],
+ ['Fill real waits with real work','The research effect lives in waits. Live voice has a real pause before Retro answers; episodes are made overnight. Show the work there, never add a wait to show it.'],
+ ['Quiet by default, deep on tap','One line or one mark at rest. The full trail opens when asked. The writing stays the spine (your session-container rule).'],
+ ['Every piece explains itself','Each source shown says what it is, its date, and why it is there (your 7 Dec rule). A chip with no why is decoration.'],
+ ['Give a way to say "not right"','Showing reasoning makes people over-trust. Every work display ends in a correction path, and the brain takes it.'],
+];
+document.getElementById('rules').innerHTML = rules.map(r=>`<div class="rule"><b>${esc(r[0])}</b><span class="mute">${esc(r[1])}</span></div>`).join('');
+
+const steps = [
+ ['Now','You pick from the eight (yes / no / notes).'],
+ ['Next','Hi-fi films of the picks on the demo, with Eli\'s data, light and dark, for your 0 to 10 grade.'],
+ ['Then','Brain records what it read (backend, the part you build in Codex: I write the brief).'],
+ ['Then','Grade 8+ gets built in the demo first, then the app, as one themed PR with the four passes.'],
+];
+document.getElementById('steps').innerHTML = steps.map(s=>`<div class="rule"><b>${esc(s[0])}</b>${esc(s[1])}</div>`).join('');
+
+const honest = [
+ ['Real numbers or none','Counts come from the brain\'s own log of what it read for that piece. If the log is missing, show nothing, not a guess.'],
+ ['Nothing animates that didn\'t happen','A trail chip lights only when that search really ran. No fake progress bars, no padding a wait.'],
+ ['The demo is marked','The demo can use Eli\'s files, but its numbers must add up from those files, as they do on this page.'],
+ ['Private stays private','Show the kind and count of a private source ("3 emails"), not its content, unless the person opens it.'],
+];
+document.getElementById('honestRules').innerHTML = honest.map(r=>`<div class="rule"><b>${esc(r[0])}</b><span class="mute">${esc(r[1])}</span></div>`).join('');
+
+const truth = [
+ ['Episode "made from" (kind + count)','Field exists in the contract; backend always sends it empty (episode-map.ts line 125).'],
+ ['Evidence behind a claim','"Why this is here" draws evidence rows; goals already cite the person\'s own evidence (goals/store.ts).'],
+ ['What a live answer searched','Nothing yet. The demo\'s live voice has no tools; it answers from fixed instructions.'],
+ ['Web research','I found nothing in the backend that records it per episode.'],
+];
+document.getElementById('truth').innerHTML = truth.map(r=>`<div class="rule"><b>${esc(r[0])}</b><span class="mute">${esc(r[1])}</span></div>`).join('');
+
+const nt = [
+ ['Brain: log what it read','Not recorded','For every episode and session, store each item it read and each it kept (kind, id, date, why kept). Fill madeFrom from it.','Medium. Backend, yours in Codex; I write the brief.'],
+ ['Episode contract','madeFrom = [] always','Fill madeFrom; add a "kept" list with a why line per item.','Small once the log exists.'],
+ ['Live voice: real search events','No tools in the demo','Give the live model tools (search my notes, calendar, web). Each call emits an event the app turns into a trail chip; each result can land as a card.','Medium. Overlaps the real-time voice thread.'],
+ ['App UI','Tiles, essay, fold, why page exist','The picked options, built from existing DS cards and chips, four passes, light and dark.','Medium per option; one themed PR.'],
+ ['Demo data','Eli\'s files have the numbers','A small "what Retro read" file per session so the demo counts add up.','Small.'],
+];
+document.getElementById('nt').innerHTML = nt.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+
+const vw = [
+ ['App','"Retro Demo" scheme, debug only, a separate app on your phone'],
+ ['Branch','audit/demo-film-6dec (draft PR 465, held, install from branch)'],
+ ['Live engine','Sandbox/VoiceDemo/DemoVoiceSession.swift: GPT-Live 1.1, then GPT-Live 1, then OpenAI Realtime as fallback. The phone talks to OpenAI directly with a pasted key (fine for one demo phone, never for the real app).'],
+ ['Session page','Sandbox/VoiceDemo/V4SessionPage.swift: the essay read aloud, the thread under it, the bar at the foot; V4Container.swift has the "how this was made" fold.'],
+ ['What Retro knows','Fixed instructions with Eli\'s sessions and life as dummy data (V4Content.swift, V4.instructions). No search, no tools.'],
+];
+document.getElementById('voiceWhere').innerHTML = vw.map(r=>`<div class="rule"><b>${esc(r[0])}</b><span class="mute">${esc(r[1])}</span></div>`).join('');
+const vn = [
+ ['Tools for the live model','Search notes, calendar, web. Without them there is no real work to show while talking.'],
+ ['An event per search','Start, source kind, result count, the item used. The live trail draws from these.'],
+ ['Card landing','Already in the session design (card after its sentence); needs the found item passed in.'],
+ ['A server in the middle for the real app','So keys never sit on the phone; the voice plan routes GPT-Live through the backend.'],
+];
+document.getElementById('voiceNeeds').innerHTML = vn.map(r=>`<div class="rule"><b>${esc(r[0])}</b><span class="mute">${esc(r[1])}</span></div>`).join('');
+
+const res = [
+ ['The labor illusion','Buell and Norton, Management Science, 2011. Five experiments (online travel and dating): when a site showed the work it was doing, people valued it more, and could even prefer a slower site to an instant one with the same results. Perceived effort made people feel reciprocity, which carried the effect.','https://ideas.repec.org/a/inm/ormnsc/v57y2011i9p1564-1579.html','Lab and online settings with travel and dating searches, not a personal AI. The paper reports limits to the effect; I have not read those in full.'],
+ ['Seeing each other\'s work creates value both ways','Buell, Kim and Tsay, Management Science, 2017. Two field and two lab experiments in food service. When customers could see the cooks, reported quality rose 22.2% and service got 19.2% faster; customers saw more effort and valued it more.','https://ideas.repec.org/a/inm/ormnsc/v63y2017i6p1673-1695.html','Restaurants, with human workers. Whether people feel reciprocity toward software is less certain.'],
+ ['Showing AI reasoning raises trust, sometimes too much','Chen, Gao and Liang, arXiv, Nov 2025. Pre-registered experiment, 752 people. Showing AI reasoning, short or long, raised trust and agreement, and led to over-trust that crowded out people\'s own knowledge.','https://arxiv.org/abs/2511.04050v1','A preprint, not yet peer reviewed, and a decision task, not a life coach. It is the reason for the "not right" rule.'],
+];
+document.getElementById('res').innerHTML = res.map(r=>`<div class="rule"><b>${esc(r[0])}</b>${esc(r[1])} <a href="${esc(r[2])}">Source</a><div class="mute small" style="margin-top:4px">Where this could be wrong: ${esc(r[3])}</div></div>`).join('');
+}
+</script>
+</body>
+</html>
