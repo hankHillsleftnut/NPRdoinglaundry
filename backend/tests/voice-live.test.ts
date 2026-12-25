@@ -66,7 +66,7 @@ test('off: a person the switch does not name gets not_found, no engine is asked 
   const { engine, asked } = fakeEngine('gpt-live');
   const { res, spent } = await ask({ engines: [engine], allowed: (id) => id === OTHER, sessions });
   assert.equal(res.status, 404);
-  assert.deepEqual(res.body, read('error.live.off.json'));
+  assert.deepEqual(res.body, read('error.not_found.json'));
   assert.equal(asked.length, 0);
   assert.equal(spent, 0);
   assert.equal((await ask(undefined)).res.status, 404, 'with nothing set in the environment it is off');
@@ -216,7 +216,7 @@ test('the instructions tell Retro to wait, to own what it missed, and never to i
 });
 
 test('every fixture in fixtures/08 is checked here', () => {
-  assert.deepEqual(readdirSync(FIXTURES).sort(), ['error.live.off.json', 'live.open.request.json', 'live.open.response.fallback.json', 'live.open.response.json']);
+  assert.deepEqual(readdirSync(FIXTURES).sort(), ['error.not_found.json', 'live.open.request.json', 'live.open.response.fallback.json', 'live.open.response.json']);
   assert.equal(LiveBody.safeParse(read('live.open.request.json')).success, true);
   for (const file of ['live.open.response.json', 'live.open.response.fallback.json']) assert.equal(LiveResponse.safeParse(read(file).data).success, true, file);
 });
