@@ -24,7 +24,7 @@ jobs:
           X=(-project Retrospect/Retrospect.xcodeproj -scheme Retrospect -testPlan Platform -destination "platform=iOS Simulator,id=$udid" -configuration Debug -derivedDataPath "$RUNNER_TEMP/dd" COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
           xcodebuild build-for-testing "${X[@]}" > out/build.log 2>&1 || { grep -E 'error:' out/build.log | sort -u | head -40; exit 1; }
           T=(); for s in Chat Model Parts Voice ReflectAhead Afterthought Listening FirstListen QuickAnswers; do T+=("-only-testing:RetrospectTests/Questions${s}Tests"); done
-          T+=(-only-testing:RetrospectTests/LiveFirstRunHostTests -only-testing:RetrospectTests/VoiceRulesTests -only-testing:RetrospectTests/VoiceTurnTests)
+          T+=(-only-testing:RetrospectTests/LiveFirstRunHostTests -only-testing:RetrospectTests/VoiceRulesTests -only-testing:RetrospectTests/VoiceTurnTests -only-testing:RetrospectTests/ScreenManifestTests)
           xcodebuild test-without-building "${X[@]}" "${T[@]}" > out/test.log 2>&1; echo $? > out/test.rc
           grep -E '✘|failed|Test run with|Executed|TEST EXECUTE|error:' out/test.log | sort -u | head -60
           APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Retrospect.app"
@@ -37,7 +37,7 @@ jobs:
           still() { name=$1; shift; show "$@"; sleep 7; xcrun simctl io "$udid" screenshot "out/$name.png"; }
           for a in light dark; do
             xcrun simctl ui "$udid" appearance $a
-            film "after-$a" 62 -State questions-chat-walkthrough -Appearance $a
+            film "after-$a" 62 -State questions-chat -SampleVoice heard -ChatFilm -Appearance $a
             still "resume-$a" -State questions-chat-resume -Appearance $a
             still "offline-$a" -State questions-chat-offline -Appearance $a
             still "large-$a" -State questions-chat-resume -Appearance $a -ContentSize UICTContentSizeCategoryAccessibilityL
