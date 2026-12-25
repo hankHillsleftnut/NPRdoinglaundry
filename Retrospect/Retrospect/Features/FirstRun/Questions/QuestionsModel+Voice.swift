@@ -69,7 +69,7 @@ extension QuestionsModel {
         // F338: the questions and Retro's own lines get their audio ahead (only what isn't ready is fetched), so
         // each starts the moment it is said
         voice?.prepare(questions.map(\.text) + VoiceRules.spokenLines)
-        ask(question.text)
+        ask(chat?.asking ?? question.text)
     }
 
     /// Retro says `line` (a question, or a reply to a question back) with the ear closed (F339), then the ear opens
@@ -153,6 +153,7 @@ extension QuestionsModel {
         if reading.finishedEarly {
             showHeard(reading.answer.split(whereSeparator: \.isWhitespace).map(String.init), pendingLast: false)
         }
+        noteCommand(reading)
         switch reading.intent {
         case .answer, .dontKnow:
             return reading.answer
@@ -163,13 +164,17 @@ extension QuestionsModel {
             carried = []
             step(.askAgain)
             if let question {
-                ask(question.text)
+                let line = chat?.asking ?? question.text
+                chat?.retro(line)
+                ask(line)
             }
         case .askedBack:
             heard = []
             carried = []
             step(.askAgain)
-            ask(VoiceRules.askedBackLine)
+            let line = askedBackLine
+            chat?.retro(line)
+            ask(line)
         case .skip:
             await skip()
         case .goBack:
@@ -203,6 +208,7 @@ extension QuestionsModel {
         drafts[key] = nil
         step(.moveOn)
         composer = .thinking
+        chat?.retro(VoiceRules.skipLine)
         await say(VoiceRules.skipLine)
         composer = .typing
         await advance(from: key)
@@ -211,8 +217,13 @@ extension QuestionsModel {
     /// "go back": the last question again, its answer shown under it, listening for a new one that replaces it.
     func goBackByVoice() {
         guard canGoBack else {
-            relisten()
+            if !sayNothingBefore() {
+                relisten()
+            }
             return
+        }
+        if chat != nil {
+            heard = [] // the command itself is never left behind as this question's draft
         }
         guard !backLeaves else {
             // the page's first question: back leaves for the page before, and nothing listens here any more
@@ -226,14 +237,18 @@ extension QuestionsModel {
 
     /// After a spoken answer is kept: Retro says a short reflection of it, then the page moves on. Returns true when
     /// the person went on talking before Retro spoke (review PR #417 M3): then the answer carries on and nothing moves.
-    func reflectBack(_ words: String, on key: Key) async -> Bool {
-        guard let question, question.key == key, voice != nil || voiceOver else { return false }
+    /// O.chat: in the chat a typed answer is replied to as well, silently (`spoken` false), and a very short answer gets
+    /// one smaller question in place of the reflection (true again: the same question is still being answered).
+    func reflectBack(_ words: String, on key: Key, spoken: Bool = true) async -> Bool {
+        guard let question, question.key == key, voice != nil || voiceOver || chat != nil else { return false }
+        guard spoken else { return await replyInChat(to: words, question: question) }
+        let smaller = smallerQuestion(after: words, on: key)
         let floor = openAfterthought(for: key)
         let (accepted, lastWord) = (ContinuousClock.now, ahead.lastWord)
         Platform.Speech.TimingLog.note(.quiet, from: lastWord)
         // F365: the line written ahead while the ear was still deciding, when the words are the same; else written
         // now. While it is being written the bar reads "thinking…", and "okay." is said if it takes more than a moment.
-        let writing = reflectionLine(for: words, question: question)
+        let writing = smaller.map { line in (line: Task { line }, ahead: false) } ?? reflectionLine(for: words, question: question)
         let acknowledging = acknowledgeIfSlow(since: accepted)
         let line = await writing.line.value
         acknowledging.cancel()
@@ -245,11 +260,18 @@ extension QuestionsModel {
         }
         if await wentOnTalking(after: floor), self.question?.key == key, isOnScreen {
             // the reflection is held back (it was for half an answer) and nothing he said is dropped
-            await carryOn(from: words)
+            await carryOn(from: ownWords(words, on: key))
             return true
         }
         closeAfterthought()
+        // O.chat: they went back, or the page left, while the ear was still open for more
+        guard chat == nil || (self.question?.key == key && isOnScreen) else { return false }
+        if let smaller {
+            askSmaller(smaller, after: words, on: key, spoken: true)
+            return true
+        }
         step(.kept)
+        chat?.retro(line)
         Platform.Speech.TimingLog.note(.whole, from: lastWord)
         await say(line)
         step(.reflected)
@@ -294,7 +316,7 @@ extension QuestionsModel {
         failures += 1
         heard = []
         composer = .typing
-        draft = Self.restored(failed: words, typed: draft)
+        draft = Self.restored(failed: ownWords(words, on: key), typed: draft)
         step(.typed)
         if let voice {
             speaking?.cancel()
@@ -358,6 +380,7 @@ extension QuestionsModel {
     /// (the ear is asking), the ear stays open behind it and starts the moment the person allows it; before, the
     /// first question's prompt closed the ear, and the bar flipped to typing and back for each prompt.
     func sceneLeft(inactive: Bool = false) {
+        chat?.away = Self.leaves(inactive: inactive, asking: ear?.isAskingAccess ?? false)
         let listens = composer == .listening || phase == .reflecting || phase == .questionSpeaking
         // Review PR #417 N1: while the bar reads "thinking…" the afterthought ear is open. The app leaving (or being
         // covered) always closes it: the mic never stays on behind the home screen. The answer already sent goes on.
@@ -386,6 +409,7 @@ extension QuestionsModel {
 
     /// Back in the foreground: a turn that was interrupted listens again, carrying on from the field.
     func sceneReturned() {
+        chat?.away = false
         guard interrupted else { return }
         interrupted = false
         guard isOnScreen, canListen, !prefersTyping, !isSending, !isFinished, composer == .typing else { return }

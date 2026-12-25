@@ -45,6 +45,8 @@ struct QuestionsPageContainer: View {
     var kept: [Flows.QuestionKey: String] = [:]
     /// Each answer the seam kept, for a host that keeps the words.
     var onAnswered: (Flows.QuestionKey, String) -> Void = { _, _ in }
+    /// O.chat: the questions as one running chat. Off (`Flows.chatInFirstRun`): one question at a time, as before.
+    var chats = Flows.chatInFirstRun
     /// Opened by the next page's back (the sample flow, FLOW.edges): on the last question, words kept.
     var cameBack = false
     /// The seam's `finishQuestions()` already ran (the sample flow's earlier pass).
@@ -67,6 +69,9 @@ struct QuestionsPageContainer: View {
         model.onAnswered = onAnswered
         model.onBack = onBack
         model.onDone = onDone
+        if chats {
+            model.startChat()
+        }
         return model
     }
 }
@@ -95,12 +100,18 @@ struct QuestionsPage: View {
     var body: some View {
         VStack(spacing: RDimension.space0) {
             topRow
-            ScrollView {
-                question
-                    .padding(.horizontal, margin)
-                    .padding(.top, compactHeight ? RDimension.space6 : RDimension.space8)
-                    .padding(.bottom, RDimension.space6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if model.chat == nil {
+                    ScrollView {
+                        question
+                            .padding(.horizontal, margin)
+                            .padding(.top, compactHeight ? RDimension.space6 : RDimension.space8)
+                            .padding(.bottom, RDimension.space6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    QuestionsChatThread(model: model, margin: margin) { chatNotices }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             // F244: soft edges top and bottom where the question meets the bar and the composer
@@ -226,6 +237,37 @@ struct QuestionsPage: View {
         .animation(motion, value: model.silentLine)
     }
 
+    /// What the chat shows under its newest line: the same chips, mic and failure lines as the single question.
+    @ViewBuilder
+    private var chatNotices: some View {
+        if !model.quickAnswers.isEmpty {
+            quickAnswers
+        }
+        if model.micRefused {
+            micRefused
+        }
+        if model.canMoveOn {
+            Button {
+                Task { await model.moveOn() }
+            } label: {
+                Text("carry on")
+                    .rText(.label)
+                    .foregroundStyle(RColor.textPrimary)
+                    .frame(minHeight: RDimension.sizeTouchTarget)
+            }
+            .rPress(small: true)
+            .accessibilityIdentifier("questions.carryOn")
+        }
+        if let line = model.offline ? model.failureLine : model.lineOutsideChat {
+            Text(line)
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .rBlurReplace()
+                .accessibilityIdentifier(model.offline ? "questions.offline" : "questions.silentLine")
+        }
+    }
+
     /// O6: the mic or speech was refused. One line and the way to turn it on; typing works meanwhile.
     private var micRefused: some View {
         VStack(alignment: .leading, spacing: RDimension.space2) {
@@ -266,7 +308,7 @@ struct QuestionsPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // toggle refuses a tap while an answer is on its way: don't offer one (no stray haptic)
-        .disabled(model.isSending || model.isFinished)
+        .disabled(model.isSending || model.isFinished || model.isReplying)
     }
 
     // MARK: - The composer
@@ -289,7 +331,7 @@ struct QuestionsPage: View {
                     if mode == .muted {
                         model.typeInstead()
                     } else {
-                        model.talkInstead()
+                        model.tapMic()
                     }
                 }
             }
@@ -304,7 +346,7 @@ struct QuestionsPage: View {
             placeholder: "type your answer…",
             fieldLabel: "your answer",
             onSend: { text in
-                Task { await model.send(text) }
+                Task { await model.sendTyped(text) }
             },
             onInterrupt: { model.interruptSpeech() }
         )

@@ -1,7 +1,7 @@
 //
 //  FirstRunScreens+Launcher.swift
 //  First run's screens in the launcher (T02): `-Screen first-run -State questions|questions-resume|
-//  questions-offline|questions-still|questions-quick` opens ON-3–9 on `SampleFirstRunData` in that
+//  questions-offline|questions-still|questions-quick|questions-chat…` opens ON-3–9 on `SampleFirstRunData` in that
 //  scenario (still / quick: Paper's listening and quick-answers frames); `-State privacy` opens ON-5
 //  on a silent ~8 s sample read-aloud, after which the page moves on; `-State connect|connect-3of6`
 //  opens ON-6 on the sample sources (calendar connected, or all three); `-State getting-ready|
@@ -46,9 +46,19 @@ extension ScreenRegistry {
 struct QuestionsLaunch: View {
     @State private var data: SampleFirstRunData
     @State private var done = false
+    /// The film's own model, so it can be typed into; nil for every other state.
+    @State private var film: QuestionsModel?
+    private let scenario: FirstRunScenario
 
     init(scenario: FirstRunScenario) {
-        _data = State(initialValue: SampleFirstRunData(scenario: scenario))
+        self.scenario = scenario
+        let data = SampleFirstRunData(scenario: scenario)
+        _data = State(initialValue: data)
+        if scenario == .questionsChat, ProcessInfo.processInfo.arguments.contains("-ChatFilm") {
+            let model = QuestionsModel(data: data)
+            model.startChat()
+            _film = State(initialValue: model)
+        }
     }
 
     var body: some View {
@@ -60,9 +70,47 @@ struct QuestionsLaunch: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RColor.backgroundCanvas)
                 .accessibilityIdentifier("questions.done")
+        } else if let film {
+            QuestionsPage(model: film)
+                .task { await Self.walkthrough(film) }
         } else {
-            QuestionsPageContainer(data: data) { done = true }
+            QuestionsPageContainer(data: data, kept: scenario.kept, chats: scenario.isChat || Flows.chatInFirstRun) { done = true }
         }
+    }
+}
+
+extension QuestionsLaunch {
+    /// O.chat's film (`-State questions-chat -SampleVoice heard -ChatFilm`): the first two questions are spoken (the
+    /// sample's ear and voice), then sam types: asks why, answers in two words, answers the smaller question, skips
+    /// one, and answers the last.
+    static func walkthrough(_ model: QuestionsModel) async {
+        await reach(.onYourMind, on: model)
+        model.typeInstead()
+        for words in ["why do you ask?", "the raise", "the call on thursday. i keep rehearsing it in the shower."] {
+            await type(words, on: model)
+        }
+        await reach(.careMost, on: model)
+        await type("skip", on: model)
+        await reach(.struggle, on: model)
+        await type("sleep. i keep pushing bedtime past one, and then the mornings are gone.", on: model)
+    }
+
+    private static func reach(_ key: Flows.QuestionKey, on model: QuestionsModel) async {
+        while model.question?.key != key, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        try? await Task.sleep(for: .seconds(2))
+    }
+
+    private static func type(_ words: String, on model: QuestionsModel) async {
+        for letter in words {
+            model.draft.append(letter)
+            try? await Task.sleep(for: .milliseconds(35))
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        let text = model.draft
+        await model.sendTyped(text)
+        try? await Task.sleep(for: .seconds(2))
     }
 }
 
