@@ -460,7 +460,7 @@ final class QuestionsModel {
     func advance(from key: Key) async {
         // every question answered finishes, even if the person went back while it was on its way
         guard let next = Self.firstUnanswered(questions, answered: answered) else {
-            guard chat == nil || question?.key == key else { return } // O.chat: a reply takes longer; back means stay
+            guard chat == nil || (question?.key == key && isOnScreen) else { return } // O.chat: they went back meanwhile: stay
             await finish()
             return
         }

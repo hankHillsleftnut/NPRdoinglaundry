@@ -246,6 +246,18 @@ struct QuestionsPage: View {
         if model.micRefused {
             micRefused
         }
+        if model.canMoveOn {
+            Button {
+                Task { await model.moveOn() }
+            } label: {
+                Text("carry on")
+                    .rText(.label)
+                    .foregroundStyle(RColor.textPrimary)
+                    .frame(minHeight: RDimension.sizeTouchTarget)
+            }
+            .rPress(small: true)
+            .accessibilityIdentifier("questions.carryOn")
+        }
         if let line = model.offline ? model.failureLine : model.lineOutsideChat {
             Text(line)
                 .rText(.textMd)
