@@ -71,14 +71,14 @@ export function toAnswer(a: StoredAnswer): Answer {
 
 export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: OnboardingDoorDeps): void {
   /**
-   * Composes the caller's profile from their latest answers and stores it once
+   * Composes the caller's profile from their latest answers, the onboarding chat's included, and stores it once
    * per composition (the key is the answer ids + text, so the same profile is
    * the same row). Null when there is no profile text (every answer skipped);
    * then any profile still pending from earlier words is retired (marked
    * completed), so the brain is not left waiting on words the person took back.
    */
   async function storeProfile(userId: string, now: number): Promise<{ id: string; created: boolean } | null> {
-    const profile = composeProfile(await deps.onboarding.latestAnswers(userId));
+    const profile = composeProfile(...await Promise.all([deps.onboarding.latestAnswers(userId), deps.onboarding.chatAnswers(userId)]));
     if (profile.text === '') {
       await deps.onboarding.retireProfiles(userId, new Date(now).toISOString());
       return null;

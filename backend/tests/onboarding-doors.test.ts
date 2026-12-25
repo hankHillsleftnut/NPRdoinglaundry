@@ -577,6 +577,39 @@ test('the profile is stored before approved -> member: a failed store leaves the
   }
 });
 
+test('answers the brain kept from the chat are in the profile complete hands over, latest per question, beside the fixed ones and nobody else\'s', async () => {
+  const h = await harness();
+  const kept = (userId: string, questionKey: string, question: string, text: string, at: string, source = 'onboarding_chat') => db.query(
+    `INSERT INTO raw_content (user_id, content_type, content, created_at, metadata, processing_status, authorship) VALUES ($1, 'onboarding_answer', $2, $3, $4, 'completed', 'self')`,
+    [userId, text, at, JSON.stringify({ source, questionKey, question, given: 'voice', turn_id: at })],
+  );
+  try {
+    // only the chat: before, there was no profile text, so complete retired whatever was waiting and handed over nothing
+    const chatOnly = await person('approved');
+    const other = await person('approved');
+    await kept(chatOnly, 'base:now', "What's taking up most of your head?", 'a launch', '2026-10-21T22:00:00Z');
+    await kept(chatOnly, 'q:1', 'Who knows you want\nto make furniture?', 'only priya', '2026-10-21T22:01:00Z');
+    await kept(chatOnly, 'base:now', "What's taking up most of your head?", 'the launch, still', '2026-10-21T22:02:00Z');
+    await kept(chatOnly, 'q:2', 'not from the chat', 'elsewhere', '2026-10-21T22:03:00Z', 'something_else');
+    await kept(other, 'q:1', 'Who else?', 'words of another person', '2026-10-21T22:04:00Z');
+    const before = ingested.length;
+    assert.equal((await h.request('POST', '/v2/onboarding/complete', {}, { Authorization: `Bearer ${h.asUser(chatOnly)}` })).status, 200);
+    await new Promise((resolve) => setImmediate(resolve));
+    const mine = await rows(chatOnly);
+    assert.equal(mine.profiles.length, 1);
+    assert.equal(mine.profiles[0]!.content, "Who knows you want to make furniture?\nonly priya\n\nWhat's taking up most of your head?\nthe launch, still");
+    assert.equal(ingested.length, before + 1);
+
+    // both: the last fixed question no longer replaces the chat
+    const both = await person('approved');
+    await kept(both, 'q:1', 'Who knows?', 'only priya', '2026-10-21T22:00:00Z');
+    assert.equal((await answer(h, both, { questionKey: 'this.week', text: 'finish the chair', given: 'typed' })).status, 201);
+    assert.equal((await rows(both)).profiles.at(-1)!.content, `${QUESTION_LINES['this.week']}\nfinish the chair\n\nWho knows?\nonly priya`);
+  } finally {
+    await h.close();
+  }
+});
+
 test('complete with nothing but skipped answers starts none', async () => {
   const h = await harness();
   try {

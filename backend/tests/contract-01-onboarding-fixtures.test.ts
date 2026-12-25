@@ -71,6 +71,7 @@ test('the doors\' invalid_request, unauthenticated, invite_required and idempote
   const store: OnboardingStore = {
     saveAnswer: async () => ({ outcome: 'mismatch' }),
     latestAnswers: async () => [],
+    chatAnswers: async () => [],
     saveProfile: async () => ({ id: 'never', created: false }),
     retireProfiles: async () => {},
     complete: async () => ({ state: 'member', moved: false }),

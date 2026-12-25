@@ -5,7 +5,7 @@ What changed, in plain words, newest first. Every merged PR that changes what th
 ## 24 Dec 2026
 
 **Under the hood**
-- **New server door, switched off:** `POST /v2/onboarding/next-turn` lets the brain choose what Retro asks next in onboarding, from what you've said and what you've connected. Nothing in the app calls it yet, and nobody can use it until the server's `ONBOARDING_NEXT_TURN_USERS` names them and the brain's own switch is on. No database change.
+- **New server door, switched off:** `POST /v2/onboarding/next-turn` lets the brain choose what Retro asks next in onboarding, from what you've said and what you've connected. Nothing in the app calls it yet, and nobody can use it until the server's `ONBOARDING_NEXT_TURN_USERS` names them and the brain's own switch is on. Answers given that way are included in the profile Retro first reads. No database change.
 
 ## 25 Nov 2026
 
