@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": {
+    "turnId": "turn-3",
+    "questionId": "q:1f0c9a77b2e4",
+    "move": "ask",
+    "say": "You have a woodworking class coming up. Who knows you want to do this part-time?",
+    "basis": [
+      { "kind": "calendar", "quote": "Woodworking class" },
+      { "kind": "conversation", "quote": "making furniture part-time" }
+    ],
+    "stage": "specific"
+  }
+}
