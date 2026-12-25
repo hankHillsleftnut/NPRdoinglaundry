@@ -108,6 +108,11 @@ extension QuestionsModel {
         silentLine.flatMap { line in chat?.lines.last { $0.speaker == .retro }?.text == line ? nil : line }
     }
 
+    /// Something shows under the newest line: the reply being written, chips, the mic's or a failure's line, the way on.
+    var hasLineUnderChat: Bool {
+        isWritingReply || !quickAnswers.isEmpty || micRefused || canMoveOn || offline || lineOutsideChat != nil
+    }
+
     /// The question on screen joins the chat, once each time it is put there.
     func showQuestionInChat() {
         guard chat != nil, let question, chat?.asked != question.key else { return }

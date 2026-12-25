@@ -27,7 +27,7 @@ enum FirstRunScenario: String, CaseIterable {
     case questionsQuick = "questions-quick"
     /// O.chat: the questions as one running chat, nothing answered yet.
     case questionsChat = "questions-chat"
-    /// O.chat: reopened with three answered: the chat so far, then the fourth question.
+    /// O.chat: reopened with three answered: the chat so far, then the fourth question, its answer held as it is heard.
     case questionsChatResume = "questions-chat-resume"
     /// O.chat: every answer fails as if offline: the words leave the chat and wait in the field.
     case questionsChatOffline = "questions-chat-offline"
@@ -96,7 +96,7 @@ final class SampleFirstRunData: Flows.FirstRun {
         self.clock = clock
         sampleVoice = voice.map { SampleVoice(mode: $0, clock: clock) }
         isOffline = scenario == .questionsOffline || scenario == .questionsChatOffline
-        holdsStill = scenario == .questionsStill
+        holdsStill = scenario == .questionsStill || scenario == .questionsChatResume
         answeredKeys = scenario.isResume ? Set(questions.prefix(3).map(\.key)) : []
     }
 
