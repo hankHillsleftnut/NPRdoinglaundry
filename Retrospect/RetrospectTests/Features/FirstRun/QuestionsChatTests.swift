@@ -47,6 +47,23 @@ struct QuestionsChatTests {
         ear.say(.ended)
     }
 
+    /// Everything already due has run.
+    private func settle() async {
+        for _ in 0 ..< 200 {
+            await Task.yield()
+        }
+    }
+
+    /// Says a short answer to the second question and stops in the quiet moment before Retro replies.
+    private func shortAnswerWaits(_ data: VoicedFirstRun, _ model: QuestionsModel, _ clock: TestClock) async {
+        model.clock = clock
+        model.ahead.afterthought = .milliseconds(400)
+        let listens = data.ear.listens
+        answer(data.ear, "it's fine.")
+        await until { data.sent.count == 2 && data.ear.listens == listens + 1 && data.ear.isOpen }
+        await settle()
+    }
+
     private func until(_ condition: () -> Bool) async {
         for _ in 0 ..< 5000 where !condition() {
             await Task.yield()
@@ -316,15 +333,10 @@ struct QuestionsChatTests {
         let model = await spoken(data)
         answer(data.ear, "london.")
         await until { model.question?.key == .workingOn && model.phase == .listening }
-        model.clock = clock
-        model.ahead.afterthought = .milliseconds(400)
-        answer(data.ear, "it's fine.")
-        await until { data.sent.count == 2 && model.ahead.lingering != nil }
+        await shortAnswerWaits(data, model, clock)
         model.back()
         await clock.advance(by: .seconds(5))
-        for _ in 0 ..< 200 {
-            await Task.yield()
-        }
+        await settle()
         #expect(model.question?.key == .namePlace)
         #expect(try !data.speaker.lines.contains(#require(Chat.whenShort[.workingOn])))
         #expect(model.composer == .typing)
@@ -338,10 +350,14 @@ struct QuestionsChatTests {
         answer(data.ear, "london.")
         await until { model.question?.key == .workingOn && model.phase == .listening }
         let smaller = try #require(Chat.whenShort[.workingOn])
-        model.chat?.away = true
-        answer(data.ear, "it's fine.")
+        let clock = TestClock()
+        await shortAnswerWaits(data, model, clock)
+        model.sceneLeft()
+        await clock.advance(by: .seconds(5))
         await until { said(model).last == "retro: \(smaller)" && model.composer == .typing }
+        await settle()
         #expect(data.speaker.lines.last != smaller)
+        #expect(!data.ear.isOpen)
         model.sceneReturned()
         await until { data.speaker.lines.last == smaller && model.phase == .listening }
         #expect(said(model).count { $0 == "retro: \(smaller)" } == 1)
@@ -476,6 +492,162 @@ struct QuestionsChatTests {
         answer(data.ear, "go", "back")
         await until { data.speaker.lines.last == Chat.nothingBefore && model.phase == .listening }
         #expect(said(model).suffix(2) == ["you: go back", "retro: \(Chat.nothingBefore)"])
+    }
+
+    @Test("the page left in the quiet moment after a short answer: nothing is asked and the mic stays closed")
+    func leftBeforeTheSmaller() async throws {
+        let data = VoicedFirstRun()
+        let model = await spoken(data)
+        answer(data.ear, "london.")
+        await until { model.question?.key == .workingOn && model.phase == .listening }
+        let clock = TestClock()
+        await shortAnswerWaits(data, model, clock)
+        model.disappear()
+        await clock.advance(by: .seconds(5))
+        await settle()
+        #expect(try !data.speaker.lines.contains(#require(Chat.whenShort[.workingOn])))
+        #expect(!data.ear.isOpen)
+    }
+
+    @Test("spoken \"repeat that\" says the smaller question again")
+    func spokenRepeatsTheSmaller() async throws {
+        let data = VoicedFirstRun()
+        let model = await spoken(data)
+        answer(data.ear, "london.")
+        await until { model.question?.key == .workingOn && model.phase == .listening }
+        answer(data.ear, "it's fine.")
+        let smaller = try #require(Chat.whenShort[.workingOn])
+        await until { data.speaker.lines.last == smaller && model.phase == .listening }
+        let lines = data.speaker.lines.count
+        answer(data.ear, "repeat", "that")
+        await until { data.speaker.lines.count == lines + 1 && model.phase == .listening }
+        #expect(data.speaker.lines.last == smaller)
+    }
+
+    @Test("spoken \"go back\" is never left behind as the question's draft")
+    func backLeavesNoDraft() async {
+        let data = VoicedFirstRun()
+        let model = await spoken(data)
+        answer(data.ear, "london.")
+        await until { model.question?.key == .workingOn && model.phase == .listening }
+        answer(data.ear, "go", "back")
+        await until { model.question?.key == .namePlace }
+        #expect(model.drafts[.workingOn] == nil)
+    }
+
+    /// The first part's last question on screen, with a reply the test holds back.
+    private func onTheLast(
+        _ data: TypedFirstRun,
+        kept: [Key: String] = [.namePlace: "london"],
+        part: QuestionsModel.Part = .first,
+        done: @escaping () -> Void
+    ) async -> QuestionsModel {
+        data.holdsReply = true
+        let model = QuestionsModel(data: data, part: part, kept: kept)
+        model.startChat()
+        model.onDone = done
+        await model.appear()
+        return model
+    }
+
+    @Test("something begun and cleared after the last question is never a dead end: the page offers the way on")
+    func clearedAfterTheLast() async {
+        let data = TypedFirstRun()
+        var done = false
+        let model = await onTheLast(data) { done = true }
+        #expect(!model.canMoveOn)
+        let sending = Task { await model.sendTyped("a small bakery with my brother") }
+        await until { model.isWritingReply && data.repliesAsked == 1 }
+        model.draft = "a"
+        data.letReplyGo("")
+        await sending.value
+        #expect(!done)
+        #expect(!model.canMoveOn)
+        model.draft = ""
+        #expect(model.canMoveOn)
+        await model.moveOn()
+        #expect(done)
+    }
+
+    @Test("a space typed during the last reply doesn't hold the page")
+    func spaceAfterTheLast() async {
+        let data = TypedFirstRun()
+        var done = false
+        let model = await onTheLast(data) { done = true }
+        let sending = Task { await model.sendTyped("a small bakery with my brother") }
+        await until { model.isWritingReply && data.repliesAsked == 1 }
+        model.draft = " "
+        data.letReplyGo("")
+        await sending.value
+        #expect(done)
+    }
+
+    @Test("back to connect during a reply stays there: the page doesn't finish behind them")
+    func backOffThePage() async {
+        let data = TypedFirstRun()
+        var events: [String] = []
+        let model = await onTheLast(data, kept: [.careMost: "my brother", .struggle: "sleep"], part: .rest) { events.append("done") }
+        model.onBack = { events.append("back") }
+        let sending = Task { await model.sendTyped("the call on thursday, mostly") }
+        await until { model.isWritingReply && data.repliesAsked == 1 }
+        model.back()
+        data.letReplyGo("")
+        await sending.value
+        #expect(events == ["back"])
+    }
+
+    @Test("words typed while \"skip\" on the last question is being read answer it after all")
+    func typedAfterSkippingTheLast() async {
+        let data = TypedFirstRun()
+        var done = false
+        let model = await onTheLast(data) { done = true }
+        let clock = TestClock()
+        model.clock = clock
+        let skipping = Task { await model.sendTyped("skip") }
+        await until { model.isReplying }
+        await settle()
+        #expect(!done, "the line can be read first")
+        model.draft = "actually a bakery"
+        await clock.advance(by: .seconds(5))
+        await skipping.value
+        #expect(!done)
+        #expect(model.draft == "actually a bakery")
+        #expect(model.skippedKeys.isEmpty)
+    }
+
+    @Test("two answers that weren't kept are both asked for again")
+    func twoUnkept() async {
+        let data = TypedFirstRun()
+        let model = await typed(data)
+        await model.sendTyped("london")
+        await model.sendTyped("fine")
+        data.fails = true
+        data.holdsAnswer = false
+        await model.sendTyped("the oven broke")
+        model.back()
+        await model.sendTyped("leeds")
+        data.fails = false
+        await model.sendTyped(model.draft)
+        #expect(model.question?.key == .workingOn)
+        #expect(model.draft == "the oven broke")
+        await model.sendTyped(model.draft)
+        #expect(data.sent.last?.text == "fine. the oven broke", "the first answer is not lost on the way")
+    }
+
+    @Test("words begun for the smaller question and left there still join the first answer")
+    func begunThenBack() async {
+        let data = TypedFirstRun()
+        let model = await typed(data)
+        await model.sendTyped("london")
+        await model.sendTyped("fine")
+        model.draft = "the oven broke"
+        model.back()
+        await model.sendTyped("leeds")
+        #expect(model.question?.key == .onYourMind)
+        model.back()
+        #expect(model.draft == "the oven broke")
+        await model.sendTyped(model.draft)
+        #expect(data.sent.last?.text == "fine. the oven broke")
     }
 
     // MARK: The words

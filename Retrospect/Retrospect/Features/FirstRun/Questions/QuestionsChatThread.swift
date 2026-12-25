@@ -39,21 +39,24 @@ struct QuestionsChatThread<Notices: View>: View {
                     row(line)
                         .padding(.top, Self.gap(before: line, after: previous))
                 }
-                VStack(alignment: .leading, spacing: RSpace.item) {
-                    if model.isWritingReply {
-                        Text(Self.thinkingLine)
-                            .rText(.textMd)
-                            .foregroundStyle(RColor.textLabel)
-                            .rBlurReplace()
-                            .accessibilityIdentifier("questions.replying")
+                if model.hasLineUnderChat {
+                    VStack(alignment: .leading, spacing: RSpace.item) {
+                        if model.isWritingReply {
+                            Text(Self.thinkingLine)
+                                .rText(.textMd)
+                                .foregroundStyle(RColor.textLabel)
+                                .rBlurReplace()
+                                .accessibilityIdentifier("questions.replying")
+                        }
+                        notices
                     }
-                    notices
+                    .padding(.top, RSpace.group)
                 }
-                .padding(.top, RSpace.group)
             }
             .padding(.horizontal, margin)
             .padding(.top, RDimension.space8)
-            .padding(.bottom, RDimension.space6)
+            // the newest line rests clear of the soft edge above the composer, never inside its blur
+            .padding(.bottom, RDimension.blurEdgeRamp)
             .frame(maxWidth: .infinity, minHeight: room, alignment: .topLeading)
             .animation(motion, value: lines.count)
             .animation(motion, value: model.isWritingReply)

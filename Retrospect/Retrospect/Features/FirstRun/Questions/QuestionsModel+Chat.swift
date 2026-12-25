@@ -30,6 +30,8 @@ struct QuestionsChat {
     private(set) var nextID = 0
     /// The question last put on screen, so coming back to the page never asks it twice.
     var asked: Flows.QuestionKey?
+    /// Questions whose newest answer was not kept: they are asked again, even when an earlier answer was.
+    var unkept: Set<Flows.QuestionKey> = []
     /// Questions that had their smaller question: never a second one.
     var narrowed: Set<Flows.QuestionKey> = []
     /// The answer given before the smaller question; what is said next is added to it.
@@ -106,13 +108,20 @@ extension QuestionsModel {
         silentLine.flatMap { line in chat?.lines.last { $0.speaker == .retro }?.text == line ? nil : line }
     }
 
+    /// Something shows under the newest line: the reply being written, chips, the mic's or a failure's line, the way on.
+    var hasLineUnderChat: Bool {
+        isWritingReply || !quickAnswers.isEmpty || micRefused || canMoveOn || offline || lineOutsideChat != nil
+    }
+
     /// The question on screen joins the chat, once each time it is put there.
     func showQuestionInChat() {
         guard chat != nil, let question, chat?.asked != question.key else { return }
         chat?.asked = question.key
         chat?.asking = question.text
-        // asked afresh: what is said now is a whole new answer
-        chat?.before[question.key] = nil
+        // asked afresh: what is said now is a whole new answer, unless words begun for its smaller question still wait
+        if draft.isEmpty || draft == answers[question.key] {
+            chat?.before[question.key] = nil
+        }
         chat?.retro(question.text)
         if let typed = chat?.typedAhead, !typed.isEmpty {
             draft = draft.isEmpty ? typed : Self.restored(failed: draft, typed: typed)
@@ -144,18 +153,23 @@ extension QuestionsModel {
     func noteAnswer(_ words: String, to key: Key) {
         let own = ownWords(words, on: key)
         chat?.person(own, answers: key)
+        chat?.unkept.remove(key)
     }
 
     /// The answer was not kept: it leaves the chat, and its words go back to the field. Still on screen, that is the
     /// newest ones only; when the person has moved it is the whole answer, because coming back asks afresh.
     func takeBackAnswer(_ words: String, to key: Key, onScreen: Bool) -> String {
         chat?.takeBackAnswer(to: key)
-        return onScreen ? ownWords(words, on: key) : words
+        chat?.unkept.insert(key)
+        guard !onScreen else { return ownWords(words, on: key) }
+        chat?.before[key] = nil
+        return words
     }
 
     /// In the chat a question whose newest answer was not kept is asked again, even when an earlier one was.
     var unkeptInChat: Set<Key> {
-        chat == nil ? [] : Set([failedKey].compactMap(\.self))
+        guard let chat else { return [] }
+        return failedKey.map { chat.unkept.union([$0]) } ?? chat.unkept
     }
 
     /// The one smaller question this answer earns, or nil.
@@ -191,11 +205,7 @@ extension QuestionsModel {
             return true
         }
         chat?.replying = question.key
-        defer {
-            if chat?.replying == question.key {
-                chat?.replying = nil
-            }
-        }
+        defer { doneReplying(to: question.key) }
         let line = await Self.reflection(question: question.text, answer: words, from: data, clock: clock)
         // they went back meanwhile: the reply is to a question no longer on screen
         guard self.question?.key == question.key else { return false }
@@ -205,7 +215,7 @@ extension QuestionsModel {
             await letItBeRead(line)
             guard self.question?.key == question.key else { return false }
         }
-        if endsPart, !draft.isEmpty {
+        if endsPart, hasTyped {
             // they went on typing after the last question: there is no next one to hold the words, so the page stays
             // and they are added to this answer
             chat?.before[question.key] = words
@@ -214,9 +224,36 @@ extension QuestionsModel {
             }
             return true
         }
-        chat?.typedAhead = draft
-        draft = ""
+        carryTypedWordsOn()
         return false
+    }
+
+    /// Words typed meanwhile go with the person to the next question.
+    private func carryTypedWordsOn() {
+        chat?.typedAhead = hasTyped ? draft : ""
+        draft = ""
+    }
+
+    private func doneReplying(to key: Key) {
+        if chat?.replying == key {
+            chat?.replying = nil
+        }
+    }
+
+    /// The field holds words, not only spaces.
+    private var hasTyped: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Everything on this page is answered and the field is empty, but the page is still here: they began to add
+    /// something, or came back to look, and cleared it. The page offers the way on, so it is never a dead end.
+    var canMoveOn: Bool {
+        chat != nil && isOnScreen && endsPart && !hasTyped && composer == .typing && !isReplying && !isSending && !isFinished
+    }
+
+    func moveOn() async {
+        guard canMoveOn, let key = question?.key else { return }
+        await advance(from: key)
     }
 
     /// Every question on this page is answered: the page leaves next.
@@ -288,12 +325,7 @@ extension QuestionsModel {
             replyToCommand(askedBackLine)
         case .skip:
             noteCommand(reading)
-            replyToCommand(VoiceRules.skipLine)
-            skippedKeys.insert(question.key)
-            chat?.replying = question.key
-            await letItBeRead(VoiceRules.skipLine)
-            chat?.replying = nil
-            await advance(from: question.key)
+            await skipTyped(question.key)
         case .goBack:
             noteCommand(reading)
             if canGoBack {
@@ -303,6 +335,23 @@ extension QuestionsModel {
                 replyToCommand(Flows.FirstRunChat.nothingBefore)
             }
         }
+    }
+
+    private func skipTyped(_ key: Key) async {
+        draft = ""
+        chat?.retro(VoiceRules.skipLine)
+        skippedKeys.insert(key)
+        chat?.replying = key
+        await letItBeRead(VoiceRules.skipLine)
+        doneReplying(to: key)
+        guard question?.key == key else { return }
+        if endsPart, hasTyped {
+            // they changed their mind and began to answer it: there is no next question to hold the words
+            skippedKeys.remove(key)
+            return
+        }
+        carryTypedWordsOn()
+        await advance(from: key)
     }
 
     /// Spoken "go back" on the first question: Retro says so and listens again. False when the page is not a chat.
