@@ -5,14 +5,14 @@ What changed, in plain words, newest first. Every merged PR that changes what th
 ## 25 Dec 2026
 
 **Under the hood**
-- **The first piece of real-time voice, switched off.** New server door `POST /v2/voice/live` opens one live spoken session with OpenAI for the phone, so our key stays on the server. GPT-Live is tried first and OpenAI Realtime second. Nobody will notice anything: it is off for everyone and the app does not call it yet. [contract 08]
+- **The first piece of real-time voice, switched off.** New server door `POST /v2/voice/live` opens one live spoken session with OpenAI for the phone, so our key stays on the server. GPT-Live is tried first and OpenAI Realtime second. The server ends each session at ten minutes, when the person starts another, and when it restarts. Nobody will notice anything: it is off for everyone and the app does not call it yet. [contract 08]
 
 **Your steps**
 - None now. To try it later, put your user id in `LIVE_VOICE_USERS`. Clear it to turn it off again.
 
 **Watch**
 - It has not been run against the real OpenAI API.
-- The server does not yet end a session after ten minutes, so do not set `LIVE_VOICE=true` until it does.
+- A server crash (not a normal restart) can leave a talk running until the phone or OpenAI ends it.
 - Live voice sends the person's speech to OpenAI. The consent screen must say so before anyone but a named tester has it.
 
 ## 25 Nov 2026

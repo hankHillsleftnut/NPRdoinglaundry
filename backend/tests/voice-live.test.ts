@@ -1,16 +1,17 @@
 /**
  * Contract 08: POST /v2/voice/live opens one live voice session. The door suite proves auth, the invite gate,
  * validation and the limit; the rest proves the switch, what is sent to OpenAI, the fallback order, the spend
- * counted up front, and that no offer, answer, key or provider word reaches a log line or an error.
+ * counted up front (voice-live-sessions.test.ts has how a session ends), and that no offer, answer, key or provider word reaches a log line or an error.
  */
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { DOOR_LIMITS } from '../src/doors/limits.js';
-import { LIVE_USD_PER_MINUTE, LiveBody, LiveResponse, MAX_SDP_UNITS, MAX_SESSION_SECONDS, type LiveDoorDeps } from '../src/live/doors.js';
+import { LiveBody, LiveResponse, MAX_SDP_UNITS, type LiveDoorDeps } from '../src/live/doors.js';
 import { LIVE_INSTRUCTIONS } from '../src/live/instructions.js';
 import { LiveEngineError, openAILiveEngines, safetyId, type LiveEngine, type LiveEngineName } from '../src/live/openai.js';
+import { liveCostUsd, MAX_SESSION_SECONDS } from '../src/live/price.js';
 import { liveVoiceAllowed } from '../src/live/switch.js';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness } from './support/harness.js';
@@ -28,6 +29,7 @@ function fakeEngine(name: LiveEngineName, fail?: Error) {
   const asked: string[] = [];
   const engine: LiveEngine = {
     name,
+    hold: () => ({ end: async () => true }),
     async open(_offer, userId) {
       asked.push(userId);
       if (fail) throw fail;
@@ -36,7 +38,10 @@ function fakeEngine(name: LiveEngineName, fail?: Error) {
   };
   return { engine, asked };
 }
-const on = (...engines: LiveEngine[]): LiveDoorDeps => ({ engines, allowed: () => true });
+/** What the door handed over to be ended later. */
+const held: string[] = [];
+const sessions: LiveDoorDeps['sessions'] = { started: (userId, session, engine) => { held.push(`${userId} ${session.id} ${engine.name}`); } };
+const on = (...engines: LiveEngine[]): LiveDoorDeps => ({ engines, allowed: () => true, sessions });
 const code = (body: unknown) => (body as { error?: { code?: string } }).error?.code;
 
 doorSuite({
@@ -59,7 +64,7 @@ async function ask(live: LiveDoorDeps | undefined, body: unknown = { sdp: OFFER 
 
 test('off: a person the switch does not name gets not_found, no engine is asked and nothing is counted', async () => {
   const { engine, asked } = fakeEngine('gpt-live');
-  const { res, spent } = await ask({ engines: [engine], allowed: (id) => id === OTHER });
+  const { res, spent } = await ask({ engines: [engine], allowed: (id) => id === OTHER, sessions });
   assert.equal(res.status, 404);
   assert.deepEqual(res.body, read('error.live.off.json'));
   assert.equal(asked.length, 0);
@@ -81,7 +86,8 @@ test('GPT-Live refused or unreachable: Realtime opens instead', async () => {
     const { res, spent } = await ask(on(fakeEngine('gpt-live', failure).engine, second.engine));
     assert.deepEqual(res.body, read('live.open.response.fallback.json'));
     assert.deepEqual(second.asked, [USER]);
-    assert.ok(Math.abs(spent - (LIVE_USD_PER_MINUTE.realtime * MAX_SESSION_SECONDS) / 60) < 1e-9);
+    assert.equal(held.at(-1), `${USER} rtc_123 realtime`, 'the engine that opened it is the one that will end it');
+    assert.ok(Math.abs(spent - liveCostUsd('realtime', MAX_SESSION_SECONDS)) < 1e-9);
   }
 });
 
@@ -107,7 +113,7 @@ test('every engine refusing, or no key, is upstream_unavailable and costs nothin
 
 test('opening counts the whole session against the daily cap, and the cap closes the door', async () => {
   const { engine, asked } = fakeEngine('gpt-live');
-  assert.ok(Math.abs((await ask(on(engine))).spent - (LIVE_USD_PER_MINUTE['gpt-live'] * MAX_SESSION_SECONDS) / 60) < 1e-9);
+  assert.ok(Math.abs((await ask(on(engine))).spent - liveCostUsd('gpt-live', MAX_SESSION_SECONDS)) < 1e-9);
   const h = await startHarness({ live: on(engine) });
   try {
     const auth = { Authorization: `Bearer ${h.asUser(USER)}` };

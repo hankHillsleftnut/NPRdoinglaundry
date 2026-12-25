@@ -36,6 +36,8 @@ export interface Limiter {
   take(userId: string, bucket: LimitBucket, now: number): TakeResult;
   /** Adds model spend (dollars) to the user's rolling 24-hour total. */
   recordSpend(userId: string, usd: number, now: number): void;
+  /** Takes back spend that was counted up front and not used, newest first; never below nothing. */
+  refundSpend(userId: string, usd: number, now: number): void;
   /** The user's model spend (dollars) in the 24 hours before `now`. */
   spentToday(userId: string, now: number): number;
   /**
@@ -127,6 +129,18 @@ export class MemoryLimiter implements Limiter {
     if (!(usd > 0)) return;
     const entries = this.recentSpend(userId, now);
     entries.push({ at: Math.max(now, entries[entries.length - 1]?.at ?? now), usd });
+    this.spend.set(userId, entries);
+  }
+
+  refundSpend(userId: string, usd: number, now: number): void {
+    if (!(usd > 0)) return;
+    const entries = this.recentSpend(userId, now);
+    let left = usd;
+    while (left > 0 && entries.length > 0) {
+      const last = entries.pop()!;
+      if (last.usd > left) entries.push({ at: last.at, usd: last.usd - left });
+      left -= last.usd;
+    }
     this.spend.set(userId, entries);
   }
 

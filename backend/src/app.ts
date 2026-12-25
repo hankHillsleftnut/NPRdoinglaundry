@@ -71,6 +71,7 @@ import { elevenLabsLineVoice, MemoryLineCache, type LineVoice } from './voice/li
 import { lineSpeaker, type VoiceDoorDeps } from './voice/doors.js';
 import type { LiveDoorDeps } from './live/doors.js';
 import { openAILiveEngines } from './live/openai.js';
+import { createLiveSessions } from './live/sessions.js';
 import { liveVoiceAllowed } from './live/switch.js';
 
 /**
@@ -180,6 +181,8 @@ export interface AppDeps {
   lineVoice?: LineVoice | null;
   /** Live voice (contract 08). Default: OpenAI for the people the switch names, no engine under test. */
   live?: LiveDoorDeps;
+  /** Told how to end every live voice session, so the server can do it before it stops. */
+  onLiveSessions?: (endAll: () => Promise<void>) => void;
 }
 
 /**
@@ -193,6 +196,8 @@ export function createApp(deps: AppDeps): express.Express {
   // access token, which signing out ends with its session (security sweep 15 Nov, V1).
   const legacyAuth = makeAuthMiddleware(deps.users, { now: deps.now, oldTokens, memberGate: true });
   const limiter = deps.limiter ?? new MemoryLimiter();
+  const liveSessions = createLiveSessions({ limiter, now: deps.now, note: (line) => console.log(line) });
+  deps.onLiveSessions?.(() => liveSessions.endAll());
   const inviteAttempts = deps.inviteAttempts ?? new MemoryInviteAttempts();
   const inviteCodeLength = deps.inviteCodeLength ?? config.invites.codeLength;
   const { diagnostics } = deps;
@@ -415,6 +420,7 @@ export function createApp(deps: AppDeps): express.Express {
         apiKey: config.openai.apiKey, liveModel: config.live.model, realtimeModel: config.live.fallbackModel, voice: config.live.voice,
       }),
       allowed: (userId) => liveVoiceAllowed(userId),
+      sessions: liveSessions,
       warn: (line) => console.warn(line),
     },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
