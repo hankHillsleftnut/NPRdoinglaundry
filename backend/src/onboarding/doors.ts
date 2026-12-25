@@ -162,7 +162,8 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
   // The next thing to say (next-turn.ts). In the `voice` bucket with the reflection and the spoken lines, one of
   // each a turn, and under its daily spend cap. The brain checks and records its own model spend, so no cost is
   // reported here. Never retried: a second try would pay for a second question, and the app has its own to ask.
-  // The log line's `events` is 1 when the question was written for this person; no word is logged.
+  // The log line's `events` is 1 once the conversation is past the easy questions (any stage but
+  // `baseline`); no word is logged.
   router.post('/onboarding/next-turn', door({
     name: 'onboarding.next_turn',
     bucket: 'voice',

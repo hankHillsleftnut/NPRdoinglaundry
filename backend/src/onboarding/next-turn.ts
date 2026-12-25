@@ -30,13 +30,18 @@ export const MAX_TURNS = 80;
 /** All the turns together: twelve answers of the longest kind and the questions fit; it bounds what one call can cost. */
 export const MAX_CONVERSATION_UNITS = 120_000;
 const MAX_ID_UNITS = 200;
-const MAX_SAY_UNITS = 1_000;
+/** A `check` reads the person's words back, and a language without spaces has no short "first 25 words". */
+const MAX_SAY_UNITS = MAX_ANSWER_UNITS + 200;
+
+/** Postgres can't store a NUL or half an emoji, so the brain could never keep such an answer: refused here, as the answers door does. */
+const storable = (s: string) => !s.includes('\u0000') && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+const Id = z.string().min(1).max(MAX_ID_UNITS).refine(storable);
 
 const Turn = z.object({
   role: z.enum(['retro', 'person']),
-  text: z.string().max(MAX_ANSWER_UNITS),
+  text: z.string().max(MAX_ANSWER_UNITS).refine(storable),
   /** On Retro's turns: the id it came with, sent back so the brain knows what was already asked. */
-  questionId: z.string().min(1).max(MAX_ID_UNITS).optional(),
+  questionId: Id.optional(),
   outcome: z.enum(['answered', 'skipped', 'declined']).optional(),
   via: z.enum(['voice', 'typed']).optional(),
   /** The words may have been misheard: the brain reads them back before it believes or keeps them. */
@@ -45,7 +50,7 @@ const Turn = z.object({
 
 export const NextTurnBody = z.object({
   /** One per answer; a repeat with the same id never keeps the answer twice. */
-  turnId: z.string().min(1).max(MAX_ID_UNITS),
+  turnId: Id,
   turns: z.array(Turn).max(MAX_TURNS)
     .refine((turns) => turns.reduce((sum, t) => sum + t.text.length, 0) <= MAX_CONVERSATION_UNITS),
   /** The sources connected now, by their ids. */
