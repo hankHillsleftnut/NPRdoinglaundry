@@ -345,9 +345,9 @@ const NOT_YET_BUILT = [
   '/v2/shares/preview',
 ];
 
-const CONTRACT_FILES = ['00-platform.md', '01-first-run.md', '02-journal.md', '03-podcasts.md', '04-goals.md', '05-you.md', '06-settings.md', '07-outside.md'];
+const CONTRACT_FILES = ['00-platform.md', '01-first-run.md', '02-journal.md', '03-podcasts.md', '04-goals.md', '05-you.md', '06-settings.md', '07-outside.md', '08-live-voice.md'];
 
-test('the route list plus the not-yet-built list is every /v2 route contracts 00-07 name, each a template', () => {
+test('the route list plus the not-yet-built list is every /v2 route contracts 00-08 name, each a template', () => {
   const CONTRACTS = join(__dirname, '..', '..', 'docs', 'team', 'contracts');
   const named = new Set<string>();
   for (const file of CONTRACT_FILES) {

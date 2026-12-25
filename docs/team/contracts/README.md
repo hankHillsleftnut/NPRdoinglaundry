@@ -12,6 +12,7 @@ A contract is the agreed shape of every request and response between the app and
 | 05 | 05-you.md | people, portrait, understanding, search | later |
 | 06 | 06-settings.md | brief settings, ambient, how straight, voice, preferences, export, delete data, delete account | later |
 | 07 | 07-outside.md | widgets, share extension, notification payloads, deep links | later |
+| 08 | [08-live-voice.md](./08-live-voice.md) | opening one real-time voice session | server half built, off for everyone |
 
 ## Rules
 

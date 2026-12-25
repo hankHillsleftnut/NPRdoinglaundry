@@ -19,6 +19,7 @@ import type { ConversationDoorDeps } from '../../conversation/doors.js';
 import type { ThreadDoorDeps } from '../../threads/doors.js';
 import type { NotificationDoorDeps } from '../../notifications/doors.js';
 import type { VoiceDoorDeps } from '../../voice/doors.js';
+import type { LiveDoorDeps } from '../../live/doors.js';
 
 /**
  * What the `/v2` router needs from outside (P.split.server: moved here from
@@ -54,6 +55,8 @@ export interface V2RouterDeps {
   notifications?: NotificationDoorDeps;
   /** Retro's voice for short spoken lines (F338). Absent, there is no voice: the door answers `upstream_unavailable`. */
   voice?: VoiceDoorDeps;
+  /** Live voice (contract 08). Absent, it is off for everyone: the door answers `not_found`. */
+  live?: LiveDoorDeps;
 }
 
 /**

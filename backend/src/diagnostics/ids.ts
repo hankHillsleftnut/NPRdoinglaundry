@@ -15,10 +15,10 @@ import { allRouteTemplates } from '../doors/groups/index.js';
 
 /**
  * Every `/v2` route the app can call, as templates (`:param` for every dynamic
- * segment): the routes contracts 00-07 define that have a door or an app
+ * segment): the routes contracts 00-08 define that have a door or an app
  * caller today. P.split.server: the list is the sorted union of every door
  * group's `routes` (doors/groups/<area>.ts), the router's own door and
- * `groups/planned.ts`, never hand-kept here. A test reads all eight contracts
+ * `groups/planned.ts`, never hand-kept here. A test reads all nine contracts
  * and fails when a route is named there and is neither here nor on its
  * explicit not-yet-built list (tests/diagnostics.test.ts), so a new door
  * updates its group, then runs gen:ids for the fixture and the app's
