@@ -296,7 +296,7 @@ struct QuestionsPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // toggle refuses a tap while an answer is on its way: don't offer one (no stray haptic)
-        .disabled(model.isSending || model.isFinished)
+        .disabled(model.isSending || model.isFinished || model.isReplying)
     }
 
     // MARK: - The composer
@@ -319,7 +319,7 @@ struct QuestionsPage: View {
                     if mode == .muted {
                         model.typeInstead()
                     } else {
-                        model.talkInstead()
+                        model.tapMic()
                     }
                 }
             }

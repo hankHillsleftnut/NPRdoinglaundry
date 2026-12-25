@@ -69,7 +69,7 @@ extension QuestionsModel {
         // F338: the questions and Retro's own lines get their audio ahead (only what isn't ready is fetched), so
         // each starts the moment it is said
         voice?.prepare(questions.map(\.text) + VoiceRules.spokenLines)
-        ask(question.text)
+        ask(chat?.asking ?? question.text)
     }
 
     /// Retro says `line` (a question, or a reply to a question back) with the ear closed (F339), then the ear opens
@@ -164,15 +164,17 @@ extension QuestionsModel {
             carried = []
             step(.askAgain)
             if let question {
-                chat?.retro(question.text)
-                ask(question.text)
+                let line = chat?.asking ?? question.text
+                chat?.retro(line)
+                ask(line)
             }
         case .askedBack:
             heard = []
             carried = []
             step(.askAgain)
-            chat?.retro(askedBackLine)
-            ask(askedBackLine)
+            let line = askedBackLine
+            chat?.retro(line)
+            ask(line)
         case .skip:
             await skip()
         case .goBack:
@@ -215,8 +217,13 @@ extension QuestionsModel {
     /// "go back": the last question again, its answer shown under it, listening for a new one that replaces it.
     func goBackByVoice() {
         guard canGoBack else {
-            relisten()
+            if !sayNothingBefore() {
+                relisten()
+            }
             return
+        }
+        if chat != nil {
+            heard = [] // the command itself is never left behind as this question's draft
         }
         guard !backLeaves else {
             // the page's first question: back leaves for the page before, and nothing listens here any more
@@ -253,10 +260,12 @@ extension QuestionsModel {
         }
         if await wentOnTalking(after: floor), self.question?.key == key, isOnScreen {
             // the reflection is held back (it was for half an answer) and nothing he said is dropped
-            await carryOn(from: words)
+            await carryOn(from: ownWords(words, on: key))
             return true
         }
         closeAfterthought()
+        // O.chat: they went back, or the page left, while the ear was still open for more
+        guard chat == nil || (self.question?.key == key && isOnScreen) else { return false }
         if let smaller {
             askSmaller(smaller, after: words, on: key, spoken: true)
             return true
@@ -371,6 +380,7 @@ extension QuestionsModel {
     /// (the ear is asking), the ear stays open behind it and starts the moment the person allows it; before, the
     /// first question's prompt closed the ear, and the bar flipped to typing and back for each prompt.
     func sceneLeft(inactive: Bool = false) {
+        chat?.away = Self.leaves(inactive: inactive, asking: ear?.isAskingAccess ?? false)
         let listens = composer == .listening || phase == .reflecting || phase == .questionSpeaking
         // Review PR #417 N1: while the bar reads "thinking…" the afterthought ear is open. The app leaving (or being
         // covered) always closes it: the mic never stays on behind the home screen. The answer already sent goes on.
@@ -399,6 +409,7 @@ extension QuestionsModel {
 
     /// Back in the foreground: a turn that was interrupted listens again, carrying on from the field.
     func sceneReturned() {
+        chat?.away = false
         guard interrupted else { return }
         interrupted = false
         guard isOnScreen, canListen, !prefersTyping, !isSending, !isFinished, composer == .typing else { return }

@@ -34,8 +34,13 @@ struct QuestionsChat {
     var narrowed: Set<Flows.QuestionKey> = []
     /// The answer given before the smaller question; what is said next is added to it.
     var before: [Flows.QuestionKey: String] = [:]
-    /// Retro's reply to a typed answer is being written.
-    var replying = false
+    /// What Retro last asked for the question on screen: the question, or its smaller one. Said again after the app
+    /// was left, and by "repeat that".
+    var asking: String?
+    /// The question whose typed answer Retro is replying to: nothing is sent for it until the reply has landed.
+    var replying: Flows.QuestionKey?
+    /// The app is not in front: a smaller question waits for the person to come back, with the mic closed.
+    var away = false
     /// Words typed while that reply was being written: they wait in the field for the next question.
     var typedAhead = ""
 
@@ -82,7 +87,7 @@ extension QuestionsModel {
         guard let chat else { return [] }
         var lines = chat.lines
         guard composer == .listening, !heard.isEmpty, let key = question?.key else { return lines }
-        let words = ownWords(heardText, on: key)
+        let words = heardText
         if let last = lines.indices.last, lines[last].answers == key {
             lines[last].text = words
         } else {
@@ -105,6 +110,7 @@ extension QuestionsModel {
     func showQuestionInChat() {
         guard chat != nil, let question, chat?.asked != question.key else { return }
         chat?.asked = question.key
+        chat?.asking = question.text
         // asked afresh: what is said now is a whole new answer
         chat?.before[question.key] = nil
         chat?.retro(question.text)
@@ -117,27 +123,39 @@ extension QuestionsModel {
 
     // MARK: - Answers
 
-    /// What is kept for the question on screen: the answer before its smaller question, then `words`.
-    func joined(_ words: String) -> String {
-        guard let key = question?.key, let before = chat?.before[key], !words.isEmpty, !words.hasPrefix(before) else { return words }
-        return before + (VoiceRules.endsSentence([before]) ? " " : ". ") + words
+    /// The answer before the smaller question, as it leads the joined one.
+    private func lead(on key: Key) -> String? {
+        chat?.before[key].map { $0 + (VoiceRules.endsSentence([$0]) ? " " : ". ") }
     }
 
-    /// `words` without the part said before the smaller question.
-    func ownWords(_ words: String, on key: Key) -> String {
-        guard let before = chat?.before[key], words.hasPrefix(before) else { return words }
-        let own = words.dropFirst(before.count).drop { $0.isWhitespace || $0.isPunctuation }
-        return own.isEmpty ? words : String(own)
+    /// What is kept for the question on screen: the answer before its smaller question, then `own`, the person's
+    /// newest words. Only ever given words that are not joined yet.
+    func joined(_ own: String) -> String {
+        guard let key = question?.key, let lead = lead(on: key), !own.isEmpty else { return own }
+        return lead + own
+    }
+
+    /// The person's newest words out of an answer `joined` made.
+    func ownWords(_ joined: String, on key: Key) -> String {
+        guard let lead = lead(on: key), joined.hasPrefix(lead) else { return joined }
+        return String(joined.dropFirst(lead.count))
     }
 
     func noteAnswer(_ words: String, to key: Key) {
-        chat?.person(ownWords(words, on: key), answers: key)
+        let own = ownWords(words, on: key)
+        chat?.person(own, answers: key)
     }
 
-    /// The answer was not kept: it leaves the chat, and the words for the field are the person's newest ones only.
-    func takeBackAnswer(_ words: String, to key: Key) -> String {
+    /// The answer was not kept: it leaves the chat, and its words go back to the field. Still on screen, that is the
+    /// newest ones only; when the person has moved it is the whole answer, because coming back asks afresh.
+    func takeBackAnswer(_ words: String, to key: Key, onScreen: Bool) -> String {
         chat?.takeBackAnswer(to: key)
-        return ownWords(words, on: key)
+        return onScreen ? ownWords(words, on: key) : words
+    }
+
+    /// In the chat a question whose newest answer was not kept is asked again, even when an earlier one was.
+    var unkeptInChat: Set<Key> {
+        chat == nil ? [] : Set([failedKey].compactMap(\.self))
     }
 
     /// The one smaller question this answer earns, or nil.
@@ -151,10 +169,15 @@ extension QuestionsModel {
         chat?.narrowed.insert(key)
         chat?.before[key] = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         chat?.retro(line)
+        chat?.asking = line
         heard = []
         carried = []
         if voiceOver {
             announce(line)
+        } else if spoken, chat?.away == true {
+            composer = .typing
+            interrupted = true // asked when they come back
+            step(.typed)
         } else if spoken {
             ask(line)
         }
@@ -167,20 +190,68 @@ extension QuestionsModel {
             askSmaller(smaller, after: words, on: question.key, spoken: false)
             return true
         }
-        chat?.replying = true
+        chat?.replying = question.key
+        defer {
+            if chat?.replying == question.key {
+                chat?.replying = nil
+            }
+        }
         let line = await Self.reflection(question: question.text, answer: words, from: data, clock: clock)
-        chat?.replying = false
         // they went back meanwhile: the reply is to a question no longer on screen
         guard self.question?.key == question.key else { return false }
-        if line != VoiceRules.fallbackReflection {
+        let written = line != VoiceRules.fallbackReflection
+        if written {
             chat?.retro(line)
-            if voiceOver {
-                await say(line)
+            await letItBeRead(line)
+            guard self.question?.key == question.key else { return false }
+        }
+        if endsPart, !draft.isEmpty {
+            // they went on typing after the last question: there is no next one to hold the words, so the page stays
+            // and they are added to this answer
+            chat?.before[question.key] = words
+            if !written {
+                chat?.retro(Flows.FirstRunChat.goOn)
             }
+            return true
         }
         chat?.typedAhead = draft
         draft = ""
         return false
+    }
+
+    /// Every question on this page is answered: the page leaves next.
+    private var endsPart: Bool {
+        Self.firstUnanswered(questions, answered: answered) == nil
+    }
+
+    /// VoiceOver says a typed answer's reply; the page's last line stays long enough to be read before the page leaves.
+    private func letItBeRead(_ line: String) async {
+        if voiceOver {
+            await say(line)
+        } else if endsPart {
+            try? await Self.pause(VoiceTiming.reading(line), on: clock)
+        }
+    }
+
+    /// A typed answer is being replied to: its question takes nothing more until the reply has landed.
+    var isReplying: Bool {
+        guard let replying = chat?.replying else { return false }
+        return replying == question?.key
+    }
+
+    /// The reply is still being written ("thinking…"), not yet on the page.
+    var isWritingReply: Bool {
+        isReplying && chat?.lines.last?.speaker == .person
+    }
+
+    /// The composer's mic. While a typed answer is being replied to it means "I'll say the next one": what is said
+    /// now has no question to go to, so the ear opens with the next question.
+    func tapMic() {
+        if isReplying {
+            prefersTyping = false
+        } else {
+            talkInstead()
+        }
     }
 
     // MARK: - Commands
@@ -202,7 +273,7 @@ extension QuestionsModel {
     /// The composer's send. In the chat a typed command is done, as a spoken one is; anything else is the answer.
     func sendTyped(_ text: String) async {
         let reading = VoiceRules.read([text])
-        guard chat != nil, let question, !isSending, !isFinished, chat?.replying != true else {
+        guard chat != nil, let question, !isSending, !isFinished, !isReplying else {
             await send(text)
             return
         }
@@ -211,7 +282,7 @@ extension QuestionsModel {
             await send(text)
         case .repeatQuestion:
             noteCommand(reading)
-            replyToCommand(question.text)
+            replyToCommand(chat?.asking ?? question.text)
         case .askedBack:
             noteCommand(reading)
             replyToCommand(askedBackLine)
@@ -219,6 +290,9 @@ extension QuestionsModel {
             noteCommand(reading)
             replyToCommand(VoiceRules.skipLine)
             skippedKeys.insert(question.key)
+            chat?.replying = question.key
+            await letItBeRead(VoiceRules.skipLine)
+            chat?.replying = nil
             await advance(from: question.key)
         case .goBack:
             noteCommand(reading)
@@ -229,6 +303,17 @@ extension QuestionsModel {
                 replyToCommand(Flows.FirstRunChat.nothingBefore)
             }
         }
+    }
+
+    /// Spoken "go back" on the first question: Retro says so and listens again. False when the page is not a chat.
+    func sayNothingBefore() -> Bool {
+        guard chat != nil else { return false }
+        heard = []
+        carried = []
+        step(.askAgain)
+        chat?.retro(Flows.FirstRunChat.nothingBefore)
+        ask(Flows.FirstRunChat.nothingBefore)
+        return true
     }
 
     private func replyToCommand(_ line: String) {

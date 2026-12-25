@@ -40,7 +40,7 @@ struct QuestionsChatThread<Notices: View>: View {
                         .padding(.top, Self.gap(before: line, after: previous))
                 }
                 VStack(alignment: .leading, spacing: RSpace.item) {
-                    if model.chat?.replying == true {
+                    if model.isWritingReply {
                         Text(Self.thinkingLine)
                             .rText(.textMd)
                             .foregroundStyle(RColor.textLabel)
@@ -56,7 +56,7 @@ struct QuestionsChatThread<Notices: View>: View {
             .padding(.bottom, RDimension.space6)
             .frame(maxWidth: .infinity, minHeight: room, alignment: .topLeading)
             .animation(motion, value: lines.count)
-            .animation(motion, value: model.chat?.replying)
+            .animation(motion, value: model.isWritingReply)
             .animation(motion, value: model.offline)
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in

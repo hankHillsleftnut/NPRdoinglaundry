@@ -54,7 +54,7 @@ struct QuestionsLaunch: View {
         self.scenario = scenario
         let data = SampleFirstRunData(scenario: scenario)
         _data = State(initialValue: data)
-        if scenario == .questionsChatWalkthrough {
+        if scenario == .questionsChat, ProcessInfo.processInfo.arguments.contains("-ChatFilm") {
             let model = QuestionsModel(data: data)
             model.startChat()
             _film = State(initialValue: model)
@@ -80,8 +80,9 @@ struct QuestionsLaunch: View {
 }
 
 extension QuestionsLaunch {
-    /// O.chat's film: the first two questions are spoken (the sample's ear and voice), then sam types: asks why,
-    /// answers in two words, answers the smaller question, skips one, and answers the last.
+    /// O.chat's film (`-State questions-chat -SampleVoice heard -ChatFilm`): the first two questions are spoken (the
+    /// sample's ear and voice), then sam types: asks why, answers in two words, answers the smaller question, skips
+    /// one, and answers the last.
     static func walkthrough(_ model: QuestionsModel) async {
         await reach(.onYourMind, on: model)
         model.typeInstead()

@@ -31,12 +31,10 @@ enum FirstRunScenario: String, CaseIterable {
     case questionsChatResume = "questions-chat-resume"
     /// O.chat: every answer fails as if offline: the words leave the chat and wait in the field.
     case questionsChatOffline = "questions-chat-offline"
-    /// O.chat's film: plays the chat by itself, spoken first, then typed (a question back, a short answer).
-    case questionsChatWalkthrough = "questions-chat-walkthrough"
 
     var isChat: Bool {
         switch self {
-        case .questionsChat, .questionsChatResume, .questionsChatOffline, .questionsChatWalkthrough: true
+        case .questionsChat, .questionsChatResume, .questionsChatOffline: true
         case .questions, .questionsResume, .questionsOffline, .questionsStill, .questionsQuick: false
         }
     }
@@ -96,7 +94,7 @@ final class SampleFirstRunData: Flows.FirstRun {
     ) {
         self.questions = scenario == .questionsQuick ? [.paperQuickAnswers] : questions
         self.clock = clock
-        sampleVoice = (voice ?? (scenario == .questionsChatWalkthrough ? .heard : nil)).map { SampleVoice(mode: $0, clock: clock) }
+        sampleVoice = voice.map { SampleVoice(mode: $0, clock: clock) }
         isOffline = scenario == .questionsOffline || scenario == .questionsChatOffline
         holdsStill = scenario == .questionsStill
         answeredKeys = scenario.isResume ? Set(questions.prefix(3).map(\.key)) : []

@@ -2,6 +2,11 @@
 
 What changed, in plain words, newest first. Every merged PR that changes what the app, the backend or the team does gets a line here, in the same PR or the integrator's next one. Big changes get a short paragraph: what a person will notice, and what to watch. (Founder, 22 Oct: "always have a changelog for every massive change".)
 
+## 24 Dec 2026
+
+**Built, switched off**
+- **The onboarding questions as one running chat.** Nothing changes for anyone until it is switched on (`Flows.chatInFirstRun`). Switched on, the questions, your answers and Retro's replies stay on one page in the order they were said. A very short answer gets one smaller question, "why do you ask?" gets the real reason for that question, and "skip", "go back" and "repeat that" work typed as well as spoken. To watch: a skipped question is asked again if the app is closed and reopened during onboarding. [O.chat]
+
 ## 25 Nov 2026
 
 **Fixed**
