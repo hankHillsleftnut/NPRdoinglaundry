@@ -61,7 +61,7 @@ export const config = {
     model: 'claude-sonnet-4-20250514',
   },
 
-  // OpenAI — used ONLY for embeddings
+  // OpenAI — embeddings, and live voice sessions (`live` below)
   openai: {
     apiKey: requireEnv('OPENAI_API_KEY'),
     embeddingModel: 'text-embedding-3-large',
@@ -87,6 +87,14 @@ export const config = {
   voice: {
     voiceId: optionalEnv('RETRO_VOICE_ID', '').trim() || optionalEnv('ELEVENLABS_VOICE_ID', '').trim(),
     model: optionalEnv('RETRO_VOICE_MODEL', '').trim() || 'eleven_flash_v2_5',
+  },
+
+  // Live voice (contract 08, POST /v2/voice/live), with OPENAI_API_KEY above. Who may use it is LIVE_VOICE and
+  // LIVE_VOICE_USERS (live/switch.ts): off for everyone when unset.
+  live: {
+    model: optionalEnv('LIVE_VOICE_MODEL', '').trim() || 'gpt-live-1.2',
+    fallbackModel: optionalEnv('LIVE_VOICE_FALLBACK_MODEL', '').trim() || 'gpt-realtime-2.1',
+    voice: optionalEnv('LIVE_VOICE_NAME', '').trim() || 'marin',
   },
 
   // JWT

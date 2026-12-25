@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "data": {
+    "sessionId": "live_123",
+    "engine": "gpt-live",
+    "sdp": "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+    "maxSeconds": 600
+  }
+}

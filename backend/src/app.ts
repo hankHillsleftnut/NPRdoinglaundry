@@ -69,6 +69,10 @@ import OpenAI from 'openai';
 import { providerReflectModel, type ReflectModel } from './onboarding/reflect.js';
 import { elevenLabsLineVoice, MemoryLineCache, type LineVoice } from './voice/lines.js';
 import { lineSpeaker, type VoiceDoorDeps } from './voice/doors.js';
+import type { LiveDoorDeps } from './live/doors.js';
+import { openAILiveEngines } from './live/openai.js';
+import { createLiveSessions } from './live/sessions.js';
+import { liveVoiceAllowed } from './live/switch.js';
 
 /**
  * What the app needs from outside, passed in so tests can build it with a
@@ -175,6 +179,10 @@ export interface AppDeps {
   reflectModel?: ReflectModel | null;
   /** Retro's voice for short lines (F338); null: no voice. Default: ElevenLabs from the environment, never under test. */
   lineVoice?: LineVoice | null;
+  /** Live voice (contract 08). Default: OpenAI for the people the switch names, no engine under test. */
+  live?: LiveDoorDeps;
+  /** Told how to end every live voice session, so the server can do it before it stops. */
+  onLiveSessions?: (endAll: () => Promise<void>) => void;
 }
 
 /**
@@ -188,6 +196,8 @@ export function createApp(deps: AppDeps): express.Express {
   // access token, which signing out ends with its session (security sweep 15 Nov, V1).
   const legacyAuth = makeAuthMiddleware(deps.users, { now: deps.now, oldTokens, memberGate: true });
   const limiter = deps.limiter ?? new MemoryLimiter();
+  const liveSessions = createLiveSessions({ limiter, now: deps.now, note: (line) => console.log(line) });
+  deps.onLiveSessions?.(() => liveSessions.endAll());
   const inviteAttempts = deps.inviteAttempts ?? new MemoryInviteAttempts();
   const inviteCodeLength = deps.inviteCodeLength ?? config.invites.codeLength;
   const { diagnostics } = deps;
@@ -405,6 +415,14 @@ export function createApp(deps: AppDeps): express.Express {
         : process.env.NODE_ENV === 'test' ? null : providerReflectModel(new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 0 })),
     },
     voice: voiceDoor,
+    live: deps.live ?? {
+      engines: process.env.NODE_ENV === 'test' ? [] : openAILiveEngines({
+        apiKey: config.openai.apiKey, liveModel: config.live.model, realtimeModel: config.live.fallbackModel, voice: config.live.voice,
+      }),
+      allowed: (userId) => liveVoiceAllowed(userId),
+      sessions: liveSessions,
+      warn: (line) => console.warn(line),
+    },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },

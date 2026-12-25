@@ -48,6 +48,13 @@ const app = createApp({
   invites: supabaseInviteStore(rpc),
   entries: supabaseEntryStore(rpc),
   account,
+  // A stop signal (a redeploy, a restart, a changed setting) ends the open live voice sessions first: nothing
+  // would be left to end them. With none open it stops at once, as it always did.
+  onLiveSessions: (endAll) => {
+    process.once('SIGTERM', () => {
+      void endAll().finally(() => process.kill(process.pid, 'SIGTERM'));
+    });
+  },
 });
 
 console.log('Legacy backend crons are disabled. Agent crons own ingestion and podcasts.');

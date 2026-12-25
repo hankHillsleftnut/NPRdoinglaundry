@@ -27,7 +27,7 @@
  * These are about speed. How many WRONG codes a day anyone may try is counted
  * separately (DOOR_LIMITS.inviteWrongCodes, src/invites/attempts.ts).
  */
-export type LimitBucket = 'read' | 'write' | 'expensive' | 'voice' | 'redeem' | 'redeemAddress' | 'publicWaitlist' | 'invitePage' | 'inviteCheck' | 'inviteCheckAddress' | 'invitePreview';
+export type LimitBucket = 'read' | 'write' | 'expensive' | 'voice' | 'live' | 'redeem' | 'redeemAddress' | 'publicWaitlist' | 'invitePage' | 'inviteCheck' | 'inviteCheckAddress' | 'invitePreview';
 
 export type TakeResult = { ok: true } | { ok: false; retryAfterSeconds: number };
 
@@ -36,6 +36,8 @@ export interface Limiter {
   take(userId: string, bucket: LimitBucket, now: number): TakeResult;
   /** Adds model spend (dollars) to the user's rolling 24-hour total. */
   recordSpend(userId: string, usd: number, now: number): void;
+  /** Takes back spend that was counted up front and not used, newest first; never below nothing. */
+  refundSpend(userId: string, usd: number, now: number): void;
   /** The user's model spend (dollars) in the 24 hours before `now`. */
   spentToday(userId: string, now: number): number;
   /**
@@ -62,6 +64,9 @@ export const DOOR_LIMITS = {
     // one line per reflection, repeat, skip and nudge: its own bucket, so talking fast never uses up the
     // expensive doors' ten a minute (or the other way round). The daily spend cap still applies (SPEND_CAPPED).
     voice: [{ windowMs: MINUTE, max: 30 }, { windowMs: HOUR, max: 200 }],
+    // Opening a live voice session (POST /v2/voice/live): each counts up to 10 minutes of voice against the daily
+    // cap, so a few a minute is room for reconnecting and no more.
+    live: [{ windowMs: MINUTE, max: 4 }, { windowMs: HOUR, max: 20 }],
     redeem: [{ windowMs: 10 * MINUTE, max: 5 }],
     redeemAddress: [{ windowMs: 10 * MINUTE, max: 20 }],
     publicWaitlist: [{ windowMs: HOUR, max: 5 }],
@@ -127,6 +132,18 @@ export class MemoryLimiter implements Limiter {
     this.spend.set(userId, entries);
   }
 
+  refundSpend(userId: string, usd: number, now: number): void {
+    if (!(usd > 0)) return;
+    const entries = this.recentSpend(userId, now);
+    let left = usd;
+    while (left > 0 && entries.length > 0) {
+      const last = entries.pop()!;
+      if (last.usd > left) entries.push({ at: last.at, usd: last.usd - left });
+      left -= last.usd;
+    }
+    this.spend.set(userId, entries);
+  }
+
   spentToday(userId: string, now: number): number {
     const entries = this.recentSpend(userId, now);
     if (entries.length === 0) this.spend.delete(userId);
@@ -178,7 +195,7 @@ export class MemoryLimiter implements Limiter {
 }
 
 /** The buckets whose doors spend on a provider: each checks the rolling daily spend cap before it runs. */
-export const SPEND_CAPPED: ReadonlySet<LimitBucket> = new Set(['expensive', 'voice']);
+export const SPEND_CAPPED: ReadonlySet<LimitBucket> = new Set(['expensive', 'voice', 'live']);
 
 /**
  * Whether the user's rolling 24-hour spend has reached the cap (expensive doors
