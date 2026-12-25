@@ -1,0 +1,53 @@
+name: onboarding chat check
+# Throwaway, on its own branch only (never in a PR): builds the app on GitHub's Mac, runs the questions tests and films
+# the sample chat. The Mac Mini has no room to build. Sample data only.
+on:
+  push:
+    branches: ['check/onboarding-chat-film-24dec']
+permissions:
+  contents: read
+concurrency:
+  group: onboarding-chat-check
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, test, film
+        run: |
+          set -o pipefail
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          udid=$(xcrun simctl create ci "iPhone 17 Pro"); xcrun simctl boot "$udid"
+          mkdir -p out
+          X=(-project Retrospect/Retrospect.xcodeproj -scheme Retrospect -testPlan Platform -destination "platform=iOS Simulator,id=$udid" -configuration Debug -derivedDataPath "$RUNNER_TEMP/dd" COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
+          xcodebuild build-for-testing "${X[@]}" > out/build.log 2>&1 || { grep -E 'error:' out/build.log | sort -u | head -40; exit 1; }
+          T=(); for s in Chat Model Parts Voice ReflectAhead Afterthought Listening FirstListen QuickAnswers; do T+=("-only-testing:RetrospectTests/Questions${s}Tests"); done
+          T+=(-only-testing:RetrospectTests/LiveFirstRunHostTests -only-testing:RetrospectTests/VoiceRulesTests -only-testing:RetrospectTests/VoiceTurnTests)
+          xcodebuild test-without-building "${X[@]}" "${T[@]}" > out/test.log 2>&1; echo $? > out/test.rc
+          grep -E '✘|failed|Test run with|Executed|TEST EXECUTE|error:' out/test.log | sort -u | head -60
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Retrospect.app"
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl install "$udid" "$APP"
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
+          show() { xcrun simctl terminate "$udid" "$ID" 2>/dev/null || true; xcrun simctl launch "$udid" "$ID" -Screen first-run -Data sample "$@"; }
+          show -State questions -Appearance light; sleep 15
+          film() { name=$1; secs=$2; shift 2; xcrun simctl io "$udid" recordVideo --codec h264 --force "out/$name.mp4" & rec=$!; sleep 2; show "$@"; sleep "$secs"; kill -INT $rec; wait $rec || true; }
+          still() { name=$1; shift; show "$@"; sleep 7; xcrun simctl io "$udid" screenshot "out/$name.png"; }
+          for a in light dark; do
+            xcrun simctl ui "$udid" appearance $a
+            film "after-$a" 62 -State questions-chat-walkthrough -Appearance $a
+            still "resume-$a" -State questions-chat-resume -Appearance $a
+            still "offline-$a" -State questions-chat-offline -Appearance $a
+            still "large-$a" -State questions-chat-resume -Appearance $a -ContentSize UICTContentSizeCategoryAccessibilityL
+          done
+          xcrun simctl ui "$udid" appearance light
+          film before-light 40 -State questions -SampleVoice heard -Appearance light
+          exit "$(cat out/test.rc)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: onboarding-chat
+          path: out
+          retention-days: 7
