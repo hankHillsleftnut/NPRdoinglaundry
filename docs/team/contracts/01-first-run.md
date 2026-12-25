@@ -203,7 +203,7 @@ The app decides the first screen from what it already has (PL1.9); one door help
     { "role": "retro", "text": "What's taking up most of your head these days?", "questionId": "base:now" },
     { "role": "person", "text": "A big launch at work.", "outcome": "answered", "via": "voice" }
   ],
-  "connected": ["google-calendar"]
+  "connected": ["google_calendar"]
 }
 ```
 → 200 `{ "turnId": "turn-3", "questionId": "q:1f0c", "move": "ask", "say": "…", "basis": [{ "kind": "calendar", "quote": "Woodworking class" }], "stage": "specific" }`. `turnId` is one per answer: the brain keeps an answer once however often it is sent. `turns` is at most 80, each `text` at most 8,000 units and 120,000 together; an empty list asks for the first question. Retro's turns carry the `questionId` they came with. A person's turn may carry `outcome` (`answered`, `skipped`, `declined`; declined closes the subject), `via` (`voice`, `typed`) and `unclear: true` when the words may have been misheard. `move`: `ask`; `offer_connect` (its `questionId` is `connect`); `check`, Retro reads the words back, and the next request sends the person's answer without `unclear`; `done`, nothing more is asked. `basis` is why the question is asked and can be empty. `stage`: `baseline`, `specific`, `deeper`. The door waits 12 s and never retries.
