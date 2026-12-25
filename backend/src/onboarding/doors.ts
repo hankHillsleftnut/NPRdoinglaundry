@@ -8,6 +8,7 @@ import { ACCEPTED_QUESTION_KEYS, AnswerCreateBody, GIVEN, MAX_ANSWER_AGE_MS, com
 import type { OnboardingStore, StoredAnswer } from './store.js';
 import { MIN_VOICE_MS, REFLECT_WITH_VOICE_MS, ReflectBody, reflect, type ReflectModel } from './reflect.js';
 import { mapDreaming, type AgentDreaming } from './dreaming.js';
+import { NEXT_TURN_TIMEOUT_MS, NextTurnBody, mapNextTurn, nextTurnAllowed } from './next-turn.js';
 
 /**
  * First run's doors (BE2.2b.min, contract 01 §3 and §4):
@@ -18,7 +19,9 @@ import { mapDreaming, type AgentDreaming } from './dreaming.js';
  *                                 nothing stored, nothing about the words logged (reflect.ts)
  *   GET  /v2/onboarding/dreaming  the getting-ready page's thinking-aloud lines from the brain's first
  *                                 read of calendar and mail (change 48, dreaming.ts); never logged
- * Neither calls the brain while answering. A new answer re-composes the
+ *   POST /v2/onboarding/next-turn the next thing Retro says in the conversation, chosen by the brain; off
+ *                                 unless its switch names the person; nothing stored or logged (next-turn.ts)
+ * Answers and complete never call the brain while answering. A new answer re-composes the
  * person's profile (their latest answer per key, as question line + answer)
  * into one `onboarding_profile` row, so the newest row is current whenever
  * complete arrives. Nothing is handed to ingest per answer: the brain makes
@@ -154,6 +157,24 @@ export function mountOnboardingDoors(router: Router, door: DoorFactory, deps: On
     call: async (ctx) => mapDreaming(await ctx.agent.get<AgentDreaming>(`/onboarding/dreaming/${ctx.userId}`, { timeoutMs: 5_000, retry: 'read' })),
     map: (r) => r.body,
     logCounts: (r) => ({ events: r.body.lines.length, ...(r.dropped ? { dropped: r.dropped } : {}) }),
+  }));
+
+  // The next thing to say (next-turn.ts). In the `voice` bucket with the reflection and the spoken lines, one of
+  // each a turn, and under its daily spend cap. The brain checks and records its own model spend, so no cost is
+  // reported here. Never retried: a second try would pay for a second question, and the app has its own to ask.
+  // The log line's `events` is 1 when the question was written for this person; no word is logged.
+  router.post('/onboarding/next-turn', door({
+    name: 'onboarding.next_turn',
+    bucket: 'voice',
+    request: NextTurnBody,
+    call: async (ctx, body) => {
+      if (!nextTurnAllowed(ctx.userId)) throw new DoorError('not_found');
+      const said = mapNextTurn(await ctx.agent.post<unknown>('/onboarding/next-turn', { userId: ctx.userId, ...body }, { timeoutMs: NEXT_TURN_TIMEOUT_MS, retry: 'none' }), body.turnId);
+      if (!said) throw new DoorError('upstream_unavailable');
+      return said;
+    },
+    map: (r) => r.body,
+    logCounts: (r) => ({ events: r.body.stage === 'baseline' ? 0 : 1, ...(r.dropped ? { dropped: r.dropped } : {}) }),
   }));
 
   // The end of first run. The profile is composed and stored first (idempotent:

@@ -1,0 +1,10 @@
+{
+  "turnId": "turn-3",
+  "turns": [
+    { "role": "retro", "text": "What's taking up most of your head these days?", "questionId": "base:now" },
+    { "role": "person", "text": "A big launch at work.", "outcome": "answered", "via": "voice" },
+    { "role": "retro", "text": "If this year went the way you wanted, what would be different by the end of it?", "questionId": "base:want" },
+    { "role": "person", "text": "I'd be making furniture part-time.", "outcome": "answered", "via": "typed" }
+  ],
+  "connected": ["google-calendar"]
+}
