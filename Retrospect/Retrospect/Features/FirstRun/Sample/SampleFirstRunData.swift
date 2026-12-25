@@ -25,6 +25,33 @@ enum FirstRunScenario: String, CaseIterable {
     /// Paper's quick-answers frame (05 MGZ-0): its one question with its five chips. Launcher only:
     /// no question in the flow carries chips until the founder names them (QC-1).
     case questionsQuick = "questions-quick"
+    /// O.chat: the questions as one running chat, nothing answered yet.
+    case questionsChat = "questions-chat"
+    /// O.chat: reopened with three answered: the chat so far, then the fourth question.
+    case questionsChatResume = "questions-chat-resume"
+    /// O.chat: every answer fails as if offline: the words leave the chat and wait in the field.
+    case questionsChatOffline = "questions-chat-offline"
+    /// O.chat's film: plays the chat by itself, spoken first, then typed (a question back, a short answer).
+    case questionsChatWalkthrough = "questions-chat-walkthrough"
+
+    var isChat: Bool {
+        switch self {
+        case .questionsChat, .questionsChatResume, .questionsChatOffline, .questionsChatWalkthrough: true
+        case .questions, .questionsResume, .questionsOffline, .questionsStill, .questionsQuick: false
+        }
+    }
+
+    var isResume: Bool {
+        self == .questionsResume || self == .questionsChatResume
+    }
+
+    /// The words behind the answered questions, for the chat to show again.
+    @MainActor
+    var kept: [Flows.QuestionKey: String] {
+        guard self == .questionsChatResume else { return [:] }
+        let answered = Flows.FirstRunQuestion.core.prefix(3).map(\.key)
+        return Dictionary(uniqueKeysWithValues: answered.map { ($0, (SampleFirstRunData.spoken[$0] ?? []).joined(separator: " ")) })
+    }
 }
 
 extension Flows.FirstRunQuestion {
@@ -69,10 +96,10 @@ final class SampleFirstRunData: Flows.FirstRun {
     ) {
         self.questions = scenario == .questionsQuick ? [.paperQuickAnswers] : questions
         self.clock = clock
-        sampleVoice = voice.map { SampleVoice(mode: $0, clock: clock) }
-        isOffline = scenario == .questionsOffline
+        sampleVoice = (voice ?? (scenario == .questionsChatWalkthrough ? .heard : nil)).map { SampleVoice(mode: $0, clock: clock) }
+        isOffline = scenario == .questionsOffline || scenario == .questionsChatOffline
         holdsStill = scenario == .questionsStill
-        answeredKeys = scenario == .questionsResume ? Set(questions.prefix(3).map(\.key)) : []
+        answeredKeys = scenario.isResume ? Set(questions.prefix(3).map(\.key)) : []
     }
 
     func answer(_ key: Flows.QuestionKey, text _: String, given _: Flows.FirstRunQuestion.Given) async -> Flows.AnswerOutcome {

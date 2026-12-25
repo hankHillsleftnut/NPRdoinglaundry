@@ -5,8 +5,7 @@
 //  a send hands the words to the seam and moves to the next unanswered question; a failure
 //  keeps the words in the composer with the offline line and stays put; back goes to the
 //  previous question with its answer kept and back in the composer (sent unchanged, it moves on
-//  without resending); once every question is answered it finishes the
-//  seam exactly once and tells the host. It never reaches the network and never logs.
+//  without resending); once all are answered it finishes the seam once and tells the host. No network, no logs.
 //  QU.followups.a: with an ear on the seam (`Flows.FirstRun.listening(for:)`, #201's Listening), each new question is
 //  answered out loud: the composer listens, the words land under the question one by one, and five quiet
 //  seconds after speech (the ear's) end the answer and send it as `.voice`; there is no Done (F47). Mic off moves the words
@@ -69,6 +68,7 @@ final class QuestionsModel {
     internal(set) var micRefused = false
     internal(set) var tooLongKey: Key?
     internal(set) var skippedKeys: Set<Key> = []
+    var chat: QuestionsChat? // O.chat: the conversation so far, when the page is a chat (QuestionsModel+Chat.swift); nil: one question at a time
     /// F338: a line of Retro's with no audio (the voice door failed), shown under the question; never spoken by the phone.
     internal(set) var silentLine: String?
     /// F339: Retro is saying "take your time." and the ear is closed for it.
@@ -370,9 +370,9 @@ final class QuestionsModel {
     /// keeps its words in the composer. Saved: on to the next unanswered question (or done).
     /// Not kept: the words go back in the composer, the failure line shows, and it stays put.
     func send(_ text: String, given: Flows.FirstRunQuestion.Given = .typed) async {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = joined(text.trimmingCharacters(in: .whitespacesAndNewlines))
         let given: Flows.FirstRunQuestion.Given = spokenDraft == text ? .voice : given
-        guard let key = question?.key, !words.isEmpty, !isSending, !isFinished else {
+        guard let key = question?.key, !words.isEmpty, !isSending, !isFinished, chat?.replying != true else {
             // nothing typed is ever dropped: the composer clears itself as it hands the words
             // over, and this runs in a later Task, so the refused words go back in front of it
             if !text.isEmpty {
@@ -385,6 +385,7 @@ final class QuestionsModel {
             return
         }
         draft = ""
+        noteAnswer(words, to: key)
         if answers[key] == words {
             // went back to look and sent the kept answer unchanged: move on, nothing to resend
             if failedKey == key {
@@ -405,7 +406,7 @@ final class QuestionsModel {
                 failedKey = nil
                 tooLongKey = nil
             }
-            if given == .voice, await reflectBack(words, on: key) {
+            if given == .voice || chat != nil, await reflectBack(words, on: key, spoken: given == .voice || composer == .thinking) {
                 return // the person went on talking: the same answer carries on, and nothing moves yet
             }
             await advance(from: key)
@@ -418,10 +419,10 @@ final class QuestionsModel {
                 // a spoken answer that wasn't kept waits in the field, typed from here on
                 heard = []
                 composer = .typing
-                draft = Self.restored(failed: words, typed: draft)
+                draft = Self.restored(failed: takeBackAnswer(words, to: key), typed: draft)
             } else {
                 // the person moved while it was on its way: the words wait with their question
-                drafts[key] = Self.restored(failed: words, typed: drafts[key] ?? "")
+                drafts[key] = Self.restored(failed: takeBackAnswer(words, to: key), typed: drafts[key] ?? "")
             }
         }
     }
@@ -499,6 +500,7 @@ final class QuestionsModel {
     /// A question never answered (this session or before) on screen with nothing typed listens by
     /// itself, unless the person chose typing.
     private func listenIfDue() {
+        showQuestionInChat()
         // answered in this session or an earlier one (resume): never heard, and so never sent, again
         guard isOnScreen, autoListens, !prefersTyping, !isSending, let key = question?.key, !answered.contains(key), draft.isEmpty else { return }
         beginTurn()

@@ -48,7 +48,7 @@ extension QuestionsModel {
         let own = Array(heard.map(\.text).dropFirst(carried.count))
         let reading = VoiceRules.read(own)
         guard reading.intent == .answer, !VoiceRules.isUnfinished(own) else { return nil }
-        let words = (carried + [reading.answer]).filter { !$0.isEmpty }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = joined((carried + [reading.answer]).filter { !$0.isEmpty }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines))
         return words.isEmpty || VoiceRules.isTooLong(words) ? nil : words
     }
 
@@ -56,7 +56,7 @@ extension QuestionsModel {
     func reflectAhead() {
         // only while the ear is open: once the answer is accepted, `reflectBack` owns the line
         guard voice != nil, composer == .listening, ear != nil, let question, ahead.count < VoiceTiming.reflectionsAhead, let words = answerSoFar,
-              ahead.words != words || ahead.key != question.key
+              ahead.words != words || ahead.key != question.key, smallerQuestion(after: words, on: question.key) == nil
         else { return }
         ahead.line?.cancel()
         ahead.count += 1

@@ -153,6 +153,7 @@ extension QuestionsModel {
         if reading.finishedEarly {
             showHeard(reading.answer.split(whereSeparator: \.isWhitespace).map(String.init), pendingLast: false)
         }
+        noteCommand(reading)
         switch reading.intent {
         case .answer, .dontKnow:
             return reading.answer
@@ -163,13 +164,15 @@ extension QuestionsModel {
             carried = []
             step(.askAgain)
             if let question {
+                chat?.retro(question.text)
                 ask(question.text)
             }
         case .askedBack:
             heard = []
             carried = []
             step(.askAgain)
-            ask(VoiceRules.askedBackLine)
+            chat?.retro(askedBackLine)
+            ask(askedBackLine)
         case .skip:
             await skip()
         case .goBack:
@@ -203,6 +206,7 @@ extension QuestionsModel {
         drafts[key] = nil
         step(.moveOn)
         composer = .thinking
+        chat?.retro(VoiceRules.skipLine)
         await say(VoiceRules.skipLine)
         composer = .typing
         await advance(from: key)
@@ -226,14 +230,18 @@ extension QuestionsModel {
 
     /// After a spoken answer is kept: Retro says a short reflection of it, then the page moves on. Returns true when
     /// the person went on talking before Retro spoke (review PR #417 M3): then the answer carries on and nothing moves.
-    func reflectBack(_ words: String, on key: Key) async -> Bool {
-        guard let question, question.key == key, voice != nil || voiceOver else { return false }
+    /// O.chat: in the chat a typed answer is replied to as well, silently (`spoken` false), and a very short answer gets
+    /// one smaller question in place of the reflection (true again: the same question is still being answered).
+    func reflectBack(_ words: String, on key: Key, spoken: Bool = true) async -> Bool {
+        guard let question, question.key == key, voice != nil || voiceOver || chat != nil else { return false }
+        guard spoken else { return await replyInChat(to: words, question: question) }
+        let smaller = smallerQuestion(after: words, on: key)
         let floor = openAfterthought(for: key)
         let (accepted, lastWord) = (ContinuousClock.now, ahead.lastWord)
         Platform.Speech.TimingLog.note(.quiet, from: lastWord)
         // F365: the line written ahead while the ear was still deciding, when the words are the same; else written
         // now. While it is being written the bar reads "thinking…", and "okay." is said if it takes more than a moment.
-        let writing = reflectionLine(for: words, question: question)
+        let writing = smaller.map { line in (line: Task { line }, ahead: false) } ?? reflectionLine(for: words, question: question)
         let acknowledging = acknowledgeIfSlow(since: accepted)
         let line = await writing.line.value
         acknowledging.cancel()
@@ -249,7 +257,12 @@ extension QuestionsModel {
             return true
         }
         closeAfterthought()
+        if let smaller {
+            askSmaller(smaller, after: words, on: key, spoken: true)
+            return true
+        }
         step(.kept)
+        chat?.retro(line)
         Platform.Speech.TimingLog.note(.whole, from: lastWord)
         await say(line)
         step(.reflected)
@@ -294,7 +307,7 @@ extension QuestionsModel {
         failures += 1
         heard = []
         composer = .typing
-        draft = Self.restored(failed: words, typed: draft)
+        draft = Self.restored(failed: ownWords(words, on: key), typed: draft)
         step(.typed)
         if let voice {
             speaking?.cancel()
