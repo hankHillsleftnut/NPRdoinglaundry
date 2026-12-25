@@ -67,9 +67,12 @@ extension Flows {
         /// Typed "go back" with nothing before it.
         static let nothingBefore = "this is the first one. there's nothing before it."
 
+        /// When the person goes on typing after the last question and no reply could be written.
+        static let goOn = "go on."
+
         /// Everything Retro may say of its own in the chat, so its audio can be fetched ahead.
         static func spokenLines(for keys: [QuestionKey]) -> [String] {
-            keys.flatMap { [whenShort[$0], whenUnsure[$0], reasons[$0]].compactMap(\.self) }
+            [nothingBefore] + keys.flatMap { [whenShort[$0], whenUnsure[$0], reasons[$0]].compactMap(\.self) }
         }
     }
 }

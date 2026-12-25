@@ -255,7 +255,7 @@ final class QuestionsModel {
 
     /// Answered (this session or before) or skipped this session: either way, not asked again now.
     var answered: Set<Key> {
-        data.answeredKeys.union(answers.keys).union(skippedKeys)
+        data.answeredKeys.union(answers.keys).subtracting(unkeptInChat).union(skippedKeys)
     }
 
     /// There is an ear to talk to (the sample's; live, once a recogniser lands).
@@ -372,7 +372,7 @@ final class QuestionsModel {
     func send(_ text: String, given: Flows.FirstRunQuestion.Given = .typed) async {
         let words = joined(text.trimmingCharacters(in: .whitespacesAndNewlines))
         let given: Flows.FirstRunQuestion.Given = spokenDraft == text ? .voice : given
-        guard let key = question?.key, !words.isEmpty, !isSending, !isFinished, chat?.replying != true else {
+        guard let key = question?.key, !words.isEmpty, !isSending, !isFinished, !isReplying else {
             // nothing typed is ever dropped: the composer clears itself as it hands the words
             // over, and this runs in a later Task, so the refused words go back in front of it
             if !text.isEmpty {
@@ -419,10 +419,10 @@ final class QuestionsModel {
                 // a spoken answer that wasn't kept waits in the field, typed from here on
                 heard = []
                 composer = .typing
-                draft = Self.restored(failed: takeBackAnswer(words, to: key), typed: draft)
+                draft = Self.restored(failed: takeBackAnswer(words, to: key, onScreen: true), typed: draft)
             } else {
                 // the person moved while it was on its way: the words wait with their question
-                drafts[key] = Self.restored(failed: takeBackAnswer(words, to: key), typed: drafts[key] ?? "")
+                drafts[key] = Self.restored(failed: takeBackAnswer(words, to: key, onScreen: false), typed: drafts[key] ?? "")
             }
         }
     }
@@ -460,6 +460,7 @@ final class QuestionsModel {
     func advance(from key: Key) async {
         // every question answered finishes, even if the person went back while it was on its way
         guard let next = Self.firstUnanswered(questions, answered: answered) else {
+            guard chat == nil || question?.key == key else { return } // O.chat: a reply takes longer; back means stay
             await finish()
             return
         }
