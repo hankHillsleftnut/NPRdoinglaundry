@@ -62,7 +62,7 @@ test('--check reports both stale files without writing, then succeeds after rege
       mkdirSync(resolve(copy, path, '..'), { recursive: true });
       cpSync(join(root, path), join(copy, path));
     }
-    const input = join(copy, 'backend/src/diagnostics/ids.ts');
+    const input = join(copy, 'backend/src/diagnostics/lists.ts');
     writeFileSync(input, readFileSync(input, 'utf8').replace("'sign_in',", "'sign_in', 'test_screen',"));
     const run = (...args: string[]) => spawnSync(process.execPath,
       ['--import', 'tsx', join(copy, 'backend/scripts/gen-ids.ts'), ...args],
