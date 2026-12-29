@@ -78,6 +78,8 @@ extension Backend {
         case threadByID = "/v2/threads/:id"
         /// Contract 02 §2b: Retro's reply to one message, stored as Retro's message in the thread.
         case threadReply = "/v2/threads/:id/messages/:mid/reply"
+        /// Contract 01 §8: whether the person has paid (`GET`), and a purchase as Apple signed it (`POST`).
+        case entitlement = "/v2/entitlement"
     }
 
     /// Doors a diagnostics report never names, so the client records no request row for them: the signed-out

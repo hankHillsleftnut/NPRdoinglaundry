@@ -125,13 +125,15 @@ extension Platform {
         /// The per-person stack on their store: the outbox (started, so what was left unsent goes out), the
         /// journal's live data on it, the first run (opened), the media source and the player.
         /// `sender` is the tests' seam for the outbox; the app sends through the client. `nowPlaying` is the tests' seam for
-        /// the lock screen; the app tells the system.
+        /// the lock screen; the app tells the system. `purchasing` is Apple's store (the app's; nil in previews and tests,
+        /// where nothing is sold).
         static func open(
             database: Store.LocalDatabase,
             userID: String,
             using app: Dependencies,
             sender: (any Store.OutboxSending)? = nil,
-            nowPlaying: (any Platform.Media.NowPlayingSink)? = nil
+            nowPlaying: (any Platform.Media.NowPlayingSink)? = nil,
+            purchasing: (any Platform.Billing.Purchasing)? = nil
         ) -> PersonStack {
             let (client, session, reachability, log) = (app.client, app.session, app.reachability, app.log)
             // 24b: the outbox sends entries to the threads door and notes where they landed; the journal reads it
@@ -178,6 +180,7 @@ extension Platform {
             stack.register(You.open(client: client, outbox: outbox))
             stack.register(Goals.open(client: client))
             stack.register(Connect.open(client: client, reachability: reachability, outbox: outbox))
+            stack.register(Purchases.open(client: client, userID: userID, purchasing: purchasing))
             return stack
         }
 

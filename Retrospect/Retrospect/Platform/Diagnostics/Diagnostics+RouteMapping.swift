@@ -18,7 +18,7 @@ extension Platform.Diagnostics.Route {
         case .guessByID: .guessesById
         case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
              .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
-             .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
+             .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead, .entitlement:
             Self.gate(path)
         }
     }
@@ -87,6 +87,8 @@ extension Platform.Diagnostics.Route {
         case .knowsYou: .knowsYou
         case .sourceConnected: .sourcesByIdConnected
         case .sourceBatches: .sourcesByIdBatches
+        // Contract 01 §8: the report names the door and its status, never the purchase.
+        case .entitlement: .entitlement
         default: preconditionFailure("not a sources door: \(path.rawValue)")
         }
     }
@@ -106,7 +108,7 @@ extension Platform.Diagnostics.Route {
         case .account: .account
         case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
              .goalsRead: firstRun(path)
-        case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
+        case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .entitlement: sourcesDoor(path)
         case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
              .journalMessages, .threads, .threadByID, .threadReply,
              .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,

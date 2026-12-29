@@ -20,6 +20,18 @@ private final class HeldPaywall: Flows.Paywall {
         return await withCheckedContinuation { pending = $0 }
     }
 
+    func confirm() async -> Flows.Purchase {
+        .cancelled
+    }
+
+    func restore() async -> Flows.Restore {
+        .nothing
+    }
+
+    func entitlement() async -> Result<Flows.Entitlement, Flows.Failure> {
+        .success(Flows.Entitlement(required: true, active: false))
+    }
+
     func answer(_ purchase: Flows.Purchase) {
         pending?.resume(returning: purchase)
         pending = nil

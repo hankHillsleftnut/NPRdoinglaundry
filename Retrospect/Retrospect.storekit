@@ -1,0 +1,106 @@
+{
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "5E7A0C29",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_applicationInternalID" : "0",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_lastSynchronizedDate" : 0,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21D4A7F0",
+      "localizations" : [
+
+      ],
+      "name" : "retro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "199.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6A31C0D2",
+          "introductoryOffer" : {
+            "internalID" : "9C4E18B7",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1M"
+          },
+          "localizations" : [
+            {
+              "description" : "a brief every morning and an episode every week, billed once a year",
+              "displayName" : "retro yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "retro.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "retro yearly",
+          "subscriptionGroupID" : "21D4A7F0",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "19.99",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6A31C0D3",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "a brief every morning and an episode every week, billed monthly",
+              "displayName" : "retro monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "retro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "retro monthly",
+          "subscriptionGroupID" : "21D4A7F0",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}
