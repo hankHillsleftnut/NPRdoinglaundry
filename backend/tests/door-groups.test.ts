@@ -48,6 +48,7 @@ const PINNED_TEMPLATES = [
   '/v2/episodes/:id',
   '/v2/episodes/:id/claims/:claimId',
   '/v2/episodes/:id/feedback',
+  '/v2/events',
   '/v2/goals',
   '/v2/goals/read',
   '/v2/guesses',

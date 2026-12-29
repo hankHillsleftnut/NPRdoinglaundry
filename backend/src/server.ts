@@ -57,7 +57,7 @@ const app = createApp({
   invites: supabaseInviteStore(rpc),
   entries: supabaseEntryStore(rpc),
   account,
-  ...(usage ? { log: withUsage(log, usage, Date.now) } : {}),
+  ...(usage ? { log: withUsage(log, usage, Date.now), usage } : {}),
 });
 
 console.log('Legacy backend crons are disabled. Agent crons own ingestion and podcasts.');

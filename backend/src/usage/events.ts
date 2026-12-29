@@ -22,11 +22,13 @@ export interface UsageRow {
   name: string;
   properties: Record<string, string | number | boolean | null>;
   app_version: string | null;
+  /** One opening of the app; app events only. */
+  session_id?: string;
   occurred_at: string;
 }
 
-/** Doors not kept: /v2/meta is polled every few seconds (B07) and says nothing about use. */
-export const SKIPPED_DOORS: ReadonlySet<string> = new Set(['meta']);
+/** Doors not kept: /v2/meta is polled every few seconds (B07) and says nothing about use; /v2/events is how events arrive. */
+export const SKIPPED_DOORS: ReadonlySet<string> = new Set(['meta', 'events.create']);
 
 const NAME = /^[a-z][a-z0-9._-]{0,63}$/;
 /** A store error whose code (utils: `<what> failed (<code>)`) is a refusal of one row: classes 22 and 23. */

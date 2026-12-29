@@ -33,7 +33,8 @@ export const MAX_EVENTS = 2000;
 
 export const MAX_NOTE_CHARS = 1000;
 
-const event = z.object({
+/** One thing the app did. Also what `POST /v2/events` takes (usage/doors.ts). */
+export const AppEvent = z.object({
   t: at,
   kind: z.enum([
     'app_launch', 'app_foreground', 'app_background', 'screen_shown', 'screen_left', 'control_tapped',
@@ -98,7 +99,7 @@ export const DiagnosticsReport = z.object({
     access: z.enum(['waitlisted', 'approved', 'member', 'staff', 'suspended']),
     entitlement: z.enum(['none', 'trial', 'active', 'expired']),
   }).strict(),
-  events: z.array(event).max(MAX_EVENTS),
+  events: z.array(AppEvent).max(MAX_EVENTS),
   network: z.array(request).max(MAX_EVENTS),
   outbox: z.object({
     queued: count, sending: count, sent: count, failed: count,

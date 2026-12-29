@@ -68,6 +68,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { providerReflectModel, type ReflectModel } from './onboarding/reflect.js';
 import { elevenLabsLineVoice, MemoryLineCache, type LineVoice } from './voice/lines.js';
+import type { UsageDoorDeps } from './usage/doors.js';
 import { lineSpeaker, type VoiceDoorDeps } from './voice/doors.js';
 
 /**
@@ -175,6 +176,8 @@ export interface AppDeps {
   reflectModel?: ReflectModel | null;
   /** Retro's voice for short lines (F338); null: no voice. Default: ElevenLabs from the environment, never under test. */
   lineVoice?: LineVoice | null;
+  /** Where the app's own events are kept (migration 048). Absent: usage events are off. */
+  usage?: UsageDoorDeps['writer'];
 }
 
 /**
@@ -405,6 +408,7 @@ export function createApp(deps: AppDeps): express.Express {
         : process.env.NODE_ENV === 'test' ? null : providerReflectModel(new Anthropic({ apiKey: config.anthropic.apiKey, maxRetries: 0 })),
     },
     voice: voiceDoor,
+    usage: { writer: deps.usage ?? null },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },

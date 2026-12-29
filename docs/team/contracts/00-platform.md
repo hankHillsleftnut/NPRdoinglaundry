@@ -125,6 +125,17 @@ Sharing is the system share sheet with the link and one line of text (founder co
 - Sending the same report again (same id, same body) returns the same reference and stores nothing new; the same id with a different body, or another person's id, is `idempotency_mismatch`. A missing key, a key that isn't the body's `reportId`, or a report over 2 MB is `invalid_request`.
 - Kept 30 days, private, under the sender's id; read only by the founder's team, only for reports someone chose to send.
 
+## 5b. Events: where people start and stop (29 Dec)
+
+**`POST /v2/events`** (token required; any access state, because the gate and the waitlist are the first places people stop) `{ "sessionId": "<uuid>", "events": [ … ] }` → `{ "keeping": true }`.
+- `events` are §5a's `events[]`, word for word the same shape and closed lists, 1 to 100 of them. There is no field that can hold a person's words.
+- `sessionId` is one opening of the app, made on the phone. It is not a device id.
+- `keeping: false` means the server is not keeping events (`USAGE_EVENTS_ENABLED` is off). The app stops sending until its next launch.
+- At most once: the app forgets a batch as it sends it, and never sends one again. No `Idempotency-Key`.
+- Events older than 7 days or more than 5 minutes ahead are left out without an error.
+- Kept 90 days in `usage_events` (migration 048), and deleted with the account.
+- The app sends nothing when the person has turned "help improve retro" off in settings.
+
 ## 6. Fixtures
 
 `fixtures/00/`: `auth-apple.request.json`, `auth.response.json`, `auth.response.waitlisted.json`, `refresh.request.json`, `error.invalid_credentials.json`, `error.session_revoked.json`, `error.account_deleted.json`, `error.invite_required.json`, `error.rate_limited.json`, `error.spend_limited.json`, `error.update_required.json`, `access.waitlisted.json`, `access.member.json`, `redeem.request.json`, `redeem.response.json`, `redeem.response.minimal.json`, `redeem.response.alreadyin.json`, `error.invite_used.json`, `invites-mine.json`, `meta.json`, `doors.json` (every mounted `/v2` route, method and template, BE.doorlist: a backend test holds it equal to the router, so a door added or renamed is a contract change here first); diagnostics (§5a): `diagnostics.request.json`, `diagnostics.request.minimal.json`, `diagnostics.response.json`, `diagnostics.ids.json`. Written with the contract; reviewed with it.

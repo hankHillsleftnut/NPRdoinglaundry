@@ -21,14 +21,14 @@ import { PLANNED_ROUTES } from './planned.js';
 
 /**
  * The one ordered list of door groups (P.split.server). router.ts mounts them
- * in this order, after its own `ping` and `diagnostics` and before the 404
+ * in this order, after its own `ping`, `diagnostics` and `events` and before the 404
  * tail; Express matches in order, so the order is part of the contract. A new
  * group is one line here, add-only.
  */
 export const groups: readonly DoorGroup[] = [invites, briefs, entries, guesses, account, podcasts, onboarding, corrections, you, sources, conversation, imports, devices, shares, goals, threads, notifications, voice];
 
-/** The router's own reportable door (DG.1); `ping` is the kit's sample and not a template the app names. */
-export const ROUTER_ROUTES: readonly string[] = ['/v2/diagnostics'];
+/** The router's own reportable doors (DG.1 and events: their schema reads the lists built from this file); `ping` is the kit's sample and not a template the app names. */
+export const ROUTER_ROUTES: readonly string[] = ['/v2/diagnostics', '/v2/events'];
 
 /**
  * Every `/v2` template the app can name: the router's own, every group's and
