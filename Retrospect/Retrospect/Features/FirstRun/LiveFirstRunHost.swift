@@ -2,13 +2,16 @@
 //  LiveFirstRunHost.swift
 //  FR.b1.root (founder go 28 Oct, pipeline/screens/DECISIONS.md): the first run on the live root, between
 //  "begin" and the journal. The questions (ON-3–9) use the live seam the stack built
-//  (`platform.firstRun`, FR.b1.data). Privacy (ON-5, which moves on only with its next button) and connect (ON-6) sit in
+//  (`platform.firstRun`, FR.b1.data). Privacy (ON-5, which moves on only with "i agree") and connect (ON-6) sit in
 //  the middle of them (change 44, F150): the first half of the questions, privacy, connect, the rest of the questions.
 //  Later bites add getting ready, the tease, the paywall
 //  and first home here, in the order `FlowPlan.edges` draws (a DEBUG test pins `Step` to that plan, so there
 //  is no second route table). The seam's kept words are the page's `kept` (resume shows them); when the
 //  seam is still reading them the canvas waits; when there is no seam (the store couldn't be opened) the
 //  store-failed page offers a retry, as the journal's route does. Nothing here names a sample type.
+//  App Review 5.1.2(i) (29 Dec): privacy's "i agree" is kept on the phone (`PersonFlags.aiConsent`, the list's version
+//  and the date), and a run that resumes past privacy without the current version agreed to (an older build's "next",
+//  or a changed list) opens privacy first and returns to its page once agreed (`Step.consentGate`).
 //
 import SwiftUI
 
@@ -94,6 +97,23 @@ struct LiveFirstRunHost: View {
             return step.needsConnectedSource && connected == false ? .connect : step
         }
 
+        /// App Review 5.1.2(i): whether the agreement kept on the phone is to the list as it stands now. None kept, an
+        /// unreadable store and an older version of the list are all "not agreed".
+        @MainActor
+        static func hasAgreed(_ kept: Store.PersonFlags.AIConsent?, version: Int = PrivacyModel.consentVersion) -> Bool {
+            kept?.version == version
+        }
+
+        /// App Review 5.1.2(i): nobody is shown a page past privacy without having agreed. `show` is the page to open:
+        /// privacy in place of any later page while there is no agreement; `after` is then the page to return to
+        /// once they agree, so a person who was mid-run on an older build (whose privacy page had "next") agrees and
+        /// carries on exactly where they were. Pages up to privacy, and everyone who agreed, pass unchanged.
+        static func consentGate(_ step: Step, agreed: Bool) -> (show: Step, after: Step?) {
+            guard !agreed, let privacy = allCases.firstIndex(of: .privacy), let place = allCases.firstIndex(of: step), place > privacy
+            else { return (step, nil) }
+            return (.privacy, step)
+        }
+
         /// F263: whether a source is connected, from a read of the server's sources; nil when the read did not land.
         static func connected(read: Bool, sources: [Flows.ConnectSource]) -> Bool? {
             read ? sources.contains { $0.state == .connected } : nil
@@ -133,6 +153,8 @@ struct LiveFirstRunHost: View {
     @State private var step: Step?
     @State private var cameBack = false
     @State private var tease: TeaseModel?
+    /// App Review 5.1.2(i): the page privacy stands in front of (`Step.consentGate`); "i agree" returns there.
+    @State private var returnAfterAgreeing: Step?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func next(after step: Step) -> Step? {
@@ -174,21 +196,31 @@ struct LiveFirstRunHost: View {
                 let connected = await hasConnectedSource()
                 // B20: the page the person was on when the host was last up, kept on the phone
                 let kept = await platform.personFlags?.firstRunStep()
+                // App Review 5.1.2(i): the agreement to the named companies, as kept on the phone
+                let agreed = await Step.hasAgreed(platform.personFlags?.aiConsent())
                 guard step == nil else { return }
+                let resumed: Step
                 if heard == true {
-                    step = Step.afterTease(connected: connected)
+                    resumed = Step.afterTease(connected: connected)
                 } else if let seam = platform.firstRun, seam.isLoaded {
                     let derived = Step.startStep(teaseHeard: heard, questions: seam.questions, answered: seam.answeredKeys, connected: connected)
-                    step = Step.resumeStep(kept: kept, derived: derived, teaseHeard: heard, connected: connected)
-                    if step == .gettingReady {
-                        // resumed on getting ready: the wait is timed from here, as `advance()` does
-                        platform.person?.firstEpisode.beginWaiting()
-                    }
+                    resumed = Step.resumeStep(kept: kept, derived: derived, teaseHeard: heard, connected: connected)
+                } else {
+                    return
+                }
+                // nobody opens past privacy without having agreed: privacy first, then back to where they were
+                let gate = Step.consentGate(resumed, agreed: agreed)
+                returnAfterAgreeing = gate.after
+                step = gate.show
+                if gate.show == .gettingReady {
+                    // resumed on getting ready: the wait is timed from here, as `advance()` does
+                    platform.person?.firstEpisode.beginWaiting()
                 }
             }
             // B20: every page the run lands on is kept, so the next launch (or a rebuilt host) opens exactly here
             .onChange(of: step) { _, new in
-                guard let new else { return }
+                // privacy standing in front of a later page is not where the person is: their own page stays kept
+                guard let new, returnAfterAgreeing == nil else { return }
                 let flags = platform.personFlags
                 Task { await flags?.keepFirstRunStep(new.rawValue) }
             }
@@ -208,7 +240,7 @@ struct LiveFirstRunHost: View {
                     )
                     .accessibilityIdentifier("firstrun.questions")
                 case .privacy:
-                    LivePrivacyVisit(onAdvance: { advance() }, onBack: {
+                    LivePrivacyVisit(onAdvance: { agreed() }, onBack: {
                         cameBack = true
                         step = .questions
                     })
@@ -367,6 +399,27 @@ struct LiveFirstRunHost: View {
             step = next
         } else {
             onDone()
+        }
+    }
+
+    /// "i agree" (App Review 5.1.2(i)): the version of the companies' list agreed to is kept on the phone with the
+    /// date, then the run moves on: back to the page privacy stood in front of, when there was one, else to the next
+    /// page. A write that fails does not hold the person: the next launch finds no agreement and asks again.
+    private func agreed() {
+        let flags = platform.personFlags
+        Task {
+            _ = await flags?.keepAIConsent(version: PrivacyModel.consentVersion)
+            guard step == .privacy else { return }
+            guard let back = returnAfterAgreeing else {
+                advance()
+                return
+            }
+            returnAfterAgreeing = nil
+            if back == .gettingReady {
+                // the wait is timed from here, as `advance()` does
+                platform.person?.firstEpisode.beginWaiting()
+            }
+            step = back
         }
     }
 

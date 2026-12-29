@@ -39,8 +39,8 @@ struct RVoiceComposerTests {
         let speaking = RVoiceComposer.cornerLabel(isSend: false, mode: .speaking, speaking: composer.speakingCornerLabel)
         #expect(speaking == "type instead")
         #expect(!speaking.contains("listening"))
-        // ON-5's corner moves on, so it says so
-        #expect(RVoiceComposer.cornerLabel(isSend: false, mode: .speaking, speaking: PrivacyModel.moveOnAction) == "move on")
+        // a page whose corner moves on says so
+        #expect(RVoiceComposer.cornerLabel(isSend: false, mode: .speaking, speaking: "move on") == "move on")
         // the other states keep their words
         #expect(RVoiceComposer.cornerLabel(isSend: false, mode: .listening, speaking: "move on") == "stop listening, type instead")
         #expect(RVoiceComposer.cornerLabel(isSend: false, mode: .muted, speaking: "move on") == "talk instead")

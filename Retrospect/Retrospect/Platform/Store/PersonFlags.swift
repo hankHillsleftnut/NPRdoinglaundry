@@ -34,6 +34,9 @@ extension Store {
             /// B20: the first-run page the person is on (the value is the step's name), so a relaunch, or the root
             /// rebuilding the first run under them, resumes exactly there.
             case firstRunStep = "first_run_step"
+            /// App Review 5.1.2(i): the person agreed to the named outside companies being sent their data (the value is
+            /// the version of the list agreed to; `set_at` is when). Asked again when the list's version changes.
+            case aiConsent = "ai_consent"
         }
 
         fileprivate let database: LocalDatabase
@@ -149,6 +152,41 @@ extension Store {
                 try db.execute(
                     sql: "INSERT OR REPLACE INTO flags (key, value, set_at) VALUES (?, ?, ?)",
                     arguments: [Key.firstRunStep.rawValue, step, stamp]
+                )
+            }) != nil
+        }
+
+        /// App Review 5.1.2(i): the agreement to outside companies being sent this person's data, as kept on this phone.
+        struct AIConsent: Equatable, Sendable {
+            /// The version of the companies' list that was agreed to.
+            let version: Int
+            let agreedAt: Date
+        }
+
+        /// The agreement last kept; nil when there is none, or the store is closed or unreadable.
+        func aiConsent() -> AIConsent? {
+            guard !closed else { return nil }
+            let key = Key.aiConsent.rawValue
+            let kept = try? database.writer.read { db -> (String?, String?) in
+                let value = try String.fetchOne(db, sql: "SELECT value FROM flags WHERE key = ?", arguments: [key])
+                let stamp = try String.fetchOne(db, sql: "SELECT set_at FROM flags WHERE key = ?", arguments: [key])
+                return (value, stamp)
+            }
+            guard let value = kept?.0, let version = Int(value), let stamp = kept?.1, let agreedAt = Store.Timestamp.date(stamp) else {
+                return nil
+            }
+            return AIConsent(version: version, agreedAt: agreedAt)
+        }
+
+        /// "i agree": keeps the version agreed to and when (the newest replaces the last). False when nothing was written.
+        @discardableResult
+        func keepAIConsent(version: Int) -> Bool {
+            guard !closed else { return false }
+            let stamp = Backend.Coding.timestamp(now())
+            return (try? database.writer.write { db in
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO flags (key, value, set_at) VALUES (?, ?, ?)",
+                    arguments: [Key.aiConsent.rawValue, String(version), stamp]
                 )
             }) != nil
         }

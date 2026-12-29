@@ -59,7 +59,7 @@ struct PrivacyModelTests {
         }
     }
 
-    // MARK: Only next moves on (F53)
+    // MARK: Only "i agree" moves on (F53; App Review 5.1.2(i))
 
     @Test("the end of Retro's reading never moves the page on")
     func readingEndsNothingMoves() async {
@@ -72,18 +72,34 @@ struct PrivacyModelTests {
         #expect(model.phase == .reading)
     }
 
-    @Test("next moves on once, stops Retro, and nothing after it fires")
-    func nextMovesOnOnce() async {
+    @Test("i agree moves on once, stops Retro, and nothing after it fires")
+    func agreeMovesOnOnce() async {
         let model = make()
         let run = Task { await model.run() }
         await settle { reading.isReading }
-        model.next()
-        model.next()
+        model.agree()
+        model.agree()
         model.back()
+        model.notNow()
         await run.value
         #expect(exits.advances == 1)
         #expect(exits.backs == 0)
         #expect(reading.stops == 1)
+        #expect(model.hasLeft)
+        #expect(!model.hasDeclined)
+    }
+
+    @Test("not now moves nothing: the page stays, says why, and i agree still moves on")
+    func notNowStays() {
+        let model = make()
+        #expect(!model.hasDeclined)
+        model.notNow()
+        #expect(model.hasDeclined)
+        #expect(!model.hasLeft)
+        #expect(exits.advances == 0)
+        #expect(exits.backs == 0)
+        model.agree()
+        #expect(exits.advances == 1)
         #expect(model.hasLeft)
     }
 
@@ -92,7 +108,7 @@ struct PrivacyModelTests {
         let model = make()
         model.back()
         model.back()
-        model.next()
+        model.agree()
         #expect(exits.backs == 1)
         #expect(exits.advances == 0)
     }
@@ -153,12 +169,20 @@ struct PrivacyModelTests {
         #expect(FlowProgress(from: -1, to: 2) == FlowProgress(from: 0, to: 1))
     }
 
-    @Test("the copy is Paper's, word for word, with a next button")
+    @Test("the copy: Paper's title and link; the button is an agreement, with a quiet not now that says why (App Review 5.1.2(i))")
     func copy() {
         #expect(PrivacyModel.title == "what you tell me stays yours.")
         #expect(PrivacyModel.policyLink == "read the privacy policy")
-        #expect(PrivacyModel.nextTitle == "next")
+        #expect(PrivacyModel.agreeTitle == "i agree")
+        #expect(PrivacyModel.notNowTitle == "not now")
+        #expect(PrivacyModel.notNowLine == "retro can't work without these companies. agree whenever you're ready.")
+        #expect(PrivacyModel.body.contains("i send it to these companies"), "what is agreed to is said plainly")
         #expect(PrivacyModel.arrival == "privacy. what you tell me stays yours.")
+        let words = [
+            PrivacyModel.title, PrivacyModel.body, PrivacyModel.policyLink, PrivacyModel.agreeTitle, PrivacyModel.notNowTitle,
+            PrivacyModel.notNowLine,
+        ] + PrivacyModel.providers.map(\.line)
+        #expect(words.allSatisfy { !$0.contains("\u{2014}") && $0 == $0.lowercased() }, "lowercase, no long dashes")
     }
 
     @Test("audit H5: the page names every outside AI company and what each is sent; no unnamed \"trusted companies\"")
@@ -167,5 +191,29 @@ struct PrivacyModelTests {
         #expect(PrivacyModel.providers.allSatisfy { !$0.sees.isEmpty })
         #expect(!PrivacyModel.body.contains("trusted companies"))
         #expect(PrivacyModel.providers[0].line == "openai and anthropic · what you write, say and connect, health too if you connect it")
+    }
+
+    /// Every version of the companies' list people have agreed to, word for word. Never edit a row. A change to
+    /// `PrivacyModel.providers` (a company, or what one is sent) is a new row here under the next number, and
+    /// `PrivacyModel.consentVersion` moves to that number, so the agreement kept on each phone no longer matches
+    /// and the first run asks again.
+    private static let agreedLists: [Int: [String]] = [
+        1: [
+            "openai and anthropic · what you write, say and connect, health too if you connect it",
+            "elevenlabs · what i say back to you, to speak it",
+            "perplexity · questions drawn from what you tell me, and the public handles you give me",
+            "supadata · links to youtube videos you save, to read what is said in them",
+        ],
+    ]
+
+    @Test("App Review 5.1.2(i): the companies' list can't change without a new version, so nobody's agreement covers a list they never saw")
+    func providersAreVersioned() {
+        #expect(
+            Self.agreedLists[PrivacyModel.consentVersion] == PrivacyModel.providers.map(\.line),
+            "the list changed: add it to agreedLists under the next number and raise PrivacyModel.consentVersion to it"
+        )
+        // every version from the first to this one is on record, and no two are the same list
+        #expect(Set(Self.agreedLists.keys) == Set(1 ... PrivacyModel.consentVersion))
+        #expect(Set(Self.agreedLists.values).count == Self.agreedLists.count)
     }
 }
