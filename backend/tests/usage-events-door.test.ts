@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { doorSuite } from './support/door-suite.js';
 import { startHarness } from './support/harness.js';
 import type { UsageRow } from '../src/usage/events.js';
 
 /** Contract 00 §5b: what the app did, so we can see where people stop. */
 const fixture = (name: string) =>
-  JSON.parse(readFileSync(fileURLToPath(new URL(`../../docs/team/contracts/fixtures/00/${name}`, import.meta.url)), 'utf8'));
+  JSON.parse(readFileSync(join(__dirname, '../../docs/team/contracts/fixtures/00', name), 'utf8'));
 const BODY = fixture('events.request.json') as { sessionId: string; events: Record<string, unknown>[] };
 const NOW = Date.parse('2026-10-22T09:31:00.000Z');
 const ME = '11111111-1111-4111-8111-111111111111';
