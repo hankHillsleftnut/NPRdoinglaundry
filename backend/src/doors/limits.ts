@@ -27,7 +27,7 @@
  * These are about speed. How many WRONG codes a day anyone may try is counted
  * separately (DOOR_LIMITS.inviteWrongCodes, src/invites/attempts.ts).
  */
-export type LimitBucket = 'read' | 'write' | 'expensive' | 'voice' | 'redeem' | 'redeemAddress' | 'publicWaitlist' | 'invitePage' | 'inviteCheck' | 'inviteCheckAddress' | 'invitePreview';
+export type LimitBucket = 'read' | 'write' | 'expensive' | 'voice' | 'events' | 'redeem' | 'redeemAddress' | 'publicWaitlist' | 'invitePage' | 'inviteCheck' | 'inviteCheckAddress' | 'invitePreview';
 
 export type TakeResult = { ok: true } | { ok: false; retryAfterSeconds: number };
 
@@ -62,6 +62,9 @@ export const DOOR_LIMITS = {
     // one line per reflection, repeat, skip and nudge: its own bucket, so talking fast never uses up the
     // expensive doors' ten a minute (or the other way round). The daily spend cap still applies (SPEND_CAPPED).
     voice: [{ windowMs: MINUTE, max: 30 }, { windowMs: HOUR, max: 200 }],
+    // App events, up to 100 a call and kept 90 days: the app sends a batch now and then, so its own small limit
+    // keeps one account from filling the table or pushing other people's events out of the queue.
+    events: [{ windowMs: MINUTE, max: 6 }, { windowMs: DAY, max: 200 }],
     redeem: [{ windowMs: 10 * MINUTE, max: 5 }],
     redeemAddress: [{ windowMs: 10 * MINUTE, max: 20 }],
     publicWaitlist: [{ windowMs: HOUR, max: 5 }],

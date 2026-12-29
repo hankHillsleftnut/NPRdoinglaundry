@@ -19,7 +19,7 @@ const keeper = () => {
 };
 
 doorSuite({
-  method: 'POST', path: '/v2/events', bucket: 'write', openToWaitlisted: true, now: NOW,
+  method: 'POST', path: '/v2/events', bucket: 'events', openToWaitlisted: true, now: NOW,
   validBody: BODY,
   invalid: { body: { ...BODY, events: [] } },
   stores: () => ({ usage: keeper() }),

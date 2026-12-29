@@ -131,6 +131,7 @@ Sharing is the system share sheet with the link and one line of text (founder co
 - `events` are §5a's `events[]`, word for word the same shape and closed lists, 1 to 100 of them. There is no field that can hold a person's words.
 - `sessionId` is one opening of the app, made on the phone. It is not a device id.
 - `keeping: false` means the server is not keeping events (`USAGE_EVENTS_ENABLED` is off). The app stops sending until its next launch.
+- Its own limit: 6 batches a minute and 200 a day for each person; a 429 loses that batch and nothing else.
 - At most once: the app forgets a batch as it sends it, and never sends one again. No `Idempotency-Key`.
 - Events older than 7 days or more than 5 minutes ahead are left out without an error.
 - Kept 90 days in `usage_events` (migration 048), and deleted with the account.
