@@ -74,12 +74,27 @@ struct SettingsTrustTests {
     func privacy() async throws {
         let data = SampleSettings(sleep: Self.instant)
         #expect(data.ambient == Flows.Settings.Ambient(enabled: true, effective: true, pausedForEveryone: false))
-        #expect(SettingsPrivacyPage.processedWhere == "europe · named providers")
+        #expect(SettingsPrivacyPage.providersTitle == "where your data goes")
         try await data.setAmbient(enabled: false)
         #expect(!data.ambient.enabled)
         #expect(!data.ambient.effective)
         try await data.deleteMyData()
         #expect(!data.ambient.enabled)
+    }
+
+    @Test("ST-5 says where data goes truthfully: the first run's own list of companies and the policy, and no region for any server")
+    func whereYourDataGoes() {
+        // one source: the list a person agreed to in the first run is the list settings shows
+        #expect(PrivacyProvidersSheet(openPolicy: { _ in }).providers == PrivacyModel.providers)
+        #expect(PrivacyModel.policyURL == LegalLinks.main.privacy)
+        // the server is in Oregon and the database's region is not confirmed: no place is named anywhere on the page
+        let words = [
+            SettingsPrivacyPage.providersTitle, SettingsPrivacyPage.providersSubline, PrivacyProvidersSheet.title, PrivacyProvidersSheet.line,
+        ] + PrivacyModel.providers.map(\.line)
+        for place in ["europe", "oregon", "united states", "region", "\u{2014}"] {
+            #expect(words.allSatisfy { !$0.contains(place) }, "\(place)")
+        }
+        #expect(words.allSatisfy { $0 == $0.lowercased() })
     }
 
     @Test("paused for everyone: your switch stays yours, but nothing reads")
