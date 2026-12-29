@@ -35,6 +35,9 @@ export function mountAdmin(app: Express, opts: {
   app.get('/dashboard/invites', (_req, res) => {
     res.sendFile(path.join(opts.publicDir, 'invites.html'));
   });
+  app.get('/dashboard/feedback', (_req, res) => {
+    res.sendFile(path.join(opts.publicDir, 'feedback.html'));
+  });
   const auth = makeAdminAuth(opts.secret);
   if (opts.diagnostics) app.use('/admin/diagnostics', auth, createAdminDiagnosticsRouter(opts.diagnostics));
   if (opts.usage) app.use('/admin/usage', auth, createAdminUsageRouter(opts.usage));

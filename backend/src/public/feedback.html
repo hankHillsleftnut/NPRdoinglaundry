@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Where people stop</title>
+<style>
+  /*
+   * Same system as the tester dashboard (testers.html): Test V0 UI tokens by name, the same sidebar, sections and panels.
+   * Dark values are not in the token set read; they follow the same names on a zinc dark base.
+   *
+   * Composition rules this page keeps:
+   *   - Page header, one focal block (the funnel and its one sentence), then sections.
+   *   - A panel is the only box; nothing inside a panel is boxed again.
+   *   - Gaps by relationship: inside 4, pair 8, item 12, group 24, section 40. Insets: row 12, card 16, page 24.
+   *   - Red only where something needs a look: the biggest drop, a problem, an error.
+   */
+  :root {
+    --bg-base: #ffffff; --bg-subtle: #fafafa; --bg-subtle-hover: #f4f4f5; --bg-disabled: #f4f4f5; --bg-pressed: #efeff0;
+    --fg-base: #18181b; --fg-subtle: #52525b; --fg-muted: #71717a; --border-subtle: #efeff0; --alpha-24: #18181b3d;
+    --tag-neutral-bg: #f4f4f5; --tag-neutral-border: #d4d4d8; --tag-neutral-text: #52525b; --tag-neutral-icon: #71717a;
+    --tag-green-bg: #ebfaf4; --tag-green-border: #ace6c7; --tag-green-text: #1a752b; --tag-green-icon: #47c163;
+    --tag-blue-bg: #dbeafe; --tag-blue-border: #93c5fd; --tag-blue-text: #1e40af; --tag-blue-icon: #3b82f6;
+    --tag-red-bg: #fff1f2; --tag-red-border: #fecdd3; --tag-red-text: #9f1239; --tag-red-icon: #f43f5e;
+    --shadow-base: 0 0 0 1px #00000014, 0 1px 2px 0 #0000001f;
+    --bar: #18181b; --bar-track: #f4f4f5; --focus: #3b82f6;
+    --gap-inside: 4px; --gap-pair: 8px; --gap-item: 12px; --gap-group: 24px; --gap-section: 40px;
+    --inset-row: 12px; --inset-card: 16px; --inset-page: 24px;
+    --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
+    --font-ui: Inter, -apple-system, system-ui, sans-serif; --font-display: "Inter Display", Inter, -apple-system, system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-base: #18181b; --bg-subtle: #0f0f11; --bg-subtle-hover: #27272a; --bg-disabled: #27272a; --bg-pressed: #303034;
+      --fg-base: #fafafa; --fg-subtle: #c4c4cc; --fg-muted: #a1a1aa; --border-subtle: #2c2c31; --alpha-24: #fafafa3d;
+      --tag-neutral-bg: #27272a; --tag-neutral-border: #3f3f46; --tag-neutral-text: #c4c4cc; --tag-neutral-icon: #a1a1aa;
+      --tag-green-bg: #0f2a1c; --tag-green-border: #1f5a39; --tag-green-text: #86e0a8; --tag-green-icon: #47c163;
+      --tag-blue-bg: #14233f; --tag-blue-border: #1e40af; --tag-blue-text: #a9c8fd; --tag-blue-icon: #3b82f6;
+      --tag-red-bg: #3a1220; --tag-red-border: #7a1f38; --tag-red-text: #fda4b4; --tag-red-icon: #f43f5e;
+      --shadow-base: 0 0 0 1px #ffffff1f, 0 1px 2px 0 #00000066;
+      --bar: #e4e4e7; --bar-track: #27272a; --focus: #93c5fd;
+    }
+  }
+  * { box-sizing: border-box; } [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg-subtle); color: var(--fg-base); font: 500 13px/20px var(--font-ui); display: flex; min-height: 100vh; }
+  p { margin: 0; } a { color: inherit; }
+  .mut { color: var(--fg-muted); } .sub { color: var(--fg-subtle); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Shell: sidebar and the main body (margin 8, ring, rounded-lg) */
+  .sidebar { width: 220px; flex: none; padding: var(--gap-item) var(--gap-pair); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: var(--gap-inside); }
+  .brand { display: flex; align-items: center; gap: var(--gap-pair); padding: 6px var(--gap-pair); margin-bottom: var(--gap-item); font-weight: 600; }
+  .brand i { width: 18px; height: 18px; border-radius: var(--r-sm); background: var(--fg-base); box-shadow: var(--shadow-base); }
+  .group-label { color: var(--fg-muted); font-size: 12px; padding: var(--gap-pair) var(--gap-pair) 0; }
+  .sidebar a { display: flex; align-items: center; padding: 6px var(--gap-pair); border-radius: var(--r-md); color: var(--fg-subtle); text-decoration: none; white-space: nowrap; }
+  .sidebar a:hover { background: var(--bg-subtle-hover); }
+  .sidebar a.on { background: var(--bg-base); color: var(--fg-base); box-shadow: var(--shadow-base); }
+  .main { flex: 1; min-width: 0; margin: var(--gap-pair) var(--gap-pair) var(--gap-pair) 0; background: var(--bg-base); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--border-subtle); }
+  .topbar { display: flex; align-items: center; gap: var(--gap-pair); height: 48px; padding: 0 var(--inset-page); border-bottom: 1px solid var(--border-subtle); position: sticky; top: 0; background: var(--bg-base); border-radius: var(--r-lg) var(--r-lg) 0 0; z-index: 2; }
+  .topbar .title { font: 600 15px/18px var(--font-display); }
+  .inner { padding: var(--inset-page) var(--inset-page) var(--gap-section); display: flex; flex-direction: column; gap: var(--gap-section); max-width: 960px; }
+  #app { display: flex; flex-direction: column; gap: var(--gap-section); }
+
+  /* Page header slot and section slot */
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gap-group); flex-wrap: wrap; }
+  .page-head > div:first-child { display: flex; flex-direction: column; gap: var(--gap-pair); }
+  h1 { font: 600 24px/28px var(--font-display); margin: 0; }
+  .section { display: flex; flex-direction: column; gap: var(--gap-item); }
+  .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gap-item) var(--gap-group); flex-wrap: wrap; }
+  .section-head > div:first-child { display: flex; flex-direction: column; gap: var(--gap-inside); }
+  h2 { font: 600 17px/20px var(--font-display); margin: 0; }
+
+  /* The one sentence: the focal line of the page */
+  .lead { font: 600 17px/24px var(--font-display); text-wrap: balance; }
+
+  /* Panel: the one box. Its rows are not boxed again. */
+  .panel { border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--border-subtle); overflow: hidden; }
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows > li { padding: var(--inset-row) var(--inset-card); border-top: 1px solid var(--border-subtle); }
+  .rows > li:first-child { border-top: 0; }
+  .empty { padding: var(--gap-group) var(--inset-card); color: var(--fg-muted); text-align: center; }
+  .callout { padding: var(--inset-row) var(--inset-card); border-radius: var(--r-lg); background: var(--tag-red-bg); color: var(--tag-red-text); box-shadow: 0 0 0 .5px var(--tag-red-border); display: flex; align-items: center; justify-content: space-between; gap: var(--gap-item); flex-wrap: wrap; }
+  .quiet { padding: var(--inset-row) var(--inset-card); border-radius: var(--r-lg); background: var(--bg-subtle); color: var(--fg-subtle); box-shadow: 0 0 0 1px var(--border-subtle); }
+
+  /* A counted row: name, bar, count, share. Used by the steps and by the pages. */
+  .count-row { display: grid; grid-template-columns: minmax(180px, 5fr) minmax(80px, 4fr) 44px 44px; align-items: center; gap: var(--gap-inside) var(--gap-item); }
+  .count-row .name { display: flex; align-items: center; gap: var(--gap-pair); flex-wrap: wrap; color: var(--fg-base); font-weight: 600; }
+  .count-row .n { text-align: right; font: 600 15px/20px var(--font-display); font-variant-numeric: tabular-nums; }
+  .count-row .share { text-align: right; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+  .count-row .note { grid-column: 1 / -1; color: var(--fg-muted); font-size: 12px; line-height: 18px; }
+  .count-row .note.big { color: var(--tag-red-text); }
+  .track { height: 8px; border-radius: var(--r-sm); background: var(--bar-track); overflow: hidden; }
+  .track i { display: block; height: 100%; min-width: 2px; border-radius: var(--r-sm); background: var(--bar); }
+  li.biggest .track i { background: var(--tag-red-icon); }
+
+  /* Badge: 18 tall, radius 4, half-pixel border, 12 medium. The raw id is the plain grey one. */
+  .badge { display: inline-flex; align-items: center; gap: var(--gap-inside); height: 18px; padding: 0 6px; border-radius: var(--r-sm); border: .5px solid var(--tag-neutral-border); background: var(--tag-neutral-bg); color: var(--tag-neutral-text); font-size: 12px; line-height: 18px; font-weight: 500; white-space: nowrap; }
+  .badge.dot::before { content: ""; width: 8px; height: 8px; border-radius: 2px; border: .5px solid var(--alpha-24); background: var(--tag-neutral-icon); }
+  .badge.green { background: var(--tag-green-bg); border-color: var(--tag-green-border); color: var(--tag-green-text); } .badge.green::before { background: var(--tag-green-icon); }
+  .badge.red { background: var(--tag-red-bg); border-color: var(--tag-red-border); color: var(--tag-red-text); } .badge.red::before { background: var(--tag-red-icon); }
+  .badge.blue { background: var(--tag-blue-bg); border-color: var(--tag-blue-border); color: var(--tag-blue-text); } .badge.blue::before { background: var(--tag-blue-icon); }
+  .badge.id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--fg-muted); }
+
+  /* Segmented control: track and a raised selected segment */
+  .segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--bg-disabled); }
+  .segmented button { height: 24px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; box-shadow: none; color: var(--fg-subtle); }
+  .segmented button[aria-pressed="true"] { background: var(--bg-base); color: var(--fg-base); box-shadow: var(--shadow-base); }
+
+  /* Inputs and the neutral button: raised */
+  input { font: inherit; height: 28px; padding: 0 var(--gap-pair); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); min-width: 0; width: 220px; }
+  input::placeholder { color: var(--fg-muted); }
+  button { font: inherit; height: 28px; padding: 0 var(--inset-row); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-base); background: var(--bg-base); color: var(--fg-base); cursor: pointer; white-space: nowrap; }
+  button:hover { background: var(--bg-subtle-hover); } button:active { background: var(--bg-pressed); } button:disabled { color: var(--fg-muted); cursor: default; }
+
+  /* A message: the words, then what it is about, then the action */
+  .msg { display: grid; grid-template-columns: 1fr auto; gap: var(--gap-pair) var(--gap-group); align-items: start; }
+  .msg .words { color: var(--fg-base); font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
+  .msg .facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-inside) var(--gap-pair); color: var(--fg-muted); font-size: 12px; line-height: 18px; grid-column: 1; }
+  .msg .facts .page { display: inline-flex; align-items: center; gap: var(--gap-inside); }
+  .msg .act { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; align-items: flex-end; gap: var(--gap-inside); }
+  .msg .act .error { max-width: 180px; text-align: right; }
+  li.done .words { color: var(--fg-muted); }
+  .error { color: var(--tag-red-text); font-size: 12px; line-height: 18px; }
+  #auth { display: flex; gap: var(--gap-pair); align-items: center; flex-wrap: wrap; }
+
+  @media (max-width: 720px) {
+    body { flex-direction: column; }
+    .sidebar { width: auto; height: auto; position: static; flex-direction: row; align-items: center; overflow-x: auto; padding: var(--gap-pair); }
+    .brand { margin: 0; padding-right: var(--gap-item); } .group-label { display: none; }
+    .sidebar a { padding: 8px 10px; }
+    .main { margin: 0 var(--gap-pair) var(--gap-pair); }
+    .topbar { display: none; }
+    .inner { padding: var(--inset-card) var(--inset-card) var(--gap-section); gap: var(--gap-group); }
+    #app { gap: var(--gap-group); }
+    .rows > li { padding: var(--inset-row); }
+    .count-row { grid-template-columns: 1fr 44px 44px; }
+    .count-row .name { grid-column: 1 / -1; }
+    .msg { grid-template-columns: 1fr; }
+    .msg .act { grid-row: auto; grid-column: 1; flex-direction: row; align-items: center; }
+    .msg .act .error { text-align: left; max-width: none; }
+    button, input { height: 36px; } .segmented button { height: 32px; padding: 0 var(--inset-row); }
+  }
+  @media (prefers-reduced-motion: no-preference) { .track i { transition: width .25s ease-out; } }
+</style>
+</head>
+<body>
+<nav class="sidebar" aria-label="Dashboard">
+  <div class="brand"><i aria-hidden="true"></i>Retrospect</div>
+  <div class="group-label">Testers</div>
+  <a href="/dashboard/testers" id="peopleLink" hidden>People</a>
+  <a href="/dashboard/feedback" class="on" aria-current="page">Where people stop</a>
+  <a href="/dashboard/invites">Invites</a>
+  <a href="/dashboard/diagnostics">Reports</a>
+</nav>
+<main class="main">
+  <div class="topbar"><span class="title">Where people stop</span></div>
+  <div class="inner">
+    <form id="auth"><input id="secret" type="password" placeholder="Admin secret" autocomplete="off" aria-label="Admin secret" aria-describedby="authError"> <button>Open</button> <span id="authError" class="error" role="alert"></span></form>
+    <div id="app" hidden></div>
+    <div id="said" class="sr" role="status" aria-live="polite"></div>
+  </div>
+</main>
+<script>
+  // Every value goes on the page as text, never as HTML.
+  let SECRET = sessionStorage.getItem('adminSecret') || '';
+  const $ = (id) => document.getElementById(id);
+  function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = String(text); if (cls) e.className = cls; return e; }
+  function kids(e, ...cs) { e.append(...cs.filter((c) => c !== null && c !== undefined && c !== false)); return e; }
+  async function api(method, path, body) {
+    const res = await fetch('/admin' + path, { method, headers: { 'x-admin-secret': SECRET, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(json.error || 'the server answered ' + res.status); e.status = res.status; throw e; }
+    return json.data;
+  }
+  const say = (text) => { $('said').textContent = ''; setTimeout(() => { $('said').textContent = text; }, 50); };
+  const people = (n) => n + ' ' + (n === 1 ? 'person' : 'people');
+  const DAY = 86400000;
+  function ago(iso) {
+    const d = Date.now() - Date.parse(iso);
+    if (!(d >= 0)) return new Date(iso).toLocaleDateString();
+    if (d < 60000) return 'just now'; if (d < 3600000) return Math.round(d / 60000) + ' min ago';
+    if (d < DAY) return Math.round(d / 3600000) + ' h ago'; if (d < 60 * DAY) return Math.round(d / DAY) + ' d ago';
+    return new Date(iso).toLocaleDateString();
+  }
+
+  // Plain names. The id from the database only ever shows as the small grey tag.
+  // `between` is how the step reads inside "most people stop between X and Y".
+  const STEPS = {
+    joined: ['Joined', 'joining'],
+    answered: ['Answered the first questions', 'answering the first questions'],
+    connected: ['Connected something', 'connecting something'],
+    finished: ['Finished setup', 'finishing setup'],
+    wrote: ['Wrote something', 'writing something'],
+    next_day: ['Came back after a day', 'coming back after a day'],
+    next_week: ['Came back after a week', 'coming back after a week'],
+  };
+  const PAGES = {
+    sign_in: 'Sign in', invite_gate: 'Invite code', waitlist: 'Waitlist', youre_in: 'Welcome ("You\'re in")', update_required: 'Update needed',
+    journal: 'Journal', brief: 'Daily brief', entries: 'All entries', entry: 'One entry', settings: 'Settings',
+    first_run: 'First run', first_episode: 'First episode',
+    'legacy.onboarding': 'Old onboarding', 'legacy.podcasts': 'Old podcasts', 'legacy.goals': 'Old goals', 'legacy.you': 'Old You page', 'legacy.settings': 'Old settings',
+    unknown: 'No page seen',
+  };
+  const tidy = (id) => { const s = String(id).replace(/^legacy\./, 'old ').replace(/[._-]+/g, ' ').trim(); return s ? s[0].toUpperCase() + s.slice(1) : 'Unnamed'; };
+  const stepName = (id) => (STEPS[id] ? STEPS[id][0] : tidy(id));
+  const stepBetween = (id) => (STEPS[id] ? STEPS[id][1] : tidy(id).toLowerCase());
+  const pageName = (id) => PAGES[id] || tidy(id);
+  const idTag = (id) => { const t = el('span', id, 'badge id'); t.title = 'The name in the database'; return t; };
+  const ABOUT = { problem: ['Problem', 'red'], idea: ['Idea', 'blue'], love: ['Love', 'green'] };
+
+  // ── Parts ────────────────────────────────────────────────────────────────
+  function segmented(label, options, current, onPick) {
+    const g = el('div', null, 'segmented'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', label);
+    return kids(g, ...options.map(([key, text]) => {
+      const b = el('button', text); b.type = 'button'; b.setAttribute('aria-pressed', String(key === current)); b.onclick = () => { if (key !== current) onPick(key); }; return b;
+    }));
+  }
+  function section(title, description, options) {
+    const s = el('section', null, 'section'); const h = el('h2', title); h.id = 'h-' + title.toLowerCase().replace(/[^a-z]+/g, '-'); s.setAttribute('aria-labelledby', h.id);
+    const desc = el('p', description, 'mut'); const body = el('div', null, 'section');
+    kids(s, kids(el('div', null, 'section-head'), kids(el('div'), h, desc), options || null), body);
+    return { node: s, body, desc };
+  }
+  function failed(what, err, retry) {
+    const c = el('div', null, 'callout'); c.setAttribute('role', 'alert');
+    const b = el('button', 'Try again'); b.type = 'button'; b.onclick = retry;
+    return kids(c, el('span', "Couldn't load " + what + ' (' + err.message + ').'), b);
+  }
+  const loading = (text) => { const p = el('p', text, 'mut'); p.setAttribute('aria-busy', 'true'); return p; };
+  // One counted row: name and tag, bar, count, share, then a note under it.
+  function countRow(name, id, n, of, note, noteBig) {
+    const pct = of > 0 ? Math.min(100, Math.round((n / of) * 100)) : 0;
+    const bar = kids(el('div', null, 'track'), el('i')); bar.setAttribute('aria-hidden', 'true'); bar.firstChild.style.width = Math.max(pct, 1) + '%'; bar.firstChild.hidden = !(n > 0);
+    const share = el('span', of > 0 ? pct + '%' : '', 'share');
+    return kids(el('div', null, 'count-row'),
+      kids(el('span', null, 'name'), el('span', name), id ? idTag(id) : null),
+      bar, kids(el('span', n, 'n'), el('span', ' ' + (n === 1 ? 'person' : 'people') + ',', 'sr')), kids(share, of > 0 ? el('span', ' of everyone', 'sr') : null),
+      note ? el('p', note, 'note' + (noteBig ? ' big' : '')) : null);
+  }
+
+  // ── State: which days, and open or all. Kept in the address so a reload stays put. ──
+  const view = { days: 30, show: 'open' };
+  (function readHash() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (['7', '30', '90'].includes(h.get('days'))) view.days = Number(h.get('days'));
+    if (h.get('show') === 'all') view.show = 'all';
+  })();
+  const keep = () => history.replaceState(null, '', '#days=' + view.days + '&show=' + view.show);
+  // A wrong or expired secret anywhere sends you back to the secret box.
+  function locked(e) {
+    if (e.status !== 401 && e.status !== 403) return false;
+    SECRET = ''; sessionStorage.removeItem('adminSecret');
+    $('app').hidden = true; $('auth').hidden = false; $('authError').textContent = 'That secret did not work.'; $('secret').focus();
+    return true;
+  }
+
+  // ── Where people stop ────────────────────────────────────────────────────
+  // Steps are counted on their own, so a later one can be higher than the one before. A drop is never below zero.
+  // In the 7 day view nobody has had a week yet, so "came back after a week" is left out of the drops.
+  function biggestDrop(steps, days) {
+    let best = null;
+    for (let i = 1; i < steps.length; i++) {
+      if (steps[i].step === 'next_week' && days <= 7) continue;
+      const lost = Math.max(0, steps[i - 1].people - steps[i].people);
+      if (lost > 0 && (!best || lost > best.lost)) best = { at: i, lost, from: steps[i - 1], to: steps[i] };
+    }
+    return best;
+  }
+  let funnelCall = 0;
+  const funnel = { lead: null, body: null, stops: null, stopsDesc: null, switchHolder: null };
+  function drawSwitch() {
+    funnel.switchHolder.replaceChildren(segmented('Time', [[7, '7 days'], [30, '30 days'], [90, '90 days']], view.days, (d) => { view.days = d; keep(); drawSwitch(); loadFunnel(); }));
+  }
+  async function loadFunnel() {
+    const mine = ++funnelCall; // a slower answer for an earlier choice is dropped
+    funnel.lead.textContent = 'People who joined in the last ' + view.days + ' days.';
+    funnel.body.replaceChildren(loading('Counting the last ' + view.days + ' days'));
+    funnel.stops.replaceChildren(loading('Loading'));
+    let d;
+    try { d = await api('GET', '/usage/funnel?days=' + view.days); }
+    catch (e) {
+      if (mine !== funnelCall || locked(e)) return;
+      funnel.body.replaceChildren(failed('the steps', e, loadFunnel)); funnel.stops.replaceChildren(el('div', 'Not loaded.', 'quiet'));
+      return;
+    }
+    if (mine !== funnelCall) return;
+    const steps = Array.isArray(d.steps) ? d.steps : []; const stops = Array.isArray(d.stops) ? d.stops : [];
+    const joined = (steps.find((s) => s.step === 'joined') || { people: 0 }).people;
+
+    if (d.notReady) {
+      const text = "The database change for this isn't applied yet (migrations 048 and 051). Nothing is counted until it is.";
+      funnel.body.replaceChildren(el('div', text, 'quiet')); funnel.stops.replaceChildren(el('div', 'Nothing to show until then.', 'quiet'));
+      say(text); return;
+    }
+    if (joined === 0) {
+      const text = 'No one joined in the last ' + view.days + ' days' + (view.days < 90 ? '. Try a longer time.' : ' since usage history was switched on.');
+      funnel.body.replaceChildren(kids(el('div', null, 'panel'), el('div', text, 'empty')));
+      funnel.stops.replaceChildren(kids(el('div', null, 'panel'), el('div', 'No one has gone quiet.', 'empty')));
+      say(text); return;
+    }
+
+    const drop = biggestDrop(steps, view.days);
+    const sentence = drop
+      ? 'Most people stop between ' + stepBetween(drop.from.step) + ' and ' + stepBetween(drop.to.step) + ': ' + drop.lost + ' of ' + drop.from.people + '.'
+      : 'No step loses anyone yet.';
+    const few = joined < 10 ? 'Only ' + people(joined) + ' joined in this time. That is too few to read much into.' : null;
+    const list = el('ol', null, 'rows');
+    steps.forEach((s, i) => {
+      const early = s.step === 'next_week' && view.days <= 7;
+      const lost = i === 0 ? 0 : Math.max(0, steps[i - 1].people - s.people);
+      const big = Boolean(drop && drop.at === i);
+      let note = null;
+      if (i === 0) note = 'Everyone who made an account in this time.';
+      else if (early) note = 'Too early to tell. No one who joined this week has had a week yet.';
+      else if (big) note = 'Biggest drop: ' + lost + ' of ' + steps[i - 1].people + ' did not get here from the step before.';
+      else if (lost > 0) note = lost + ' fewer than the step before.';
+      else note = 'No drop from the step before.';
+      list.append(kids(el('li', null, big ? 'biggest' : ''), countRow(stepName(s.step), s.step, s.people, joined, note, big)));
+    });
+    funnel.body.replaceChildren(...[
+      el('p', sentence, 'lead'),
+      few ? el('div', few, 'quiet') : null,
+      kids(el('div', null, 'panel'), list),
+      el('p', 'The share is of everyone who joined. Each step is counted on its own, so a later step can be higher than the one before.', 'mut'),
+    ].filter(Boolean));
+
+    const quiet = stops.reduce((n, s) => n + s.people, 0);
+    funnel.stopsDesc.textContent = 'People who joined in this time and have done nothing for 3 days, by the last page they saw.'
+      + (quiet > 0 && quiet < 10 ? ' Only ' + people(quiet) + ', so too few to read much into.' : '');
+    if (quiet === 0) funnel.stops.replaceChildren(kids(el('div', null, 'panel'), el('div', 'No one has gone quiet. Everyone who joined did something in the last 3 days.', 'empty')));
+    else {
+      const sl = el('ol', null, 'rows');
+      stops.forEach((s) => sl.append(kids(el('li'), countRow(pageName(s.screen), s.screen === 'unknown' ? null : s.screen, s.people, quiet,
+        s.screen === 'unknown' ? 'They went quiet before the app recorded a page.' : null))));
+      funnel.stops.replaceChildren(kids(el('div', null, 'panel'), sl), el('p', 'The share is of the ' + people(quiet) + ' who went quiet.', 'mut'));
+    }
+    say(sentence + (few ? ' ' + few : ''));
+  }
+
+  // ── What people told us ──────────────────────────────────────────────────
+  const LIMIT = 100;
+  let listCall = 0;
+  const told = { body: null, switchHolder: null };
+  function drawShow() {
+    told.switchHolder.replaceChildren(segmented('Which messages', [['open', 'Open'], ['all', 'All']], view.show, (s) => { view.show = s; keep(); drawShow(); loadMessages(); }));
+  }
+  function message(m) {
+    const li = el('li');
+    const draw = () => {
+      const about = ABOUT[m.about];
+      const when = el('time', ago(m.createdAt)); when.dateTime = m.createdAt; when.title = new Date(m.createdAt).toLocaleString();
+      const act = el('div', null, 'act');
+      const b = el('button', m.handledAt ? 'Undo' : 'Mark as handled'); b.type = 'button';
+      b.setAttribute('aria-label', (m.handledAt ? 'Undo handled: ' : 'Mark as handled: ') + m.words.slice(0, 60));
+      b.onclick = async () => {
+        const to = !m.handledAt; b.disabled = true;
+        try {
+          await api('POST', '/feedback/' + encodeURIComponent(m.id) + '/handled', { handled: to });
+          m.handledAt = to ? new Date().toISOString() : null; draw(); li.querySelector('button').focus();
+          say(to ? 'Marked as handled. Undo is on the same row.' : 'Back to open.');
+        } catch (e) {
+          if (locked(e)) return;
+          b.disabled = false; const err = el('span', "Didn't save (" + e.message + '). Try again.', 'error'); err.setAttribute('role', 'alert');
+          act.querySelectorAll('.error').forEach((x) => x.remove()); act.append(err);
+        }
+      };
+      kids(act, m.handledAt ? el('span', 'Handled', 'badge green dot') : null, b);
+      li.className = m.handledAt ? 'done' : '';
+      li.replaceChildren(kids(el('div', null, 'msg'),
+        el('p', m.words, 'words'),
+        kids(el('div', null, 'facts'),
+          about ? el('span', about[0], 'badge dot ' + about[1]) : el('span', 'No kind picked', 'badge'),
+          m.screen ? kids(el('span', null, 'page'), el('span', 'On ' + pageName(m.screen)), idTag(m.screen)) : el('span', 'Page not recorded'),
+          el('span', m.appVersion ? 'App ' + m.appVersion : 'App version not recorded'),
+          when),
+        act));
+    };
+    draw();
+    return li;
+  }
+  async function loadMessages() {
+    const mine = ++listCall;
+    told.body.replaceChildren(loading('Loading messages'));
+    let rows;
+    try { rows = await api('GET', '/feedback?limit=' + LIMIT + (view.show === 'open' ? '&open=1' : '')); }
+    catch (e) { if (mine !== listCall || locked(e)) return; told.body.replaceChildren(failed('the messages', e, loadMessages)); return; }
+    if (mine !== listCall) return;
+    if (!Array.isArray(rows) || rows.length === 0) {
+      const text = view.show === 'open' ? 'Nothing open. Every message is handled, or no one has written yet.' : 'No one has written yet.';
+      told.body.replaceChildren(kids(el('div', null, 'panel'), el('div', text, 'empty'))); say(text); return;
+    }
+    const list = el('ul', null, 'rows'); rows.forEach((m) => list.append(message(m)));
+    told.body.replaceChildren(kids(el('div', null, 'panel'), list),
+      el('p', rows.length >= LIMIT ? 'Showing the newest ' + LIMIT + '.' : (rows.length === 1 ? '1 message.' : rows.length + ' messages.'), 'mut'));
+    say((rows.length === 1 ? '1 message' : rows.length + ' messages') + (view.show === 'open' ? ' open.' : '.'));
+  }
+
+  // ── Page ─────────────────────────────────────────────────────────────────
+  function build() {
+    funnel.switchHolder = el('div'); told.switchHolder = el('div');
+    funnel.lead = el('p', '', 'mut');
+    const head = kids(el('div', null, 'page-head'), kids(el('div'), el('h1', 'Where people stop'), funnel.lead), funnel.switchHolder);
+    const steps = el('div', null, 'section'); funnel.body = steps;
+    const stops = section('Last page before going quiet', 'People who joined in this time and have done nothing for 3 days, by the last page they saw.');
+    funnel.stops = stops.body; funnel.stopsDesc = stops.desc;
+    const msgs = section('What people told us', 'Messages people sent from the app, newest first.', told.switchHolder);
+    told.body = msgs.body;
+    $('app').replaceChildren(kids(el('div', null, 'section'), head, steps), stops.node, msgs.node);
+    drawSwitch(); drawShow();
+  }
+  // The secret is checked by the first answer that comes back; both parts load side by side.
+  async function open() {
+    $('authError').textContent = '';
+    $('app').hidden = false; $('auth').hidden = true;
+    sessionStorage.setItem('adminSecret', SECRET);
+    build();
+    await Promise.all([loadFunnel(), loadMessages()]);
+  }
+  $('auth').onsubmit = (e) => { e.preventDefault(); SECRET = $('secret').value.trim(); if (SECRET) open(); else $('authError').textContent = 'Type the admin secret first.'; };
+  if (SECRET) open();
+  // The People page lives in another pull request: its link shows only where that page answers.
+  fetch('/dashboard/testers', { method: 'HEAD' }).then((r) => { if (r.ok) $('peopleLink').hidden = false; }).catch(() => undefined);
+</script>
+</body>
+</html>
