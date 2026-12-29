@@ -1,0 +1,20 @@
+name: dependency-review
+# Stops a PR that ADDS a package with a known high or critical hole. It says nothing about packages already on main
+# (Dependabot alerts cover those), so it never blocks a PR for a problem that PR didn't bring.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+        with:
+          fail-on-severity: high
