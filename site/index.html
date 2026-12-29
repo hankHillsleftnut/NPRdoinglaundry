@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Retrospect. The last data source.</title>
+<meta name="description" content="Retrospect is coming to the App Store. Join the waitlist, or check your invite code." />
+<meta name="theme-color" content="#e8e2d6" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif:opsz@12..24&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script src="/config.js" defer></script>
+<script src="/site.js" defer></script>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" focusable="false">
+    <filter id="inknoise" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.4" numOctaves="1" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.8" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="inknoise-soft" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.4" numOctaves="1" seed="7" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="1.4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
+  <canvas id="field" aria-hidden="true"></canvas>
+
+  <main class="stage">
+    <div class="head">
+      <img class="logo" src="/logo.svg" alt="Retrospect" width="112" height="86" />
+      <h1>The last data source.</h1>
+    </div>
+
+    <div class="actions">
+      <a class="btn btn-ink btn-wide" id="download" href="#" hidden>Download on the App Store</a>
+      <button class="btn btn-line btn-wide soon" id="soon" type="button"><span>Download</span><span>Coming to the App Store</span></button>
+
+      <form id="wait" novalidate>
+        <div class="capsule">
+          <label class="vh" for="email">Your email</label>
+          <input id="email" name="email" type="email" placeholder="your@email.com" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" aria-describedby="wait-msg" />
+          <div class="hp" aria-hidden="true"><label>Website <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" /></label></div>
+          <button class="btn btn-ink" id="wait-btn" type="submit" aria-label="Join the waitlist"><span class="btn-label">Join the waitlist</span><svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="20" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+        </div>
+        <p class="msg" id="wait-msg" role="status" aria-live="polite"></p>
+      </form>
+      <div class="done" id="wait-done" tabindex="-1" hidden>
+        <p class="big">You're in line.</p>
+        <p>We'll reach out when it's your turn.</p>
+      </div>
+
+      <div class="codebox">
+        <button class="textbtn" id="code-toggle" type="button" aria-expanded="false" aria-controls="code-panel">Do you have a code?</button>
+        <div id="code-panel" hidden>
+          <form id="code-form" novalidate>
+            <div class="capsule">
+              <label class="vh" for="code">Your invite code</label>
+              <input id="code" name="code" type="text" placeholder="XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="code-msg" />
+              <button class="btn btn-line" id="code-btn" type="submit">Check code</button>
+            </div>
+            <p class="msg" id="code-msg" role="status" aria-live="polite"></p>
+          </form>
+          <div class="ticket" id="ticket" tabindex="-1" hidden>
+            <p class="big" id="ticket-title">A place is saved for you.</p>
+            <div class="coderow">
+              <output id="ticket-code" aria-label="Your code"></output>
+              <button class="btn btn-line" id="copy" type="button" aria-live="polite">Copy</button>
+            </div>
+            <p class="note" id="ticket-note"></p>
+            <a class="btn btn-ink btn-wide" id="ticket-store" href="#" hidden>Download on the App Store</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="imprint">
+    <span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="wave-hand"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></g></svg>move around. all your behavior leaves an imprint.</span>
+    <p class="camline" id="camline" hidden><button class="textbtn" id="cam" type="button" aria-pressed="false">turn on camera</button><span id="cam-note">frames never leave your device.</span></p>
+  </div>
+
+</body>
+</html>
