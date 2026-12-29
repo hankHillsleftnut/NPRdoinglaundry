@@ -3,7 +3,6 @@ import { z } from 'zod';
 import type { DoorFactory } from './door.js';
 import { DoorError, sendError } from './errors.js';
 import { DiagnosticsReport } from '../diagnostics/schema.js';
-import { mountUsageDoors } from '../usage/doors.js';
 import { groups } from './groups/index.js';
 import type { V2RouterDeps } from './groups/group.js';
 
@@ -14,7 +13,7 @@ import type { V2RouterDeps } from './groups/group.js';
  *
  * P.split.server: the doors live in `groups/<area>.ts`, one file per area,
  * mounted here in the order `groups/index.ts` lists them. This file keeps only
- * the kit's sample door, the diagnostics and events doors and the 404 tail.
+ * the kit's sample door, the diagnostics door and the 404 tail.
  */
 export type { V2RouterDeps } from './groups/group.js';
 
@@ -72,9 +71,6 @@ export function createV2Router(door: DoorFactory, deps: V2RouterDeps): Router {
       nulledFields: saved.counts.nulledEnvironment,
     }),
   }));
-
-  // What the app did, so we can see where people stop (contract 00 §5b).
-  mountUsageDoors(router, door, deps.usage ?? { writer: null });
 
   // Every area's doors, in the order groups/index.ts lists them (Express matches in order).
   for (const group of groups) group.mount(router, door, deps);

@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
-import { AppEvent } from '../diagnostics/schema.js';
+import { AppEvent } from '../diagnostics/app-event.js';
 import type { UsageRow, UsageWriter } from './events.js';
 
 /**
