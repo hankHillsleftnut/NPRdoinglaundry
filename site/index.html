@@ -2,362 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-<title>The Last Data Source</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Retrospect. The last data source.</title>
+<meta name="description" content="Retrospect is coming to the App Store. Join the waitlist, or check your invite code." />
+<meta name="theme-color" content="#e8e2d6" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif:opsz@12..24&display=swap" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
-  :root {
-    --bg: #e8e2d6;        /* warm beige (app warmth, tinted up) */
-    --control: #f4ede0;   /* warm cream surface */
-    --ink: #1b1612;       /* warm near-black (dark, with warmth) */
-    --text: #38332c;      /* warm charcoal text + buttons */
-    --secondary: #7c7568; /* warm secondary */
-    --tertiary: #a39c8f;  /* warm tertiary */
-    --warm: #7a5c2a;      /* warm accent (from app warmOutline) */
-  }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html { height: 100%; background: var(--bg); }
-  body { height: 100%; background: var(--bg); overflow: hidden; }
-  body {
-    font-family: "Hedvig Letters Serif", Georgia, "Times New Roman", serif;
-    color: var(--text);
-    -webkit-font-smoothing: antialiased;
-  }
-  .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
-
-  /* Full-screen motion field */
-  /* Full-bleed: large viewport so the texture extends behind the status bar + Safari toolbar */
-  #field { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100lvh; display: block; z-index: 0; }
-
-  /* No gradient — the grid must read uniformly across the whole page. */
-  .scrim { display: none; }
-
-  /* Four independently-positionable elements (driven by body.lay-N) */
-  #el-head, #el-pill, #el-wait {
-    position: fixed; z-index: 2;
-    transition: top .5s cubic-bezier(.4,0,.2,1), left .5s cubic-bezier(.4,0,.2,1),
-                right .5s cubic-bezier(.4,0,.2,1), bottom .5s cubic-bezier(.4,0,.2,1),
-                transform .5s cubic-bezier(.4,0,.2,1);
-  }
-  #el-head, #el-pill { pointer-events: none; }
-  #el-wait { pointer-events: auto; }
-  #el-head { left:6vw; top:50%; transform:translateY(-50%); display:flex; align-items:center;
-             gap:clamp(14px,1.6vw,26px); max-width:62vw; }
-
-  /* Layout control (top-left) */
-  .layctl {
-    position: fixed; top: 16px; left: 16px; z-index: 9;
-    background: var(--control); border: 1px solid rgba(0,0,0,0.10);
-    border-radius: 14px; padding: 10px 12px;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 8px 22px rgba(0,0,0,0.08);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    width: 220px; display: none;
-  }
-  .layctl .lbl { font-size: 11px; color: var(--secondary); margin-bottom: 7px; display: flex; justify-content: space-between; }
-  .layctl .lbl b { color: var(--text); font-weight: 600; }
-  .layctl input[type=range] { width: 100%; accent-color: var(--text); }
-  .layctl .camrow {
-    display: flex; align-items: center; justify-content: space-between;
-    margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(0,0,0,0.08);
-    font-size: 11px; color: var(--secondary);
-  }
-  .layctl .camrow input { accent-color: var(--text); }
-
-  .logo { height: clamp(54px, 8vw, 88px); width: auto; opacity: 0.95; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    font-size: 12.5px; font-weight: 500; letter-spacing: 0.01em;
-    color: var(--secondary);
-    background: linear-gradient(180deg, #f7f0e7 0%, #f1e9db 100%);
-    border: 0.5px solid #ffffff; border-radius: 999px; padding: 8px 16px;
-    box-shadow: inset 0 1px 1px rgba(255,255,255,0.7),
-                0 4px 14px rgba(0,0,0,0.10),
-                0 16px 38px rgba(0,0,0,0.13);
-  }
-  .pill svg { width: 15px; height: 15px; flex: none; overflow: visible; }
-  /* the hand is slimmed (scaleX) and waves from the wrist on a smooth sine curve */
-  .wave-hand {
-    transform-box: fill-box; transform-origin: 60% 90%;
-    animation: wave-hand 2.4s cubic-bezier(.37, 0, .63, 1) infinite;
-  }
-  @keyframes wave-hand {
-    0%, 100% { transform: rotate(-8deg) scaleX(.82); }
-    50%      { transform: rotate(8deg)  scaleX(.82); }
-  }
-  @media (prefers-reduced-motion: reduce) { .wave-hand { animation: none; transform: scaleX(.82); } }
-
-  h1 {
-    font-family: "Hedvig Letters Serif", Georgia, serif;
-    font-weight: 400; font-style: normal;
-    font-size: clamp(24px, 3.4vw, 44px);
-    line-height: 1.04; letter-spacing: -0.005em; color: var(--text);
-    max-width: 90vw;
-  }
-
-  /* ─────────── BASE: split sides (#9) — logo+title left, tag+waitlist right ─────────── */
-  #el-logo  { height:clamp(34px,4.4vw,58px); width:auto; flex:none; }
-  #el-title { font-size:clamp(32px,4.8vw,60px); letter-spacing:-0.05em; color:var(--ink);
-              text-align:left; filter:url(#inknoise); }
-  #el-wait  { right:6vw; top:50%; transform:translateY(-50%); width:min(620px,54vw); }
-  #el-pill  { left:50%; transform:translateX(-50%); bottom:8vh; }
-
-  /* ─────────── 10 VARIATIONS OF #9 (typography / size / color) ─────────── */
-  /* 1 — Editorial Ink */
-
-  /* 2 — Quiet */
-
-  /* 3 — Warm Accent */
-
-  /* 4 — Compact */
-  body.var-4 #el-pill  { padding:7px 14px; font-size:12px; }
-
-  /* 5 — Statement */
-
-  /* 6 — Muted UI */
-
-  /* 7 — Light & Airy */
-
-  /* 8 — Small logo, big word */
-
-  /* 9 — Serif tag */
-  body.var-9 #el-pill  { font-family:"Hedvig Letters Serif",Georgia,serif; font-style:italic; font-size:14px; }
-
-  /* 10 — Bold + warm */
-
-  /* ─────────── 10 JOIN-BUTTON STYLES (btn-N) ─────────── */
-  body.btn-1  { --wr:16px; --br:10px; }
-  body.btn-2  { --wr:11px; --br:5px; }
-  body.btn-3  { --wr:8px;  --br:0; }
-  body.btn-4  { --wr:14px; --br:9px; }
-  body.btn-4 #el-wait button { background:transparent; color:var(--ink); border:1.5px solid var(--ink); }
-  body.btn-5  { --wr:14px; --br:9px; }
-  body.btn-5 #el-wait button { background:var(--warm); }
-  body.btn-6  { --wr:999px; --br:999px; }
-  body.btn-7  { --wr:22px; --br:14px; }
-  body.btn-7 #el-wait button { padding:14px 26px; }
-  body.btn-8  { --wr:8px; --br:2px; }
-  body.btn-8 #el-wait button { background:transparent; color:var(--ink); border:1px solid rgba(0,0,0,0.25); }
-  body.btn-9  { --wr:12px; --br:7px; }
-  body.btn-9 #el-wait button { background:transparent; color:var(--warm); border:1.5px solid var(--warm); }
-  body.btn-10 { --wr:10px; --br:6px; }
-  body.btn-10 #el-wait button { text-transform:uppercase; letter-spacing:0.08em; font-size:12px; }
-
-  /* Waitlist — single row pill: count + email + button on one line */
-  /* Waitlist = count line above a pale capsule composer (same component on web + mobile) */
-  .waitcard {
-    pointer-events: auto;
-    display: flex; flex-direction: column; align-items: stretch; gap: 8px;
-    width: 100%;
-  }
-  .count {
-    order: -1; width: 100%; justify-content: center; margin-bottom: 5px;
-    display: flex; align-items: center; gap: 6px; white-space: nowrap;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    font-size: 12.5px; color: var(--secondary);
-  }
-  .count-label { color: var(--secondary); }
-  .count .dot {
-    width: 7px; height: 7px; border-radius: 999px; background: #4caf6a;
-    box-shadow: 0 0 0 3px rgba(76,175,106,0.18); flex: none;
-  }
-  .count b { color: var(--text); font-weight: 600; }
-  .count-icon { width: 13px; height: 13px; flex: none; display: block; color: var(--text); }
-  .divider { display: none; }
-  input[type=email] {
-    flex: 1; min-width: 0; background: transparent; border: 0; outline: 0;
-    color: var(--text); font-size: 15px; letter-spacing: -0.01em;
-    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  input[type=email]::placeholder { color: var(--tertiary); }
-  button {
-    border: 1px solid rgba(255,255,255,0.3); border-radius: var(--br, 999px); cursor: pointer; flex: none;
-    background: var(--text); color: var(--bg); font-weight: 600;
-    font-size: 13px; padding: 12px 22px; white-space: nowrap; letter-spacing: -0.01em;
-    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-    position: relative; overflow: hidden; max-width: 230px; height: 46px;
-    display: inline-flex; align-items: center; justify-content: center;
-    transition: transform .12s ease, opacity .12s ease, background .25s ease,
-                max-width .3s cubic-bezier(.34,1.2,.64,1),
-                padding .3s cubic-bezier(.34,1.2,.64,1),
-                border-radius .26s cubic-bezier(.4,0,.2,1);
-  }
-  button:hover { transform: translateY(-1px); }
-  button:active { transform: translateY(0); opacity: 0.85; }
-
-  /* Pale capsule composer — same component on web + mobile */
-  .composer {
-    display: flex; align-items: center; gap: 8px; width: 100%;
-    background: linear-gradient(180deg, #f7f0e7 0%, #f1e9db 100%);
-    border: 0.5px solid #ffffff;
-    border-radius: 999px;
-    padding: 5px;
-    box-shadow: inset 0 1px 1px rgba(255,255,255,0.7),
-                0 4px 14px rgba(0,0,0,0.10),
-                0 16px 38px rgba(0,0,0,0.13);
-  }
-  .composer input[type=email] { flex: 1; min-width: 0; padding-left: 14px; }
-  .composer button { height: 44px; border-radius: 999px; padding: 0 18px; }
-
-  /* Typing morph: the "Join the waitlist" pill collapses into a PERFECT circular
-     ↑ send button. Height is fixed (46px) in both states, so max-width:46px → a
-     true circle (never an oval). Everything transitions — no pop. */
-  .btn-label { transition: opacity .18s ease; }
-  .btn-arrow {
-    position: absolute; inset: 0; margin: auto; width: 20px; height: 20px;
-    opacity: 0; transform: scale(.6);
-    transition: opacity .2s ease, transform .3s cubic-bezier(.34,1.2,.64,1);
-  }
-  #el-wait.typing button { max-width: 44px; padding: 0 !important; border-radius: 50% !important; }
-  #el-wait.typing .btn-label { opacity: 0; }
-  #el-wait.typing .btn-arrow { opacity: 1; transform: scale(1); }
-
-  /* ─────────── MOBILE: pill top · title middle-left · waitlist = bottom message bubble ─────────── */
-  @media (max-width: 700px) {
-    /* Allow a small scroll so iOS Safari collapses its toolbar into the compact,
-       translucent bar — letting the full-bleed texture show through behind it.
-       All UI is position:fixed, so nothing actually moves on scroll. */
-    html, body { height: auto; overflow: visible; }
-    body { min-height: calc(100lvh + 80px); overflow-x: hidden; }
-
-    /* "move around" tag → top center, under the notch — one line, small enough to fit */
-    #el-pill {
-      top: calc(env(safe-area-inset-top, 0px) + 56px);
-      left: 50%; right: auto; bottom: auto;
-      transform: translateX(-50%);
-      max-width: 96vw; white-space: nowrap; text-align: center;
-      font-size: 10.5px; padding: 7px 14px; gap: 5px;
-      /* edge treatment inherited from base .pill */
-    }
-    #el-pill svg { width: 16px; height: 16px; }
-
-    /* logo centered (h + v); title stacked directly below it */
-    #el-head {
-      left: 50%; right: auto; top: 50%;
-      transform: translate(-50%, -50%);
-      flex-direction: column; align-items: center; text-align: center;
-      max-width: 90vw; gap: clamp(12px, 3vw, 20px);
-    }
-    #el-title { font-size: clamp(26px, 7.5vw, 40px); text-align: center; filter: url(#inknoise-soft); } /* drastically less distortion on mobile */
-    #el-logo  { height: clamp(31px, 8.1vw, 45px); }
-
-    /* waitlist → full-width bottom bar; card chrome stripped, count above the bubble */
-    #el-wait {
-      left: 0; right: 0; bottom: 0; top: auto;
-      transform: none; width: 100%;
-    }
-    .waitcard {
-      flex-direction: column; align-items: center; gap: 8px;
-      width: 100%; background: transparent; border: 0; box-shadow: none; border-radius: 0;
-      padding: 0 26px calc(env(safe-area-inset-bottom, 0px) + 34px);
-    }
-    .count { order: -1; width: 100%; justify-content: center; margin-bottom: 5px; }
-    .count-icon { display: block; }
-    .divider { display: none; }
-
-    /* the iOS-style message-composer bubble — soft, light, rounded */
-    .composer {
-      display: flex; align-items: center; gap: 8px; width: 100%;
-      background: linear-gradient(180deg, #f7f0e7 0%, #f1e9db 100%);
-      border: 0.5px solid #ffffff;
-      border-radius: 999px;            /* fully rounded pill */
-      padding: 5px;                    /* equal inset → uniform gap around the button */
-      box-shadow: inset 0 1px 1px rgba(255,255,255,0.7),
-                  0 4px 14px rgba(0,0,0,0.10),
-                  0 16px 38px rgba(0,0,0,0.13);
-    }
-    .composer input[type=email] { flex: 1; min-width: 0; font-size: 13.5px; padding-left: 14px; }
-    /* fully-rounded button, inset evenly within the pill */
-    .composer button { height: 44px; border-radius: 999px; padding: 0 18px; }
-    #el-wait.typing button { max-width: 44px; }
-  }
-
-  .thanks { text-align: center; }
-  .thanks .big {
-    font-family: "Hedvig Letters Serif", Georgia, serif;
-    font-size: clamp(18px, 2.4vw, 24px); color: var(--text); margin-bottom: 6px;
-  }
-  .thanks .sub { font-size: 13px; color: var(--secondary); }
-
-  .denied {
-    position: fixed; bottom: 18px; left: 0; right: 0; z-index: 3;
-    text-align: center; font-size: 12px; color: var(--tertiary); display: none;
-  }
-
-  /* ─────────── Progressive ("gradient") blur at the bottom ───────────
-     Stacked masked backdrop-filter layers; the blur radius increases toward the
-     bottom edge so the waitlist + counter always sit over a clean, legible area.
-     Sits above the canvas (z0) but below the content (z2), so text stays crisp.
-     Mobile only (where the input + counter live at the bottom). */
-  .pblur, .pblur-top { display: none; }
-  @media (max-width: 700px) {
-    .pblur {
-      display: block; position: fixed; left: 0; right: 0; bottom: 0;
-      height: 55vh; z-index: 1; pointer-events: none;
-    }
-    .pblur > div { position: absolute; inset: 0; }
-    /* Non-overlapping bands (one blur level per region, no compounding) stretched
-       over a tall container with a long, gentle onset so there is no seam/line. */
-    .pblur > div:nth-child(1) { -webkit-backdrop-filter: blur(0.5px); backdrop-filter: blur(0.5px);
-      -webkit-mask: linear-gradient(to bottom, transparent 0%, #000 16%, #000 30%, transparent 46%);
-              mask: linear-gradient(to bottom, transparent 0%, #000 16%, #000 30%, transparent 46%); }
-    .pblur > div:nth-child(2) { -webkit-backdrop-filter: blur(1px); backdrop-filter: blur(1px);
-      -webkit-mask: linear-gradient(to bottom, transparent 16%, #000 30%, #000 44%, transparent 60%);
-              mask: linear-gradient(to bottom, transparent 16%, #000 30%, #000 44%, transparent 60%); }
-    .pblur > div:nth-child(3) { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
-      -webkit-mask: linear-gradient(to bottom, transparent 30%, #000 44%, #000 58%, transparent 74%);
-              mask: linear-gradient(to bottom, transparent 30%, #000 44%, #000 58%, transparent 74%); }
-    .pblur > div:nth-child(4) { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-      -webkit-mask: linear-gradient(to bottom, transparent 44%, #000 58%, #000 72%, transparent 88%);
-              mask: linear-gradient(to bottom, transparent 44%, #000 58%, #000 72%, transparent 88%); }
-    .pblur > div:nth-child(5) { -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
-      -webkit-mask: linear-gradient(to bottom, transparent 58%, #000 72%, #000 86%, transparent 100%);
-              mask: linear-gradient(to bottom, transparent 58%, #000 72%, #000 86%, transparent 100%); }
-    .pblur > div:nth-child(6) { -webkit-backdrop-filter: blur(11px); backdrop-filter: blur(11px);
-      -webkit-mask: linear-gradient(to bottom, transparent 74%, #000 88%, #000 100%);
-              mask: linear-gradient(to bottom, transparent 74%, #000 88%, #000 100%); }
-
-    /* Top progressive blur (mirror, lighter): keeps content legible under the status bar
-       now that the texture runs full-bleed behind it. Blur increases toward the top edge. */
-    .pblur-top {
-      display: block; position: fixed; left: 0; right: 0; top: 0;
-      height: 30vh; z-index: 1; pointer-events: none;
-    }
-    .pblur-top > div { position: absolute; inset: 0; }
-    .pblur-top > div:nth-child(1) { -webkit-backdrop-filter: blur(0.5px); backdrop-filter: blur(0.5px);
-      -webkit-mask: linear-gradient(to top, transparent 0%, #000 20%, #000 40%, transparent 62%);
-              mask: linear-gradient(to top, transparent 0%, #000 20%, #000 40%, transparent 62%); }
-    .pblur-top > div:nth-child(2) { -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px);
-      -webkit-mask: linear-gradient(to top, transparent 20%, #000 40%, #000 62%, transparent 84%);
-              mask: linear-gradient(to top, transparent 20%, #000 40%, #000 62%, transparent 84%); }
-    .pblur-top > div:nth-child(3) { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-      -webkit-mask: linear-gradient(to top, transparent 46%, #000 66%, #000 100%);
-              mask: linear-gradient(to top, transparent 46%, #000 66%, #000 100%); }
-  }
-  /* Desktop: single-row capsule — count inline to the left of the input (V1 layout,
-     new pale-capsule styling). Single row → naturally on the title's horizontal line. */
-  @media (min-width: 701px) {
-    .waitcard {
-      flex-direction: row; align-items: center; gap: 12px;
-      background: linear-gradient(180deg, #f7f0e7 0%, #f1e9db 100%);
-      border: 0.5px solid #ffffff; border-radius: 999px;
-      padding: 5px 5px 5px 18px;
-      box-shadow: inset 0 1px 1px rgba(255,255,255,0.7),
-                  0 4px 14px rgba(0,0,0,0.10),
-                  0 16px 38px rgba(0,0,0,0.13);
-    }
-    .composer { display: contents; }          /* input + button sit inline in the row */
-    .count { order: 0; width: auto; margin: 0; flex: none; }
-    .divider { display: block; width: 1px; align-self: stretch; background: rgba(0,0,0,0.10); margin: 5px 0; }
-    .composer input[type=email] { padding-left: 0; }
-  }
-</style>
+<link href="https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif:opsz@12..24&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script src="/config.js" defer></script>
+<script src="/site.js" defer></script>
 </head>
-<body class="var-7 btn-7">
-  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+<body>
+  <svg class="defs" aria-hidden="true" focusable="false">
     <filter id="inknoise" x="-5%" y="-5%" width="110%" height="110%">
       <feTurbulence type="fractalNoise" baseFrequency="0.4" numOctaves="1" seed="7" result="n"/>
       <feDisplacementMap in="SourceGraphic" in2="n" scale="2.8" xChannelSelector="R" yChannelSelector="G"/>
@@ -367,381 +24,61 @@
       <feDisplacementMap in="SourceGraphic" in2="n" scale="1.4" xChannelSelector="R" yChannelSelector="G"/>
     </filter>
   </svg>
-  <canvas id="field"></canvas>
-  <div class="scrim"></div>
-  <!-- Progressive bottom blur: keeps the waitlist + counter legible over the pixel field -->
-  <div class="pblur" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div><div></div></div>
-  <div class="pblur-top" aria-hidden="true"><div></div><div></div><div></div></div>
+  <canvas id="field" aria-hidden="true"></canvas>
 
-  <div class="layctl">
-    <div class="lbl"><span>Variation of #9</span><b id="layname">1 · Editorial Ink</b></div>
-    <input id="layslider" type="range" min="1" max="10" step="1" value="1" />
-    <div class="lbl" style="margin-top:10px"><span>Button</span><b id="btnname">3 · Square</b></div>
-    <input id="btnslider" type="range" min="1" max="10" step="1" value="3" />
-    <label class="camrow"><span>Camera</span><input id="camtoggle" type="checkbox" checked /></label>
-    <label class="camrow"><span>Subtle motion</span><input id="subtletoggle" type="checkbox" checked /></label>
-  </div>
-
-  <div id="el-head">
-    <img class="logo" id="el-logo" src="logo.svg" alt="Retrospect" />
-    <h1 id="el-title">The last data source.</h1>
-  </div>
-  <span class="pill" id="el-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="wave-hand"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></g></svg>move around. all your behavior leaves an imprint.</span>
-
-  <form class="waitcard" id="el-wait">
-    <span class="count"><svg class="count-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-4.42 0-8 2.69-8 6v2h16v-2c0-3.31-3.58-6-8-6Z"/></svg><b id="count">1,295</b><span class="count-label">on the list</span></span>
-    <span class="divider"></span>
-    <div class="composer">
-      <input id="email" type="email" placeholder="your@email.com" required autocomplete="email" />
-      <button type="submit"><span class="btn-label">Join the waitlist</span><svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="20" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+  <main class="stage">
+    <div class="head">
+      <img class="logo" src="/logo.svg" alt="Retrospect" width="112" height="86" />
+      <h1>The last data source.</h1>
     </div>
-  </form>
 
-  <div class="denied sans" id="denied">camera off — allow it to become the data source</div>
+    <div class="actions">
+      <a class="btn btn-ink btn-wide" id="download" href="#" hidden>Download on the App Store</a>
+      <button class="btn btn-line btn-wide soon" id="soon" type="button"><span>Download</span><span>Coming to the App Store</span></button>
 
-<script>
-  // Full-screen motion field: webcam → frame difference → ink pixels on cream.
-  // All client-side; no frame ever leaves the device.
-  const field = document.getElementById('field');
-  const ctx = field.getContext('2d');
-  const denied = document.getElementById('denied');
+      <form id="wait" novalidate>
+        <div class="capsule">
+          <label class="vh" for="email">Your email</label>
+          <input id="email" name="email" type="email" placeholder="your@email.com" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" aria-describedby="wait-msg" />
+          <div class="hp" aria-hidden="true"><label>Website <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" /></label></div>
+          <button class="btn btn-ink" id="wait-btn" type="submit" aria-label="Join the waitlist"><span class="btn-label">Join the waitlist</span><svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="20" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+        </div>
+        <p class="msg" id="wait-msg" role="status" aria-live="polite"></p>
+      </form>
+      <div class="done" id="wait-done" tabindex="-1" hidden>
+        <p class="big">You're in line.</p>
+        <p>We'll reach out when it's your turn.</p>
+      </div>
 
-  // Processing grid dims. Default 320×240 (desktop). On portrait phones these
-  // adapt to the screen's aspect ratio (square cells) so the camera is never
-  // squished into a 4:3 buffer. See resize().
-  let gw = 320, gh = 240, portrait = false;
-  const proc = document.createElement('canvas');
-  proc.width = gw; proc.height = gh;
-  const pctx = proc.getContext('2d', { willReadFrequently: true });
+      <div class="codebox">
+        <button class="textbtn" id="code-toggle" type="button" aria-expanded="false" aria-controls="code-panel">Do you have a code?</button>
+        <div id="code-panel" hidden>
+          <form id="code-form" novalidate>
+            <div class="capsule">
+              <label class="vh" for="code">Your invite code</label>
+              <input id="code" name="code" type="text" placeholder="XXXX-XXXX" maxlength="24" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-describedby="code-msg" />
+              <button class="btn btn-line" id="code-btn" type="submit">Check code</button>
+            </div>
+            <p class="msg" id="code-msg" role="status" aria-live="polite"></p>
+          </form>
+          <div class="ticket" id="ticket" tabindex="-1" hidden>
+            <p class="big" id="ticket-title">A place is saved for you.</p>
+            <div class="coderow">
+              <output id="ticket-code" aria-label="Your code"></output>
+              <button class="btn btn-line" id="copy" type="button" aria-live="polite">Copy</button>
+            </div>
+            <p class="note" id="ticket-note"></p>
+            <a class="btn btn-ink btn-wide" id="ticket-store" href="#" hidden>Download on the App Store</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
 
-  let prevGray = null;
-  const THRESH = 12;
-  const BG_RGB = '232,226,214';   // warm beige (matches --bg)
-  const INK_RGB = '27,22,18';     // warm near-black (matches --ink)
+  <div class="imprint">
+    <span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="wave-hand"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></g></svg>move around. all your behavior leaves an imprint.</span>
+    <p class="camline" id="camline" hidden><button class="textbtn" id="cam" type="button" aria-pressed="false">turn on camera</button><span id="cam-note">frames never leave your device.</span></p>
+  </div>
 
-  const video = document.createElement('video');
-  video.muted = true; video.playsInline = true;
-
-  // Shared aspect-preserving "cover" mapping (computed on resize).
-  let scale = 1, offX = 0, offY = 0, half = 0, radius = 1;
-  function computeMap() {
-    // Portrait: square cells sized to width (full-bleed, undistorted).
-    // Desktop/landscape: original aspect-preserving "cover".
-    scale = portrait
-      ? field.width / gw
-      : Math.max(field.width / gw, field.height / gh);
-    offX = (field.width - gw * scale) / 2;
-    offY = (field.height - gh * scale) / 2;
-    half = scale / 2;
-    radius = half * 0.95;
-  }
-
-  // Faint resting pixel grid — built once per resize, blitted every frame so
-  // you always see the (very light) circle-pixel grid before motion colors it.
-  const gridCanvas = document.createElement('canvas');
-  const gctx = gridCanvas.getContext('2d');
-  function buildGrid() {
-    gridCanvas.width = field.width;
-    gridCanvas.height = field.height;
-    gctx.clearRect(0, 0, field.width, field.height);
-    gctx.fillStyle = 'rgba(' + INK_RGB + ',0.004)'; // barely-there resting grid
-    const TAU = Math.PI * 2;
-    for (let y = 0; y < gh; y++) {
-      for (let x = 0; x < gw; x++) {
-        gctx.beginPath();
-        gctx.arc(offX + x * scale + half, offY + y * scale + half, radius, 0, TAU);
-        gctx.fill();
-      }
-    }
-  }
-
-  // Trail layer: motion is drawn here and decays to FULLY transparent, so the
-  // background always returns to its original state (no permanent memory).
-  const trailCanvas = document.createElement('canvas');
-  const tctx = trailCanvas.getContext('2d');
-
-  // A more visible static dot field — shown when the camera is OFF (pixel-art mode).
-  const artCanvas = document.createElement('canvas');
-  const actx = artCanvas.getContext('2d');
-  function buildArtGrid() {
-    artCanvas.width = field.width;
-    artCanvas.height = field.height;
-    actx.clearRect(0, 0, field.width, field.height);
-    actx.fillStyle = 'rgba(' + INK_RGB + ',0.09)';
-    const TAU = Math.PI * 2;
-    for (let y = 0; y < gh; y++) {
-      for (let x = 0; x < gw; x++) {
-        actx.beginPath();
-        actx.arc(offX + x * scale + half, offY + y * scale + half, radius, 0, TAU);
-        actx.fill();
-      }
-    }
-  }
-
-  function drawStaticArt() {
-    ctx.fillStyle = 'rgb(' + BG_RGB + ')';
-    ctx.fillRect(0, 0, field.width, field.height);
-    ctx.drawImage(artCanvas, 0, 0);
-  }
-
-  function resize() {
-    // Size the backing store to the full-bleed element at full device resolution.
-    const dpr = window.devicePixelRatio || 1;
-    field.width = field.clientWidth * dpr;
-    field.height = field.clientHeight * dpr;
-
-    // Adapt the processing grid to the viewport. Portrait phones get a grid that
-    // matches the screen aspect (square cells) so the camera isn't squished;
-    // desktop/landscape keeps the original 320×240 → identical to V1.
-    portrait = field.clientHeight > field.clientWidth;
-    if (portrait) {
-      const cell = 4.5 * dpr; // ~matches desktop dot pitch
-      gw = Math.max(1, Math.round(field.width / cell));
-      gh = Math.max(1, Math.round(field.height / cell));
-    } else {
-      gw = 320; gh = 240;
-    }
-    proc.width = gw; proc.height = gh;
-    prevGray = null; // grid size may have changed — drop the stale baseline
-
-    computeMap();
-    buildGrid();
-    buildArtGrid();
-    trailCanvas.width = field.width;
-    trailCanvas.height = field.height;
-    tctx.clearRect(0, 0, field.width, field.height);
-    if (running) {
-      ctx.fillStyle = 'rgb(' + BG_RGB + ')';
-      ctx.fillRect(0, 0, field.width, field.height);
-    } else {
-      drawStaticArt();
-    }
-  }
-  window.addEventListener('resize', resize);
-
-  // ── Camera on/off + subtle-motion mode ─────────────────────────────────
-  let running = false, rafId = null, currentStream = null;
-  let subtle = true;   // subtle mode: lighter pixels + much longer trail
-
-  async function startCamera() {
-    denied.style.display = 'none';
-    try {
-      currentStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false
-      });
-      video.srcObject = currentStream;
-      await video.play();
-      prevGray = null;            // fresh baseline so the first frame isn't all-motion
-      running = true;
-      rafId = requestAnimationFrame(loop);
-    } catch (e) {
-      denied.style.display = 'block';
-    }
-  }
-
-  function stopCamera() {
-    running = false;
-    if (rafId) cancelAnimationFrame(rafId);
-    if (currentStream) { currentStream.getTracks().forEach((t) => t.stop()); currentStream = null; }
-    prevGray = null;
-    tctx.clearRect(0, 0, field.width, field.height);
-    drawStaticArt();              // leave the static pixel-art field
-  }
-
-  function loop() {
-    if (!running) return;
-    pctx.save();
-    pctx.scale(-1, 1);
-    if (portrait && video.videoWidth) {
-      // Cover-fit the real camera frame into the grid → preserves aspect ratio
-      // (no horizontal squish), crops the overflow instead of stretching.
-      const vw = video.videoWidth, vh = video.videoHeight;
-      const s = Math.max(gw / vw, gh / vh);
-      const dw = vw * s, dh = vh * s;
-      const dx = (gw - dw) / 2, dy = (gh - dh) / 2;
-      pctx.drawImage(video, -dx - dw, dy, dw, dh);
-    } else {
-      pctx.drawImage(video, -gw, 0, gw, gh);
-    }
-    pctx.restore();
-
-    const data = pctx.getImageData(0, 0, gw, gh).data;
-
-    // Subtle mode: lighter pixels + slower trail decay (longer-lingering background).
-    const trailFade = subtle ? 0.035 : 0.08;  // higher = shorter trail; always → 0
-    const inkBase   = subtle ? 0.03 : 0.32;   // base darkness of a motion pixel
-    const inkRange  = subtle ? 0.05 : 0.68;   // how much darker strong motion gets
-
-    // Decay the trail toward FULLY transparent (destination-out) so nothing
-    // permanent is ever left behind — pixels always return to the base state.
-    tctx.globalCompositeOperation = 'destination-out';
-    tctx.fillStyle = 'rgba(0,0,0,' + trailFade + ')';
-    tctx.fillRect(0, 0, field.width, field.height);
-    tctx.globalCompositeOperation = 'source-over';
-
-    const TAU = Math.PI * 2;
-    const garr = prevGray || new Float32Array(gw * gh);
-
-    for (let y = 0; y < gh; y++) {
-      for (let x = 0; x < gw; x++) {
-        const i = (y * gw + x);
-        const p = i * 4;
-        const gray = (data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114);
-        if (prevGray) {
-          const diff = Math.abs(gray - prevGray[i]);
-          if (diff > THRESH) {
-            const intensity = Math.min(1, (diff - THRESH) / 55);
-            tctx.fillStyle = 'rgba(' + INK_RGB + ',' + (inkBase + intensity * inkRange) + ')';
-            tctx.beginPath();
-            tctx.arc(offX + x * scale + half, offY + y * scale + half, radius, 0, TAU);
-            tctx.fill();
-          }
-        }
-        garr[i] = gray;
-      }
-    }
-    prevGray = garr;
-
-    // Composite: fresh opaque cream base + faint idle grid + the decaying trail.
-    ctx.fillStyle = 'rgb(' + BG_RGB + ')';
-    ctx.fillRect(0, 0, field.width, field.height);
-    ctx.drawImage(gridCanvas, 0, 0);
-    ctx.drawImage(trailCanvas, 0, 0);
-
-    rafId = requestAnimationFrame(loop);
-  }
-
-  resize();        // size canvas + draw initial static art
-  startCamera();   // then turn the camera on by default
-
-  // Camera toggle (in the control panel)
-  const camToggle = document.getElementById('camtoggle');
-  camToggle.addEventListener('change', () => {
-    if (camToggle.checked) startCamera();
-    else stopCamera();
-  });
-
-  const subtleToggle = document.getElementById('subtletoggle');
-  subtleToggle.addEventListener('change', () => {
-    subtle = subtleToggle.checked;
-    // Clear both layers so the mode switch reads cleanly (no leftover trail).
-    tctx.clearRect(0, 0, field.width, field.height);
-    ctx.fillStyle = 'rgb(' + BG_RGB + ')';
-    ctx.fillRect(0, 0, field.width, field.height);
-  });
-
-  // Waitlist counter (inside the card)
-  const countEl = document.getElementById('count');
-  // Deterministic, universal waitlist count: identical for every visitor and climbs
-  // over real time (no per-session reset). Anchored at 1,295 on 2026-06-04 00:00 UTC,
-  // +3 every 8 hours → a coherent, always-growing story for anyone who visits.
-  const COUNT_EPOCH = Date.UTC(2026, 5, 4, 0, 0, 0);
-  const COUNT_BASE = 1295;
-  const COUNT_STEP = 3;
-  const COUNT_PERIOD = 8 * 60 * 60 * 1000; // 8 hours
-  function liveCount() {
-    const steps = Math.max(0, Math.floor((Date.now() - COUNT_EPOCH) / COUNT_PERIOD));
-    return COUNT_BASE + COUNT_STEP * steps;
-  }
-  let count = liveCount();
-  const fmt = (n) => n.toLocaleString('en-US');
-  function renderCount() { countEl.textContent = fmt(count); }
-  renderCount();
-  // Re-check each minute so a tab left open rolls over exactly at the 8-hour mark.
-  setInterval(() => { count = liveCount(); renderCount(); }, 60000);
-
-  // Layout playground — slider cycles 15 presets (body.lay-N)
-  const VARIATIONS = [
-    'Editorial Ink', 'Quiet', 'Warm Accent', 'Compact', 'Statement',
-    'Muted UI', 'Light & Airy', 'Small logo, big word', 'Serif tag', 'Bold + warm'
-  ];
-  const BUTTONS = ['Soft square','Sharp','Square','Outline','Warm fill','Pill','Big rounded','Hairline outline','Warm outline','Uppercase'];
-  const slider = document.getElementById('layslider');
-  const layname = document.getElementById('layname');
-  const btnslider = document.getElementById('btnslider');
-  const btnname = document.getElementById('btnname');
-
-  function applyVar(n) {
-    for (let i = 1; i <= 10; i++) document.body.classList.remove('var-' + i);
-    document.body.classList.add('var-' + n);
-    layname.textContent = n + ' · ' + VARIATIONS[n - 1];
-    localStorage.setItem('lds_var', String(n));
-  }
-  function applyBtn(n) {
-    for (let i = 1; i <= 10; i++) document.body.classList.remove('btn-' + i);
-    document.body.classList.add('btn-' + n);
-    btnname.textContent = n + ' · ' + BUTTONS[n - 1];
-    localStorage.setItem('lds_btn', String(n));
-  }
-
-  slider.value = 7; applyVar(7);      // V1: Light & Airy
-  btnslider.value = 7; applyBtn(7);   // V1: Big rounded
-  slider.addEventListener('input', () => applyVar(parseInt(slider.value, 10)));
-  btnslider.addEventListener('input', () => applyBtn(parseInt(btnslider.value, 10)));
-
-  // ── Waitlist → Supabase ────────────────────────────────────────────────
-  const SUPABASE_URL = 'https://ukbbwknojuosmfewggom.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_HB1vi5kWN4It1-sPgrGZXQ_fK8gLaix';
-  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  async function saveEmail(email) {
-    const res = await fetch(SUPABASE_URL + '/rest/v1/waitlist', {
-      method: 'POST',
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': 'Bearer ' + SUPABASE_KEY,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=minimal'
-      },
-      body: JSON.stringify({ email })
-    });
-    // 201 = inserted, 409 = already on the list (a duplicate) — both are "success" to the user.
-    if (!res.ok && res.status !== 409) {
-      throw new Error('waitlist insert failed: ' + res.status);
-    }
-  }
-
-  const form = document.getElementById('el-wait');
-  const input = document.getElementById('email');
-
-  // Morph the button into a circular ↑ the moment there's text (and back when cleared).
-  input.addEventListener('input', () => {
-    form.classList.toggle('typing', input.value.trim().length > 0);
-  });
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = input.value.trim().toLowerCase();
-    if (!EMAIL_RE.test(email)) { input.focus(); return; }
-
-    const btn = form.querySelector('button');
-    btn.disabled = true;
-
-    try {
-      await saveEmail(email);
-    } catch (err) {
-      // Network/server hiccup — keep a local backup so nothing is lost.
-      try {
-        const list = JSON.parse(localStorage.getItem('lds_waitlist') || '[]');
-        list.push({ email, at: Date.now() });
-        localStorage.setItem('lds_waitlist', JSON.stringify(list));
-      } catch (_) {}
-    }
-
-    // Buttery swap: fade the composer out, then fade the thank-you in — no pop.
-    // Opacity-only so we don't clobber the card's positioning transform.
-    form.style.transition = 'opacity .25s ease';
-    form.style.opacity = '0';
-    setTimeout(() => {
-      form.innerHTML =
-        '<div class="thanks">' +
-        '<div class="big">You\'re in line.</div>' +
-        '<div class="sub sans">We\'ll reach out when it\'s your turn.</div>' +
-        '</div>';
-      requestAnimationFrame(() => { form.style.opacity = '1'; });
-    }, 250);
-  });
-</script>
 </body>
 </html>
