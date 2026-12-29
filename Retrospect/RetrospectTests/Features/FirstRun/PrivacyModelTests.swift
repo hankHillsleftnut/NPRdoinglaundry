@@ -103,9 +103,22 @@ struct PrivacyModelTests {
         #expect(model.hasLeft)
     }
 
+    @Test("with no way back (the first run: it is the first page) back does nothing and i agree still moves on")
+    func noWayBack() {
+        let exits = exits
+        let model = PrivacyModel(readAloud: reading, policyURL: policy, onAdvance: { exits.advances += 1 })
+        #expect(!model.hasBack)
+        model.back()
+        #expect(!model.hasLeft)
+        model.agree()
+        #expect(exits.advances == 1)
+        #expect(exits.backs == 0)
+    }
+
     @Test("back reports once and nothing moves on after it")
     func backOnce() {
         let model = make()
+        #expect(model.hasBack)
         model.back()
         model.back()
         model.agree()
@@ -161,11 +174,10 @@ struct PrivacyModelTests {
 
     // MARK: Words
 
-    @Test("the page's place in the flow is 41% → 48% (Paper), and a range is clamped to 0…1")
+    @Test("the page comes before the first question, so its bar is empty, as the first question's is; a range is clamped to 0…1")
     func progress() {
-        // change 44, F337: privacy follows the first part's last question (the second, 26%), not the last
-        // F326: it ends exactly on the first checkpoint, so the ink fills that circle
-        #expect(PrivacyModel.progress == FlowProgress(from: 0.26, to: 1.0 / 3))
+        // App Review 5.1.2(i), 29 Dec: privacy is the run's first page (it followed the first part's last question, change 44)
+        #expect(PrivacyModel.progress == FlowProgress(from: 0, to: 0))
         #expect(FlowProgress(from: -1, to: 2) == FlowProgress(from: 0, to: 1))
     }
 

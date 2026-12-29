@@ -3,7 +3,7 @@
 //  First run's screens in the launcher (T02): `-Screen first-run -State questions|questions-resume|
 //  questions-offline|questions-still|questions-quick` opens ON-3–9 on `SampleFirstRunData` in that
 //  scenario (still / quick: Paper's listening and quick-answers frames); `-State privacy` opens ON-5
-//  on a silent ~8 s sample read-aloud, after which the page moves on; `-State connect|connect-3of6`
+//  on a silent ~8 s sample read-aloud (only "i agree" moves it on); `-State connect|connect-3of6`
 //  opens ON-6 on the sample sources (calendar connected, or all three); `-State getting-ready|
 //  getting-ready-still` opens ON-10 on the sample listening and episode; `-State paywall|paywall-still|
 //  paywall-nudge` opens ON-12 on the sample (dummy) plans; `-State first-home|
@@ -75,7 +75,7 @@ struct PrivacyLaunch: View {
 
     var body: some View {
         if let left {
-            // stands in for the host's next or previous page (connect ON-6, or the last question)
+            // stands in for the host's next page (the first question)
             Text(left)
                 .rText(.textMd)
                 .foregroundStyle(RColor.textSecondary)
@@ -94,8 +94,7 @@ struct PrivacyLaunch: View {
     private func makeModel() -> PrivacyModel {
         PrivacyModel(
             readAloud: SamplePrivacyReadAloud(clock: ContinuousClock()),
-            onAdvance: { left = "privacy done" },
-            onBack: { left = "back to the questions" }
+            onAdvance: { left = "privacy done" }
         )
     }
 }

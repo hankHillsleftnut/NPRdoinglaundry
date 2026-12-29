@@ -1,24 +1,25 @@
 //
 //  QuestionsModel+Parts.swift
-//  O.connect-mid (change 44, F150): privacy and connect sit in the middle of the questions. A questions page
-//  asks a part of them: the host shows the first half, then privacy and connect, then the rest. Only the rest's
+//  O.connect-mid (change 44, F150): connect sits in the middle of the questions (privacy sat there with it until
+//  29 Dec, when the agreement moved before the first question: App Review 5.1.2(i)). A questions page
+//  asks a part of them: the host shows the first half, then connect, then the rest. Only the rest's
 //  last answer finishes the seam's questions. Back on the rest's first question leaves for connect. VoiceOver's
 //  "step 4 of 5" counts over all of them, and each part has its own share of the first run's bar.
 //
 import Foundation
 
 extension QuestionsModel {
-    /// Which stretch of the first run's questions a page asks. The host shows the first part, then privacy and
+    /// Which stretch of the first run's questions a page asks. The host shows the first part, then
     /// connect, then the rest; a page on its own (the launcher, previews) asks them all.
     enum Part: Equatable, Sendable {
         /// Every question.
         case whole
-        /// The questions before privacy and connect. Answering them hands on without finishing the seam.
+        /// The questions before connect. Answering them hands on without finishing the seam.
         case first
         /// The questions after connect. Answering them finishes the seam.
         case rest
 
-        /// How many of `count` questions come before privacy and connect: half, rounded down (2 of 5).
+        /// How many of `count` questions come before connect: half, rounded down (2 of 5).
         static func firstCount(of count: Int) -> Int {
             max(count, 0) / 2
         }
@@ -40,8 +41,8 @@ extension QuestionsModel {
     }
 
     /// The first part's share of the whole first run's bar: empty on the first question (F322: nothing is filled
-    /// before the first answer), 26% on the second. Privacy fills the first checkpoint and connect takes it to 40%
-    /// (`PrivacyModel.progress`, `ConnectModel.progress`).
+    /// before the first answer), 26% on the second. Privacy, before them, leaves the bar empty, and connect takes it
+    /// across the first checkpoint to 40% (`PrivacyModel.progress`, `ConnectModel.progress`).
     static let firstProgress: ClosedRange<Double> = 0 ... 0.26
     /// The rest's share: from where connect left the bar to 55%, where getting ready takes over.
     static let restProgress: ClosedRange<Double> = 0.40 ... 0.55
@@ -55,7 +56,7 @@ extension QuestionsModel {
         }
     }
 
-    /// The questions asked split around privacy and connect.
+    /// The questions asked split around connect.
     static func parts(of questions: [Flows.FirstRunQuestion]) -> (first: [Flows.FirstRunQuestion], rest: [Flows.FirstRunQuestion]) {
         let all = asked(questions)
         return (Array(all[Part.first.range(of: all.count)]), Array(all[Part.rest.range(of: all.count)]))

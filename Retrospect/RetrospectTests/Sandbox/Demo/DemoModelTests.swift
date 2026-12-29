@@ -74,8 +74,8 @@ struct DemoModelTests {
     @Test("the first run hands over to the app at its hand-off step, and only there")
     func handOff() async {
         let store = MemoryDemoStore()
-        // privacy stands in for first home (not a step yet): the rule, not the step, is under test
-        let model = demo(store, flowStart: .questions, handOff: .privacy)
+        // connect stands in for first home (not a step yet): the rule, not the step, is under test
+        let model = demo(store, flowStart: .questions, handOff: .connect)
         #expect(model.stage == .firstRun)
         model.flow.send(.questionsDone)
         await settle { model.stage == .app }
@@ -119,11 +119,11 @@ struct DemoModelTests {
     func noHandOffYet() async {
         let model = demo(flowStart: .questions, handOff: nil)
         model.flow.send(.questionsDone)
-        await settle { model.flow.step == .privacy }
+        await settle { model.flow.step == .connect }
         for _ in 0 ..< 20 {
             await Task.yield()
         }
-        #expect(model.flow.step == .privacy)
+        #expect(model.flow.step == .connect)
         #expect(model.stage == .firstRun)
     }
 

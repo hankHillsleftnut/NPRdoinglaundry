@@ -146,10 +146,11 @@ struct ConnectModelTests {
         #expect(ConnectModel.connectOneLine == "connect one to go on.")
     }
 
-    @Test("ON-6 sits at 55%, arriving from privacy's 48%")
+    @Test("ON-6 sits at 40%, arriving from the first questions' 26%")
     func progressRange() {
-        // change 44: connect follows privacy in the middle of the questions; the rest of them start at 40%
-        #expect(ConnectModel.progress == FlowProgress(from: 1.0 / 3, to: 0.40))
+        // change 44: connect sits in the middle of the questions; the rest of them start at 40%. 29 Dec: privacy moved
+        // before the questions, so connect arrives from question two
+        #expect(ConnectModel.progress == FlowProgress(from: 0.26, to: 0.40))
     }
 
     // MARK: Connecting

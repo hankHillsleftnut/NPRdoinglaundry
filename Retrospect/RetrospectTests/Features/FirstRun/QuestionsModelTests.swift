@@ -104,7 +104,9 @@ struct QuestionsModelTests {
     func wholeFlowEndsFull() {
         #expect(QuestionsModel.progress(index: coreKeys.count - 1, count: coreKeys.count) == QuestionsModel.flowProgress.upperBound)
         // each page arrives further along than it started (which page follows which is the host's order, pinned with it)
-        #expect([PrivacyModel.progress, ConnectModel.progress, GettingReadyModel.progress].allSatisfy { $0.to > $0.from })
+        #expect([ConnectModel.progress, GettingReadyModel.progress].allSatisfy { $0.to > $0.from })
+        // privacy comes before the first question: nothing is filled yet (F322), and nothing steps back
+        #expect(PrivacyModel.progress.to == PrivacyModel.progress.from)
         // the episode is made: the last page's bar is full, exactly
         #expect(GettingReadyModel.flowFraction(phase: .making, shown: GettingReadyModel.progress.to) == GettingReadyModel.progress.to)
         #expect(GettingReadyModel.flowFraction(phase: .ready, shown: GettingReadyModel.progress.to) == 1)

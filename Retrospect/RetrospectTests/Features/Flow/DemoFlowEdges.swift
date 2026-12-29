@@ -186,17 +186,18 @@ enum DemoFlowEdges {
         DemoEdge("F05", .splash, "sign-in fails", .automatic, nil, .inPlace, .main),
         DemoEdge("F06", .inviteGate, "join the waitlist", .tap, nil, .inPlace, .main),
         DemoEdge("F07", .inviteGate, "tear", .swipe, .youreIn, .flow(from: "inviteGate", event: "ticketTorn", to: "youreIn"), .main),
-        DemoEdge("F08", .youreIn, "begin", .tap, .questions, .flow(from: "youreIn", event: "begin", to: "questions"), .main),
+        // App Review 5.1.2(i) (29 Dec): the agreement comes before the first question
+        DemoEdge("F08", .youreIn, "begin", .tap, .privacy, .flow(from: "youreIn", event: "begin", to: "privacy"), .main),
         DemoEdge("F09", .questions, "send · chip · back", .tap, nil, .inPlace, .main),
-        DemoEdge("F10", .questions, "the second answer", .tap, .privacy, .flow(from: "questions", event: "questionsDone", to: "privacy"), .main),
-        DemoEdge("F11", .privacy, "back", .back, .questions, .flow(from: "privacy", event: "back", to: "questions"), .main),
+        DemoEdge("F10", .questions, "the second answer", .tap, .connect, .flow(from: "questions", event: "questionsDone", to: "connect"), .main),
+        DemoEdge("F11", .privacy, "not now", .tap, nil, .inPlace, .main),
         DemoEdge(
             "F12",
             .privacy,
-            "read-aloud ends · tap",
-            .automatic,
-            .connect,
-            .flow(from: "privacy", event: "privacyDone", to: "connect"),
+            "i agree",
+            .tap,
+            .questions,
+            .flow(from: "privacy", event: "privacyDone", to: "questions"),
             .main
         ),
         DemoEdge("F13", .privacy, "read the privacy policy", .tap, nil, .inPlace, .main),
@@ -210,7 +211,7 @@ enum DemoFlowEdges {
             .flow(from: "connect", event: "connectDone", to: "questionsRest"),
             .main
         ),
-        DemoEdge("F16", .connect, "back", .back, .privacy, .flow(from: "connect", event: "connectBack", to: "privacy"), .main),
+        DemoEdge("F16", .connect, "back", .back, .questions, .flow(from: "connect", event: "connectBack", to: "questions"), .main),
         // change 44 (14 Nov): the rest of the questions follow connect, on the same page as the first half
         DemoEdge(
             "F16a",

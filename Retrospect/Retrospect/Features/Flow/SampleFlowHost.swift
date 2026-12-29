@@ -151,7 +151,7 @@ struct SampleFlowHost: View {
 }
 
 /// ON-5 for one visit: the model is made when the page arrives and kept while it shows; leaving the step
-/// drops it, so a return (back from connect, later) reads again on a fresh one.
+/// drops it, so another visit reads again on a fresh one.
 private struct FlowPrivacyVisit: View {
     let flow: SampleFlowModel
     @State private var model: PrivacyModel?
