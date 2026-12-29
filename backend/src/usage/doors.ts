@@ -52,7 +52,7 @@ export function rowFromAppEvent(event: AppEventInput, who: { userId: string; ses
 export function mountUsageDoors(router: Router, door: DoorFactory, deps: UsageDoorDeps): void {
   router.post('/events', door({
     name: 'events.create',
-    bucket: 'write',
+    bucket: 'events',
     // The gate and the waitlist are the first places people stop.
     openToWaitlisted: true,
     request: EventsBody,
