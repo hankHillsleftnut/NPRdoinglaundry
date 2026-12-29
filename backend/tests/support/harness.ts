@@ -103,6 +103,7 @@ export async function startHarness(opts: {
   reflectModel?: AppDeps['reflectModel'];
   lineVoice?: AppDeps['lineVoice'];
   usage?: AppDeps['usage'];
+  feedback?: AppDeps['feedback'];
   sources?: AppDeps['sources'];
   oauthStates?: AppDeps['oauthStates'];
   goals?: AppDeps['goals'];
@@ -193,6 +194,7 @@ export async function startHarness(opts: {
     reflectModel: opts.reflectModel ?? null,
     lineVoice: opts.lineVoice ?? null,
     ...(opts.usage ? { usage: opts.usage } : {}),
+    ...(opts.feedback ? { feedback: opts.feedback } : {}),
     ...(opts.threadSpend ? { threadSpend: opts.threadSpend } : {}),
   });
   const appServer = createServer(app);

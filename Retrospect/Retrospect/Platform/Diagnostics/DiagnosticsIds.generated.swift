@@ -99,6 +99,7 @@ extension Platform.Diagnostics {
         case episodesByIdClaimsByClaimId = "/v2/episodes/:id/claims/:claimId"
         case episodesByIdFeedback = "/v2/episodes/:id/feedback"
         case events = "/v2/events"
+        case feedback = "/v2/feedback"
         case goals = "/v2/goals"
         case goalsRead = "/v2/goals/read"
         case guesses = "/v2/guesses"

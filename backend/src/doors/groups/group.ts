@@ -19,6 +19,7 @@ import type { ConversationDoorDeps } from '../../conversation/doors.js';
 import type { ThreadDoorDeps } from '../../threads/doors.js';
 import type { NotificationDoorDeps } from '../../notifications/doors.js';
 import type { UsageDoorDeps } from '../../usage/doors.js';
+import type { FeedbackDoorDeps } from '../../feedback/doors.js';
 import type { VoiceDoorDeps } from '../../voice/doors.js';
 
 /**
@@ -57,6 +58,8 @@ export interface V2RouterDeps {
   voice?: VoiceDoorDeps;
   /** Where people start and stop (migration 048). Absent, events are not kept: the door says `keeping: false`. */
   usage?: UsageDoorDeps;
+  /** A line to us (migration 052). Absent, the door answers `internal` (and reports it): never a silent 404. */
+  feedback?: FeedbackDoorDeps;
 }
 
 /**

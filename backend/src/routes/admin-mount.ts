@@ -4,6 +4,8 @@ import { makeAdminAuth } from '../middleware/admin-auth.js';
 import { adminRouter } from './admin.js';
 import { createAdminDiagnosticsRouter } from './admin-diagnostics.js';
 import type { DiagnosticsStore } from '../diagnostics/store.js';
+import { createAdminFeedbackRouter } from '../feedback/admin.js';
+import type { FeedbackStore } from '../feedback/store.js';
 import { createAdminInviteRouter, type AdminInviteDeps } from '../invites/admin.js';
 import { createAdminUsageRouter, type UsageReader } from '../usage/admin.js';
 
@@ -17,6 +19,7 @@ import { createAdminUsageRouter, type UsageReader } from '../usage/admin.js';
 export function mountAdmin(app: Express, opts: {
   secret: string | null; publicDir: string; diagnostics?: DiagnosticsStore; invites?: AdminInviteDeps;
   usage?: { reader: UsageReader; now: () => number };
+  feedback?: { store: FeedbackStore; now: () => number };
 }): boolean {
   if (!opts.secret) {
     console.warn('[admin] ADMIN_SECRET is not set: /admin, /dashboard and /public are not mounted.');
@@ -35,6 +38,7 @@ export function mountAdmin(app: Express, opts: {
   const auth = makeAdminAuth(opts.secret);
   if (opts.diagnostics) app.use('/admin/diagnostics', auth, createAdminDiagnosticsRouter(opts.diagnostics));
   if (opts.usage) app.use('/admin/usage', auth, createAdminUsageRouter(opts.usage));
+  if (opts.feedback) app.use('/admin/feedback', auth, createAdminFeedbackRouter(opts.feedback));
   if (opts.invites) app.use('/admin', auth, createAdminInviteRouter(opts.invites));
   app.use('/admin', auth, adminRouter);
   return true;

@@ -26,6 +26,7 @@
     { "method": "GET", "path": "/v2/episodes/:id" },
     { "method": "POST", "path": "/v2/episodes/:id/feedback" },
     { "method": "POST", "path": "/v2/events" },
+    { "method": "POST", "path": "/v2/feedback" },
     { "method": "GET", "path": "/v2/goals/read" },
     { "method": "GET", "path": "/v2/guesses" },
     { "method": "POST", "path": "/v2/guesses/:id" },
