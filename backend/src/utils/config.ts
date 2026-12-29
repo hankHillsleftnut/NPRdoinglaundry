@@ -117,6 +117,10 @@ export const config = {
   // Invites (BE0.12). INVITE_CODE_KEY seals unused codes so "your invites" can
   // show a link again; without it, nothing can issue an invite (redeem and the
   // admin's approve answer 500) while everything else works. Founder sets it.
+  site: {
+    // Websites whose pages may call this server from a browser (their waitlist form). Comma separated, no trailing slash.
+    origins: optionalEnv('SITE_ORIGINS', 'https://tryretrospect.vercel.app').split(',').map((o) => o.trim()).filter(Boolean),
+  },
   invites: {
     codeKey: process.env.INVITE_CODE_KEY || null,
     baseUrl: optionalEnv('INVITE_BASE_URL', 'https://retrospect-api.onrender.com'),
