@@ -2,10 +2,13 @@
 //  PrivacyModel.swift
 //  PV.privacy, ON-5 (Paper p-J-0 16FA-0): the privacy page's decisions, apart from the view so they
 //  can be tested. Founder, 5 Nov (F53): the page no longer moves on by itself. It has a privacy
-//  policy link (the paywall's own destination, `LegalLinks`) and a next button; only next moves on,
-//  so a tap elsewhere, the end of Retro's reading or the composer's corner never does (this replaces
-//  the 23 Oct "no continue button, moves on when the reading ends"). The host hears `onAdvance` or
-//  `onBack`, once, never both. Nothing here logs.
+//  policy link (the paywall's own destination, `LegalLinks`) and one way on; a tap elsewhere, the end of
+//  Retro's reading or the composer's corner never moves it (this replaces the 23 Oct "no continue button,
+//  moves on when the reading ends"). App Review 5.1.2(i) (29 Dec): the way on is an agreement, "i agree",
+//  to the named companies being sent what is listed; "not now" stays on the page and says why Retro
+//  can't go on without it. The list has a version (`consentVersion`), and the host keeps the version
+//  agreed to, with its date, on the phone. The host hears `onAdvance` or `onBack`, once, never both.
+//  Nothing here logs.
 //
 import Foundation
 import Observation
@@ -47,7 +50,7 @@ final class PrivacyModel {
     }
 
     /// Where the page is in its one life. `left` is terminal: a host that shows ON-5 again builds a
-    /// fresh model (FR.root), or back and next do nothing.
+    /// fresh model (FR.root), or back and "i agree" do nothing.
     enum Phase: Equatable {
         /// On screen, Retro reading.
         case reading
@@ -60,6 +63,8 @@ final class PrivacyModel {
     private(set) var phase: Phase = .reading
     /// The privacy policy sheet is open.
     private(set) var isPolicyOpen = false
+    /// "not now" was pressed: the page stays and says why Retro can't go on without the agreement.
+    private(set) var hasDeclined = false
 
     /// The page has been left, one way or the other: nothing else fires.
     var hasLeft: Bool {
@@ -96,7 +101,7 @@ final class PrivacyModel {
     // MARK: Page events
 
     /// The page is on screen: Retro reads it (`.task`). However the reading ends, nothing moves: only
-    /// `next()` does. A run cancelled with the page ends quietly.
+    /// `agree()` does. A run cancelled with the page ends quietly.
     func run() async {
         switch phase {
         case .reading:
@@ -117,12 +122,18 @@ final class PrivacyModel {
         readAloud.stop()
     }
 
-    /// The next button (and VoiceOver's "move on" action, the magic tap): the only way forward.
-    func next() {
+    /// "i agree" (and VoiceOver's action of the same name): the only way forward. The host keeps the agreement.
+    func agree() {
         guard phase != .left else { return }
         phase = .left
         readAloud.stop()
         onAdvance()
+    }
+
+    /// "not now": nothing moves. The page says why Retro can't go on, and "i agree" stays for whenever they are ready.
+    func notNow() {
+        guard phase != .left else { return }
+        hasDeclined = true
     }
 
     /// The back chevron: the host returns to the last question.
@@ -148,7 +159,8 @@ final class PrivacyModel {
 
     static let title = "what you tell me stays yours."
     /// Audit H5 (F626, 3 Dec; App Review 5.1.2(i)): "a few trusted companies" became the named ones, listed under it.
-    static let body = "i only read what you connect and tell me. these companies help me understand it, "
+    /// 29 Dec: "these companies help me understand it" became "i send it to these companies": what is agreed to, said plainly.
+    static let body = "i only read what you connect and tell me. to understand it, i send it to these companies, "
         + "and more of it moves onto your phone over time. i never sell it. delete everything, anytime."
 
     /// One outside company and what it is sent.
@@ -170,17 +182,23 @@ final class PrivacyModel {
     /// brain do it (read 3 Dec): the models that read and write (OpenAI: reading, facts, search embeddings; Anthropic:
     /// episodes, replies, threads), Retro's voice (ElevenLabs: the words Retro says), web research (Perplexity: research
     /// questions the model writes from the person's material, and the social handles a person gives), and video
-    /// transcripts (Supadata: the links of YouTube videos the person saves or sends). A new provider in either service goes here first.
+    /// transcripts (Supadata: the links of YouTube videos the person saves or sends). A new provider in either service goes here first,
+    /// with a new `consentVersion`.
     static let providers: [Provider] = [
         Provider(name: "openai and anthropic", sees: "what you write, say and connect, health too if you connect it"),
         Provider(name: "elevenlabs", sees: "what i say back to you, to speak it"),
         Provider(name: "perplexity", sees: "questions drawn from what you tell me, and the public handles you give me"),
         Provider(name: "supadata", sees: "links to youtube videos you save, to read what is said in them"),
     ]
+    /// The version of `providers` a person agrees to. Any change to the list (a company, or what one is sent) takes
+    /// the next number, so the agreement kept on the phone no longer matches and the first run asks again. A test
+    /// holds every version's list word for word and fails when the list changes without a new number.
+    static let consentVersion = 1
     static let policyLink = "read the privacy policy"
-    static let nextTitle = "next"
+    static let agreeTitle = "i agree"
+    static let notNowTitle = "not now"
+    /// Under "i agree" once "not now" was pressed, in the place "not now" held.
+    static let notNowLine = "retro can't work without these companies. agree whenever you're ready."
     /// Read when the page arrives: where you are, then the title.
     static let arrival = "privacy. \(title)"
-    /// The VoiceOver action that moves on.
-    static let moveOnAction = "move on"
 }

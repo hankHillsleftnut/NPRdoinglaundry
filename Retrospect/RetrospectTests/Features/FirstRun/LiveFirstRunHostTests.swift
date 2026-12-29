@@ -137,7 +137,7 @@ struct LiveFirstRunHostTests {
             }
         }, onBack: {})
         #expect(done == 0)
-        privacy.next()
+        privacy.agree()
         #expect(step == .connect, "privacy hands on to connect")
         #expect(done == 0)
     }
@@ -410,6 +410,66 @@ struct LiveFirstRunHostTests {
         await flags.close()
         #expect(await flags.firstRunStep() == nil)
         #expect(await flags.keepFirstRunStep("paywall") == false)
+    }
+
+    // MARK: App Review 5.1.2(i): nobody passes privacy without agreeing
+
+    @Test("5.1.2(i): the agreement is kept per person with the list's version and the date; a newer agreement replaces it; a closed store keeps nothing")
+    func theAgreementIsKeptPerPerson() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let first = try #require(Store.Timestamp.date("2026-12-29T10:00:00.000Z"))
+        let flags = Store.PersonFlags(database: database, now: { first })
+        #expect(await flags.aiConsent() == nil)
+        #expect(await flags.keepAIConsent(version: 1))
+        #expect(await flags.aiConsent() == Store.PersonFlags.AIConsent(version: 1, agreedAt: first))
+        // a relaunch: a new flags object on the same store; agreeing to a changed list replaces the version and the date
+        let later = try #require(Store.Timestamp.date("2027-02-01T08:30:00.000Z"))
+        let relaunched = Store.PersonFlags(database: database, now: { later })
+        #expect(await relaunched.aiConsent()?.version == 1)
+        #expect(await relaunched.keepAIConsent(version: 2))
+        #expect(await relaunched.aiConsent() == Store.PersonFlags.AIConsent(version: 2, agreedAt: later))
+        #expect(Store.PersonFlags.Key.aiConsent.rawValue == "ai_consent")
+        // another person's store has none: an agreement is never inherited
+        let other = try Store.PersonFlags(database: Store.LocalDatabase.inMemory(ownerUserID: "user-b"))
+        #expect(await other.aiConsent() == nil)
+        await flags.close()
+        #expect(await flags.aiConsent() == nil)
+        #expect(await flags.keepAIConsent(version: 3) == false)
+        #expect(await relaunched.aiConsent()?.version == 2)
+    }
+
+    @Test("5.1.2(i): only an agreement to the list as it stands counts; none kept, unreadable and an older list's are all not agreed")
+    func onlyTheCurrentListCounts() throws {
+        typealias Step = LiveFirstRunHost.Step
+        let day = try #require(Store.Timestamp.date("2026-12-29T10:00:00.000Z"))
+        #expect(!Step.hasAgreed(nil))
+        #expect(Step.hasAgreed(Store.PersonFlags.AIConsent(version: PrivacyModel.consentVersion, agreedAt: day)))
+        #expect(!Step.hasAgreed(Store.PersonFlags.AIConsent(version: PrivacyModel.consentVersion - 1, agreedAt: day)))
+        #expect(!Step.hasAgreed(Store.PersonFlags.AIConsent(version: 1, agreedAt: day), version: 2), "a changed list asks again")
+    }
+
+    @Test("5.1.2(i): a run that resumes past privacy without having agreed opens privacy, then returns to its page; nobody is stuck and nobody skips it")
+    func resumingPastPrivacyAsksFirst() throws {
+        typealias Step = LiveFirstRunHost.Step
+        let privacy = try #require(Step.allCases.firstIndex(of: .privacy))
+        for (place, step) in Step.allCases.enumerated() {
+            // agreed: every page opens as itself
+            let open = Step.consentGate(step, agreed: true)
+            #expect(open.show == step && open.after == nil, "\(step)")
+            let gate = Step.consentGate(step, agreed: false)
+            if place > privacy {
+                // an older build's "next" was no agreement: privacy first, then exactly where they were
+                #expect(gate.show == .privacy && gate.after == step, "\(step)")
+            } else {
+                #expect(gate.show == step && gate.after == nil, "\(step)")
+            }
+        }
+        // his own case, from an older build: on connect with the first half answered, the old privacy page passed with "next"
+        let resumed = Step.resumeStep(kept: "connect", derived: .connect, teaseHeard: false, connected: true)
+        #expect(Step.consentGate(resumed, agreed: false).show == .privacy)
+        #expect(Step.consentGate(resumed, agreed: false).after == .connect)
+        // and a person past the tease is asked too, then lands where the tease left them
+        #expect(Step.consentGate(Step.afterTease(connected: true), agreed: false).after == .paywall)
     }
 
     @Test("B20: a page's back chevron takes presses only once the page has settled, so a burst of presses stops at the page it reaches")

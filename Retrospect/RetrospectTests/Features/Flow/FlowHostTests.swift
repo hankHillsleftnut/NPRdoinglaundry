@@ -223,7 +223,7 @@ struct FlowHostTests {
         await privacy.run()
         #expect(!privacy.hasLeft)
         #expect(model.step == .privacy)
-        privacy.next()
+        privacy.agree()
         #expect(privacy.hasLeft)
         #expect(model.step == .connect)
         #expect(model.isAtEnd == false)
@@ -283,7 +283,7 @@ struct FlowHostTests {
     func privacyMoves() {
         let model = flow(MemoryFlowStore(), start: .privacy)
         let tapped = model.makePrivacy(clock: FlowImmediateClock())
-        tapped.next()
+        tapped.agree()
         #expect(tapped.hasLeft)
         #expect(model.step == .connect)
         // a left page never fires again: a later back on it moves nothing

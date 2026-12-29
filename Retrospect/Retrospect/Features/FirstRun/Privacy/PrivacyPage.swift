@@ -5,8 +5,10 @@
 //  (no skip); a lock in a raised lit disc inside soft sky rings (screen-rules 3); the inky title,
 //  one plain description, the outside companies by name with what each is sent (audit H5), and the policy link
 //  (screen-rules 2); the voice composer in Retro's
-//  speaking look. The page moves on only with its next button (founder, 5 Nov, F53; the policy
-//  link beside it opens the paywall's privacy destination); VoiceOver's "move on" action and the magic tap press next. On a
+//  speaking look. The page moves on only with "i agree" (founder, 5 Nov, F53: one button and nothing else moves it;
+//  App Review 5.1.2(i), 29 Dec: that button is the agreement, and "not now" under it stays on the page and says why
+//  Retro can't go on); the policy link opens the paywall's privacy destination; VoiceOver has an "i agree" action
+//  on the words. On a
 //  short phone or at accessibility sizes the orb drops its outer ring and the column scrolls.
 //  Data and decisions come only through `PrivacyModel`.
 //
@@ -69,13 +71,17 @@ struct PrivacyPage: View {
             bottom
         }
         .background(RColor.backgroundCanvas.ignoresSafeArea())
-        .accessibilityAction(.magicTap) { model.next() }
         .task { await model.run() }
         .onAppear {
             shownProgress = progress.to
             AccessibilityNotification.Announcement(PrivacyModel.arrival).post()
         }
         .onDisappear { model.pageLeft() }
+        .onChange(of: model.hasDeclined) { _, declined in
+            if declined {
+                AccessibilityNotification.Announcement(PrivacyModel.notNowLine).post()
+            }
+        }
         .sheet(isPresented: policyShown) {
             if let url = model.policy {
                 PolicyBrowser(url: url) { model.policyClosed() }
@@ -100,7 +106,7 @@ struct PrivacyPage: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
+                    .accessibilityAction(named: PrivacyModel.agreeTitle) { model.agree() }
                     .accessibilityIdentifier("privacy.title")
                     .rBalancedLines()
                     .rAppear(index: 1)
@@ -110,7 +116,7 @@ struct PrivacyPage: View {
                     .foregroundStyle(RColor.textSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
+                    .accessibilityAction(named: PrivacyModel.agreeTitle) { model.agree() }
                     .accessibilityIdentifier("privacy.body")
                     .rBalancedLines()
                     .rAppear(index: 2)
@@ -144,7 +150,7 @@ struct PrivacyPage: View {
         }
         .padding(.top, RDimension.space1)
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: PrivacyModel.moveOnAction) { model.next() }
+        .accessibilityAction(named: PrivacyModel.agreeTitle) { model.agree() }
         .accessibilityIdentifier("privacy.providers")
     }
 
@@ -165,13 +171,33 @@ struct PrivacyPage: View {
 
     // MARK: - The composer
 
-    /// The next button: the one way on (F53). The composer's speaking bar is gone from this page, since its
-    /// taps and corner used to move on and nothing but next may.
+    /// "i agree": the one way on (F53), and the agreement (App Review 5.1.2(i)). Under it, a pair apart as an action
+    /// and its cancel sit, the quiet "not now"; pressed, it gives its place to one line on why Retro can't go on, and
+    /// "i agree" stays. The composer's speaking bar is gone from this page, since its taps and corner used to move on.
     private var bottom: some View {
-        RButton(title: PrivacyModel.nextTitle) { model.next() }
-            .accessibilityIdentifier("privacy.next")
-            .padding(.horizontal, margin)
-            .padding(.bottom, RDimension.space2)
+        VStack(spacing: RSpace.pair) {
+            RButton(title: PrivacyModel.agreeTitle) { model.agree() }
+                .accessibilityIdentifier("privacy.agree")
+            if model.hasDeclined {
+                Text(PrivacyModel.notNowLine)
+                    .rText(.textMd)
+                    .foregroundStyle(RColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .rBalancedLines()
+                    // the line takes the place "not now" held, so nothing above it moves
+                    .frame(maxWidth: .infinity, minHeight: RDimension.sizeControlDefault)
+                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
+                    .accessibilityIdentifier("privacy.notNowLine")
+            } else {
+                RButton(title: PrivacyModel.notNowTitle, variant: .text) { model.notNow() }
+                    .transition(.rBlurReplace(reduceMotion: reduceMotion))
+                    .accessibilityIdentifier("privacy.notNow")
+            }
+        }
+        .animation(RMotion.gated(RMotion.standard(RNumber.motionDurationBase), reduceMotion: reduceMotion), value: model.hasDeclined)
+        .padding(.horizontal, margin)
+        .padding(.bottom, RDimension.space2)
     }
 
     private var policyShown: Binding<Bool> {
