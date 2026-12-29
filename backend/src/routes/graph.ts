@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { supabaseAdmin, Tables } from '../utils/supabase.js';
 import { applyAgentCorrection } from '../services/agent-client.js';
 import { correctionMode } from '../services/assertion-feedback.js';
+import { plainError } from './plain-error.js';
 
 export const graphRouter = Router();
 
@@ -22,7 +23,7 @@ graphRouter.get('/assertions', async (req, res) => {
     if (error) throw error;
     res.json({ success: true, data: data ?? [] });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to load assertions' });
+    res.status(500).json({ success: false, error: plainError('graph', err, 'Failed to load assertions') });
   }
 });
 
@@ -37,7 +38,7 @@ graphRouter.get('/entity-resolution-candidates', async (req, res) => {
     if (error) throw error;
     res.json({ success: true, data: data ?? [] });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to load entity resolution candidates' });
+    res.status(500).json({ success: false, error: plainError('graph', err, 'Failed to load entity resolution candidates') });
   }
 });
 
@@ -58,7 +59,7 @@ graphRouter.post('/entity-resolution-candidates/:candidateId/feedback', async (r
     if (error) throw error;
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to resolve entities' });
+    res.status(500).json({ success: false, error: plainError('graph', err, 'Failed to resolve entities') });
   }
 });
 
@@ -150,6 +151,6 @@ graphRouter.post('/assertions/:assertionId/feedback', async (req, res) => {
     });
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to save assertion feedback' });
+    res.status(500).json({ success: false, error: plainError('graph', err, 'Failed to save assertion feedback') });
   }
 });

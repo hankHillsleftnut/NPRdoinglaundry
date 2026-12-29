@@ -20,6 +20,7 @@ import {
 } from '../services/oauth-providers.js';
 import { config } from '../utils/config.js';
 import { disconnectSource, supabaseDisconnectDeps } from '../sources/disconnect.js';
+import { plainError } from './plain-error.js';
 
 export const integrationsRouter = Router();
 
@@ -126,7 +127,7 @@ integrationsRouter.get('/', async (req, res) => {
   } catch (err) {
     res.status(500).json({
       success: false,
-      error: err instanceof Error ? err.message : 'Failed to load integrations',
+      error: plainError('integrations', err, 'Failed to load integrations'),
     });
   }
 });
@@ -140,7 +141,7 @@ integrationsRouter.get('/connections', async (req, res) => {
     if (error) throw error;
     res.json({ success: true, data: data ?? [] });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to load connections' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to load connections') });
   }
 });
 
@@ -177,7 +178,7 @@ integrationsRouter.post('/:providerId/native-connected', async (req, res) => {
   } catch (err) {
     res.status(500).json({
       success: false,
-      error: err instanceof Error ? err.message : 'Failed to record native integration',
+      error: plainError('integrations', err, 'Failed to record native integration'),
     });
   }
 });
@@ -236,7 +237,7 @@ integrationsRouter.post('/:providerId/items', async (req, res) => {
   } catch (err) {
     res.status(500).json({
       success: false,
-      error: err instanceof Error ? err.message : 'Failed to ingest integration items',
+      error: plainError('integrations', err, 'Failed to ingest integration items'),
     });
   }
 });
@@ -264,7 +265,7 @@ integrationsRouter.post('/:providerId/device-batches', async (req, res) => {
     });
     res.status(202).json({ success: true, data: result });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to queue device batch' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to queue device batch') });
   }
 });
 
@@ -303,7 +304,7 @@ integrationsRouter.post('/:providerId/imports', async (req, res) => {
     if (error) throw error;
     res.status(201).json({ success: true, data: { importId, storagePath, uploadToken: signed.token, signedUrl: signed.signedUrl } });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to create import' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to create import') });
   }
 });
 
@@ -349,7 +350,7 @@ integrationsRouter.post('/:providerId/assets', async (req, res) => {
     if (error) throw error;
     res.status(201).json({ success: true, data: { assetId, signedUrl: signed.signedUrl, uploadToken: signed.token } });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to create source asset' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to create source asset') });
   }
 });
 
@@ -371,7 +372,7 @@ integrationsRouter.post('/assets/:assetId/complete', async (req, res) => {
     }
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to complete source asset' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to complete source asset') });
   }
 });
 
@@ -412,7 +413,7 @@ integrationsRouter.post('/imports/:importId/complete', async (req, res) => {
     });
     res.status(202).json({ success: true, data: job });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to queue import' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to queue import') });
   }
 });
 
@@ -437,7 +438,7 @@ integrationsRouter.post('/:providerId/connect/start', async (req, res) => {
   } catch (err) {
     res.status(400).json({
       success: false,
-      error: err instanceof Error ? err.message : 'Could not start OAuth connection',
+      error: plainError('integrations', err, 'Could not start OAuth connection'),
       readiness: getOAuthProviderReadiness(req.params.providerId),
     });
   }
@@ -454,7 +455,7 @@ integrationsRouter.post('/connections/:connectionId/sync', async (req, res) => {
     const job = await requestAgentIntegrationSync(data.id, req.user!.id);
     res.status(202).json({ success: true, data: job });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to queue sync' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to queue sync') });
   }
 });
 
@@ -468,7 +469,7 @@ integrationsRouter.post('/connections/:connectionId/reconnect', async (req, res)
     const job = await requestAgentIntegrationSync(req.params.connectionId, req.user!.id);
     res.status(202).json({ success: true, data: job });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to reconnect' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to reconnect') });
   }
 });
 
@@ -483,7 +484,7 @@ integrationsRouter.delete('/connections/:connectionId/data', async (req, res) =>
     const job = await requestAgentIntegrationDataDeletion(data.id, req.user!.id);
     res.status(202).json({ success: true, data: job });
   } catch (err) {
-    res.status(500).json({ success: false, error: err instanceof Error ? err.message : 'Failed to queue data deletion' });
+    res.status(500).json({ success: false, error: plainError('integrations', err, 'Failed to queue data deletion') });
   }
 });
 

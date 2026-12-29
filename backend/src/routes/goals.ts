@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { createGoal, updateGoal, deleteGoal, declineGoal, listGoals, getGoal } from '../services/goals.js';
 import { CreateGoalSchema, UpdateGoalSchema } from '../types/index.js';
 import { retiredRoute } from './auth.js';
+import { plainError } from './plain-error.js';
 
 export const goalsRouter = Router();
 
@@ -35,7 +36,7 @@ goalsRouter.post('/', async (req: Request, res: Response) => {
     console.error('Create goal error:', error);
     res.status(500).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to create goal',
+      error: plainError('goals', error, 'Failed to create goal'),
     });
   }
 });
@@ -60,7 +61,7 @@ goalsRouter.get('/', async (req: Request, res: Response) => {
     console.error('List goals error:', error);
     res.status(500).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to list goals',
+      error: plainError('goals', error, 'Failed to list goals'),
     });
   }
 });
@@ -85,7 +86,7 @@ goalsRouter.get('/:id', async (req: Request, res: Response) => {
     console.error('Get goal error:', error);
     res.status(500).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to get goal',
+      error: plainError('goals', error, 'Failed to get goal'),
     });
   }
 });
@@ -116,7 +117,7 @@ goalsRouter.patch('/:id', async (req: Request, res: Response) => {
     console.error('Update goal error:', error);
     res.status(500).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to update goal',
+      error: plainError('goals', error, 'Failed to update goal'),
     });
   }
 });
@@ -144,7 +145,7 @@ goalsRouter.post('/:id/decline', async (req: Request, res: Response) => {
     console.error('Decline goal error:', error);
     res.status(500).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to decline goal',
+      error: plainError('goals', error, 'Failed to decline goal'),
     });
   }
 });
@@ -171,7 +172,7 @@ goalsRouter.delete('/:id', async (req: Request, res: Response) => {
     console.error('Delete goal error:', error);
     res.status(500).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to delete goal',
+      error: plainError('goals', error, 'Failed to delete goal'),
     });
   }
 });

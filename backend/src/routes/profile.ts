@@ -7,6 +7,7 @@
 import { Router, Request, Response } from 'express';
 import { supabaseAdmin, Tables } from '../utils/supabase.js';
 import { VOICE_PERSONAS } from '../services/voice-personas.js';
+import { plainError } from './plain-error.js';
 
 export const profileRouter = Router();
 
@@ -43,7 +44,7 @@ profileRouter.get('/', async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({
       success: false,
-      error: err instanceof Error ? err.message : 'Failed to get profile',
+      error: plainError('profile', err, 'Failed to get profile'),
     });
   }
 });
@@ -86,7 +87,7 @@ profileRouter.patch('/persona', async (req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({
       success: false,
-      error: err instanceof Error ? err.message : 'Failed to update persona',
+      error: plainError('profile', err, 'Failed to update persona'),
     });
   }
 });
