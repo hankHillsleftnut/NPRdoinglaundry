@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { asServiceRole, freshDatabase, insertUser, type PGlite } from './support/database.js';
+import { AGENT_INTEGRATION_TABLES_SQL } from './support/agent-tables.js';
 import { mountAdmin } from '../src/routes/admin-mount.js';
 import { supabaseUsageReader, type UsageReader } from '../src/usage/admin.js';
 
@@ -51,6 +52,20 @@ test('the funnel counts each person once a step, only for doors that answered, a
     const stops = await db.query<{ screen: string; people: number }>('SELECT * FROM usage_stops($1, $2)', [iso(NOW - 30 * DAY), iso(NOW)]);
     assert.deepEqual(stops.rows.map((r) => [r.screen, r.people]), [['first_run', 1], ['unknown', 1]]);
   });
+  await db.close();
+});
+
+test('someone who connected Google counts as connected, though that leaves no event', async () => {
+  const db = await freshDatabase();
+  const joinedAt = NOW - 5 * DAY;
+  const first = await person(db, joinedAt - 3 * DAY);
+  await first.page('first_run', joinedAt - 3 * DAY); // an old page sent late must not move the start back
+  const p = await person(db, joinedAt + HOUR);
+  await p.door('onboarding.answers.create', joinedAt);
+  await db.exec(AGENT_INTEGRATION_TABLES_SQL);
+  await db.query(`INSERT INTO integration_connections (user_id, provider_id, collection_mode) SELECT id, 'google_calendar', 'oauth_api' FROM users`);
+  const { rows } = await db.query<{ step: string; people: number }>('SELECT * FROM usage_funnel($1)', [iso(NOW - 30 * DAY)]);
+  assert.deepEqual(rows.slice(0, 3).map((r) => [r.step, r.people]), [['joined', 1], ['answered', 1], ['connected', 1]]);
   await db.close();
 });
 
