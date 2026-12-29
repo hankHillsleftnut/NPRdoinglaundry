@@ -39,10 +39,10 @@ protocol PrivacyReadAloud: AnyObject, Sendable {
 
 @MainActor @Observable
 final class PrivacyModel {
-    /// ON-5's place in the flow (change 44: after the fourth question): the first checkpoint, arriving from the first
-    /// questions' 26%. F326 (founder, 16 Nov: "the black UI needs to fill that blob"): exactly the checkpoint, so the
-    /// ink lands on its circle and fills it (0.33 stopped a point short of it).
-    static let progress = FlowProgress(from: QuestionsModel.firstProgress.upperBound, to: Double(RCheckpointBar.flowStops[0]))
+    /// ON-5's place in the flow (App Review 5.1.2(i), 29 Dec: before the first question): the bar is empty, as it is
+    /// on the first question (F322: nothing is filled before the first answer), so it never steps back when the
+    /// questions open. The first checkpoint's circle (F326) now fills as connect arrives (`ConnectModel.progress`).
+    static let progress = FlowProgress(from: QuestionsModel.firstProgress.lowerBound, to: QuestionsModel.firstProgress.lowerBound)
     /// The privacy policy: the one destination the paywall's "privacy" link opens (`LegalLinks`, the plist's
     /// `PrivacyPolicyURL`). nil (the plist has none) hides the link rather than send it anywhere else.
     static var policyURL: URL? {
@@ -74,13 +74,13 @@ final class PrivacyModel {
     @ObservationIgnored private let readAloud: any PrivacyReadAloud
     @ObservationIgnored private let policyURL: URL?
     @ObservationIgnored private let onAdvance: () -> Void
-    @ObservationIgnored private let onBack: () -> Void
+    @ObservationIgnored private let onBack: (() -> Void)?
 
     init(
         readAloud: any PrivacyReadAloud,
         policyURL: URL? = LegalLinks.main.privacy,
         onAdvance: @escaping () -> Void,
-        onBack: @escaping () -> Void
+        onBack: (() -> Void)? = nil
     ) {
         self.readAloud = readAloud
         self.policyURL = policyURL
@@ -136,9 +136,14 @@ final class PrivacyModel {
         hasDeclined = true
     }
 
-    /// The back chevron: the host returns to the last question.
+    /// Whether the page has a way back. In the first run it has none: it is the run's first page (29 Dec).
+    var hasBack: Bool {
+        onBack != nil
+    }
+
+    /// The back chevron, where a host gives the page a way back.
     func back() {
-        guard phase != .left else { return }
+        guard phase != .left, let onBack else { return }
         phase = .left
         readAloud.stop()
         onBack()

@@ -1,14 +1,13 @@
 //
 //  PrivacyPage.swift
-//  PV.privacy, ON-5 (Paper p-J-0 16FA-0, approved "from 05"): the privacy moment in the middle
-//  of the questions, after the fourth (change 44), before connect. The progress line at 33%; a quiet back chevron and nothing on the right
-//  (no skip); a lock in a raised lit disc inside soft sky rings (screen-rules 3); the inky title,
-//  one plain description, the outside companies by name with what each is sent (audit H5), and the policy link
-//  (screen-rules 2); the voice composer in Retro's
-//  speaking look. The page moves on only with "i agree" (founder, 5 Nov, F53: one button and nothing else moves it;
-//  App Review 5.1.2(i), 29 Dec: that button is the agreement, and "not now" under it stays on the page and says why
-//  Retro can't go on); the policy link opens the paywall's privacy destination; VoiceOver has an "i agree" action
-//  on the words. On a
+//  PV.privacy, ON-5 (Paper p-J-0 16FA-0, approved "from 05"): the privacy moment, before the first question
+//  (App Review 5.1.2(i), 29 Dec; it sat in the middle of the questions, change 44). The progress line empty; no
+//  back chevron in the first run (it is the run's first page) and nothing on the right (no skip); a lock in a
+//  raised lit disc inside soft sky rings (screen-rules 3); the inky title, one plain description, the outside
+//  companies by name with what each is sent (audit H5), and the policy link (screen-rules 2). The page moves on
+//  only with "i agree" (founder, 5 Nov, F53: one button and nothing else moves it; App Review 5.1.2(i), 29 Dec:
+//  that button is the agreement, and "not now" under it stays on the page and says why Retro can't go on); the
+//  policy link opens the paywall's privacy destination; VoiceOver has an "i agree" action on the words. On a
 //  short phone or at accessibility sizes the orb drops its outer ring and the column scrolls.
 //  Data and decisions come only through `PrivacyModel`.
 //
@@ -50,10 +49,11 @@ struct PrivacyPage: View {
 
     var body: some View {
         VStack(spacing: RDimension.space0) {
-            // the quiet back chevron and the progress line on one row; nothing on the right (screen-rules 6)
-            RFlowTopRow(fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from), id: "privacy", margin: margin) {
-                model.back()
-            }
+            // the progress line, and the quiet back chevron where the host gives a way back; nothing on the right (screen-rules 6)
+            RFlowTopRow(
+                fraction: shownProgress ?? (reduceMotion ? progress.to : progress.from), id: "privacy", margin: margin,
+                back: model.hasBack ? { model.back() } : nil
+            )
             GeometryReader { proxy in
                 ScrollView {
                     column

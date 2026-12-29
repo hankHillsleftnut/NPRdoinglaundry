@@ -17,11 +17,11 @@ enum FlowStep: String, CaseIterable, Codable, Sendable {
     case inviteGate
     /// PI2 "you're in", until "begin". The same page as the gate (the ticket is one instance).
     case youreIn
+    /// ON-5: privacy (#196), the agreement before the first question (App Review 5.1.2(i), 29 Dec). Moves on with "i agree".
+    case privacy
     /// ON-3–9: the questions (#190), the first half (change 44).
     case questions
-    /// ON-5: privacy (#196). Moves on when Retro finishes reading (decision 3).
-    case privacy
-    /// ON-6: connect (CN.connect, #199), after privacy.
+    /// ON-6: connect (CN.connect, #199), after the first half.
     case connect
     /// ON-3–9: the rest of the questions, after connect (change 44, F150).
     case questionsRest
@@ -47,14 +47,13 @@ enum FlowEvent: String, CaseIterable, Sendable {
     case begin
     /// ON-3–9: every question of the page's part answered (the first half, or the rest).
     case questionsDone
-    /// ON-5: Retro finished reading, or a tap moved on early (decision 3).
+    /// ON-5: "i agree" (29 Dec; it was Retro finishing reading, decision 3, then "next", F53).
     case privacyDone
-    /// ON-5's back chevron, back to the last question of the first half; and back on the first question of the
-    /// rest, back to connect. Back between questions stays inside ON-3–9.
+    /// Back on the first question of the rest, back to connect. Back between questions stays inside ON-3–9.
     case back
     /// ON-6: "continue" or "later" (both go on to the rest of the questions, founder decision 5 and change 44).
     case connectDone
-    /// ON-6: the back chevron, back to privacy (ON-5).
+    /// ON-6: the back chevron, back to the first half of the questions, open on its last one.
     case connectBack
     /// ON-10: the first episode is made: the tease rises and plays (row 34, decision 11).
     case episodeReady
@@ -82,12 +81,11 @@ struct FlowEdge: Equatable, Sendable {
     static let table: [Self] = [
         Self(.splash, .signedIn, .inviteGate), // 7
         Self(.inviteGate, .ticketTorn, .youreIn), // 12
-        Self(.youreIn, .begin, .questions), // 13
-        Self(.questions, .questionsDone, .privacy), // 19
-        Self(.privacy, .privacyDone, .connect), // 20
-        Self(.privacy, .back, .questions), // 23
+        Self(.youreIn, .begin, .privacy), // 13; 29 Dec: the agreement first
+        Self(.privacy, .privacyDone, .questions), // 20
+        Self(.questions, .questionsDone, .connect), // 19
         Self(.connect, .connectDone, .questionsRest), // 29 (continue) and 30 (later); change 44
-        Self(.connect, .connectBack, .privacy), // 32
+        Self(.connect, .connectBack, .questions), // 32; 29 Dec: back to the first half
         Self(.questionsRest, .questionsDone, .gettingReady), // change 44
         Self(.questionsRest, .back, .connect), // change 44
         Self(.gettingReady, .episodeReady, .tease), // 34

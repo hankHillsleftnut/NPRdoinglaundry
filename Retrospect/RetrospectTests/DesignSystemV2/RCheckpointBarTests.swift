@@ -58,8 +58,10 @@ struct RCheckpointBarTests {
             // and the plain line a little further on is still empty
             #expect(!ink.contains(CGPoint(x: swelling + height, y: height / 2)))
         }
-        // privacy lands exactly on the first checkpoint
-        #expect(PrivacyModel.progress.to == Double(RCheckpointBar.flowStops[0]))
+        // connect's arrival carries the ink across the first checkpoint, so its circle fills (29 Dec: privacy, which
+        // used to land exactly on it, moved before the first question)
+        let first = Double(RCheckpointBar.flowStops[0])
+        #expect(ConnectModel.progress.from < first && ConnectModel.progress.to > first)
     }
 
     @Test("F326: the front only ever moves forward, touches a circle at the same moment as before, and is the plain tip on the line")

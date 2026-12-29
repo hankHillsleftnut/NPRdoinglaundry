@@ -6,7 +6,8 @@ import Testing
 /// FLOW.host: the sample flow through the real screens' own models (PI0, PI1/PI2, ON-3–9) on their samples:
 /// a sample sign-in moves on exactly once with no Apple sheet and no backend, the tear and "begin" reach the
 /// questions, every step resumes after a relaunch with the answers kept (decision 9), `-FlowStart` keeps
-/// nothing, the questions hand on to privacy (FLOW.edges), and the flow ends cleanly at privacy.
+/// nothing, "begin" opens privacy and its agreement opens the questions (App Review 5.1.2(i)), and the questions
+/// hand on to connect (FLOW.edges).
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct FlowHostTests {
@@ -58,7 +59,7 @@ struct FlowHostTests {
 
     // MARK: The whole walk
 
-    @Test("splash → code → tear → you're in → begin → the questions, through the screens' own models")
+    @Test("splash → code → tear → you're in → begin → privacy → i agree → the questions, through the screens' own models")
     func walksToTheQuestions() async {
         let store = MemoryFlowStore()
         let model = flow(store)
@@ -76,7 +77,15 @@ struct FlowHostTests {
         await settle { model.step == .youreIn }
         #expect(model.step == .youreIn)
 
+        // 5.1.2(i): the agreement comes before the first question
         model.invite.begin()
+        #expect(model.step == .privacy)
+        #expect(store.saved?.step == .privacy)
+        let privacy = model.makePrivacy(clock: FlowImmediateClock())
+        #expect(!privacy.hasBack, "the run's first page has no way back")
+        privacy.notNow()
+        #expect(model.step == .privacy, "not now stays on the page")
+        privacy.agree()
         #expect(model.step == .questions)
         #expect(store.saved?.step == .questions)
     }
@@ -154,7 +163,7 @@ struct FlowHostTests {
         #expect(model.invite.printedCode == SampleInvite.code)
         #expect(model.invite.beginVisible)
         model.invite.begin()
-        #expect(model.step == .questions)
+        #expect(model.step == .privacy)
     }
 
     @Test("answers are kept on the flow model and across a relaunch; back shows them; resume asks the next one")
@@ -198,10 +207,20 @@ struct FlowHostTests {
 
     // MARK: The end
 
-    @Test("the second question hands on to privacy; privacy's end goes on to connect; connect to the rest of the questions; the last answer to getting ready")
-    func questionsToPrivacyToConnect() async {
-        let store = MemoryFlowStore(SampleFlowSaved(step: .questions))
+    @Test("privacy's i agree opens the questions; the second question hands on to connect; connect to the rest of the questions; the last answer to getting ready")
+    func privacyToQuestionsToConnect() async {
+        let store = MemoryFlowStore(SampleFlowSaved(step: .privacy))
         let model = flow(store)
+        // Retro reading to the end moves nothing (F53); only i agree goes on to the questions
+        let privacy = model.makePrivacy(clock: FlowImmediateClock())
+        await privacy.run()
+        #expect(!privacy.hasLeft)
+        #expect(model.step == .privacy)
+        privacy.agree()
+        #expect(privacy.hasLeft)
+        #expect(model.step == .questions)
+        #expect(store.saved?.step == .questions)
+
         let page = QuestionsModel(data: model.firstRun, part: .first, kept: model.answers)
         page.onAnswered = { key, words in model.answered(key, words: words) }
         var done = 0
@@ -214,18 +233,10 @@ struct FlowHostTests {
         }
         #expect(done == 1)
         #expect(page.isFinished)
-        #expect(model.step == .privacy)
-        #expect(store.saved?.step == .privacy)
-        #expect(model.answers.count == page.questions.count)
-
-        // Retro reading to the end moves nothing (F53); only next goes on to connect, and that is not the end of the walk
-        let privacy = model.makePrivacy(clock: FlowImmediateClock())
-        await privacy.run()
-        #expect(!privacy.hasLeft)
-        #expect(model.step == .privacy)
-        privacy.agree()
-        #expect(privacy.hasLeft)
+        // the first half hands on to connect, and that is not the end of the walk
         #expect(model.step == .connect)
+        #expect(store.saved?.step == .connect)
+        #expect(model.answers.count == page.questions.count)
         #expect(model.isAtEnd == false)
 
         // change 44: connect hands on to the rest of the questions, on a new page that starts at question three
@@ -250,7 +261,7 @@ struct FlowHostTests {
         #expect(model.answers.count == 5)
     }
 
-    @Test("back walks the same road: question three to connect, connect to privacy, privacy to question two; forward again lands on question three's page")
+    @Test("back walks the same road: question three to connect, connect to question two; forward again lands on question three's page")
     func backAcrossTheMiddle() {
         let store = MemoryFlowStore()
         let model = flow(store, start: .questionsRest)
@@ -262,15 +273,16 @@ struct FlowHostTests {
         // only the first half is ever opened by a back
         #expect(model.cameBack == false)
         model.send(.connectBack)
-        #expect(model.step == .privacy)
-        model.makePrivacy(clock: FlowImmediateClock()).back()
         #expect(model.step == .questions)
         #expect(model.cameBack)
         #expect(store.saved?.cameBack == true)
+        // the first half never leaves backwards: no way back to privacy
+        model.send(.back)
+        model.send(.connectBack)
+        #expect(model.step == .questions)
         model.send(.questionsDone)
-        #expect(model.step == .privacy)
+        #expect(model.step == .connect)
         #expect(model.cameBack == false)
-        model.send(.privacyDone)
         model.send(.connectDone)
         #expect(model.step == .questionsRest)
         // a relaunch there comes back there, after the tear
@@ -279,22 +291,27 @@ struct FlowHostTests {
         #expect(again.invite.phase == .youreIn)
     }
 
-    @Test("privacy: next moves on to connect; connect's back returns to privacy; privacy's back to the questions")
+    @Test("privacy: no way back and not now moves nothing; i agree moves on to the questions; connect's back returns to the questions, never to privacy")
     func privacyMoves() {
         let model = flow(MemoryFlowStore(), start: .privacy)
-        let tapped = model.makePrivacy(clock: FlowImmediateClock())
-        tapped.agree()
-        #expect(tapped.hasLeft)
-        #expect(model.step == .connect)
-        // a left page never fires again: a later back on it moves nothing
-        tapped.back()
-        #expect(model.step == .connect)
-
-        model.send(.connectBack)
-        #expect(model.step == .privacy)
         let visit = model.makePrivacy(clock: FlowImmediateClock())
+        #expect(!visit.hasBack)
         visit.back()
+        model.send(.back)
+        visit.notNow()
+        #expect(!visit.hasLeft)
+        #expect(visit.hasDeclined)
+        #expect(model.step == .privacy)
+        visit.agree()
         #expect(visit.hasLeft)
+        #expect(model.step == .questions)
+        // a left page never fires again
+        visit.agree()
+        #expect(model.step == .questions)
+
+        model.send(.questionsDone)
+        #expect(model.step == .connect)
+        model.send(.connectBack)
         #expect(model.step == .questions)
     }
 
@@ -448,12 +465,12 @@ struct FlowHostTests {
         #expect(model.isAtEnd == false)
         // a real hand-off still moves on as before
         model.send(.begin)
-        #expect(model.step == .questions)
+        #expect(model.step == .privacy)
         #expect(model.isAtEnd == false)
     }
 
-    @Test("back from privacy opens question two with its words in the composer; sent unchanged, on to privacy")
-    func backFromPrivacyKeepsTheAnswers() async throws {
+    @Test("back from connect opens question two with its words in the composer; sent unchanged, on to connect")
+    func backFromConnectKeepsTheAnswers() async throws {
         let model = flow(MemoryFlowStore(SampleFlowSaved(step: .questions)))
         let page = QuestionsModel(data: model.firstRun, part: .first, kept: model.answers)
         page.onAnswered = { key, words in model.answered(key, words: words) }
@@ -461,8 +478,8 @@ struct FlowHostTests {
         for question in page.questions {
             await page.send("an answer for \(question.key.rawValue).")
         }
-        #expect(model.step == .privacy)
-        model.makePrivacy(clock: FlowImmediateClock()).back()
+        #expect(model.step == .connect)
+        model.send(.connectBack)
         #expect(model.step == .questions)
 
         #expect(model.cameBack)
@@ -479,7 +496,7 @@ struct FlowHostTests {
             done += 1
             model.send(.questionsDone)
         }
-        // everything is answered, yet the page stays (no bounce straight back to privacy)
+        // everything is answered, yet the page stays (no bounce straight back to connect)
         await again.appear()
         #expect(done == 0)
         #expect(model.step == .questions)
@@ -490,7 +507,7 @@ struct FlowHostTests {
         #expect(done == 1)
         // the seam stays open: its questions finish with the rest, after connect
         #expect(model.firstRun.finishCount == 0)
-        #expect(model.step == .privacy)
+        #expect(model.step == .connect)
         #expect(model.cameBack == false)
 
         // guard: without `cameBack` the all-answered page finishes at once (the bounce this prevents)
@@ -502,11 +519,11 @@ struct FlowHostTests {
         #expect(bounced.draft.isEmpty)
     }
 
-    @Test("a relaunch after back from privacy keeps the questions open on the last one")
+    @Test("a relaunch after back from connect keeps the questions open on the last one")
     func relaunchAfterBackKeepsTheReturn() {
-        let store = MemoryFlowStore(SampleFlowSaved(step: .privacy))
+        let store = MemoryFlowStore(SampleFlowSaved(step: .connect))
         let model = flow(store)
-        model.makePrivacy(clock: FlowImmediateClock()).back()
+        model.send(.connectBack)
         #expect(store.saved?.cameBack == true)
         #expect(flow(store).cameBack)
         // forward again clears it
@@ -515,10 +532,10 @@ struct FlowHostTests {
         #expect(flow(store).cameBack == false)
     }
 
-    @Test("started at privacy, back, then every question answered on both pages: the seam is finished once, by the rest, not skipped")
-    func startedAtPrivacyStillFinishesTheSeam() async {
-        let model = flow(MemoryFlowStore(), start: .privacy)
-        model.makePrivacy(clock: FlowImmediateClock()).back()
+    @Test("started at connect, back, then every question answered on both pages: the seam is finished once, by the rest, not skipped")
+    func startedAtConnectStillFinishesTheSeam() async {
+        let model = flow(MemoryFlowStore(), start: .connect)
+        model.send(.connectBack)
         #expect(model.step == .questions)
         #expect(model.questionsFinished == false)
         let page = QuestionsModel(
@@ -530,8 +547,7 @@ struct FlowHostTests {
             await page.send("an answer for \(question.key.rawValue).")
         }
         #expect(model.firstRun.finishCount == 0)
-        #expect(model.step == .privacy)
-        model.send(.privacyDone)
+        #expect(model.step == .connect)
         model.send(.connectDone)
         #expect(model.step == .questionsRest)
         let rest = QuestionsModel(data: model.firstRun, part: .rest, kept: model.answers, seamFinished: model.questionsFinished)
@@ -543,12 +559,15 @@ struct FlowHostTests {
         #expect(model.step == .gettingReady)
     }
 
-    @Test("a relaunch at privacy comes back to privacy, after the tear, with the answers kept")
+    @Test("a relaunch at privacy comes back to privacy, after the tear: quitting without agreeing never skips it")
     func resumeAtPrivacy() {
-        let model = flow(MemoryFlowStore(SampleFlowSaved(step: .privacy, answers: ["name.place": "sam."])))
+        let store = MemoryFlowStore(SampleFlowSaved(step: .privacy))
+        let model = flow(store)
+        model.makePrivacy(clock: FlowImmediateClock()).notNow()
         #expect(model.step == .privacy)
-        #expect(model.invite.phase == .youreIn)
-        #expect(model.answers == [.namePlace: "sam."])
+        let again = flow(store)
+        #expect(again.step == .privacy)
+        #expect(again.invite.phase == .youreIn)
     }
 
     @Test("the app's store keeps the flow under its own key and can be cleared")
@@ -607,7 +626,7 @@ struct FlowHostTests {
         #expect(resumed.spokenWords == "the investor call on thursday")
     }
 
-    @Test("connect: continue moves on to the rest of the questions and is kept; back goes to privacy; a connection lasts the flow; F263: no way on without one")
+    @Test("connect: continue moves on to the rest of the questions and is kept; back goes to the first half; a connection lasts the flow; F263: no way on without one")
     func connectMovesOnToGettingReady() async {
         let store = MemoryFlowStore()
         let model = flow(store, start: .connect)
@@ -615,8 +634,8 @@ struct FlowHostTests {
         await ConnectModel(data: model.connect, onDone: { _ in }, onBack: {}).connect("apple_health")
         #expect(model.connect.knowsYou.filled == 2)
         model.send(.connectBack)
-        #expect(model.step == .privacy)
-        model.send(.privacyDone)
+        #expect(model.step == .questions)
+        model.send(.questionsDone)
         #expect(model.step == .connect)
         model.send(.connectDone)
         #expect(model.step == .questionsRest)

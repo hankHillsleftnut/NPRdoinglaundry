@@ -18,13 +18,13 @@ enum FirstRunScreen: String, CaseIterable, Sendable {
     case inviteGate
     /// PI2 "you're in".
     case youreIn
+    /// ON-5 privacy: the agreement, before the first question (App Review 5.1.2(i), 29 Dec).
+    case privacy
     /// ON-3–9 the questions, the first half.
     case questions
-    /// ON-5 privacy.
-    case privacy
     /// ON-6 connect.
     case connect
-    /// ON-3–9 the rest of the questions (change 44, F150: privacy and connect sit in the middle).
+    /// ON-3–9 the rest of the questions (change 44, F150: connect sits in the middle).
     case questionsRest
     /// ON-10 getting ready.
     case gettingReady
@@ -59,19 +59,19 @@ struct PlannedEdge: Equatable, Sendable {
 }
 
 enum FlowPlan {
-    /// Splash to first home. Back edges only where a page draws a back that leaves it; getting ready has
+    /// Splash to first home. Back edges only where a page draws a back that leaves it; privacy has none (29 Dec:
+    /// it is the first page after "begin", and the ticket before it is spent); getting ready has
     /// no back (decision 10), the paywall draws none, first home is the end. The tease's collapse (row 39)
     /// rides on `teaseEnded` (the provisional default in DECISIONS). Not planned: the splash's
     /// terms/privacy and the paywall's restore (inert).
     static let edges: [PlannedEdge] = [
         PlannedEdge(.splash, "signedIn", .inviteGate, "row 7; decisions 6, 12"),
         PlannedEdge(.inviteGate, "ticketTorn", .youreIn, "row 12"),
-        PlannedEdge(.youreIn, "begin", .questions, "row 13"),
-        PlannedEdge(.questions, "questionsDone", .privacy, "row 19; change 44 (14 Nov): after the first half"),
-        PlannedEdge(.privacy, "privacyDone", .connect, "row 20; decision 3"),
-        PlannedEdge(.privacy, "back", .questions, "row 23"),
+        PlannedEdge(.youreIn, "begin", .privacy, "row 13; App Review 5.1.2(i) (29 Dec): the agreement before the first question"),
+        PlannedEdge(.privacy, "privacyDone", .questions, "row 20; decision 3; 29 Dec: i agree"),
+        PlannedEdge(.questions, "questionsDone", .connect, "row 19; change 44 (14 Nov): after the first half"),
         PlannedEdge(.connect, "connectDone", .questionsRest, "rows 29, 30; decision 5 (continue or later); change 44 (14 Nov)"),
-        PlannedEdge(.connect, "connectBack", .privacy, "row 32"),
+        PlannedEdge(.connect, "connectBack", .questions, "row 32; 29 Dec: back to the first half"),
         PlannedEdge(.questionsRest, "questionsDone", .gettingReady, "change 44 (14 Nov): the last answer"),
         PlannedEdge(.questionsRest, "back", .connect, "change 44 (14 Nov): back on the first of the rest"),
         PlannedEdge(.gettingReady, "episodeReady", .tease, "row 34; decision 11"),
@@ -80,7 +80,7 @@ enum FlowPlan {
     ]
 
     /// Screens with no way back through the host (no back drawn, or none by decision).
-    static let noBack: [FirstRunScreen] = [.splash, .inviteGate, .youreIn, .gettingReady, .tease, .paywall, .firstHome]
+    static let noBack: [FirstRunScreen] = [.splash, .inviteGate, .youreIn, .privacy, .gettingReady, .tease, .paywall, .firstHome]
 
     /// Planned edges between two merged screens that `table` lacks (or whose event has no `FlowEvent` case):
     /// a merged screen with a way out that goes nowhere. Empty when the host is whole.

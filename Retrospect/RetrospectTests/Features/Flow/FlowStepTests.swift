@@ -44,18 +44,17 @@ struct FlowStepTests {
 
     @Test("each edge of the table is the move next(from:event:) makes")
     func eachEdgeMoves() {
-        #expect(FlowEdge.table.count == 13)
+        #expect(FlowEdge.table.count == 12)
         for edge in FlowEdge.table {
             #expect(FlowStep.next(from: edge.from, event: edge.event) == edge.to, "\(edge.from) \(edge.event)")
         }
         #expect(FlowStep.next(from: .splash, event: .signedIn) == .inviteGate)
         #expect(FlowStep.next(from: .inviteGate, event: .ticketTorn) == .youreIn)
-        #expect(FlowStep.next(from: .youreIn, event: .begin) == .questions)
-        #expect(FlowStep.next(from: .questions, event: .questionsDone) == .privacy)
-        #expect(FlowStep.next(from: .privacy, event: .privacyDone) == .connect)
-        #expect(FlowStep.next(from: .privacy, event: .back) == .questions)
+        #expect(FlowStep.next(from: .youreIn, event: .begin) == .privacy, "5.1.2(i): the agreement comes before the first question")
+        #expect(FlowStep.next(from: .privacy, event: .privacyDone) == .questions)
+        #expect(FlowStep.next(from: .questions, event: .questionsDone) == .connect)
         #expect(FlowStep.next(from: .connect, event: .connectDone) == .questionsRest)
-        #expect(FlowStep.next(from: .connect, event: .connectBack) == .privacy)
+        #expect(FlowStep.next(from: .connect, event: .connectBack) == .questions)
         #expect(FlowStep.next(from: .questionsRest, event: .questionsDone) == .gettingReady)
         #expect(FlowStep.next(from: .questionsRest, event: .back) == .connect)
         #expect(FlowStep.next(from: .gettingReady, event: .episodeReady) == .tease)
@@ -63,11 +62,11 @@ struct FlowStepTests {
         #expect(FlowStep.next(from: .paywall, event: .subscribed) == .firstHome)
     }
 
-    @Test("connect (ON-6): continue and later both go on to the rest of the questions (change 44); back returns to privacy")
+    @Test("connect (ON-6): continue and later both go on to the rest of the questions (change 44); back returns to the first half")
     func connectEdges() {
         #expect(FlowStep.next(from: .connect, event: .connectDone) == .questionsRest)
         #expect(FlowLaunch.parse(["-Flow", "sample", "-FlowStart", "questionsRest"]).start == .questionsRest)
-        #expect(FlowStep.next(from: .connect, event: .connectBack) == .privacy)
+        #expect(FlowStep.next(from: .connect, event: .connectBack) == .questions)
         #expect(FlowLaunch.parse(["-Flow", "sample", "-FlowStart", "connect"]).start == .connect)
     }
 
@@ -81,11 +80,11 @@ struct FlowStepTests {
         }
     }
 
-    @Test("back leaves a page only where one is drawn: privacy to the questions, connect to privacy, the rest of the questions to connect")
+    @Test("back leaves a page only where one is drawn: connect to the first half, the rest of the questions to connect; privacy, the first page, has none")
     func backOnlyWhereDrawn() {
-        #expect(FlowStep.next(from: .privacy, event: .back) == .questions)
+        #expect(FlowStep.next(from: .privacy, event: .back) == nil)
         #expect(FlowStep.next(from: .questionsRest, event: .back) == .connect)
-        for step in FlowStep.allCases where step != .privacy && step != .questionsRest {
+        for step in FlowStep.allCases where step != .questionsRest {
             #expect(FlowStep.next(from: step, event: .back) == nil, "\(step)")
         }
         for step in FlowStep.allCases where step != .connect {

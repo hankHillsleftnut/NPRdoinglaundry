@@ -5,7 +5,7 @@ import Testing
 /// missing edge, an edge the map doesn't draw, a step out of the app's order, or a way back the founder
 /// ruled out all fail here; an edge into a screen that isn't built is simply absent (the flow ends).
 struct FlowPlanTests {
-    /// The events that leave a page backwards (ON-5's back, ON-6's back).
+    /// The events that leave a page backwards (the rest of the questions' back, ON-6's back).
     private static let backEvents: Set<String> = ["back", "connectBack"]
 
     @Test("every step is a first-run screen, in the plan's order (a step slotted in the wrong place fails)")
@@ -26,9 +26,9 @@ struct FlowPlanTests {
     @Test("every planned edge between two merged screens is live, with a real event")
     func mergedEdgesAreLive() {
         #expect(FlowPlan.missing().isEmpty, "\(FlowPlan.missing().map { "\($0.from) \($0.event) (\($0.source))" })")
-        // guard on: drop privacy's back and the plan asks for it
-        let withoutBack = FlowEdge.table.filter { $0 != FlowEdge(.privacy, .back, .questions) }
-        #expect(FlowPlan.missing(from: withoutBack).map(\.event) == ["back"])
+        // guard on: drop connect's back and the plan asks for it
+        let withoutBack = FlowEdge.table.filter { $0 != FlowEdge(.connect, .connectBack, .questions) }
+        #expect(FlowPlan.missing(from: withoutBack).map(\.event) == ["connectBack"])
         // and a merged screen with no edges at all is caught (as if privacy were mounted without its rows)
         let withoutPrivacy = FlowEdge.table.filter { $0.from != .privacy && $0.to != .privacy }
         let privacyEdges = FlowPlan.edges.filter { ($0.from == .privacy || $0.to == .privacy) && $0.from.step != nil && $0.to.step != nil }

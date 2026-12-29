@@ -129,7 +129,7 @@ struct QuestionsPartsTests {
         #expect(await QuestionsModel(data: seam(), part: .first).canGoBack == false)
     }
 
-    @Test("back from privacy opens question two with its words; sent unchanged it hands on again and the seam stays open")
+    @Test("back from connect opens question two with its words; sent unchanged it hands on again and the seam stays open")
     func backToQuestionTwo() async {
         let data = await seam(answered: firstKeys)
         let kept = Dictionary(uniqueKeysWithValues: firstKeys.map { ($0, "words for \($0.rawValue).") })
@@ -137,7 +137,7 @@ struct QuestionsPartsTests {
         var done = 0
         page.onDone = { done += 1 }
         await page.appear()
-        #expect(done == 0, "the person came to look: no bounce straight back to privacy")
+        #expect(done == 0, "the person came to look: no bounce straight back to connect")
         #expect(page.question?.key == .workingOn)
         #expect(page.stepLabel == "step 2 of 5")
         #expect(page.draft == "words for working.on.")
@@ -147,20 +147,22 @@ struct QuestionsPartsTests {
         page.disappear()
     }
 
-    @Test("the bar never steps back: each page's part starts where the one before stopped, questions 1–2, privacy, connect, questions 3–5, getting ready")
+    @Test("the bar never steps back: each page's part starts where the one before stopped, privacy, questions 1–2, connect, questions 3–5, getting ready")
     func barIsContinuous() {
         let first = QuestionsModel.flowProgress(for: .first)
         let rest = QuestionsModel.flowProgress(for: .rest)
         #expect(first == QuestionsModel.firstProgress)
         #expect(rest == QuestionsModel.restProgress)
         #expect(QuestionsModel.flowProgress(for: .whole) == QuestionsModel.flowProgress)
-        #expect(PrivacyModel.progress.from == first.upperBound)
-        #expect(ConnectModel.progress.from == PrivacyModel.progress.to)
+        // privacy, before the first question, leaves the bar as the first question shows it: empty (F322)
+        #expect(PrivacyModel.progress.from == first.lowerBound)
+        #expect(PrivacyModel.progress.to == first.lowerBound)
+        #expect(ConnectModel.progress.from == first.upperBound)
         #expect(rest.lowerBound == ConnectModel.progress.to)
         #expect(GettingReadyModel.progress.from == rest.upperBound)
         // strictly forward, page after page
         let stops = [
-            first.lowerBound, first.upperBound, PrivacyModel.progress.to, ConnectModel.progress.to, rest.upperBound,
+            first.lowerBound, first.upperBound, ConnectModel.progress.to, rest.upperBound,
             GettingReadyModel.progress.to,
         ]
         #expect(zip(stops.dropFirst(), stops).allSatisfy { $0 > $1 }, "\(stops)")
@@ -178,7 +180,7 @@ struct QuestionsPartsTests {
     }
 
     @Test(
-        "where a relaunch starts, from the kept answers alone: the open first-half question, privacy after the second, or the rest once any later answer is kept"
+        "where a relaunch starts, from the kept answers alone: the open first-half question, connect after the second, or the rest once any later answer is kept"
     )
     func startStep() {
         func start(_ answered: [Key], heard: Bool? = false, connected: Bool = true) -> LiveFirstRunHost.Step {
@@ -186,13 +188,13 @@ struct QuestionsPartsTests {
         }
         #expect(start([]) == .questions)
         #expect(start(Array(firstKeys.prefix(1))) == .questions)
-        #expect(start(firstKeys) == .privacy)
-        #expect(start(firstKeys + [.onYourMind]) == .questionsRest, "privacy and connect were passed: never shown again")
+        #expect(start(firstKeys) == .connect)
+        #expect(start(firstKeys + [.onYourMind]) == .questionsRest, "connect was passed: never shown again")
         #expect(start(firstKeys + restKeys) == .questionsRest, "all answered: the rest's page hands straight on to getting ready")
         // a gap in the first half is asked first, whatever came after it
         #expect(start([.namePlace, .onYourMind, .careMost, .struggle]) == .questions)
         // unreadable is treated as not heard; heard wins over everything
-        #expect(start(firstKeys, heard: nil) == .privacy)
+        #expect(start(firstKeys, heard: nil) == .connect)
         #expect(start([], heard: true) == .paywall)
         #expect(start(firstKeys + restKeys, heard: true) == .paywall)
         // F263: a relaunch never lands past connect without a connected source
@@ -202,6 +204,10 @@ struct QuestionsPartsTests {
         #expect(start([], heard: true, connected: false) == .connect)
         // before connect, nothing changes
         #expect(start([], connected: false) == .questions)
-        #expect(start(firstKeys, connected: false) == .privacy)
+        #expect(start(firstKeys, connected: false) == .connect)
+        // privacy is never worked out from the answers: it opens first for anyone who has not agreed (5.1.2(i))
+        #expect(LiveFirstRunHost.Step.consentGate(start([]), agreed: false).show == .privacy)
+        #expect(LiveFirstRunHost.Step.consentGate(start([]), agreed: false).after == .questions)
+        #expect(LiveFirstRunHost.Step.consentGate(start([]), agreed: true).show == .questions)
     }
 }

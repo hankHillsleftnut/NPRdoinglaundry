@@ -7,15 +7,16 @@
 //  mandatory step."): there is no "later", and "continue" stays disabled until at least one source is connected; it
 //  then goes on to the rest of the questions (change 44). A connect that fails or is denied keeps the page, says so
 //  calmly, and the row's "connect" is the retry; nothing ever counts as connected that the seam didn't connect.
-//  Back returns to privacy. The host hears `onDone` or `onBack` once, never both. Nothing here logs.
+//  Back returns to the first half of the questions. The host hears `onDone` or `onBack` once, never both. Nothing here logs.
 //
 import Foundation
 import Observation
 
 @MainActor @Observable
 final class ConnectModel {
-    /// ON-6's place in the flow (change 44): 40%, arriving from privacy's 33%; the rest of the questions start there.
-    static let progress = FlowProgress(from: PrivacyModel.progress.to, to: QuestionsModel.restProgress.lowerBound)
+    /// ON-6's place in the flow (change 44): 40%, arriving from the first questions' 26% (29 Dec: privacy moved before
+    /// them), so the ink crosses the first checkpoint and fills its circle here; the rest of the questions start there.
+    static let progress = FlowProgress(from: QuestionsModel.firstProgress.upperBound, to: QuestionsModel.restProgress.lowerBound)
 
     /// How the page was left: only by "continue", once a source is connected (F263: no skip, no "later").
     enum Exit: Equatable {
@@ -149,7 +150,7 @@ final class ConnectModel {
         leave(.continued)
     }
 
-    /// The back chevron: the host returns to privacy.
+    /// The back chevron: the host returns to the first half of the questions.
     func back() {
         guard phase != .left else { return }
         phase = .left

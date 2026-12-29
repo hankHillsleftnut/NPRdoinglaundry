@@ -144,8 +144,8 @@ final class SampleFlowModel {
         if step == .questionsRest, event == .questionsDone {
             questionsFinished = true
         }
-        // only the first half is ever opened by a back (from privacy); back from the rest lands on connect
-        cameBack = event == .back && next == .questions
+        // only the first half is ever opened by a back (from connect); back from the rest lands on connect
+        cameBack = event == .connectBack && next == .questions
         // the card pops once, as first home arrives from the paywall (not on a relaunch there)
         arrivedHome = next == .firstHome
         step = next
@@ -259,13 +259,12 @@ final class SampleFlowModel {
     }
 
     /// ON-5 for one visit, on the sample read-aloud (about 8 s, decision 3). A left page never fires again,
-    /// so each visit gets a fresh model: Retro finishing (or a tap) sends `privacyDone`, the back chevron
-    /// sends `back` to the last question. `clock` is the page's reading clock (tests pass an instant one).
+    /// so each visit gets a fresh model: "i agree" sends `privacyDone`; there is no way back (the run's first
+    /// page). `clock` is the page's reading clock (tests pass an instant one).
     func makePrivacy(clock: any Clock<Duration> = ContinuousClock()) -> PrivacyModel {
         PrivacyModel(
             readAloud: SamplePrivacyReadAloud(clock: clock),
-            onAdvance: { [weak self] in self?.send(.privacyDone) },
-            onBack: { [weak self] in self?.send(.back) }
+            onAdvance: { [weak self] in self?.send(.privacyDone) }
         )
     }
 

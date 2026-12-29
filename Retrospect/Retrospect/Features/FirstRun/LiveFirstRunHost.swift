@@ -2,8 +2,10 @@
 //  LiveFirstRunHost.swift
 //  FR.b1.root (founder go 28 Oct, pipeline/screens/DECISIONS.md): the first run on the live root, between
 //  "begin" and the journal. The questions (ON-3–9) use the live seam the stack built
-//  (`platform.firstRun`, FR.b1.data). Privacy (ON-5, which moves on only with "i agree") and connect (ON-6) sit in
-//  the middle of them (change 44, F150): the first half of the questions, privacy, connect, the rest of the questions.
+//  (`platform.firstRun`, FR.b1.data). Privacy (ON-5, which moves on only with "i agree") comes first (App Review
+//  5.1.2(i), 29 Dec: every answer is sent to the server and on to the named companies, so the agreement comes before
+//  the first question; it sat after the first half, change 44, F150). Connect (ON-6) stays in the middle of the
+//  questions: privacy, the first half of the questions, connect, the rest of the questions.
 //  Later bites add getting ready, the tease, the paywall
 //  and first home here, in the order `FlowPlan.edges` draws (a DEBUG test pins `Step` to that plan, so there
 //  is no second route table). The seam's kept words are the page's `kept` (resume shows them); when the
@@ -18,11 +20,11 @@ import SwiftUI
 struct LiveFirstRunHost: View {
     /// The first run's steps the live host has, in the app's order (the names are `FirstRunScreen`'s).
     enum Step: String, CaseIterable {
+        /// ON-5: the agreement, before any answer leaves the phone (App Review 5.1.2(i)).
+        case privacy
         /// ON-3–9, the first half (`QuestionsModel.Part.first`).
         case questions
-        /// ON-5.
-        case privacy
-        /// ON-6: the sources (F55: the live host had no row for it, so privacy went straight to getting ready).
+        /// ON-6: the sources (F55: the live host had no row for it).
         case connect
         /// ON-3–9, the rest (`QuestionsModel.Part.rest`): its last answer finishes the seam's questions.
         case questionsRest
@@ -35,8 +37,8 @@ struct LiveFirstRunHost: View {
 
         static func next(after step: Step) -> Step? {
             switch step {
-            case .questions: .privacy
-            case .privacy: .connect
+            case .privacy: .questions
+            case .questions: .connect
             case .connect: .questionsRest
             case .questionsRest: .gettingReady
             case .gettingReady: .tease
@@ -48,9 +50,10 @@ struct LiveFirstRunHost: View {
         /// Where the host starts: a relaunch after the tease lands on the paywall and never replays the questions.
         /// `true` is the person's tease-heard marker (FR.b5.tease); `false` and unreadable (nil) start among the
         /// questions, worked out from the answers the seam already keeps (nothing else is stored): a first-half
-        /// question still open starts there; an answer to any later question means privacy and connect were
-        /// passed, so the rest of the questions open (and hand straight on when all are answered); otherwise
-        /// privacy, the page after the first half.
+        /// question still open starts there; an answer to any later question means connect was passed, so the
+        /// rest of the questions open (and hand straight on when all are answered); otherwise connect, the page
+        /// after the first half. Privacy is never worked out from the answers: it opens first for anyone who has
+        /// not agreed (`consentGate`), which is everyone new.
         /// F263: connecting is required, so a relaunch never lands past connect without a connected source: anywhere
         /// after connect (the rest, or the paywall) opens connect instead. `connected` nil is "couldn't tell" (offline, no
         /// person yet, a failed read): before the tease that opens connect, whose page reads the sources again; after the
@@ -67,7 +70,7 @@ struct LiveFirstRunHost: View {
             if parts.first.contains(where: { !answered.contains($0.key) }) || parts.rest.isEmpty {
                 return .questions
             }
-            guard parts.rest.contains(where: { answered.contains($0.key) }) else { return .privacy }
+            guard parts.rest.contains(where: { answered.contains($0.key) }) else { return .connect }
             return connected ? .questionsRest : .connect
         }
 
@@ -122,7 +125,7 @@ struct LiveFirstRunHost: View {
         /// F263: whether a step lies past connect, so it needs a connected source to be shown.
         var needsConnectedSource: Bool {
             switch self {
-            case .questions, .privacy, .connect: false
+            case .privacy, .questions, .connect: false
             case .questionsRest, .gettingReady, .tease, .paywall: true
             }
         }
@@ -240,16 +243,18 @@ struct LiveFirstRunHost: View {
                     )
                     .accessibilityIdentifier("firstrun.questions")
                 case .privacy:
-                    LivePrivacyVisit(onAdvance: { agreed() }, onBack: {
-                        cameBack = true
-                        step = .questions
-                    })
+                    // the first page of the run: no way back (the ticket before it is spent)
+                    LivePrivacyVisit(onAdvance: { agreed() })
                 case .connect:
                     if let connect = platform.person?.connectData {
                         ConnectPageContainer(
                             data: connect,
                             onDone: { _ in advance() },
-                            onBack: { step = .privacy }
+                            onBack: {
+                                // back to the first half, open on its last question with its words
+                                cameBack = true
+                                step = .questions
+                            }
                         )
                         .accessibilityIdentifier("firstrun.connect")
                     } else {
@@ -433,7 +438,6 @@ struct LiveFirstRunHost: View {
 /// A fresh model for each visit, kept until the privacy page leaves.
 private struct LivePrivacyVisit: View {
     let onAdvance: () -> Void
-    let onBack: () -> Void
     @State private var model: PrivacyModel?
 
     var body: some View {
@@ -445,8 +449,7 @@ private struct LivePrivacyVisit: View {
                 .onAppear {
                     model = PrivacyModel(
                         readAloud: TimedReadAloud(clock: ContinuousClock()),
-                        onAdvance: onAdvance,
-                        onBack: onBack
+                        onAdvance: onAdvance
                     )
                 }
         }

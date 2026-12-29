@@ -48,18 +48,19 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.Step.connected(read: true, sources: [open, row]) == true)
     }
 
-    @Test("a first-run person goes questions, privacy, connect, the rest of the questions, getting ready, tease, paywall; the paywall ends the run")
+    @Test("a first-run person goes privacy, questions, connect, the rest of the questions, getting ready, tease, paywall; the paywall ends the run")
     func steps() {
-        #expect(LiveFirstRunHost.Step.allCases == [.questions, .privacy, .connect, .questionsRest, .gettingReady, .tease, .paywall])
-        #expect(LiveFirstRunHost.Step.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .connect, "F55: connect follows privacy")
+        #expect(LiveFirstRunHost.Step.allCases == [.privacy, .questions, .connect, .questionsRest, .gettingReady, .tease, .paywall])
+        #expect(LiveFirstRunHost.Step.allCases.first == .privacy, "5.1.2(i): the agreement comes before any answer leaves the phone")
+        #expect(LiveFirstRunHost.Step.next(after: .privacy) == .questions)
+        #expect(LiveFirstRunHost.Step.next(after: .questions) == .connect, "F55: connect follows the first half")
         #expect(LiveFirstRunHost.Step.next(after: .connect) == .questionsRest, "change 44: the questions go on after connect")
         #expect(LiveFirstRunHost.Step.next(after: .questionsRest) == .gettingReady)
         #expect(LiveFirstRunHost.Step.next(after: .gettingReady) == .tease)
         #expect(LiveFirstRunHost.Step.next(after: .tease) == .paywall)
         #expect(LiveFirstRunHost.Step.next(after: .paywall) == nil)
-        #expect(LiveFirstRunHost.next(after: .questions) == .privacy)
-        #expect(LiveFirstRunHost.next(after: .privacy) == .connect)
+        #expect(LiveFirstRunHost.next(after: .privacy) == .questions)
+        #expect(LiveFirstRunHost.next(after: .questions) == .connect)
         #expect(LiveFirstRunHost.next(after: .paywall) == nil)
     }
 
@@ -100,8 +101,8 @@ struct LiveFirstRunHostTests {
         #expect(await flags.teaseHeard() == true)
     }
 
-    @Test("the second live answer hands on to privacy with the seam still open; the last one finishes it and goes on to getting ready")
-    func lastAnswerHandsOnToPrivacy() async throws {
+    @Test("i agree opens the questions; the second live answer hands on to connect with the seam still open; the last one finishes it and goes on to getting ready")
+    func lastAnswerHandsOnToConnect() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
         let seam = LiveFirstRunData(outbox: outbox, setAccess: { _ in })
@@ -116,7 +117,7 @@ struct LiveFirstRunHostTests {
         model.onDone = { step = LiveFirstRunHost.next(after: .questions) }
         await model.send("the second answer.")
         #expect(!seam.completeQueued, "more questions follow connect")
-        #expect(step == .privacy)
+        #expect(step == .connect)
 
         // after connect: the rest, whose last answer queues the completion
         for question in parts.rest.dropLast() {
@@ -135,14 +136,15 @@ struct LiveFirstRunHostTests {
             if step == nil {
                 done += 1
             }
-        }, onBack: {})
+        })
         #expect(done == 0)
+        #expect(!privacy.hasBack, "the run's first page has no way back")
         privacy.agree()
-        #expect(step == .connect, "privacy hands on to connect")
+        #expect(step == .questions, "privacy hands on to the first question")
         #expect(done == 0)
     }
 
-    @Test("every answer kept reopens on the rest's page, which hands straight on to getting ready; back from privacy opens question two without handing on")
+    @Test("every answer kept reopens on the rest's page, which hands straight on to getting ready; back from connect opens question two without handing on")
     func keptAnswersResumeAndBack() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let outbox = Store.Outbox(database: database, log: Platform.Log.Recorder())
@@ -164,7 +166,7 @@ struct LiveFirstRunHostTests {
         var step: LiveFirstRunHost.Step? = LiveFirstRunHost.Step.startStep(
             teaseHeard: false, questions: reopened.questions, answered: reopened.answeredKeys, connected: true
         )
-        #expect(step == .questionsRest, "privacy and connect are never shown again once a later question is answered and a source is connected")
+        #expect(step == .questionsRest, "connect is never shown again once a later question is answered and a source is connected")
         let resumed = QuestionsModel(data: reopened, part: .rest, kept: reopened.kept, seamFinished: reopened.completeQueued)
         resumed.onDone = { step = LiveFirstRunHost.next(after: .questionsRest) }
         await resumed.appear()
@@ -257,7 +259,12 @@ struct LiveFirstRunHostTests {
             }
         }
         #expect(walked == LiveFirstRunHost.Step.allCases.map(\.rawValue))
-        #expect(FlowPlan.edges.contains { $0.from == .youreIn && $0.event == "begin" && $0.to == .questions }, "begin leads to the questions")
+        #expect(FlowPlan.edges.contains { $0.from == .youreIn && $0.event == "begin" && $0.to == .privacy }, "begin leads to the agreement")
+        // 5.1.2(i): every page that sends what a person says or connects comes after privacy, in the plan and in the host
+        let privacy = FirstRunScreen.allCases.firstIndex(of: .privacy) ?? .max
+        for screen in [FirstRunScreen.questions, .connect, .questionsRest, .gettingReady] {
+            #expect((FirstRunScreen.allCases.firstIndex(of: screen) ?? -1) > privacy, "\(screen)")
+        }
     }
     #endif
 
@@ -346,7 +353,7 @@ struct LiveFirstRunHostTests {
         for step in [LiveFirstRunHost.Step.questionsRest, .gettingReady, .tease, .paywall] {
             #expect(step.needsConnectedSource)
         }
-        var step = LiveFirstRunHost.Step.questions
+        var step = try #require(LiveFirstRunHost.Step.allCases.first)
         var seen: [LiveFirstRunHost.Step] = [step]
         while let next = LiveFirstRunHost.next(after: step) {
             seen.append(next)
@@ -364,10 +371,10 @@ struct LiveFirstRunHostTests {
         typealias Step = LiveFirstRunHost.Step
         let core = Flows.FirstRunQuestion.core
         let firstHalf = Set(QuestionsModel.parts(of: core).first.map(\.key))
-        // his phone, 16 Nov: on connect with the first half answered. The answers alone say "privacy" (the page before);
-        // the kept page says connect
+        // his phone, 16 Nov: on connect with the first half answered. The answers alone say connect too, now that
+        // privacy comes before the questions (29 Dec); the kept page still wins wherever the two differ
         let derived = Step.startStep(teaseHeard: false, questions: core, answered: firstHalf, connected: true)
-        #expect(derived == .privacy)
+        #expect(derived == .connect)
         #expect(Step.resumeStep(kept: "connect", derived: derived, teaseHeard: false, connected: true) == .connect)
         #expect(Step.resumeStep(kept: "connect", derived: derived, teaseHeard: false, connected: false) == .connect)
         #expect(Step.resumeStep(kept: "connect", derived: derived, teaseHeard: nil, connected: nil) == .connect)
