@@ -1,9 +1,12 @@
 //
 //  SettingsPrivacyPage.swift
 //  V2.settings · ST-5 privacy (Paper 1GP6-0). Your ambient switch ("read in the background": off means
-//  retro learns only from what you send it), where your data is processed, a copy of your data, and,
-//  alone and last in the thumb zone, deleting it. The switch applies at once. Undrawn, so inert and
-//  saying "not available yet": the processed page and the export (G13, ST-D18). The delete dialog's
+//  retro learns only from what you send it), where your data goes, a copy of your data, and,
+//  alone and last in the thumb zone, deleting it. The switch applies at once. "where your data goes"
+//  (29 Dec) opens the companies the first run's privacy page names, with what each is sent, and the
+//  privacy policy; it replaces Paper's "where it's processed · europe · named providers", which was not
+//  true (the server is not in Europe, and no region is stated until every one is confirmed). Undrawn, so
+//  inert and saying "not available yet": the export (G13, ST-D18). The delete dialog's
 //  words are provisional (ST-D19) and nothing after a delete is drawn, so confirming closes it. The
 //  founder's paused-for-everyone switch has no look yet (ST-D20).
 //
@@ -14,8 +17,19 @@ struct SettingsPrivacyPage: View {
     let back: () -> Void
     @State private var deleting = false
     @State private var status = RDialog.Status.rest
+    /// "where your data goes" is open.
+    @State private var showingProviders = false
+    /// The privacy policy, open in the in-app browser sheet (audit H2).
+    @State private var legalPage: LegalPage?
 
     var body: some View {
+        RSheetHost {
+            page
+        }
+        .legalPageSheet($legalPage)
+    }
+
+    private var page: some View {
         SettingsPageFrame(title: "privacy", back: back) {
             RSettingsGroup {
                 SettingsSwitchRow(
@@ -27,9 +41,8 @@ struct SettingsPrivacyPage: View {
                     }
                 )
                 .accessibilityIdentifier("privacy.readInBackground")
-                RSettingsRow(title: "where it's processed", subline: Self.processedWhere)
-                    .accessibilityHint("not available yet")
-                    .accessibilityIdentifier("privacy.processed")
+                RSettingsRow(title: Self.providersTitle, subline: Self.providersSubline) { showingProviders = true }
+                    .accessibilityIdentifier("privacy.providers")
                 SettingsActionRow(title: "download my data", pill: "export", symbol: "arrow.down.to.line")
             }
         } danger: {
@@ -44,6 +57,11 @@ struct SettingsPrivacyPage: View {
                 deleting = true
             }
             .accessibilityIdentifier("privacy.delete")
+        }
+        .background {
+            Color.clear.rSheet(isPresented: $showingProviders, detent: .full) {
+                PrivacyProvidersSheet { legalPage = LegalPage(url: $0) }
+            }
         }
         .rDialog(isPresented: $deleting) {
             RDialog(
@@ -62,8 +80,9 @@ struct SettingsPrivacyPage: View {
         #endif
     }
 
-    /// Paper 1GPU-0. An app string, not a server value: contract 06 has no field for it.
-    static let processedWhere = "europe · named providers"
+    /// The row that opens the companies' list (29 Dec). App strings, true of the app: no region is named.
+    static let providersTitle = "where your data goes"
+    static let providersSubline = "the companies retro uses, and what each is sent"
 
     private func confirmDelete() async {
         // a second tap before the dialog re-renders does nothing
