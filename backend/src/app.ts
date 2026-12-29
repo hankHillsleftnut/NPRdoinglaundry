@@ -14,6 +14,7 @@ import { profileRouter } from './routes/profile.js';
 import { integrationOauthCallbackRouter, integrationsRouter } from './routes/integrations.js';
 import { graphRouter } from './routes/graph.js';
 import { globalLimiter, trustRenderProxy } from './server-settings.js';
+import { bulkJson, clientMistake, generalJson, siteCors } from './request-limits.js';
 import type { AgentDoorClient } from './doors/agent.js';
 import { createDoorKit, type DoorFactory } from './doors/door.js';
 import { createMetaRouter } from './doors/meta.js';
@@ -206,10 +207,11 @@ export function createApp(deps: AppDeps): express.Express {
       },
     },
   }));
-  app.use(cors());
-  // Diagnostics reports have their own cap (2 MB, after gzip), parsed before the general 10 MB one.
+  app.use(cors(siteCors(config.site.origins)));
+  // Diagnostics reports have their own cap (2 MB, after gzip), parsed before the general one.
   app.use('/v2/diagnostics', express.json({ limit: MAX_REPORT_BYTES }));
-  app.use(express.json({ limit: '10mb' }));
+  // Bulk uploads (a phone's days of readings) are read only once the caller has signed in: bulkJson, below.
+  app.use(generalJson());
 
   // Rate limiting by IP, except /health and /v2 (doors limit per user)
   app.use(globalLimiter({ windowMs: config.rateLimit.windowMs, max: config.rateLimit.maxRequests }));
@@ -254,7 +256,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.use('/integrations', integrationOauthCallbackRouter);
 
   // Protected routes
-  app.use('/content', legacyAuth, contentRouter);
+  app.use('/content', legacyAuth, bulkJson(), contentRouter);
   app.use('/goals', legacyAuth, goalsRouter);
   // Retired (security sweep 15 Nov, V1): the old paid routes. The live app never calls them (its podcasts,
   // speech and Claude calls go through /v2 doors or run on the phone), and they skipped the /v2 doors' gate,
@@ -264,7 +266,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.use('/profile', legacyAuth, profileRouter);
   app.use('/claude', retiredRoute);
   app.use('/speech', retiredRoute);
-  app.use('/integrations', legacyAuth, integrationsRouter);
+  app.use('/integrations', legacyAuth, bulkJson(), integrationsRouter);
   app.use('/graph', legacyAuth, graphRouter);
 
   // The new app's doors (src/doors). Public /v2 routes (sign-in) are mounted before the /v2 auth.
@@ -348,7 +350,9 @@ export function createApp(deps: AppDeps): express.Express {
   const startTitle = deps.startTitle ?? (config.journal.titlesEnabled
     ? makeStartTitle({ agent: deps.agent, entries: deps.entries, log: (line) => console.warn(line) })
     : undefined);
-  app.use('/v2', v2Auth, (deps.v2Router ?? createV2Router)(door, {
+  app.use('/v2', v2Auth);
+  app.use('/v2/sources', bulkJson());
+  app.use('/v2', (deps.v2Router ?? createV2Router)(door, {
     diagnostics,
     invites: {
       access: deps.access, invites: deps.invites, limiter, attempts: inviteAttempts, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl,
@@ -433,6 +437,11 @@ export function createApp(deps: AppDeps): express.Express {
       res: express.Response,
       _next: express.NextFunction
     ) => {
+      const mistake = clientMistake(err);
+      if (mistake) {
+        res.status(mistake).json({ success: false, error: mistake === 413 ? 'Request too large' : 'Invalid request' });
+        return;
+      }
       console.error('Unhandled error:', err);
       captureException(err, { path: _req.path, method: _req.method });
       res.status(500).json({

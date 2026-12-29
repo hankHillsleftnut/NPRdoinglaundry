@@ -13,6 +13,7 @@ import { routeList } from './support/route-list.js';
 // routes (/pipeline, /podcasts, /claude, /speech) are retired and answer 410. Absent public
 // auth doors return 404 before the signed-in middleware (M1). The site pages router (/, /privacy, /terms
 // for Google's consent screen) sits right after /health.
+// Security pass 29 Dec: bulk bodies are parsed after sign-in (/content, /integrations, /v2/sources).
 test('the route list is unchanged by the refactor', async () => {
   const { createApp } = await import('../src/app.js');
   const app = createApp({ agent: {} as never, limiter: {} as never, now: () => 0, users: async () => null, diagnostics: {} as never, access: {} as never, invites: {} as never, entries: {} as never });
@@ -22,7 +23,7 @@ test('the route list is unchanged by the refactor', async () => {
     'use * helmetMiddleware',
     'use * corsMiddleware',
     'use /v2/diagnostics jsonParser',
-    'use * jsonParser',
+    'use * generalJsonParser',
     'use * <anonymous>',
     'GET /health',
     'use * router',
@@ -30,6 +31,7 @@ test('the route list is unchanged by the refactor', async () => {
     'use /auth router',
     'use /integrations router',
     'use /content authMiddleware',
+    'use /content jsonParser',
     'use /content router',
     'use /goals authMiddleware',
     'use /goals router',
@@ -40,6 +42,7 @@ test('the route list is unchanged by the refactor', async () => {
     'use /claude retiredRoute',
     'use /speech retiredRoute',
     'use /integrations authMiddleware',
+    'use /integrations jsonParser',
     'use /integrations router',
     'use /graph authMiddleware',
     'use /graph router',
@@ -47,6 +50,7 @@ test('the route list is unchanged by the refactor', async () => {
     'use /v2/auth router',
     'use /v2/auth authNotFound',
     'use /v2 authMiddleware',
+    'use /v2/sources jsonParser',
     'use /v2 router',
     'use /v2 v2ErrorHandler',
     'use * <anonymous>',
