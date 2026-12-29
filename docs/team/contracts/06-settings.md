@@ -164,7 +164,7 @@ type DataExport = {
   briefEnabled: boolean;
   deletion: { needsAppleConfirmation: boolean } }
 ```
-- `signedInWith` is `"apple"` for Apple accounts and `"google"` for Google-only accounts. `plan` is always `null`, until the entitlement mirror (BE2.8). The app must not show "become a member" from `plan: null` while no paywall is live. **Prices never come from the server**: the app shows Apple's localized price from StoreKit/RevenueCat for the product (D6).
+- `signedInWith` is `"apple"` for Apple accounts and `"google"` for Google-only accounts. `plan` is always `null`, until the entitlement mirror (BE2.8). The app must not show "become a member" from `plan: null` while no paywall is live. **Prices never come from the server**: the app shows Apple's localized price from StoreKit for the product (D6).
 - `memberSince` is `users.created_at` as an ISO timestamp with milliseconds, or `null` when absent.
 - `briefEnabled` is the person's `users.daily_brief_enabled` switch.
 - `deletion.needsAppleConfirmation` is true only for an Apple account when Apple revocation is enabled, the server holds no kept Apple token, and the account has no locked deletion. Google-only accounts never need Apple confirmation. The read-only deletion prepare RPC supplies these facts without selecting ciphertext. The app then asks Apple for a fresh authorization code before deleting (§8, BE6.6a).
@@ -173,14 +173,14 @@ type DataExport = {
 
 No new doors. The app:
 - **Manage subscription ↗** opens Apple's own manage-subscriptions sheet in the app (`AppStore.showManageSubscriptions(in:)`), falling back to `https://apps.apple.com/account/subscriptions` if the sheet can't show (Guideline 3.1.2: people can manage and cancel).
-- **Restore purchases** calls RevenueCat `restorePurchases()`, then `GET /v2/entitlement` (BE2.8, which refreshes from RevenueCat) and `GET /v2/account`. Outcomes the page shows: restored, nothing to restore, failed (with a retry), offline (Guideline 3.1.1).
+- **Restore purchases** calls StoreKit's `AppStore.sync()`, sends each current subscription to `POST /v2/entitlement` (contract 01 §8), then reads `GET /v2/account`. Outcomes the page shows: restored, nothing to restore, failed (with a retry), offline (Guideline 3.1.1).
 - Access always comes from a verified purchase on the server (fail closed). The app never grants anything from a client-side receipt.
 
 ## 8. Delete my data, delete my account
 
 **`DELETE /v2/account/data`** `{ "confirm": "delete" }` → `{ "deleted": true, "access": { "state": "approved" } }`. Built in **BE0.8** (phase-0 card; not rewritten here). Removes everything Retro read and learned, keeps the account, sessions, subscription and invites, and sends the person back through onboarding (`approved`). This contract asks one change of BE0.8 (BE6.6c): keep the person's **choices** (brief on/off and time, ambient, a stated "how straight", voice and speed) and drop everything **learned** (inferred straightness, learning, directives).
 
-**`DELETE /v2/account`** `{ "confirm": "delete", "appleAuthorizationCode"?: string }` → **202** `{ "deletion": { "id": "…", "state": "deleting" | "deleted" } }`. Built in **BE0.7** (with BE0.5's Apple revoke, BE0.6's brain sweep, BE2.8's RevenueCat delete). This contract asks two changes of BE0.7:
+**`DELETE /v2/account`** `{ "confirm": "delete", "appleAuthorizationCode"?: string }` → **202** `{ "deletion": { "id": "…", "state": "deleting" | "deleted" } }`. Built in **BE0.7** (with BE0.5's Apple revoke, BE0.6's brain sweep). This contract asks two changes of BE0.7:
 - **BE6.6a:** accept `appleAuthorizationCode` and, when no Apple refresh token is stored, exchange it and revoke the result (Apple TN3194). Without either, an Apple-signed account gets **409 `apple_confirmation_required`** and nothing is deleted. A Google-signed account never needs it.
 - **BE6.6b:** answer **202** as soon as the account is locked (every session revoked, `access` set so no door answers, the deletion row written) and finish the steps in the background, resuming from the `deletions` log, which must not cascade away with the user row. A phone that's killed or goes offline mid-way can't leave a half-deleted account, and the person isn't held on a spinner for two minutes.
 - After the 202, the person's tokens are dead; the app erases everything on the phone (PL3.7g) and shows the splash. A retry that meets `session_revoked` or `unauthenticated` after the app sent a delete is treated as done.

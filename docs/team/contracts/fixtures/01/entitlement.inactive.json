@@ -1,6 +1,7 @@
 {
   "success": true,
   "data": {
-    "active": false
+    "active": false,
+    "required": true
   }
 }
