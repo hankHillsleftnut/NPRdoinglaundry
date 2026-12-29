@@ -296,6 +296,59 @@ test('oauth switch: GET /v2/sources shows spotify notConnected when on, comingSo
   assert.equal(await statusOf(['SOURCE_CONNECT_SPOTIFY']), 'notConnected');
 });
 
+test('oauth switch: SOURCE_CONNECT_GMAIL_USERS offers Gmail to the listed user only', async () => {
+  const listed = await insertUser(db);
+  const other = await insertUser(db);
+  const saved = process.env.SOURCE_CONNECT_GMAIL_USERS;
+  process.env.SOURCE_CONNECT_GMAIL_USERS = ` someone-else , ${listed} `;
+  try {
+    await withFlags([], async () => {
+      const url = new URL(SourceConnectResponse.parse(await connectSource('gmail', listed, NOW, store())).authorizationUrl);
+      assert.equal(url.hostname, 'accounts.google.com');
+      assert.ok(url.searchParams.get('scope')!.includes('gmail.readonly'));
+      await assert.rejects(connectSource('gmail', other, NOW, store()), { code: 'not_found' });
+      // The list names Gmail only: other sources stay off for the listed user.
+      await assert.rejects(connectSource('spotify', listed, NOW, store()), { code: 'not_found' });
+    });
+  } finally {
+    if (saved === undefined) delete process.env.SOURCE_CONNECT_GMAIL_USERS; else process.env.SOURCE_CONNECT_GMAIL_USERS = saved;
+  }
+});
+
+test('oauth switch: GET /v2/sources shows Gmail notConnected to the listed user, comingSoon to another', async () => {
+  const listed = await insertUser(db);
+  const other = await insertUser(db);
+  const saved = process.env.SOURCE_CONNECT_GMAIL_USERS;
+  process.env.SOURCE_CONNECT_GMAIL_USERS = listed;
+  try {
+    await withFlags([], async () => {
+      const h = await startHarness({ sources: { connections: async () => [], markConnected: async () => {}, jobByKey: async () => false }, oauthStates: store() });
+      try {
+        const gmailFor = async (user: string) => {
+          const res = await h.request('GET', '/v2/sources', undefined, { Authorization: `Bearer ${h.asUser(user)}` });
+          assert.equal(res.status, 200);
+          return (res.body as { data: { sources: { id: string; status: string }[] } }).data.sources.find((source) => source.id === 'gmail')!.status;
+        };
+        assert.equal(await gmailFor(listed), 'notConnected');
+        assert.equal(await gmailFor(other), 'comingSoon');
+      } finally { await h.close(); }
+    });
+  } finally {
+    if (saved === undefined) delete process.env.SOURCE_CONNECT_GMAIL_USERS; else process.env.SOURCE_CONNECT_GMAIL_USERS = saved;
+  }
+});
+
+test('listedFor: exact ids from a trimmed comma list; no user or no list is never listed', () => {
+  const { listedFor } = require('../src/sources/connect.js') as typeof import('../src/sources/connect.js');
+  const env = { SOURCE_CONNECT_GMAIL_USERS: 'a-1, b-2 ,,' };
+  assert.equal(listedFor('SOURCE_CONNECT_GMAIL', 'a-1', env), true);
+  assert.equal(listedFor('SOURCE_CONNECT_GMAIL', 'b-2', env), true);
+  assert.equal(listedFor('SOURCE_CONNECT_GMAIL', 'a', env), false);
+  assert.equal(listedFor('SOURCE_CONNECT_GMAIL', undefined, env), false);
+  assert.equal(listedFor('SOURCE_CONNECT_GMAIL', 'a-1', {}), false);
+  assert.equal(listedFor('SOURCE_CONNECT_SPOTIFY', 'a-1', env), false);
+});
+
 doorSuite({
   method: 'POST', path: '/v2/sources/google_calendar/connect', bucket: 'write', validBody: {},
   invalid: { body: { userId: 'other' } },

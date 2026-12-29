@@ -111,6 +111,7 @@ struct JournalPage: View {
     /// F299: the mini-player is this page's now-playing surface, so first home's episode card steps out.
     @Environment(\.shellJournalMiniPlayer) private var miniPlayerShows
     @State private var activationToken = 0
+    @State private var guessVisit = JournalGuessVisit() // O1 A / B: the guesses answered, folded or thrown on this visit
     @Namespace private var briefGeometry
 
     init(model: JournalViewModel) {
@@ -465,14 +466,20 @@ struct JournalPage: View {
         let earlier = JournalViewModel.earlierTopic(items)
         // the line rides on the entry it opens, in one row with it
         let opens = JournalViewModel.opensTopic(items)
-        let rows = items.filter { !$0.isTopicBreak }
+        let rows = items.filter { !$0.isTopicBreak && !guessVisit.gone($0) }
         if rows.count >= Self.lazyThreadFrom {
             LazyVStack(spacing: RDimension.space8) {
-                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
+                ForEach(rows) { row in
+                    threadRow(row, opens: opens, earlier: earlier)
+                        .rGuessLeaves(JournalGuessVisit.holdsOne(row), reduceMotion: reduceMotion) // O1 A: folds shut
+                }
             }
         } else {
             VStack(spacing: RDimension.space8) {
-                ForEach(rows) { threadRow($0, opens: opens, earlier: earlier) }
+                ForEach(rows) { row in
+                    threadRow(row, opens: opens, earlier: earlier)
+                        .rGuessLeaves(JournalGuessVisit.holdsOne(row), reduceMotion: reduceMotion) // O1 A: folds shut
+                }
             }
         }
     }
@@ -515,14 +522,7 @@ struct JournalPage: View {
                         : .rSetDown(reduceMotion: reduceMotion)
                 )
         case let .guess(guess):
-            RGuessCard(
-                question: guess.question,
-                from: JournalViewModel.sourceLine(count: guess.restsOn.count),
-                sureness: guess.framework.name,
-                phase: JournalViewModel.phase(guess),
-                answer: { verdict in await model.answer(guess, verdict) }
-            )
-            .accessibilityIdentifier("journal.guess")
+            JournalGuess(guess: guess, model: model, visit: $guessVisit) // O1: today's card, or the one shared card
         }
     }
 

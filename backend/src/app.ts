@@ -9,6 +9,7 @@ import { authRouter, retiredRoute } from './routes/auth.js';
 import { contentRouter } from './routes/content.js';
 import { goalsRouter } from './routes/goals.js';
 import { mountAdmin } from './routes/admin-mount.js';
+import { createSitePagesRouter } from './site/pages.js';
 import { profileRouter } from './routes/profile.js';
 import { integrationOauthCallbackRouter, integrationsRouter } from './routes/integrations.js';
 import { graphRouter } from './routes/graph.js';
@@ -221,6 +222,9 @@ export function createApp(deps: AppDeps): express.Express {
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  // The public site pages Google's consent screen links to: home page, privacy policy, terms (no auth).
+  app.use(createSitePagesRouter());
 
   // Invites, public: the website's waitlist, the link page, the app-link file (BE0.12).
   app.use(createPublicInviteRouter({
