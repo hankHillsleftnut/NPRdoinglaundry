@@ -14,7 +14,7 @@ export interface CurrentSubscription {
 }
 
 export interface EntitlementStore {
-  /** `userId` null: only an account that already holds it. `renewal` null: the payload did not say. */
+  /** `userId` null: Apple's own message, for whoever holds it, else the account named on the purchase. `renewal` null: the payload did not say. */
   apply(userId: string | null, sub: SignedSubscription, renewal: { willRenew: boolean; graceUntil: Date | null } | null): Promise<ApplyOutcome>;
   current(userId: string, now: Date, sandbox: boolean): Promise<CurrentSubscription | null>;
 }
@@ -27,8 +27,9 @@ export function supabaseEntitlementStore(db: AccessRpcClient): EntitlementStore 
     async apply(userId, sub, renewal) {
       const r = await db.rpc('subscription_apply', {
         p_user: userId, p_original_id: sub.originalTransactionId, p_environment: sub.environment, p_product: sub.productId,
-        p_in_trial: sub.inTrial, p_expires: sub.expiresAt.toISOString(), p_revoked: sub.revokedAt?.toISOString() ?? null,
+        p_in_trial: sub.inTrial, p_purchased: sub.purchasedAt.toISOString(), p_expires: sub.expiresAt.toISOString(), p_revoked: sub.revokedAt?.toISOString() ?? null,
         p_signed: sub.signedAt.toISOString(), p_renews: renewal?.willRenew ?? null, p_grace: renewal?.graceUntil?.toISOString() ?? null,
+        p_token: sub.accountToken,
       });
       if (r.error) throw new Error(`subscription_apply failed (${r.error.code ?? 'unknown'})`);
       return r.data as ApplyOutcome;

@@ -35,7 +35,7 @@ before(async () => {
 let seq = 0;
 const signed = (over: Partial<SignedSubscription> = {}): SignedSubscription => ({
   originalTransactionId: `chain-${++seq}`, accountToken: null, environment: 'production', productId: 'retro.yearly',
-  inTrial: false, expiresAt: day(30), revokedAt: null, signedAt: day(0), ...over,
+  inTrial: false, purchasedAt: day(0), expiresAt: day(30), revokedAt: null, signedAt: day(0), ...over,
 });
 const live = (userId: string, now = day(1), sandbox = true) => store.current(userId, now, sandbox);
 
@@ -103,7 +103,7 @@ test('late and repeated answers change nothing; a renewal, a refund and its reve
   assert.equal(await store.apply(user, first, null), 'applied');
   assert.equal(await store.apply(user, first, null), 'applied', 'the same again');
 
-  const renewed = { ...first, inTrial: false, expiresAt: day(60), signedAt: day(30) };
+  const renewed = { ...first, inTrial: false, purchasedAt: day(30), expiresAt: day(60), signedAt: day(30) };
   assert.equal(await store.apply(null, renewed, { willRenew: true, graceUntil: null }), 'applied', 'Apple\'s own message needs no account');
   assert.equal(await store.apply(user, first, null), 'stale', 'the phone\'s old copy');
   assert.equal(await store.apply(user, { ...first, signedAt: day(40) }, null), 'stale', 'an old period signed again later');
@@ -129,7 +129,7 @@ test('a failed card keeps working through Apple\'s grace, then stops', async () 
   await store.apply(null, { ...sub, signedAt: day(30) }, { willRenew: true, graceUntil: day(46) });
   assert.equal((await live(user, day(40)))?.active, true);
   assert.equal((await live(user, day(47)))?.active, false);
-  await store.apply(null, { ...sub, signedAt: day(41), expiresAt: day(60) }, { willRenew: true, graceUntil: null });
+  await store.apply(null, { ...sub, signedAt: day(41), purchasedAt: day(41), expiresAt: day(60) }, { willRenew: true, graceUntil: null });
   assert.equal((await live(user, day(50)))?.active, true, 'the card went through');
   assert.equal((await live(user, day(61)))?.active, false, 'the old grace is gone');
 });
@@ -150,6 +150,38 @@ test('a deleted account takes its row with it, and a late message about it is no
   assert.equal((await db.query('SELECT 1 FROM app_store_subscriptions WHERE original_transaction_id = $1', [sub.originalTransactionId])).rows.length, 0);
   assert.equal(await store.apply(null, sub, null), 'no_account');
   assert.equal(await store.apply(user, sub, null), 'no_account', 'its id on the purchase finds nobody');
+});
+
+test('refunded for a year, then a month bought: the month counts', async () => {
+  const user = await insertUser(db);
+  const year = signed({ expiresAt: day(365) });
+  await store.apply(user, year, null);
+  await store.apply(null, { ...year, signedAt: day(5), revokedAt: day(5) }, null);
+  const month = { ...year, productId: 'retro.monthly', purchasedAt: day(6), signedAt: day(6), expiresAt: day(36) };
+  assert.equal(await store.apply(user, month, null), 'applied');
+  assert.deepEqual([(await live(user, day(7)))?.active, (await live(user, day(7)))?.productId], [true, 'retro.monthly']);
+  assert.equal(await store.apply(user, { ...year, signedAt: day(8) }, null), 'stale', 'the year does not come back');
+});
+
+test('account deleted, still paying: the new account can take the subscription, and only one can', async () => {
+  const old = await insertUser(db);
+  const sub = signed({ accountToken: old });
+  await store.apply(old, sub, null);
+  const [mine, other] = [await insertUser(db), await insertUser(db)];
+  assert.equal(await store.apply(mine, sub, null), 'other_account', 'while the old account exists it is theirs');
+  await db.query('DELETE FROM users WHERE id = $1', [old]);
+  assert.equal(await store.apply(mine, sub, null), 'applied');
+  assert.equal((await live(mine))?.active, true);
+  assert.equal(await store.apply(other, sub, null), 'other_account');
+  assert.equal(await store.apply(null, { ...sub, purchasedAt: day(30), signedAt: day(30), expiresAt: day(60) }, null), 'applied', 'Apple still names the old account; it goes to who holds it');
+  assert.equal((await live(mine, day(45)))?.active, true);
+});
+
+test('Apple\'s message can arrive before the phone\'s: it goes to the account named on the purchase', async () => {
+  const user = await insertUser(db);
+  assert.equal(await store.apply(null, signed(), null), 'no_account', 'no name on it: wait for the phone');
+  assert.equal(await store.apply(null, signed({ accountToken: user }), { willRenew: true, graceUntil: null }), 'applied');
+  assert.equal((await live(user))?.active, true);
 });
 
 test('before 050 is applied nobody is asked to pay and nothing breaks; applying it twice is fine', async () => {

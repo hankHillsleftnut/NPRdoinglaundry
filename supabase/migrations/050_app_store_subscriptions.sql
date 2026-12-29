@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS app_store_subscriptions (
     product_id              TEXT        NOT NULL,
     in_trial                BOOLEAN     NOT NULL,
     will_renew              BOOLEAN     NOT NULL DEFAULT true,
+    purchased_at            TIMESTAMPTZ NOT NULL,
     expires_at              TIMESTAMPTZ NOT NULL,
     grace_until             TIMESTAMPTZ,
     revoked_at              TIMESTAMPTZ,
@@ -55,19 +56,29 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON app_store_subscriptions TO service_role;
 -- 'no_account'     nobody to give it to (an account since deleted, or Apple's
 --                  message arrived before the phone's)
 -- p_renews and p_grace are NULL when the payload did not say.
+-- p_user is who sent it; NULL for Apple's own message, which belongs to whoever
+-- holds it already, or to p_token. p_token is the account the app put on the
+-- purchase. One made for another account is refused only while that account
+-- exists: deleting a Retrospect account does not cancel the subscription, so
+-- the person still paying can bring it to their new account.
+-- The newest purchase wins, not the one that ends last: someone refunded a year
+-- and then buying a month has bought a month.
 CREATE OR REPLACE FUNCTION subscription_apply(
     p_user UUID, p_original_id TEXT, p_environment TEXT, p_product TEXT, p_in_trial BOOLEAN,
-    p_expires TIMESTAMPTZ, p_revoked TIMESTAMPTZ, p_signed TIMESTAMPTZ, p_renews BOOLEAN, p_grace TIMESTAMPTZ
+    p_purchased TIMESTAMPTZ, p_expires TIMESTAMPTZ, p_revoked TIMESTAMPTZ, p_signed TIMESTAMPTZ, p_renews BOOLEAN, p_grace TIMESTAMPTZ, p_token UUID
 ) RETURNS TEXT LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE
   held app_store_subscriptions%ROWTYPE;
 BEGIN
   SELECT * INTO held FROM app_store_subscriptions WHERE original_transaction_id = p_original_id FOR UPDATE;
   IF NOT FOUND THEN
-    IF p_user IS NULL THEN RETURN 'no_account'; END IF;
+    IF p_user IS NULL AND p_token IS NULL THEN RETURN 'no_account'; END IF;
+    IF p_user IS NOT NULL AND p_token IS NOT NULL AND p_token <> p_user AND EXISTS (SELECT 1 FROM users WHERE id = p_token) THEN
+      RETURN 'other_account';
+    END IF;
     BEGIN
-      INSERT INTO app_store_subscriptions (original_transaction_id, user_id, environment, product_id, in_trial, will_renew, expires_at, grace_until, revoked_at, signed_at)
-      VALUES (p_original_id, p_user, p_environment, p_product, p_in_trial, COALESCE(p_renews, true), p_expires, p_grace, p_revoked, p_signed);
+      INSERT INTO app_store_subscriptions (original_transaction_id, user_id, environment, product_id, in_trial, will_renew, purchased_at, expires_at, grace_until, revoked_at, signed_at)
+      VALUES (p_original_id, COALESCE(p_user, p_token), p_environment, p_product, p_in_trial, COALESCE(p_renews, true), p_purchased, p_expires, p_grace, p_revoked, p_signed);
       RETURN 'applied';
     EXCEPTION
       WHEN foreign_key_violation THEN RETURN 'no_account';
@@ -78,14 +89,15 @@ BEGIN
   END IF;
 
   IF p_user IS NOT NULL AND held.user_id <> p_user THEN RETURN 'other_account'; END IF;
-  IF p_signed < held.signed_at OR p_expires < held.expires_at THEN RETURN 'stale'; END IF;
+  IF p_purchased < held.purchased_at OR (p_purchased = held.purchased_at AND p_signed < held.signed_at) THEN RETURN 'stale'; END IF;
 
   UPDATE app_store_subscriptions SET
     product_id  = p_product,
     in_trial    = p_in_trial,
-    will_renew  = COALESCE(p_renews, CASE WHEN p_expires > held.expires_at THEN true ELSE held.will_renew END),
+    will_renew  = COALESCE(p_renews, CASE WHEN p_purchased > held.purchased_at THEN true ELSE held.will_renew END),
+    purchased_at = p_purchased,
     expires_at  = p_expires,
-    grace_until = CASE WHEN p_grace IS NOT NULL THEN p_grace WHEN p_renews IS NULL AND p_expires = held.expires_at THEN held.grace_until END,
+    grace_until = CASE WHEN p_grace IS NOT NULL THEN p_grace WHEN p_renews IS NULL AND p_purchased = held.purchased_at THEN held.grace_until END,
     revoked_at  = p_revoked,
     signed_at   = p_signed,
     updated_at  = now()
@@ -109,7 +121,7 @@ RETURNS JSONB LANGUAGE sql STABLE SET search_path = public AS $$
   LIMIT 1
 $$;
 
-REVOKE ALL ON FUNCTION subscription_apply(UUID, TEXT, TEXT, TEXT, BOOLEAN, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, BOOLEAN, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION subscription_apply(UUID, TEXT, TEXT, TEXT, BOOLEAN, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, BOOLEAN, TIMESTAMPTZ, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION subscription_current(UUID, TIMESTAMPTZ, BOOLEAN) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION subscription_apply(UUID, TEXT, TEXT, TEXT, BOOLEAN, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, BOOLEAN, TIMESTAMPTZ) TO service_role;
+GRANT EXECUTE ON FUNCTION subscription_apply(UUID, TEXT, TEXT, TEXT, BOOLEAN, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, BOOLEAN, TIMESTAMPTZ, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION subscription_current(UUID, TIMESTAMPTZ, BOOLEAN) TO service_role;
