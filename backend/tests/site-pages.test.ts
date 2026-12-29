@@ -70,3 +70,17 @@ test('the home page carries the verification tag when it is set', async () => {
     delete process.env.GOOGLE_SITE_VERIFICATION;
   }
 });
+
+test('the privacy page names every AI company the app asks people to agree to, and what we keep about use', async () => {
+  const { body } = await get('/privacy');
+  // The app's list: Features/FirstRun/Privacy/PrivacyModel.swift, `providers`. A company added there is added here.
+  for (const word of ['OpenAI', 'Anthropic', 'ElevenLabs', 'Perplexity', 'Supadata']) assert.match(body, new RegExp(word));
+  assert.match(body, /Never what you wrote or said/);
+  assert.match(body, /We never see your card/);
+});
+
+test('the terms carry what Apple asks of an app with subscriptions, and no page calls this a beta', async () => {
+  const { body } = await get('/terms');
+  for (const words of [/renews by itself/, /24 hours before/, /charged to your Apple Account/, /stdeula/, /988/]) assert.match(body, words);
+  for (const path of ['/', '/privacy', '/terms']) assert.doesNotMatch((await get(path)).body, /\bbeta\b/i);
+});
