@@ -101,7 +101,8 @@ struct UsageSenderTests {
         #expect(sent.count == 1)
         #expect(sent.first?.batch.events.map(\.body) == [.appLaunch, .screenShown(.signIn), .controlTapped(.signInApple, on: .signIn)])
         #expect(sent.first?.batch.events.allSatisfy { $0.at == now.value } == true)
-        #expect(sent.first?.batch.sessionId == sender.sessionID.uuidString.lowercased())
+        let session = await sender.sessionID
+        #expect(sent.first?.batch.sessionId == session.uuidString.lowercased())
         #expect(await recorder.unsentCount == 0)
     }
 
