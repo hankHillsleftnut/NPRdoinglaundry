@@ -11,7 +11,7 @@ import { doorSuite } from './support/door-suite.js';
 import { startHarness } from './support/harness.js';
 import { pgliteRpc } from './support/pglite-rpc.js';
 import { EntitlementLinkResponse, EntitlementResponse } from '../src/entitlement/doors.js';
-import { supabaseEntitlementStore, type EntitlementStore } from '../src/entitlement/store.js';
+import { PurchasesNotReady, supabaseEntitlementStore, type EntitlementStore } from '../src/entitlement/store.js';
 import type { SignedSubscription, Verified } from '../src/entitlement/verify.js';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -221,7 +221,16 @@ test('the same id in the sandbox and for real are two subscriptions', async () =
 
 test('before 050 is applied nobody is asked to pay and nothing breaks; applying it twice is fine', async () => {
   const old = await freshDatabase({ before: '050' });
-  assert.equal(await serviceStore(old).current(USER, day(0), true), null);
+  await assert.rejects(serviceStore(old).current(USER, day(0), true), PurchasesNotReady);
+  const h = await startHarness({ now: T0, entitlement: serviceStore(old), paywallRequired: true });
+  try {
+    const headers = { Authorization: `Bearer ${h.asUser(USER)}` };
+    assert.deepEqual((await h.request('GET', '/v2/entitlement', undefined, headers)).body, { success: true, data: { active: false, required: false } });
+    const talk = await h.request('POST', '/v2/conversation', {}, headers);
+    assert.equal((talk.body as { error: { code: string } }).error.code, 'invalid_request', 'not subscription_required');
+  } finally {
+    await h.close();
+  }
   await applyMigration(old, '050_app_store_subscriptions.sql');
   await applyMigration(old, '050_app_store_subscriptions.sql');
   assert.equal(await serviceStore(old).current(USER, day(0), true), null);
