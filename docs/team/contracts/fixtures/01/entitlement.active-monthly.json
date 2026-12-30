@@ -2,6 +2,7 @@
   "success": true,
   "data": {
     "active": true,
+    "required": true,
     "productId": "retro.monthly",
     "inTrial": false,
     "expiresAt": "2026-11-21T13:02:11.410Z",

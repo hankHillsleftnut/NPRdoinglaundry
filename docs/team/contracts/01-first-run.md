@@ -307,17 +307,21 @@ What starts it: nothing creates a job. `upcoming` is derived (BE.first-status): 
 
 ## 8. The paywall and the entitlement (ON-12)
 
-Purchases happen on the phone through RevenueCat (founder decision D6: **$19.99 a month; $199.99 a year with the first month free**). The app shows Apple's localized prices from the store, never typed-in ones. The server mirrors the result from RevenueCat's webhook.
+Purchases happen on the phone through Apple's own StoreKit 2 (29 Dec; earlier drafts of this file said RevenueCat, which is not used). The app shows Apple's localized prices from the store, never typed-in ones. The server keeps what Apple signed (migration 050).
 
-`GET /v2/entitlement` — bucket `read` (BE2.8b); `?refresh=true` right after a purchase or restore asks RevenueCat directly (bucket `write`)
+`GET /v2/entitlement` — bucket `read`
 ```json
-{ "success": true, "data": { "active": true, "productId": "retro.yearly", "inTrial": true, "expiresAt": "2026-11-21T13:02:11.410Z", "willRenew": true, "environment": "production" } }
+{ "success": true, "data": { "active": true, "required": true, "productId": "retro.yearly", "inTrial": true, "expiresAt": "2026-11-21T13:02:11.410Z", "willRenew": true, "environment": "production" } }
 ```
-No entitlement → `{ "active": false }`. **Fail closed:** if RevenueCat can't be reached and the mirror says inactive, the answer is inactive. Sandbox purchases report `environment: "sandbox"` and never count as active against a production backend (TestFlight purchases are sandbox: the beta backend accepts sandbox, production refuses it; BE2.8a).
+No live subscription → `{ "active": false, "required": true }`. `required` is the server's switch (`PAYWALL_ENABLED`): when it is `false` the app shows no paywall, whatever `active` says.
 
-`POST /public/revenuecat/webhook` is server-to-server only (RevenueCat → backend; not called by the app).
+`POST /v2/entitlement` — bucket `write`; `{ "signedTransaction": "<Apple's JWS>" }`, right after a purchase or a restore, and for every transaction StoreKit still holds unfinished. Answers `{ "link": "linked" | "other_account", "entitlement": <as GET> }`. The app finishes the transaction only after a 200.
+- The app sets `appAccountToken` to the person's Retrospect user id when buying. A purchase carrying the id of another account that still exists, or already unlocking another account, answers `other_account` and unlocks nothing. If that account was deleted, whoever sends the purchase next holds it: deleting an account does not cancel the subscription.
+- Not signed by Apple, not this app, or not one of our products: `invalid_request`. Apple's certificate check unreachable: `upstream_unavailable`, try again.
 
-Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connect ids; the app reads the current offering and never hard-codes a price.
+**Sandbox purchases count, on the live server too** (`environment: "sandbox"`). App Review buys in the sandbox against the live server, so refusing them there means rejection. Only Apple's reviewers and our own testers can make one. `APP_STORE_SANDBOX=false` refuses them.
+
+Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connect ids; `APP_STORE_PRODUCT_IDS` lists the ones that count.
 
 ---
 
@@ -341,7 +345,8 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | the later jobs door (status) | `not_found` (another person's job), `upstream_unavailable` (not in Beta 1) |
 | `GET /v2/episodes/:id` | `not_found`, `upstream_unavailable` |
 | `POST /v2/devices`, `DELETE /v2/devices/:token` | `invalid_request` |
-| `GET /v2/entitlement` | none of its own: with `refresh=true` and RevenueCat down, it answers from the mirror (fail closed) and logs `entitlement.refresh.failed` |
+| `GET /v2/entitlement` | none of its own |
+| `POST /v2/entitlement` | `invalid_request`, `upstream_unavailable` |
 | every door | `unauthenticated`, `session_revoked`, `update_required`, `internal` |
 
 ---

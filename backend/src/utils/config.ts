@@ -47,6 +47,14 @@ export function allowsDevOnly(env: Record<string, string | undefined>): boolean 
   return (nodeEnv === 'development' || nodeEnv === 'test') && env.RETROSPECT_ENV?.trim().toLowerCase() !== 'production';
 }
 
+/** On only when real purchases can be checked: asking for money we could not confirm would take it and unlock nothing. */
+export function paywallRequired(env: Record<string, string | undefined>, warn: (line: string) => void = console.warn): boolean {
+  if (env.PAYWALL_ENABLED !== 'true') return false;
+  if (/^\d{1,15}$/.test(env.INVITE_APP_STORE_ID ?? '')) return true;
+  warn('[paywall] PAYWALL_ENABLED is true but INVITE_APP_STORE_ID is not the app\'s App Store number: the paywall stays off.');
+  return false;
+}
+
 export const config = {
   // Supabase
   supabase: {
@@ -117,6 +125,16 @@ export const config = {
   // Invites (BE0.12). INVITE_CODE_KEY seals unused codes so "your invites" can
   // show a link again; without it, nothing can issue an invite (redeem and the
   // admin's approve answer 500) while everything else works. Founder sets it.
+  // The paywall (contract 01 §8). Everything here is public: the shared secret Apple's old receipts needed is not used.
+  appStore: {
+    /** The app's number in App Store Connect; without it only sandbox purchases can be checked. */
+    appAppleId: /^\d{1,15}$/.test(process.env.INVITE_APP_STORE_ID ?? '') ? Number(process.env.INVITE_APP_STORE_ID) : null,
+    productIds: optionalEnv('APP_STORE_PRODUCT_IDS', 'retro.monthly,retro.yearly').split(',').map((p) => p.trim()).filter(Boolean),
+    /** App Review and TestFlight buy in the sandbox against this server; "false" refuses them. */
+    sandbox: optionalEnv('APP_STORE_SANDBOX', 'true') !== 'false',
+    /** Off until the subscriptions exist in App Store Connect: the app then shows no paywall. */
+    paywallRequired: paywallRequired(process.env),
+  },
   invites: {
     codeKey: process.env.INVITE_CODE_KEY || null,
     baseUrl: optionalEnv('INVITE_BASE_URL', 'https://retrospect-api.onrender.com'),

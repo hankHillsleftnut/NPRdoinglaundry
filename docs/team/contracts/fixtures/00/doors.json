@@ -17,6 +17,8 @@
     { "method": "POST", "path": "/v2/devices" },
     { "method": "DELETE", "path": "/v2/devices/:token" },
     { "method": "POST", "path": "/v2/diagnostics" },
+    { "method": "GET", "path": "/v2/entitlement" },
+    { "method": "POST", "path": "/v2/entitlement" },
     { "method": "GET", "path": "/v2/entries" },
     { "method": "POST", "path": "/v2/entries" },
     { "method": "GET", "path": "/v2/entries/:id" },

@@ -15,6 +15,7 @@ import type { CorrectionDoorDeps } from '../../corrections/doors.js';
 import type { YouDoorDeps } from '../../you/doors.js';
 import type { ShareDoorDeps } from '../../shares/doors.js';
 import type { DeviceDoorDeps } from '../../devices/doors.js';
+import type { EntitlementDoorDeps } from '../../entitlement/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
 import type { ThreadDoorDeps } from '../../threads/doors.js';
 import type { NotificationDoorDeps } from '../../notifications/doors.js';
@@ -54,6 +55,8 @@ export interface V2RouterDeps {
   notifications?: NotificationDoorDeps;
   /** Retro's voice for short spoken lines (F338). Absent, there is no voice: the door answers `upstream_unavailable`. */
   voice?: VoiceDoorDeps;
+  /** Who has paid (migration 050). Absent, the doors answer `internal` (and report it): never a silent 404. */
+  entitlement?: EntitlementDoorDeps;
 }
 
 /**
