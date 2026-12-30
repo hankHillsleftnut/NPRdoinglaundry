@@ -11,6 +11,8 @@ extension Backend {
     enum PathTemplate: String, Sendable, CaseIterable {
         case meta = "/v2/meta"
         case diagnostics = "/v2/diagnostics"
+        /// Contract 00 §5b: what the app did, a few events at a time, at most once.
+        case events = "/v2/events"
         case entries = "/v2/entries"
         case entriesToday = "/v2/entries/today"
         case briefsLatest = "/v2/briefs/latest"

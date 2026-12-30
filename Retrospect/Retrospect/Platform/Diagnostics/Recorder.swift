@@ -25,6 +25,13 @@ extension Platform.Diagnostics {
 
         private var database: Store.LocalDatabase?
         private var pending: [Store.DiagnosticRow] = []
+        /// Events not yet sent to `POST /v2/events` (contract 00 §5b), oldest first, in memory only. Apart from the
+        /// rings, which "send a report" reads and nothing here changes. `Recorder+Unsent.swift` has the rest.
+        var unsent: [Stamped<Event>] = []
+        /// False while "help improve retro" is off: nothing waits to be sent.
+        var keepsUnsent: Bool
+        /// Called each time another `gatherSize` events are waiting.
+        var gathered: (@Sendable () -> Void)?
         private var scheduledFlush: Task<Void, Never>?
         private let now: @Sendable () -> Date
         private let clock: any Clock<Duration>
@@ -42,8 +49,10 @@ extension Platform.Diagnostics {
             database: Store.LocalDatabase? = nil,
             now: @escaping @Sendable () -> Date = { Date() },
             clock: any Clock<Duration> = ContinuousClock(),
-            log: any Platform.LogSink
+            log: any Platform.LogSink,
+            keepsUnsent: Bool = true
         ) {
+            self.keepsUnsent = keepsUnsent
             self.database = database
             self.now = now
             self.clock = clock
@@ -59,8 +68,12 @@ extension Platform.Diagnostics {
                 log.record(.diagnosticsWriteFailed)
                 return
             }
-            pending.append(Store.DiagnosticRow(id: nil, ring: record.ring, at: now(), payload: payload))
+            let at = now()
+            pending.append(Store.DiagnosticRow(id: nil, ring: record.ring, at: at, payload: payload))
             pending = Self.bounded(pending)
+            if case let .event(event) = record {
+                keepUnsent(event, at: at)
+            }
             if database == nil {
                 return
             }
@@ -100,6 +113,7 @@ extension Platform.Diagnostics {
             let previousDatabase = database
             flush()
             pending = []
+            unsent = [] // the person leaving takes their unsent events with them: never sent as the next person
             database = nil
             if erasingDatabase {
                 do {

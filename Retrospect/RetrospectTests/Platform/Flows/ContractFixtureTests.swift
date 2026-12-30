@@ -156,6 +156,7 @@ struct ContractFixtureTests {
         "invites-mine": decodes(Session.InvitesMine.self),
         "meta": decodes(Meta.self),
         "diagnostics.response": decodes(Backend.Endpoints.SendReport.Receipt.self),
+        "events.response": decodes(Backend.Endpoints.SendEvents.Answer.self),
     ]
 
     static let platformRequests: [String: (Data) throws -> Void] = [
@@ -169,6 +170,10 @@ struct ContractFixtureTests {
         "redeem.request": request(Backend.InviteCodeBody.self, required: ["code"]),
         "diagnostics.request": request(Platform.Diagnostics.Report.self, required: reportFields),
         "diagnostics.request.minimal": request(Platform.Diagnostics.Report.self, required: reportFields),
+        // §5b: the report's own events, a few at a time.
+        "events.request": request(Backend.Endpoints.SendEvents.Batch.self, required: ["sessionId", "events"]),
+        // §5c: the note to us; the app's endpoint comes with its sheet.
+        "feedback.request": request(FeedbackNote.self, required: ["id", "words"], optional: ["about", "screen"]),
         // The closed id lists the report may carry, shared with the backend (DG.1, DG.4).
         "diagnostics.ids": request(DiagnosticsIds.self, required: ["routes", "screens", "sheets", "controls", "failures"]),
         // Every mounted `/v2` route, method and template (BE.doorlist); the backend holds it equal to its router.

@@ -8,7 +8,7 @@ extension Platform.Diagnostics.Route {
         case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID,
              .sources: Self.you(path)
         case .meta: .meta
-        case .diagnostics: .diagnostics
+        case .diagnostics, .events: path == .events ? .events : .diagnostics
         case .entries: .entries
         case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
              .journalMessages, .threads, .threadByID, .threadReply: Self.journal(path)
@@ -107,7 +107,7 @@ extension Platform.Diagnostics.Route {
         case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
              .goalsRead: firstRun(path)
         case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
-        case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
+        case .meta, .diagnostics, .events, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
              .journalMessages, .threads, .threadByID, .threadReply,
              .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
              .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:

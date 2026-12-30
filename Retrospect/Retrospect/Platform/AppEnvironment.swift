@@ -40,6 +40,7 @@ extension Platform {
         /// the store opens after sign-in (`attach`); until then it keeps the
         /// newest records in memory.
         let diagnostics: Platform.Diagnostics.Recorder
+        let usage: Platform.Diagnostics.UsageSender // sends the recorder's events in batches (`AppEnvironment+Usage.swift`)
         private let crashReporter: Platform.Diagnostics.CrashReporter
         private let backgroundTasks: Platform.BackgroundTasks
         private let openDatabase: @Sendable (String) throws -> Store.LocalDatabase
@@ -123,7 +124,7 @@ extension Platform {
             outboxSender: (any Store.OutboxSending)? = nil,
             firstAuthorization: any Session.FirstAuthorizationKeeping = Session.MemoryFirstAuthorization(),
             pendingInviteCode: @escaping @Sendable () async -> String? = { nil },
-            diagnostics: Platform.Diagnostics.Recorder? = nil,
+            diagnostics: Platform.Diagnostics.Recorder? = nil, usageSharing: Bool = false,
             serverWake: Session.ServerWake? = nil
         ) {
             self.unsentSource = unsentSource
@@ -158,7 +159,8 @@ extension Platform {
             self.openDatabase = openDatabase
             self.outboxSender = outboxSender
             // The client's recorder when the caller built one (`live`, `preview`), so requests and the rest share one.
-            self.diagnostics = diagnostics ?? Platform.Diagnostics.Recorder(log: log)
+            self.diagnostics = diagnostics ?? Platform.Diagnostics.Recorder(log: log, keepsUnsent: usageSharing)
+            usage = .live(recorder: self.diagnostics, client: client, session: session, reachability: reachability, sharing: usageSharing)
             crashReporter = Platform.Diagnostics.CrashReporter(sink: self.diagnostics)
         }
 
@@ -193,7 +195,7 @@ extension Platform {
             )
             let floor = VersionFloor(runningVersion: configuration.appVersion, log: log)
             // Built before the client, so every request lands in the one recorder sign-in attaches (DG.4.live).
-            let diagnostics = Platform.Diagnostics.Recorder(log: log)
+            let diagnostics = Platform.Diagnostics.Recorder(log: log, keepsUnsent: Platform.Diagnostics.UsagePreference.isOn())
             let client = Backend.Client(
                 configuration: configuration, tokens: session, reachability: reachability, log: log,
                 diagnostics: diagnostics,
@@ -211,7 +213,7 @@ extension Platform {
                 unsentSource: unsentSource,
                 firstAuthorization: store,
                 pendingInviteCode: { try? await store.pendingInviteCode() },
-                diagnostics: diagnostics,
+                diagnostics: diagnostics, usageSharing: Platform.Diagnostics.UsagePreference.isOn(), // "help improve retro", as last set
                 // B.signin-retry: the sign-in doors wake the server as their sheet opens (live only: previews and tests send nothing)
                 serverWake: Session.ServerWake(ping: Backend.HealthPing.live(baseURL: configuration.baseURL), log: log)
             )
@@ -500,10 +502,11 @@ extension Platform {
                 }
             case .background:
                 let keepAwake = backgroundTasks.begin("com.shauryanarang.Retrospect.diagnostics.flush")
-                return enqueueDiagnostics { [diagnostics] in
+                return enqueueDiagnostics { [diagnostics, usage, backgroundTasks] in
                     await diagnostics.record(.event(.appBackground))
                     await diagnostics.flush()
                     keepAwake.end()
+                    await usage.sendAsTheAppLeaves(keptAwakeBy: backgroundTasks)
                 }
             case .inactive:
                 return nil

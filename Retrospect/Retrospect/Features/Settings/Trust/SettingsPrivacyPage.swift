@@ -32,6 +32,8 @@ struct SettingsPrivacyPage: View {
                     .accessibilityIdentifier("privacy.processed")
                 SettingsActionRow(title: "download my data", pill: "export", symbol: "arrow.down.to.line")
             }
+            // which pages and buttons, never words (contract 00 §5b); a group of its own, on by default
+            UsageSharingGroup()
         } danger: {
             RSettingsRow(
                 title: "delete my data…",
