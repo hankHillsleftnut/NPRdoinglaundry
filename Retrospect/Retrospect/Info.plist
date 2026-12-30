@@ -34,17 +34,17 @@
 	<key>GIDClientID</key>
 	<string>554366364287-po5osj24tcqrom1lhfkitm3c4qsb3i2c.apps.googleusercontent.com</string>
 	<key>NSFamilyControlsUsageDescription</key>
-	<string>Retrospect uses Screen Time data to understand your digital habits and surface insights about how you spend time on your device.</string>
+	<string>so retro can see how your time on this phone goes. you choose this, and you can turn it off.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Retrospect reads your calendar to understand how you spend your time and what matters to you.</string>
+	<string>so retro knows what your days hold, like a trip or a busy week. it only reads, and never changes your calendar.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>Retrospect reads your calendar to understand how you spend your time and what matters to you.</string>
+	<string>so retro knows what your days hold, like a trip or a busy week. it only reads, and never changes your calendar.</string>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>Retrospect looks at what you listen to to understand your taste and mood.</string>
+	<string>so retro can notice what you listen to, like a song on repeat in a hard week.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Retrospect analyzes the photos you choose to help understand your memories, places, and life patterns.</string>
+	<string>so retro can notice the days you take photos, like a trip. it reads when you took them and how many.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Retrospect reads your contacts to understand the people who matter in your life.</string>
+	<string>so retro can recognise the people you write about.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.shauryanarang.Retrospect.integrations.refresh</string>

@@ -673,10 +673,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
 				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
-				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "so you can add a picture or a video to an entry.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "so only you can open your journal. retrospect asks for Face ID when it opens.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Retrospect uses your health data to provide personalized insights in your weekly reflection podcasts.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "so retro can see how your sleep and movement line up with your days. it only reads.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. the sound stays on your phone: it is turned into words here, and only the words are sent.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "to turn what you say into words, on your phone.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -720,10 +719,9 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Retrospect;
 				INVITE_LINK_DOMAIN = "retrospect-api.onrender.com";
 				INFOPLIST_KEY_LSApplicationCategoryType = "";
-				INFOPLIST_KEY_NSAppleMusicUsageDescription = "Retrospect reads your listening history to understand your taste, routines, and changing mood.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Retrospect needs camera access to record your video journal entries for personal reflection and insights.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "so you can add a picture or a video to an entry.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "so only you can open your journal. retrospect asks for Face ID when it opens.";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Retrospect uses your health data to provide personalized insights in your weekly reflection podcasts.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "so retro can see how your sleep and movement line up with your days. it only reads.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "so you can answer out loud. the sound stays on your phone: it is turned into words here, and only the words are sent.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "to turn what you say into words, on your phone.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
