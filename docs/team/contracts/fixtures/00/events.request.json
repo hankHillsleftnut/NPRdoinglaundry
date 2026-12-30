@@ -1,0 +1,8 @@
+{
+  "sessionId": "5b2f0f0e-7c1a-4a55-9d53-0d8a6b1c2e3f",
+  "events": [
+    { "t": "2026-10-22T09:30:00.000Z", "kind": "app_launch" },
+    { "t": "2026-10-22T09:30:01.200Z", "kind": "screen_shown", "screen": "first_run" },
+    { "t": "2026-10-22T09:30:09.000Z", "kind": "control_tapped", "screen": "first_run", "control": "first_run.send" }
+  ]
+}

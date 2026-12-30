@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { AppEvent } from './app-event.js';
 import { DOOR_ERROR_CODES } from '../doors/errors.js';
-import { DIAGNOSTIC_CONTROLS, DIAGNOSTIC_FAILURES, DIAGNOSTIC_SCREENS, DIAGNOSTIC_SHEETS, V2_ROUTE_TEMPLATES } from './ids.js';
+import { DIAGNOSTIC_FAILURES, DIAGNOSTIC_SCREENS, V2_ROUTE_TEMPLATES } from './ids.js';
 
 /**
  * A diagnostics report (DG.1, docs/team/flows/diagnostics.md): how the app
@@ -16,8 +17,6 @@ import { DIAGNOSTIC_CONTROLS, DIAGNOSTIC_FAILURES, DIAGNOSTIC_SCREENS, DIAGNOSTI
  */
 
 const screen = z.enum(DIAGNOSTIC_SCREENS);
-const sheet = z.enum(DIAGNOSTIC_SHEETS);
-const control = z.enum(DIAGNOSTIC_CONTROLS);
 const failureKind = z.enum(DIAGNOSTIC_FAILURES);
 /** A route template from the server's closed list (`/v2/entries/:id`), never a route with real ids. */
 const routeTemplate = z.enum(V2_ROUTE_TEMPLATES);
@@ -32,23 +31,6 @@ const errorCode = z.enum(DOOR_ERROR_CODES as [string, ...string[]]);
 export const MAX_EVENTS = 2000;
 
 export const MAX_NOTE_CHARS = 1000;
-
-const event = z.object({
-  t: at,
-  kind: z.enum([
-    'app_launch', 'app_foreground', 'app_background', 'screen_shown', 'screen_left', 'control_tapped',
-    'sheet_opened', 'sheet_closed', 'playback_started', 'playback_paused', 'playback_ended',
-    'permission_prompted', 'permission_answered',
-  ]),
-  screen: screen.optional(),
-  control: control.optional(),
-  sheet: sheet.optional(),
-  /** A playback item's id (an episode or brief id), never its title. */
-  itemId: z.string().uuid().optional(),
-  positionMs: ms.optional(),
-  permission: z.enum(['microphone', 'notifications', 'health', 'calendar', 'photos', 'contacts', 'speech']).optional(),
-  granted: z.boolean().optional(),
-}).strict();
 
 const request = z.object({
   t: at,
@@ -98,7 +80,7 @@ export const DiagnosticsReport = z.object({
     access: z.enum(['waitlisted', 'approved', 'member', 'staff', 'suspended']),
     entitlement: z.enum(['none', 'trial', 'active', 'expired']),
   }).strict(),
-  events: z.array(event).max(MAX_EVENTS),
+  events: z.array(AppEvent).max(MAX_EVENTS),
   network: z.array(request).max(MAX_EVENTS),
   outbox: z.object({
     queued: count, sending: count, sent: count, failed: count,

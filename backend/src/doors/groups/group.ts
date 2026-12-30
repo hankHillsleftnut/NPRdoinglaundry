@@ -18,6 +18,7 @@ import type { DeviceDoorDeps } from '../../devices/doors.js';
 import type { ConversationDoorDeps } from '../../conversation/doors.js';
 import type { ThreadDoorDeps } from '../../threads/doors.js';
 import type { NotificationDoorDeps } from '../../notifications/doors.js';
+import type { UsageDoorDeps } from '../../usage/doors.js';
 import type { VoiceDoorDeps } from '../../voice/doors.js';
 
 /**
@@ -54,6 +55,8 @@ export interface V2RouterDeps {
   notifications?: NotificationDoorDeps;
   /** Retro's voice for short spoken lines (F338). Absent, there is no voice: the door answers `upstream_unavailable`. */
   voice?: VoiceDoorDeps;
+  /** Where people start and stop (migration 048). Absent, events are not kept: the door says `keeping: false`. */
+  usage?: UsageDoorDeps;
 }
 
 /**

@@ -72,6 +72,7 @@ struct RequestShapeTests {
     /// These fixtures have no Backend.Endpoints type on main. Replace each entry with a row as its seam lands.
     private static let notYetAnEndpoint: [String: String] = [
         "00/auth-google.request": "PL1.4 (Google sign-in)",
+        "00/events.request": "the app's events sender",
         "00/public-waitlist.request": "PL1.7 (public waitlist)",
         "01/device.register.request": "PL5.1 (push registration)",
         "01/source.connect.ondevice.request": "PL3.7b2 (source connection)",

@@ -882,6 +882,10 @@ public enum RMotion {
     public static let sheet: Animation = .spring(response: 0.4, dampingFraction: 0.86)
     /// A sheet leaving after a flick or a drag past the threshold.
     public static let sheetDismiss: Animation = .spring(response: 0.32, dampingFraction: 0.9)
+    /// A thrown card or page in flight, x and y apart, from the finger's own last speed: O1 B's guess card thrown off the page, and C3 A's page into its tile; also its tilt straightening.
+    public static let throwFlight: Animation = .spring(response: 0.55, dampingFraction: 0.84)
+    /// A thrown card or page shrinking as it goes: O1 B's guess card leaving, and C3 A's page taking its tile's size and shape (it shrinks first, arrives second).
+    public static let throwShrink: Animation = .spring(response: 0.38, dampingFraction: 1)
     /// A menu growing out of the thing you tapped: settles in about 230ms with a slight overshoot (about 3%).
     public static let popover: Animation = .spring(response: 0.3, dampingFraction: 0.74)
     /// Firm and immediate, ~1% overshoot: press release, toggles, segmented thumb, checkmarks, tab icon.
@@ -1196,6 +1200,14 @@ public enum RNumber {
     public static let motionSpringSheetDismissResponse: Double = 0.32
     /// sheetDismiss spring: damping fraction.
     public static let motionSpringSheetDismissDamping: Double = 0.9
+    /// throwFlight spring: response (seconds).
+    public static let motionSpringThrowFlightResponse: Double = 0.55
+    /// throwFlight spring: damping fraction.
+    public static let motionSpringThrowFlightDamping: Double = 0.84
+    /// throwShrink spring: response (seconds).
+    public static let motionSpringThrowShrinkResponse: Double = 0.38
+    /// throwShrink spring: damping fraction.
+    public static let motionSpringThrowShrinkDamping: Double = 1
     /// popover spring: response (seconds).
     public static let motionSpringPopoverResponse: Double = 0.3
     /// popover spring: damping fraction.
