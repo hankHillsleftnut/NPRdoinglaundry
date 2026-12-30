@@ -51,7 +51,9 @@ extension NewAppRoot.Screen {
         switch self {
         case .signIn: .signIn
         case .updateRequired: .updateRequired
-        case .inviteGate, .firstRun, .journal, .blank, .locked, .paused, .storeFailed: nil
+        // every other page: reported by its own surface, or nothing to count. A default on purpose, so a page
+        // added to the root later (the consent branches add one) compiles and is simply not counted yet.
+        default: nil
         }
     }
 }
