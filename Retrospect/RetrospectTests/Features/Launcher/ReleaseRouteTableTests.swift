@@ -57,6 +57,7 @@ struct ReleaseRouteTableTests {
         case .paused: "paused"
         case .storeFailed: "storeFailed"
         case .firstRun: "ON-3-9"
+        case .agreement: "ON-5"
         case .journal: "JR-1"
         case .updateRequired: "PX"
         }
@@ -78,7 +79,7 @@ struct ReleaseRouteTableTests {
     func releaseRoot() {
         let every: [NewAppRoot.Screen] = [
             .blank, .locked, .signIn(returning: false, endedByServer: false), .signIn(returning: true, endedByServer: true),
-            .inviteGate, .paused, .storeFailed, .firstRun, .journal, .updateRequired,
+            .inviteGate, .paused, .storeFailed, .firstRun, .agreement, .journal, .updateRequired,
         ]
         let routes = Set(every.map(Self.route))
         #expect(routes == Self.approvedRoot, "release root routes \(routes.sorted()) != approved \(Self.approvedRoot.sorted())")

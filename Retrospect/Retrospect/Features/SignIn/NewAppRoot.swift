@@ -16,6 +16,10 @@
 //  never sees it. The flags are read with the person's store; until they are known an approved person waits
 //  on the canvas, as for "you're in".
 //
+//  App Review 5.1.2(i) (29 Dec): a person who would land on the journal without having agreed to the companies' list as
+//  it stands now (they were in before the agreement existed, or the list changed) gets the privacy page once, then the
+//  journal. The first run asks its own people itself (`LiveFirstRunHost`).
+//
 //  The old home, onboarding and sign-in gate are not reachable from here; debug builds can still open them
 //  with `-OldHome`.
 //
@@ -37,6 +41,8 @@ struct NewAppRoot: View {
         case storeFailed
         /// ON-3–9: the first run's questions on the live seam (FR.b1.root).
         case firstRun
+        /// ON-5 on its own, once, for someone already in who has not agreed to the companies' list (App Review 5.1.2(i)).
+        case agreement
         case journal
         /// PX: this build is too old for the server. Shown over every other case, whatever the session is doing.
         case updateRequired
@@ -52,6 +58,8 @@ struct NewAppRoot: View {
         var flagsPending = false
         /// The read finished on an open store: a nil is then a known answer (unreadable), never a reason to wait.
         var flagsRead = false
+        /// Agreed to the companies' list as it stands now; nil while not known, which never asks.
+        var agreed: Bool?
         /// Not a stored flag: the gate's door a signed-out person took to the sign-in page (change 39), carried
         /// here with the rest of what the root routes on.
         var door: FirstRunRoute.Door?
@@ -65,14 +73,14 @@ struct NewAppRoot: View {
     static func screen(
         for state: Session.State?, pendingCode: Bool?, gateHeld: Bool, storeOpenFailed: Bool, youreInSeen: Bool? = true,
         firstRun: Store.PersonFlags.FirstRun? = nil, flagsPending: Bool = false, flagsRead: Bool = false,
-        updateRequired: Bool = false, door: FirstRunRoute.Door? = nil
+        updateRequired: Bool = false, door: FirstRunRoute.Door? = nil, agreed: Bool? = nil
     ) -> Screen {
         if updateRequired {
             return .updateRequired
         }
         return sessionScreen(
             for: state, pendingCode: pendingCode, gateHeld: gateHeld, storeOpenFailed: storeOpenFailed,
-            flags: Flags(youreInSeen: youreInSeen, firstRun: firstRun, flagsPending: flagsPending, flagsRead: flagsRead, door: door)
+            flags: Flags(youreInSeen: youreInSeen, firstRun: firstRun, flagsPending: flagsPending, flagsRead: flagsRead, agreed: agreed, door: door)
         )
     }
 
@@ -86,6 +94,7 @@ struct NewAppRoot: View {
         case .paused: "paused"
         case .storeFailed: "storeFailed"
         case .firstRun: "firstRun"
+        case .agreement: "agreement"
         case .journal: "shell"
         case .updateRequired: "updateRequired"
         }
@@ -109,13 +118,13 @@ struct NewAppRoot: View {
     /// What the body routes on, read off the app's environment, so the version floor can't be left out of the call.
     static func screen(
         on platform: Platform.AppEnvironment, gateHeld: Bool, youreInSeen: Bool?, firstRun: Store.PersonFlags.FirstRun? = nil, flagsRead: Bool = true,
-        door: FirstRunRoute.Door? = nil
+        door: FirstRunRoute.Door? = nil, agreed: Bool? = nil
     ) -> Screen {
         screen(
             for: platform.sessionState, pendingCode: platform.pendingInvite.hasCode,
             gateHeld: gateHeld, storeOpenFailed: platform.storeOpenFailed, youreInSeen: youreInSeen, firstRun: firstRun,
             flagsPending: platform.personFlags != nil && !flagsRead, flagsRead: platform.personFlags != nil && flagsRead,
-            updateRequired: platform.updateRequired, door: door
+            updateRequired: platform.updateRequired, door: door, agreed: agreed
         )
     }
 
@@ -138,7 +147,8 @@ struct NewAppRoot: View {
             session: state, hasPendingCode: pendingCode ?? false, youreInSeen: !gateHeld && flags.youreInSeen == true,
             firstRun: resolvedFirstRun(state, flags: flags), door: flags.door
         )
-        return mounted(route, state: state, storeOpenFailed: storeOpenFailed)
+        let page = mounted(route, state: state, storeOpenFailed: storeOpenFailed)
+        return page == .journal && flags.agreed == false ? .agreement : page
     }
 
     /// The page for a launch-table route (the table decides where; this says what page shows there).
@@ -205,6 +215,8 @@ struct NewAppRoot: View {
     @State private var firstRun: Store.PersonFlags.FirstRun?
     /// The flags task for the open store has finished (whatever it found): a member no longer waits on them.
     @State private var flagsRead = false
+    /// Whether this person agreed to the companies' list as it stands now; nil until the store is open.
+    @State private var agreed: Bool?
     /// Only the hand-off in this launch pops the first episode; never persisted.
     @State private var celebrate = false
     /// The gate's door a signed-out person took to the sign-in page (change 39). Only this launch; gone when they
@@ -212,7 +224,9 @@ struct NewAppRoot: View {
     @State private var door: FirstRunRoute.Door?
 
     var body: some View {
-        let screen = Self.screen(on: platform, gateHeld: gateHeld, youreInSeen: youreInSeen, firstRun: firstRun, flagsRead: flagsRead, door: door)
+        let screen = Self.screen(
+            on: platform, gateHeld: gateHeld, youreInSeen: youreInSeen, firstRun: firstRun, flagsRead: flagsRead, door: door, agreed: agreed
+        )
         Group {
             switch screen {
             case .updateRequired:
@@ -243,6 +257,9 @@ struct NewAppRoot: View {
             case .firstRun:
                 LiveFirstRunHost { finishFirstRun() }
                     .accessibilityIdentifier("newapp.firstrun")
+            case .agreement:
+                LivePrivacyVisit { agree() }
+                    .accessibilityIdentifier("newapp.agreement")
             case .journal:
                 // FR.b7b.shell: the journal screen is the tab shell (`mounts(.journal) == "shell"`), its journal tab the live journal
                 LiveShellRoot(celebrate: celebrate)
@@ -276,7 +293,7 @@ struct NewAppRoot: View {
             // a different store (or none): the last person's values go first, so nobody is routed on them; then both
             // flags are read and set together (never a moment with one known and the other not). A read for a store
             // that has since changed hands is dropped (this task was cancelled), so an older read never overwrites a newer one.
-            (youreInSeen, firstRun, flagsRead) = (nil, nil, false)
+            (youreInSeen, firstRun, flagsRead, agreed) = (nil, nil, false, nil)
             celebrate = false
             var (seen, flags) = await readFlags()
             if identity != nil, seen == nil || flags == nil {
@@ -286,7 +303,10 @@ struct NewAppRoot: View {
                 (seen, flags) = await readFlags()
             }
             guard !Task.isCancelled else { return }
-            (youreInSeen, firstRun, flagsRead) = (seen, flags, Self.readCounts(forStore: identity))
+            let kept = await platform.personFlags?.aiConsent()
+            guard !Task.isCancelled else { return }
+            let hasAgreed = identity == nil ? nil : LiveFirstRunHost.Step.hasAgreed(kept)
+            (youreInSeen, firstRun, flagsRead, agreed) = (seen, flags, Self.readCounts(forStore: identity), hasAgreed)
         }
         // the waiting code is read again whenever something that can change it happens
         .onChange(of: platform.sessionState) { _, state in
@@ -393,8 +413,20 @@ struct NewAppRoot: View {
                 celebrate = Self.celebrates(after: written)
             }
             if case let .landed(read) = written {
+                agreed = true // nobody leaves the first run without agreeing (`Step.consentGate`)
                 firstRun = read
             }
+        }
+    }
+
+    /// "i agree" from someone already in: kept on the phone with the date, then the journal. A write that fails does not
+    /// hold them: the next launch finds no agreement and asks again. A store that changed hands meanwhile is left alone.
+    private func agree() {
+        let flags = platform.personFlags
+        Task {
+            _ = await flags?.keepAIConsent(version: PrivacyModel.consentVersion)
+            guard platform.personFlags === flags else { return }
+            agreed = true
         }
     }
 }
