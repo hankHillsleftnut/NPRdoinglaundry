@@ -103,6 +103,28 @@ struct PrivacyModelTests {
         #expect(model.hasLeft)
     }
 
+    @Test("a way out opening (sign out, delete account) stops Retro and moves nothing; i agree still moves on after it")
+    func wayOutStopsTheReading() async {
+        let model = make()
+        let run = Task { await model.run() }
+        await settle { reading.isReading }
+        model.notNow()
+        model.wayOutOpened()
+        await run.value
+        #expect(reading.stops == 1)
+        #expect(!reading.isReading)
+        #expect(!model.hasLeft)
+        #expect(model.hasDeclined)
+        #expect(exits.advances == 0)
+        #expect(exits.backs == 0)
+        // they closed the sheet or kept the account: the agreement is still there to give
+        model.agree()
+        #expect(exits.advances == 1)
+        // and a page that has moved on never reaches for the voice again
+        model.wayOutOpened()
+        #expect(reading.stops == 2, "only i agree's own stop")
+    }
+
     @Test("with no way back (the first run: it is the first page) back does nothing and i agree still moves on")
     func noWayBack() {
         let exits = exits

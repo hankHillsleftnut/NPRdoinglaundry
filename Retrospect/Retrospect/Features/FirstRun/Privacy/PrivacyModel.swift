@@ -8,6 +8,9 @@
 //  to the named companies being sent what is listed; "not now" stays on the page and says why Retro
 //  can't go on without it. The list has a version (`consentVersion`), and the host keeps the version
 //  agreed to, with its date, on the phone. The host hears `onAdvance` or `onBack`, once, never both.
+//  Once "not now" was pressed the page also offers the two ways out settings has, sign out and delete account
+//  (App Review 5.1.1(v): deletion must be reachable by someone who never agrees); they are settings' own flows,
+//  handed in as `PrivacyWayOut`, and the model only stops the reading when one opens.
 //  Nothing here logs.
 //
 import Foundation
@@ -134,6 +137,13 @@ final class PrivacyModel {
     func notNow() {
         guard phase != .left else { return }
         hasDeclined = true
+    }
+
+    /// "sign out" or "delete account" was pressed under the "not now" line: Retro stops reading, so no voice runs under
+    /// the sheet or the dialog. Nothing moves, and "i agree" still works when they come back.
+    func wayOutOpened() {
+        guard phase != .left else { return }
+        readAloud.stop()
     }
 
     /// Whether the page has a way back. In the first run it has none: it is the run's first page (29 Dec).

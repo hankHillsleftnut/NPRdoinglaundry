@@ -70,6 +70,7 @@ struct QuestionsLaunch: View {
 struct PrivacyLaunch: View {
     @State private var model: PrivacyModel?
     @State private var left: String?
+    @State private var wayOut = PrivacyWayOut()
     /// One state today; kept so a later state (a real voice, 0.2) is a case, not a new screen.
     let scenario: PrivacyScenario
 
@@ -83,11 +84,15 @@ struct PrivacyLaunch: View {
                 .background(RColor.backgroundCanvas)
                 .accessibilityIdentifier("privacy.left")
         } else if let model {
-            PrivacyPage(model: model)
+            PrivacyPage(model: model, wayOut: wayOut)
         } else {
             RColor.backgroundCanvas
                 .ignoresSafeArea()
-                .onAppear { model = makeModel() }
+                .onAppear {
+                    // the sample ways out (after "not now"): nothing is sent and nobody is signed out
+                    wayOut = .sample()
+                    model = makeModel()
+                }
         }
     }
 

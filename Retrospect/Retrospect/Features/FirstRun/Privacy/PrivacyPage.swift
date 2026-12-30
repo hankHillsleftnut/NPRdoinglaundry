@@ -9,6 +9,9 @@
 //  that button is the agreement, and "not now" under it stays on the page and says why Retro can't go on); the
 //  policy link opens the paywall's privacy destination; VoiceOver has an "i agree" action on the words. On a
 //  short phone or at accessibility sizes the orb drops its outer ring and the column scrolls.
+//  App Review 5.1.1(v) (29 Dec): under the "not now" line sit settings' own two ways out, "sign out" and
+//  "delete account…" (`PrivacyWayOut`), so nobody who will not agree is held on the page; "i agree" stays the one
+//  lit button. Retro stops reading when either opens.
 //  Data and decisions come only through `PrivacyModel`.
 //
 import SwiftUI
@@ -29,6 +32,9 @@ extension RTextStyle {
 struct PrivacyPage: View {
     let model: PrivacyModel
     var progress: FlowProgress = PrivacyModel.progress
+    /// Settings' sign out and delete account, offered once "not now" was pressed. Empty (samples with nobody signed
+    /// in, or the live flows still being made) offers neither.
+    var wayOut = PrivacyWayOut()
 
     @Environment(\.rCompactHeight) private var compactHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -36,6 +42,8 @@ struct PrivacyPage: View {
     /// Where the progress line is drawn: `from` on the first frame, `to` once the page is up.
     @State private var shownProgress: Double?
     @State private var overflows = false
+    /// The sign-out sheet is up (settings' own sheet, on the host's flow).
+    @State private var signingOut = false
 
     /// 20 on the smallest phones (craft 8.4), 24 elsewhere.
     private var margin: CGFloat {
@@ -88,6 +96,7 @@ struct PrivacyPage: View {
                     .ignoresSafeArea()
             }
         }
+        .modifier(PrivacyWayOutPresenting(wayOut: wayOut, signingOut: $signingOut))
         .accessibilityIdentifier("screen.ON-5")
     }
 
@@ -173,7 +182,8 @@ struct PrivacyPage: View {
 
     /// "i agree": the one way on (F53), and the agreement (App Review 5.1.2(i)). Under it, a pair apart as an action
     /// and its cancel sit, the quiet "not now"; pressed, it gives its place to one line on why Retro can't go on, and
-    /// "i agree" stays. The composer's speaking bar is gone from this page, since its taps and corner used to move on.
+    /// "i agree" stays. Under that line, as quiet as "not now" was, the two ways out: "sign out" and "delete account…"
+    /// (settings' own flows). The composer's speaking bar is gone from this page, since its taps and corner used to move on.
     private var bottom: some View {
         VStack(spacing: RSpace.pair) {
             RButton(title: PrivacyModel.agreeTitle) { model.agree() }
@@ -189,6 +199,10 @@ struct PrivacyPage: View {
                     .frame(maxWidth: .infinity, minHeight: RDimension.sizeControlDefault)
                     .transition(.rBlurReplace(reduceMotion: reduceMotion))
                     .accessibilityIdentifier("privacy.notNowLine")
+                if !wayOut.isEmpty {
+                    PrivacyWayOutActions(wayOut: wayOut, signOut: { openSignOut() }, delete: { openDelete() })
+                        .transition(.rBlurReplace(reduceMotion: reduceMotion))
+                }
             } else {
                 RButton(title: PrivacyModel.notNowTitle, variant: .text) { model.notNow() }
                     .transition(.rBlurReplace(reduceMotion: reduceMotion))
@@ -196,8 +210,23 @@ struct PrivacyPage: View {
             }
         }
         .animation(RMotion.gated(RMotion.standard(RNumber.motionDurationBase), reduceMotion: reduceMotion), value: model.hasDeclined)
+        // the ways out are made by the host a moment after the page: one that arrives late fades in, never pops
+        .animation(RMotion.gated(RMotion.standard(RNumber.motionDurationBase), reduceMotion: reduceMotion), value: wayOut.count)
         .padding(.horizontal, margin)
         .padding(.bottom, RDimension.space2)
+    }
+
+    /// "sign out": Retro stops reading, the unsent count is read again, and settings' sheet opens (as the settings page does).
+    private func openSignOut() {
+        model.wayOutOpened()
+        wayOut.signOut?.refresh()
+        signingOut = true
+    }
+
+    /// "delete account…": Retro stops reading and settings' dialog asks. Nothing is deleted before its own confirm.
+    private func openDelete() {
+        model.wayOutOpened()
+        wayOut.deletion?.ask()
     }
 
     private var policyShown: Binding<Bool> {

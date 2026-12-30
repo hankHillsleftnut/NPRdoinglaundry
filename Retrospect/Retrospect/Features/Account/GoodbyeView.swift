@@ -8,6 +8,10 @@ import SwiftUI
 extension EnvironmentValues {
     /// Set by the live account page while the goodbye is due; the settings root covers its stack with `GoodbyeView`.
     @Entry var accountGoodbye: Binding<Bool> = .constant(false)
+    /// Set by the app's root. A page outside settings that can delete the account (the privacy page, once "not now" was
+    /// pressed) hands its deletion model up as it is made: the erase takes that page off screen, so the root, which
+    /// stays, is what covers itself with `GoodbyeView` until the session ends. Default: nothing.
+    @Entry var accountLeaving: (AccountDeletionModel) -> Void = { _ in }
 }
 
 struct GoodbyeView: View {

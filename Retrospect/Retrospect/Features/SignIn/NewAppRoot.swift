@@ -222,6 +222,9 @@ struct NewAppRoot: View {
     /// The gate's door a signed-out person took to the sign-in page (change 39). Only this launch; gone when they
     /// come back to the gate, and once the gate has opened the waitlist for them.
     @State private var door: FirstRunRoute.Door?
+    /// The deletion the privacy page can start (App Review 5.1.1(v)). The erase takes that page off screen, so the
+    /// goodbye is drawn here, over whatever the root shows, until the session ends.
+    @State private var leaving: AccountDeletionModel?
 
     var body: some View {
         let screen = Self.screen(
@@ -278,6 +281,14 @@ struct NewAppRoot: View {
             }
         }
         .animation(RMotion.snappy, value: screen)
+        .environment(\.accountLeaving) { leaving = $0 }
+        .overlay {
+            // account deleted from the privacy page: the goodbye covers the root until the session ends
+            if leaving?.state == .goodbye {
+                GoodbyeView().transition(.opacity.animation(RMotion.standard(RNumber.motionDurationBase)))
+            }
+        }
+        .animation(RMotion.standard(RNumber.motionDurationBase), value: leaving?.state == .goodbye)
         .onChange(of: screen) { old, new in
             if Self.updatePageArrived(from: old, to: new, stopAudio: { platform.playback?.unload() }) {
                 AccessibilityNotification.ScreenChanged().post()
@@ -313,6 +324,7 @@ struct NewAppRoot: View {
             if case .signedOut? = state {
                 gateHeld = false // a person who left mid-tear leaves nothing held for the next
                 door = nil // and a door one person took is never the next person's
+                leaving = nil // the goodbye goes with the session it said goodbye to
             }
             Task { await platform.pendingInvite.refresh() }
         }
