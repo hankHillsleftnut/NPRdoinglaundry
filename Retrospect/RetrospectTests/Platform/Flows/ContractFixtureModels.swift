@@ -172,6 +172,14 @@ extension ContractFixtureTests {
         let keeping: Bool
     }
 
+    /// `POST /v2/feedback`: the app's note comes in its own PR.
+    struct FeedbackRequest: Decodable {
+        let id: String
+        let words: String
+        let about: String?
+        let screen: String?
+    }
+
     struct RedeemRequest: Decodable {
         let code: String
     }

@@ -170,6 +170,7 @@ struct ContractFixtureTests {
         "redeem.request": request(Backend.InviteCodeBody.self, required: ["code"]),
         "diagnostics.request": request(Platform.Diagnostics.Report.self, required: reportFields),
         "diagnostics.request.minimal": request(Platform.Diagnostics.Report.self, required: reportFields),
+        "feedback.request": request(FeedbackRequest.self, required: ["id", "words"], optional: ["about", "screen"]),
         "events.request": request(EventsRequest.self, required: ["sessionId", "events"]),
         // The closed id lists the report may carry, shared with the backend (DG.1, DG.4).
         "diagnostics.ids": request(DiagnosticsIds.self, required: ["routes", "screens", "sheets", "controls", "failures"]),
