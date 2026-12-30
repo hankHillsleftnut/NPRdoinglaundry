@@ -14,6 +14,8 @@ extension EnvironmentValues {
     @Entry var playback: (any Flows.Playback)?
     /// The person's podcast library (PC.live.tab); nil while signed out. The shell sets it for the route table's sheets.
     @Entry var podcastsData: (any Flows.PodcastsData)?
+    /// PW.everyone: where "show the plans" is said; nil while signed out and on sample pages (nothing is paid there).
+    @Entry var planGate: Flows.PlanGate?
     /// The first run's questions: `SampleFirstRunData` or `LiveFirstRunData` (FR.b1.data).
     @Entry var firstRun: (any Flows.FirstRun)?
     @Entry var briefShapes: (any Flows.BriefShapeStore)?

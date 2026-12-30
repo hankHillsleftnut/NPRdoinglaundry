@@ -34,6 +34,8 @@ struct YouPage: View {
     var loadsOnAppear = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// PW.everyone: where "show the plans" is said; nil on sample pages.
+    @Environment(\.planGate) var planGate
     /// F548: how far the title has gone small as the content scrolls under the bar (RTitleCollapse)
     @State private var titleCollapse = RTitleProgress()
 
@@ -59,10 +61,7 @@ struct YouPage: View {
                     }
                     Group {
                         if case let .failed(failure, _) = model.phase {
-                            REmptyLine(
-                                line: failure.searchLine,
-                                action: failure.canRetrySearch ? .init(title: "try again") { Task { await model.retry() } } : nil
-                            )
+                            REmptyLine(line: failure.searchLine, action: searchAction(after: failure))
                         } else if model.showsResults {
                             results
                         } else {
@@ -382,5 +381,16 @@ struct YouPicture: View {
             .overlay(Circle().strokeBorder(RColor.depthStrokeInnerTop, lineWidth: RDimension.sizeBorderDefault))
             .overlay(Circle().stroke(RColor.depthStrokeOuter, lineWidth: RDimension.sizeBorderHairline))
             .frame(width: RDimension.sizeControlIcon, height: RDimension.sizeControlIcon)
+    }
+}
+
+extension YouPage {
+    /// What the person can do about a failed ask: try again when that can help; see the plans when the answer
+    /// needs one (PW.everyone); otherwise nothing.
+    func searchAction(after failure: Flows.Failure) -> REmptyLine.Action? {
+        if failure.kind == .subscriptionRequired {
+            return planGate.map { gate in .init(title: Flows.PlanGate.Reason.seePlans) { gate.raise(.asking) } }
+        }
+        return failure.canRetrySearch ? .init(title: "try again") { Task { await model.retry() } } : nil
     }
 }

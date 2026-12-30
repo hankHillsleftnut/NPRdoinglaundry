@@ -152,6 +152,7 @@ extension Flows.Failure {
         switch kind {
         case .network: "you're offline"
         case .spendLimited: "that's enough asking for today."
+        case .subscriptionRequired: Flows.PlanGate.Reason.asking.quietLine
         case .tooLong: "keep your question to 200 characters."
         default: "retro couldn't reach your bank. try again."
         }

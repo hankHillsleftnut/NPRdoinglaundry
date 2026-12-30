@@ -33,6 +33,7 @@ final class SampleJournalData: Flows.JournalData {
     /// `threadReply`: Retro's replies to sends from here, and the sends it is still writing about (24b).
     private var replies: [String: String] = [:]
     private var thinking: Set<String> = []
+    private var planNeeded: Set<String> = []
     /// The scenario's content is laid down once; after that, edits, deletes, sends and answers
     /// survive a screen reappearing and calling `load()` again.
     @ObservationIgnored private var seeded = false
@@ -191,6 +192,8 @@ final class SampleJournalData: Flows.JournalData {
         acknowledge(clientEntryId)
         if scenario == .threadReply {
             await writeReply(to: clientEntryId)
+        } else if scenario == .threadNeedsPlan {
+            planNeeded.insert(clientEntryId)
         }
     }
 
@@ -212,6 +215,11 @@ final class SampleJournalData: Flows.JournalData {
 
     func retroThinking(for clientEntryId: String) -> Bool {
         thinking.contains(clientEntryId) && replies[clientEntryId] == nil
+    }
+
+    /// `threadNeedsPlan`: the sends whose reply needs a plan.
+    func retroNeedsPlan(for clientEntryId: String) -> Bool {
+        planNeeded.contains(clientEntryId)
     }
 
     private func delivery(of clientEntryId: String) -> Journal.Entry.Delivery? {

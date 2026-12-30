@@ -9,7 +9,8 @@ import Foundation
 
 /// The launcher's ON-12 states (`-Screen first-run -State paywall|paywall-still|paywall-nudge`, and one held
 /// frame for each state a real purchase adds: `paywall-loading|paywall-load-failed|paywall-no-trial|
-/// paywall-pending|paywall-other-account|paywall-unconfirmed|paywall-failed|paywall-nothing-to-restore`).
+/// paywall-pending|paywall-other-account|paywall-unconfirmed|paywall-failed|paywall-nothing-to-restore`, and
+/// `paywall-over-reply|paywall-over-asking`: the plans as a sheet over a page, PW.everyone).
 enum PaywallScenario: String, CaseIterable {
     /// The paywall as the flow shows it after the tease.
     case paywall
@@ -33,6 +34,10 @@ enum PaywallScenario: String, CaseIterable {
     case failed = "paywall-failed"
     /// Restore was tapped and this Apple ID has nothing.
     case nothingToRestore = "paywall-nothing-to-restore"
+    /// PW.everyone: the plans risen as a sheet over a page, after a message that needs a plan for its reply.
+    case overReply = "paywall-over-reply"
+    /// PW.everyone: the same, after a question to You that needs a plan for its answer.
+    case overAsking = "paywall-over-asking"
 
     /// The waits before each scripted play in `paywall-nudge`.
     static let nudgeFilm: [Duration] = [.seconds(2), .seconds(2), .milliseconds(300), .milliseconds(300)]
@@ -56,6 +61,15 @@ enum PaywallScenario: String, CaseIterable {
         case .unconfirmed: .unconfirmed(Flows.Failure(.unreachable))
         case .failed: .failed(Flows.Failure(.server))
         default: .cancelled
+        }
+    }
+
+    /// PW.everyone: why the plans rose, for the two states that show them as a sheet over a page.
+    var over: Flows.PlanGate.Reason? {
+        switch self {
+        case .overReply: .reply
+        case .overAsking: .asking
+        default: nil
         }
     }
 

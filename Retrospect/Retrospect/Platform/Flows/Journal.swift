@@ -422,6 +422,8 @@ extension Flows {
         func reply(for clientEntryId: String) -> String?
         /// Retro is still writing its reply to a sent entry (change 5b's thinking dots); false when it isn't, or can't say.
         func retroThinking(for clientEntryId: String) -> Bool
+        /// PW.everyone: Retro's reply to a sent entry was refused for want of a plan (contract 01 §8).
+        func retroNeedsPlan(for clientEntryId: String) -> Bool
 
         func answer(_ guess: Journal.Guess, verdict: Journal.GuessVerdict) async -> Journal.GuessOutcome
 
@@ -449,6 +451,11 @@ extension Flows.JournalData {
 
     /// Sample data never thinks out loud.
     func retroThinking(for _: String) -> Bool {
+        false
+    }
+
+    /// Sample data is never refused for want of a plan.
+    func retroNeedsPlan(for _: String) -> Bool {
         false
     }
 }

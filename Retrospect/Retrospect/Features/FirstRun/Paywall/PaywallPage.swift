@@ -79,7 +79,20 @@ private struct PaywallBuildPart: ViewModifier {
 }
 
 struct PaywallPage: View {
+    /// Where the page stands.
+    enum Style: Equatable {
+        /// ON-12: after the tease, under its mini player, on the canvas.
+        case firstRun
+        /// PW.everyone: risen as a sheet over what the person was doing. No mini player and no tease: a headline
+        /// that says what a plan is for, a line that says their words are still here, and a close button. The
+        /// sheet brings its own surface and side insets, so the page adds none.
+        case over(Flows.PlanGate.Reason)
+    }
+
     @State private var model: PaywallModel
+    private let style: Style
+    /// The sheet's close; nil in the first run, where there is no "not now".
+    private let close: (() -> Void)?
     /// Held for stills and the nudge film: everything in place from the first frame.
     private let still: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -93,8 +106,10 @@ struct PaywallPage: View {
     @State private var built: Bool
     @State private var alive: Int
 
-    init(model: PaywallModel, still: Bool = false) {
+    init(model: PaywallModel, still: Bool = false, style: Style = .firstRun, close: (() -> Void)? = nil) {
         _model = State(initialValue: model)
+        self.style = style
+        self.close = close
         self.still = still
         _built = State(initialValue: still)
         _alive = State(initialValue: still ? Benefit.paper.count : 0)
@@ -119,7 +134,7 @@ struct PaywallPage: View {
                 }
             }
         }
-        .background(RColor.backgroundCanvas.ignoresSafeArea())
+        .background(style == .firstRun ? RColor.backgroundCanvas.ignoresSafeArea() : nil)
         .task { await model.load() }
         .task { await build() }
         // one buzz when the plans fail to load, and one for each thing that went wrong after
@@ -168,9 +183,50 @@ struct PaywallPage: View {
         }
     }
 
+    /// What the page is drawn on: the canvas in the first run, the sheet's raised surface over a page.
+    private var surface: Color {
+        style == .firstRun ? RColor.backgroundCanvas : RColor.backgroundRaised
+    }
+
+    /// The page's own side margin; none in a sheet, which insets its content itself.
+    private var margin: CGFloat {
+        style == .firstRun ? RDimension.spaceScreenMargin : RDimension.space0
+    }
+
+    @ViewBuilder private var top: some View {
+        switch style {
+        case .firstRun: teaseTop
+        case let .over(reason): overTop(reason)
+        }
+    }
+
+    /// PW.everyone: the top of the page over someone's work. The close button, then what a plan is for and that
+    /// their words are still here. No mini player: there is no tease behind this page.
+    private func overTop(_ reason: Flows.PlanGate.Reason) -> some View {
+        VStack(alignment: .leading, spacing: RSpace.pair) {
+            if let close {
+                RIconButton(symbol: "chevron.down", label: "close", role: .sheetHeader, action: close)
+                    .accessibilityIdentifier("paywall.close")
+            }
+            Text(reason.headline)
+                .rText(.inkTitle)
+                .foregroundStyle(RColor.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .rBalancedLines()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            Text(reason.line)
+                .rText(.textMd)
+                .foregroundStyle(RColor.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.bottom, RDimension.space2)
+    }
+
     // MARK: top (22TP-0)
 
-    private var top: some View {
+    private var teaseTop: some View {
         VStack(alignment: .leading, spacing: RDimension.space6) {
             RMiniPlayer(
                 title: model.tease.title,
@@ -207,7 +263,7 @@ struct PaywallPage: View {
                     .modifier(PaywallBuildPart(part: PaywallBuild.benefit(index), built: built))
             }
         }
-        .padding(.horizontal, RDimension.spaceScreenMargin)
+        .padding(.horizontal, margin)
         .padding(.top, RDimension.space4)
     }
 
@@ -242,12 +298,12 @@ struct PaywallPage: View {
         .animation(swap, value: model.phase)
         .animation(swap, value: model.busy)
         .animation(swap, value: model.notices)
-        .padding(.horizontal, RDimension.spaceScreenMargin)
+        .padding(.horizontal, margin)
         .padding(.top, RDimension.space4)
-        .background(RColor.backgroundCanvas)
+        .background(surface)
         .overlay(alignment: .top) {
-            // 22MQ-0: a 64 fade from nothing to the canvas, above the zone, over the scrolling rows
-            LinearGradient(colors: [RColor.backgroundCanvas.opacity(0), RColor.backgroundCanvas], startPoint: .top, endPoint: .bottom)
+            // 22MQ-0: a 64 fade from nothing to the surface, above the zone, over the scrolling rows
+            LinearGradient(colors: [surface.opacity(0), surface], startPoint: .top, endPoint: .bottom)
                 .frame(height: RDimension.space16)
                 .offset(y: -RDimension.space16)
                 .allowsHitTesting(false)

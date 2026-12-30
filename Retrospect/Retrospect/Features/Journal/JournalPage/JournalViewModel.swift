@@ -30,6 +30,7 @@ final class JournalViewModel {
         case retro(after: String, text: String)
         /// Change 5b (24b): Retro is still writing its reply to your message with this id: the thinking dots.
         case thinking(after: String)
+        case needsPlan(after: String) // PW.everyone: the reply to this message needs a plan: the quiet line
 
         var id: String {
             switch self {
@@ -38,6 +39,7 @@ final class JournalViewModel {
             case let .topicBreak(before): "topic-\(before)"
             case let .retro(after, _): "retro-\(after)"
             case let .thinking(after): "thinking-\(after)"
+            case let .needsPlan(after): "plan-\(after)"
             }
         }
     }
@@ -164,7 +166,8 @@ final class JournalViewModel {
         guard case let .loaded(entries) = data.today else { return [] }
         return Self.items(
             entries: entries, acknowledgement: retroWords(in: entries), guess: data.guesses.first, newest: arrival,
-            opensTopic: topicBreaks.opensTopic(entries), showsReplies: true, thinking: retroThinking(in: entries)
+            opensTopic: topicBreaks.opensTopic(entries), showsReplies: true, thinking: retroThinking(in: entries),
+            needsPlan: retroNeedsPlan(in: entries)
         )
     }
 

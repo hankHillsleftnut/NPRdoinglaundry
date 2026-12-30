@@ -49,6 +49,11 @@ final class LiveJournalData: Flows.JournalData {
     @ObservationIgnored private var awaitingReply: Set<String> = []
     /// Retro's replies by entry, kept in memory ("" is a silent reply). Observed: the thread redraws when one lands.
     private var replies: [String: String] = [:]
+    /// PW.everyone (`LiveJournalData+Plan`): the entries whose reply the old door refused for want of a plan
+    /// (observed: the quiet line shows), and where "show the plans" is said.
+    var planNeeded: Set<String> = []
+    @ObservationIgnored var planGate: Flows.PlanGate?
+
     /// The entries each of those replies rests on, so a delete can silence a reply that cited one at once (review M2).
     @ObservationIgnored private var replyCites: [String: Set<String>] = [:]
     /// Retro's reply asks under way, by entry: a deleted entry's ask is cancelled, so its words are never sent again.
@@ -464,6 +469,12 @@ final class LiveJournalData: Flows.JournalData {
         replies[clientEntryId]
     }
 
+    /// Asks Retro again about entries already sent (PW.everyone: after a plan is confirmed).
+    func askAgain(about entries: Set<String>) {
+        awaitingReply.formUnion(entries)
+        askForReplies()
+    }
+
     // MARK: Retro's reply (F32)
 
     /// Once an entry written here has reached the server, Retro is asked about it (a separate call; the entry
@@ -504,6 +515,10 @@ final class LiveJournalData: Flows.JournalData {
                 replyCites[entry] = Set((answer.reply.used ?? []).filter { $0.kind == .entry }.map { $0.id.lowercased() })
                 return
             } catch let failure as Backend.Failure {
+                // PW.everyone: a reply that needs a plan is never asked for again by itself
+                if failure.kind == .subscriptionRequired {
+                    return replyNeedsPlan(entry)
+                }
                 // a timeout or a bad moment on the line: the same key again (the server answers once); anything else
                 // (the spend limit, a refusal, no table yet) leaves the fixed line
                 guard Self.retriesReply(failure) else { return }

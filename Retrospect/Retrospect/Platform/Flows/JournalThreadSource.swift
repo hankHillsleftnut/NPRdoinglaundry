@@ -14,6 +14,9 @@ extension Flows {
         func retroWords(for entry: Journal.Entry) -> String?
         /// Retro is still writing its reply to this message (change 5b's thinking dots, where the reply will appear).
         func retroThinking(for entry: Journal.Entry) -> Bool
+        /// PW.everyone: Retro's reply to this message was refused for want of a plan (contract 01 §8): the quiet
+        /// line that opens the plans stands where the reply would be.
+        func needsPlan(for entry: Journal.Entry) -> Bool
     }
 
     /// Today's source: the journal data's reply or acknowledgement for a sent message.
@@ -30,12 +33,22 @@ extension Flows {
             guard entry.delivery == .sent, let id = entry.clientEntryId else { return false }
             return data.retroThinking(for: id)
         }
+
+        func needsPlan(for entry: Journal.Entry) -> Bool {
+            guard entry.delivery == .sent, let id = entry.clientEntryId else { return false }
+            return data.retroNeedsPlan(for: id)
+        }
     }
 }
 
 extension Flows.JournalThreadSource {
     /// A source that can't tell never shows the thinking dots.
     func retroThinking(for _: Flows.Journal.Entry) -> Bool {
+        false
+    }
+
+    /// A source that can't tell never asks for a plan.
+    func needsPlan(for _: Flows.Journal.Entry) -> Bool {
         false
     }
 }

@@ -53,13 +53,14 @@ struct LiveShellRoot: View {
         ShellPage(model: model, miniPlayer: miniPlayer) { tab, _ in
             switch Self.content(for: tab) {
             case .journal:
-                AnyView(LiveJournalRoot(celebrate: celebrate))
+                // PW.everyone: the plans rise over the journal when a message the person sent needs one for its reply
+                AnyView(LiveJournalRoot(celebrate: celebrate).plansSheet(for: .reply, paywall: platform.person?.paywall))
             case .podcasts:
                 AnyView(LivePodcastsTab())
             case .goals:
                 AnyView(LiveGoalsRoot())
             case .you:
-                AnyView(LiveYouRoot())
+                AnyView(LiveYouRoot().plansSheet(for: .asking, paywall: platform.person?.paywall))
             case let .empty(tab):
                 AnyView(EmptyTabPage(tab: tab))
             }
@@ -67,6 +68,7 @@ struct LiveShellRoot: View {
         // the person's library and the one player, for the episode sheet and the mini-player (PC.live.tab, PC.live.mini)
         .environment(\.podcastsData, platform.person?.podcastsData)
         .environment(\.playback, platform.playback)
+        .environment(\.planGate, platform.person?.planGate)
         // F382: the cue as an episode's session starts (the player opens, or it plays from a tap) and as it leaves the
         // player. A leaf of its own: this body never reads the sheet, so a sheet rising does not rebuild the shell
         .background { SessionSoundsProbe(model: model, playback: platform.playback) }

@@ -498,8 +498,7 @@ struct JournalPage: View {
     @ViewBuilder
     private func threadItem(_ item: JournalViewModel.Item) -> some View {
         switch item {
-        case .topicBreak:
-            EmptyView()
+        case .topicBreak: EmptyView()
         case let .retro(_, text):
             // change 5 (F85): Retro's words plain on the page, no bubble
             RRetroLine(lines: [.init(id: item.id, text: text)])
@@ -513,6 +512,7 @@ struct JournalPage: View {
                 .accessibilityElement()
                 .accessibilityLabel("retrospect is writing")
                 .accessibilityIdentifier("journal.retroThinking")
+        case .needsPlan: JournalPlanLine() // PW.everyone: the reply needs a plan; the quiet line opens the plans
         case let .mine(entry):
             JournalEntryRow(entry: entry, model: model)
                 // 5b: what you just sent arrives with the send motion; anything else comes to rest as before (Set Down)
