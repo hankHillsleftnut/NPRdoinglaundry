@@ -70,6 +70,7 @@ import { providerReflectModel, type ReflectModel } from './onboarding/reflect.js
 import { elevenLabsLineVoice, MemoryLineCache, type LineVoice } from './voice/lines.js';
 import { supabaseUsageReader } from './usage/admin.js';
 import type { UsageDoorDeps } from './usage/doors.js';
+import { supabaseFeedbackStore as supabaseLinesToUs, type FeedbackStore as LinesToUs } from './feedback/store.js';
 import { lineSpeaker, type VoiceDoorDeps } from './voice/doors.js';
 
 /**
@@ -179,6 +180,8 @@ export interface AppDeps {
   lineVoice?: LineVoice | null;
   /** Where the app's own events are kept (migration 048). Absent: usage events are off. */
   usage?: UsageDoorDeps['writer'];
+  /** Lines to us (migration 052). Default: the database. */
+  feedback?: LinesToUs;
 }
 
 /**
@@ -246,12 +249,14 @@ export function createApp(deps: AppDeps): express.Express {
   }));
 
   // Admin routes and the dashboard (admin secret, not JWT; absent without ADMIN_SECRET)
+  const feedback = deps.feedback ?? supabaseLinesToUs(supabaseAdmin);
   mountAdmin(app, {
     secret: config.admin.secret,
     publicDir,
     diagnostics,
     invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
     usage: { reader: supabaseUsageReader(supabaseAdmin), now: deps.now },
+    feedback: { store: feedback, now: deps.now },
   });
 
   // Auth routes (no auth middleware)
@@ -411,6 +416,7 @@ export function createApp(deps: AppDeps): express.Express {
     },
     voice: voiceDoor,
     usage: { writer: deps.usage ?? null },
+    feedback: { store: feedback },
     imports: { imports: deps.imports ?? supabaseImportStore(supabaseAdmin as unknown as ImportDbClient, deps.signUpload ?? supabaseSignUpload(supabaseAdmin)) },
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },

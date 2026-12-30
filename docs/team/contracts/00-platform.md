@@ -136,6 +136,13 @@ Sharing is the system share sheet with the link and one line of text (founder co
 - Events older than 7 days or more than 5 minutes ahead are left out without an error.
 - Kept 90 days in `usage_events` (migration 048), and deleted with the account.
 - The app sends nothing when the person has turned "help improve retro" off in settings.
+## 5c. Feedback: a line to us (29 Dec)
+
+**`POST /v2/feedback`** (token required; any access state) `{ "id": "<uuid>", "words": "1 to 1,000 characters", "about"?: "problem" | "idea" | "love", "screen"?: "<a page id from diagnostics.ids.json>" }` → `{}`.
+- `id` is made on the phone and is the idempotency: the same message again answers the same and is stored once; the same id with other words, or someone else's id, is `idempotency_mismatch`.
+- `words` is trimmed. It is written to us on purpose, read by the founder's team, never logged and never sent to an AI company.
+- Kept in `feedback` (migration 052) until the account or its data is deleted.
+- It does not carry what the app did. "Send a report" (§5a) does.
 
 ## 6. Fixtures
 
