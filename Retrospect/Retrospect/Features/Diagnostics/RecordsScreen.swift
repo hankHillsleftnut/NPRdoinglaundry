@@ -32,7 +32,8 @@ extension NewAppRoot.Screen {
         case .firstRun: .firstRun
         case .journal: .journal
         case .updateRequired: .updateRequired
-        case .blank, .locked, .paused, .storeFailed: nil
+        // a default on purpose: a page added to the root later (the consent branches add one) compiles, uncounted
+        default: nil
         }
     }
 }
