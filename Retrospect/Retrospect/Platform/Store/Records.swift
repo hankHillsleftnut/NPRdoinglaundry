@@ -74,6 +74,7 @@ extension Store {
         case updateRequired = "update_required"
         case rateLimited = "rate_limited"
         case spendLimited = "spend_limited"
+        case subscriptionRequired = "subscription_required"
         case upstreamTimeout = "upstream_timeout"
         case upstreamUnavailable = "upstream_unavailable"
         case `internal`
@@ -292,6 +293,7 @@ extension Backend.Failure.Kind {
         case .updateRequired: .updateRequired
         case .rateLimited: .rateLimited
         case .spendLimited: .spendLimited
+        case .subscriptionRequired: .subscriptionRequired
         case .upstreamTimeout: .upstreamTimeout
         case .upstreamUnavailable: .upstreamUnavailable
         case .internal: .internal

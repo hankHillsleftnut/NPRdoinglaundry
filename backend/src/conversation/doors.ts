@@ -169,6 +169,7 @@ export function mountConversationDoors(router: Router, door: DoorFactory, deps: 
   router.post('/conversation', door({
     name: 'conversation.send',
     bucket: 'expensive',
+    needsSubscription: true,
     request: ConversationBody,
     call: async (ctx, body): Promise<ConversationReply> => {
       const clientTurnId = body.clientTurnId.toLowerCase();

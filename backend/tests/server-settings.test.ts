@@ -53,6 +53,8 @@ test('only /health and the /v2 tree skip the global limiter', () => {
   assert.equal(skipsGlobalLimit('/health'), true);
   assert.equal(skipsGlobalLimit('/v2'), true);
   assert.equal(skipsGlobalLimit('/v2/entries'), true);
+  assert.equal(skipsGlobalLimit('/public/app-store/notifications'), true);
+  assert.equal(skipsGlobalLimit('/public/waitlist'), false);
   assert.equal(skipsGlobalLimit('/v2entries'), false);
   assert.equal(skipsGlobalLimit('/healthz'), false);
   assert.equal(skipsGlobalLimit('/content'), false);

@@ -2,7 +2,7 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
-import type { CurrentSubscription, EntitlementStore } from './store.js';
+import { PurchasesNotReady, type CurrentSubscription, type EntitlementStore } from './store.js';
 import type { TransactionVerifier } from './verify.js';
 
 /**
@@ -12,7 +12,8 @@ import type { TransactionVerifier } from './verify.js';
  *
  * `required` is the server's switch (PAYWALL_ENABLED): off, the app shows no paywall whatever is stored.
  * The app never says "I paid": it hands over Apple's signed purchase, and the account is the token's. One
- * bought for another Retrospect account is refused (`link: "other_account"`) and unlocks nothing here.
+ * bought for another Retrospect account is refused (`link: "other_account"`) while that account exists, and unlocks
+ * nothing here; the database decides (migration 050).
  */
 export interface EntitlementDoorDeps {
   store: EntitlementStore;
@@ -48,7 +49,11 @@ export function mountEntitlementDoors(router: Router, door: DoorFactory, deps: E
     name: 'entitlement.get',
     bucket: 'read',
     request: None,
-    call: (ctx) => current(ctx.userId, ctx.now),
+    // Before migration 050 there is no paywall, whatever the switch says: a purchase could not be kept.
+    call: (ctx) => current(ctx.userId, ctx.now).catch((err: unknown) => {
+      if (err instanceof PurchasesNotReady) return { active: false as const, required: false };
+      throw err;
+    }),
     map: (r) => r,
   }));
 
@@ -59,9 +64,7 @@ export function mountEntitlementDoors(router: Router, door: DoorFactory, deps: E
     call: async (ctx, req) => {
       const signed = await deps.verify(req.signedTransaction);
       if (!signed.ok) throw new DoorError(signed.reason === 'invalid' ? 'invalid_request' : 'upstream_unavailable');
-      const { accountToken } = signed.value;
-      const mine = accountToken === null || accountToken === ctx.userId.toLowerCase();
-      const outcome = mine ? await deps.store.apply(ctx.userId, signed.value, null) : 'other_account';
+      const outcome = await deps.store.apply(ctx.userId, signed.value, null);
       return { link: outcome === 'other_account' ? 'other_account' as const : 'linked' as const, entitlement: await current(ctx.userId, ctx.now) };
     },
     map: (r) => r,

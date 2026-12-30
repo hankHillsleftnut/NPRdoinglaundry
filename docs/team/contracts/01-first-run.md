@@ -316,8 +316,11 @@ Purchases happen on the phone through Apple's own StoreKit 2 (29 Dec; earlier dr
 No live subscription → `{ "active": false, "required": true }`. `required` is the server's switch (`PAYWALL_ENABLED`): when it is `false` the app shows no paywall, whatever `active` says.
 
 `POST /v2/entitlement` — bucket `write`; `{ "signedTransaction": "<Apple's JWS>" }`, right after a purchase or a restore, and for every transaction StoreKit still holds unfinished. Answers `{ "link": "linked" | "other_account", "entitlement": <as GET> }`. The app finishes the transaction only after a 200.
-- The app sets `appAccountToken` to the person's Retrospect user id when buying. A purchase carrying another account's id, or already unlocking another account, answers `other_account` and unlocks nothing.
+- The app sets `appAccountToken` to the person's Retrospect user id when buying. A purchase carrying the id of another account that still exists, or already unlocking another account, answers `other_account` and unlocks nothing. If that account was deleted, whoever sends the purchase next holds it: deleting an account does not cancel the subscription.
+- Renewals, cancellations, refunds and Apple's grace for a failed card reach the server from Apple itself (`POST /public/app-store/notifications`, version 2 messages, signature checked). The app does nothing for them; its next `GET /v2/entitlement` is right.
 - Not signed by Apple, not this app, or not one of our products: `invalid_request`. Apple's certificate check unreachable: `upstream_unavailable`, try again.
+
+**What needs a subscription** (only while `PAYWALL_ENABLED` is on): a reply from retro (`POST /v2/conversation`, thread replies), asking You, and corrections. Without a live one they answer `402 subscription_required` and the app shows the paywall. Everything in the first run comes before the paywall and stays open; so do writing, reading, settings and deleting. If the server cannot look the subscription up, it lets the person through.
 
 **Sandbox purchases count, on the live server too** (`environment: "sandbox"`). App Review buys in the sandbox against the live server, so refusing them there means rejection. Only Apple's reviewers and our own testers can make one. `APP_STORE_SANDBOX=false` refuses them.
 

@@ -14,6 +14,8 @@ export interface SignedSubscription {
   environment: 'production' | 'sandbox';
   productId: string;
   inTrial: boolean;
+  /** When this period was bought or renewed: the newest one is the one that counts. */
+  purchasedAt: Date;
   expiresAt: Date;
   revokedAt: Date | null;
   signedAt: Date;
@@ -40,7 +42,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Every field we rely on, or null when it is not one of our subscriptions. */
 export function toSubscription(t: JWSTransactionDecodedPayload, environment: SignedSubscription['environment'], productIds: readonly string[]): SignedSubscription | null {
-  if (!t.originalTransactionId || !t.productId || !t.expiresDate || !t.signedDate) return null;
+  if (!t.originalTransactionId || !t.productId || !t.purchaseDate || !t.expiresDate || !t.signedDate) return null;
   if (!productIds.includes(t.productId)) return null;
   return {
     originalTransactionId: t.originalTransactionId,
@@ -48,8 +50,10 @@ export function toSubscription(t: JWSTransactionDecodedPayload, environment: Sig
     environment,
     productId: t.productId,
     inTrial: t.offerDiscountType === 'FREE_TRIAL',
+    purchasedAt: new Date(t.purchaseDate),
     expiresAt: new Date(t.expiresDate),
-    revokedAt: t.revocationDate ? new Date(t.revocationDate) : null,
+    // Upgraded: a newer purchase took its place, and Apple gave back what was left of it.
+    revokedAt: t.revocationDate ? new Date(t.revocationDate) : t.isUpgraded ? new Date(t.signedDate) : null,
     signedAt: new Date(t.signedDate),
   };
 }
