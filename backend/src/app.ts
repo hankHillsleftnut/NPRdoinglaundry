@@ -57,7 +57,8 @@ import { supabaseSourceStore, type SourceDbClient, type SourceStore } from './so
 import { supabaseOAuthStateStore, type OAuthStateDbClient, type OAuthStateStore } from './sources/oauth-state-store.js';
 import { supabaseCorrectionStore, type CorrectionStore } from './corrections/store.js';
 import { supabaseEntitlementStore, type EntitlementStore } from './entitlement/store.js';
-import { transactionVerifier, type AppStoreSettings, type TransactionVerifier } from './entitlement/verify.js';
+import { appleMessageReader, createAppStoreNotificationsRouter, type MessageReader } from './entitlement/notifications.js';
+import { createAppStoreReader, transactionVerifier, type AppStoreSettings, type TransactionVerifier } from './entitlement/verify.js';
 import { supabaseDeviceStore, type DeviceStore } from './devices/store.js';
 import { supabaseNotificationPreferenceStore, type NotificationPreferenceStore } from './notifications/store.js';
 import { supabaseYouStore, type YouStore } from './you/store.js';
@@ -165,6 +166,8 @@ export interface AppDeps {
   entitlement?: EntitlementStore;
   verifyTransaction?: TransactionVerifier;
   paywallRequired?: boolean;
+  /** Reads and checks Apple's own messages; Apple's library by default. */
+  readAppleMessage?: MessageReader;
   /** Notification switches (change 52): migration 046's functions; tests pass PGlite. */
   notificationPreferences?: NotificationPreferenceStore;
   /** The You tab's reads from the shared database (BE5.source owners, BE5.ask content types); tests pass a fake. */
@@ -247,6 +250,17 @@ export function createApp(deps: AppDeps): express.Express {
     bundleId: config.apple.clientId,
   }));
 
+  // Apple's own messages about subscriptions: signed by Apple, no sign-in (entitlement/notifications.ts).
+  const appStore: AppStoreSettings = { ...config.appStore, bundleId: config.apple.clientId };
+  const appStoreReader = createAppStoreReader(appStore);
+  const entitlements = deps.entitlement ?? supabaseEntitlementStore(supabaseAdmin as unknown as AccessRpcClient);
+  const paywallRequired = deps.paywallRequired ?? config.appStore.paywallRequired;
+  app.use(createAppStoreNotificationsRouter({
+    read: deps.readAppleMessage ?? appleMessageReader(appStoreReader, appStore.productIds),
+    store: entitlements,
+    reportBug: (err, where) => captureException(err, { door: where }),
+  }));
+
   // Admin routes and the dashboard (admin secret, not JWT; absent without ADMIN_SECRET)
   mountAdmin(app, {
     secret: config.admin.secret,
@@ -285,6 +299,7 @@ export function createApp(deps: AppDeps): express.Express {
     limiter,
     log: deps.log ?? log,
     now: deps.now,
+    ...(paywallRequired ? { subscribed: async (userId: string, now: number) => (await entitlements.current(userId, new Date(now), config.appStore.sandbox))?.active === true } : {}),
     reportBug: (err, name) => captureException(err, { door: name }),
     versions,
   });
@@ -351,7 +366,6 @@ export function createApp(deps: AppDeps): express.Express {
     cache: new MemoryLineCache(),
     warn: (line) => console.warn(line),
   };
-  const appStore: AppStoreSettings = { ...config.appStore, bundleId: config.apple.clientId };
   const startTitle = deps.startTitle ?? (config.journal.titlesEnabled
     ? makeStartTitle({ agent: deps.agent, entries: deps.entries, log: (line) => console.warn(line) })
     : undefined);
@@ -416,9 +430,9 @@ export function createApp(deps: AppDeps): express.Express {
     sources: { sources: deps.sources ?? supabaseSourceStore(supabaseAdmin as unknown as SourceDbClient), oauthStates: deps.oauthStates ?? supabaseOAuthStateStore(supabaseAdmin as unknown as OAuthStateDbClient), onboarding },
     corrections: { store: deps.corrections ?? supabaseCorrectionStore(supabaseAdmin as unknown as BriefDbClient) },
     entitlement: {
-      store: deps.entitlement ?? supabaseEntitlementStore(supabaseAdmin as unknown as AccessRpcClient),
-      verify: deps.verifyTransaction ?? transactionVerifier(appStore),
-      required: deps.paywallRequired ?? config.appStore.paywallRequired,
+      store: entitlements,
+      verify: deps.verifyTransaction ?? transactionVerifier(appStore, appStoreReader),
+      required: paywallRequired,
       sandbox: config.appStore.sandbox,
     },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },

@@ -20,10 +20,12 @@ export function trustRenderProxy(app: Express): void {
 
 /**
  * Paths the global IP limiter never counts: the health check (Render polls it)
- * and `/v2`, whose doors have their own per-user limits (BE0.1).
+ * and `/v2`, whose doors have their own per-user limits (BE0.1), and Apple's
+ * subscription messages, which come in bursts from a few addresses and have a
+ * larger limit of their own (entitlement/notifications.ts).
  */
 export function skipsGlobalLimit(path: string): boolean {
-  return path === '/health' || path === '/v2' || path.startsWith('/v2/');
+  return path === '/health' || path === '/v2' || path.startsWith('/v2/') || path === '/public/app-store/notifications';
 }
 
 export function globalLimiter(opts: { windowMs: number; max: number }): RequestHandler {

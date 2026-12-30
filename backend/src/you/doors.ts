@@ -208,6 +208,7 @@ export function mountYouDoors(router: Router, door: DoorFactory, deps: YouDoorDe
   }, door({
     name: 'you.search',
     bucket: 'expensive',
+    needsSubscription: true,
     request: SearchRequest,
     call: async (ctx, req): Promise<SearchResult> => {
       // One spelling for the replay key and search.id, as entries / conversation / shares do: a mixed-case retry replays, never pays twice.
