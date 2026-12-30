@@ -9,6 +9,11 @@ import Testing
 struct SignOutPathTests {
     typealias Scan = ReleaseRouteTableTests
 
+    /// The privacy page's live visit: the one place outside settings that makes the sign-out flow and the deletion.
+    static let privacyVisit = "Features/FirstRun/LiveFirstRunHost.swift"
+    /// The privacy page's two ways out: settings' sheet and dialog, drawn over the privacy page.
+    static let privacyWayOut = "Features/FirstRun/Privacy/PrivacyWayOut.swift"
+
     /// The settings stack owns the one live account destination.
     static let accountPageMount = "Features/Settings/Live/LiveSettingsRoot.swift"
 
@@ -54,9 +59,14 @@ struct SignOutPathTests {
 
     /// G.settings-order (change 25, F92): sign out moved from the account page to the settings page, so the one
     /// live flow is built there now, and the account page builds none.
-    @Test("LiveSignOutFlow.make is built by the settings page only")
+    /// App Review 5.1.1(v) (29 Dec): the privacy page offers the same flow once "not now" was pressed, so its live
+    /// visit builds one too (the same `make`, the same sheet): still one Log Out path, reached from two pages.
+    @Test("LiveSignOutFlow.make is built by the settings page and the privacy visit only, once each")
     func oneFlowBuilder() {
-        #expect(Self.sites(matching: #"LiveSignOutFlow\.make\("#, outsideSandbox: false) == ["Features/Settings/Live/LiveSettingsHub.swift"])
+        #expect(Self.sites(matching: #"LiveSignOutFlow\.make\("#, outsideSandbox: false) == [
+            Self.privacyVisit,
+            "Features/Settings/Live/LiveSettingsHub.swift",
+        ])
     }
 
     @Test("logOut(confirmed:) callers are the sign-out flow and the paused page, once each")
@@ -102,7 +112,7 @@ struct SignOutPathTests {
         #expect(presenter.isShown)
     }
 
-    @Test("(v) one protected deletion factory and one live mount at the settings hub")
+    @Test("(v) one protected deletion factory, mounted live at the settings hub and at the privacy visit")
     func oneDeletePath() {
         #expect(Self.files(naming: "deleteAccount(apple:", outsideSandbox: false) == [
             "Features/Account/LiveAccountPage.swift",
@@ -113,6 +123,7 @@ struct SignOutPathTests {
             "Platform/Session/AccountDeletion.swift",
         ])
         #expect(Self.sites(matching: #"AccountDeletionModel\.make\("#, outsideSandbox: false) == [
+            Self.privacyVisit,
             "Features/Settings/Live/LiveSettingsHub.swift",
         ])
         let hub = Self.code().first { $0.path == "Features/Settings/Live/LiveSettingsHub.swift" }?.text ?? ""
@@ -135,5 +146,84 @@ struct SignOutPathTests {
         #expect(files.filter { $0.text.contains("\"settings.delete\"") }.map(\.path).sorted() == [
             "Features/Settings/Hub/SettingsHubV0Page.swift",
         ])
+    }
+
+    /// App Review 5.1.1(v) (29 Dec): someone who will not agree to the companies' list can still sign out or delete
+    /// their account from the privacy page. It is settings' sheet, settings' dialog and settings' models: no second
+    /// sign-out or deletion is written there, and the root (which outlives the erased page) says the goodbye.
+    @Test("the privacy page's ways out are the settings flows: same sheet, same dialog, same models, no path of its own")
+    func privacyWayOutReusesSettings() throws {
+        let wayOut = try #require(Self.code().first { $0.path == Self.privacyWayOut }).text
+        #expect(wayOut.contains("SignOutSheet(flow: flow, provider: wayOut.provider)"))
+        #expect(wayOut.contains("SignOutSheet.detent(for: typeSize)"))
+        #expect(wayOut.contains(".rDialog(isPresented: deleteShown)"))
+        #expect(wayOut.contains("AccountSettingsPage.deleteLine(asksApple: wayOut.deleteAsksApple)"))
+        #expect(wayOut.contains("AccountSettingsPage.deleteStatus(wayOut.deletion?.state ?? .idle)"))
+        #expect(wayOut.contains("wayOut.deletion?.confirm()"))
+        // settings' own words, by name, never typed again
+        for words in ["signOutTitle", "deleteRowTitle", "deleteQuestion", "deleteConfirmTitle"] {
+            #expect(wayOut.contains("AccountSettingsPage.\(words)"), "\(words) comes from the settings page")
+        }
+        for own in ["logOut(", "deleteAccount(", "finishAccountDeletion(", "Platform.AppEnvironment"] {
+            #expect(!wayOut.contains(own), "the page's ways out never reach the platform themselves: \(own)")
+        }
+        let page = try #require(Self.code().first { $0.path == "Features/FirstRun/Privacy/PrivacyPage.swift" }).text
+        #expect(page.contains("PrivacyWayOutPresenting(wayOut: wayOut, signingOut: $signingOut)"))
+        #expect(page.contains("model.wayOutOpened()"), "reading aloud stops when either opens")
+        #expect(page.ranges(of: "model.wayOutOpened()").count == 2, "for sign out and for delete account")
+        let visit = try #require(Self.code().first { $0.path == Self.privacyVisit }).text
+        #expect(visit.contains("accountLeaving(made)"), "the deletion model is handed to the root as it is made")
+        let root = try #require(Self.code().first { $0.path == "Features/SignIn/NewAppRoot.swift" }).text
+        #expect(root.contains(#".environment(\.accountLeaving) { leaving = $0 }"#))
+        #expect(root.contains("if leaving?.state == .goodbye"), "the root covers itself with the goodbye")
+        #expect(root.contains("leaving = nil"), "and lets it go when the session ends")
+    }
+
+    @Test("the privacy page offers a way out only when its flow exists: never a dead control")
+    @MainActor
+    func privacyWayOutOffersOnlyWhatExists() {
+        #expect(PrivacyWayOut().isEmpty)
+        #expect(PrivacyWayOut().count == 0)
+        let flow = SampleSignOutFlow(unsent: 0)
+        let deletion = AccountDeletionModel.sample()
+        #expect(PrivacyWayOut(signOut: flow).count == 1)
+        #expect(PrivacyWayOut(deletion: deletion).count == 1)
+        let both = PrivacyWayOut(signOut: flow, provider: "apple", deletion: deletion)
+        #expect(!both.isEmpty)
+        #expect(both.count == 2)
+        #expect(both.deletion === deletion)
+    }
+
+    @Test("the privacy page's delete dialog names apple exactly when the settings page's would")
+    @MainActor
+    func privacyWayOutAsksAppleAsSettingsDoes() {
+        for stored in [Backend.Account.SignedInWith.apple, .google, .unknown] {
+            #expect(PrivacyWayOut.asksApple(account: nil, signedInWith: stored)
+                == Session.AccountDeletion.asksApple(needsAppleConfirmation: nil, signedInWith: stored))
+            for needs in [true, false] {
+                let account = Flows.Account(Backend.Account(
+                    signedInWith: .google, plan: nil, deletion: .init(needsAppleConfirmation: needs),
+                    memberSince: nil, briefEnabled: nil
+                ))
+                // the server's word wins once the account has loaded, as on the settings page
+                #expect(PrivacyWayOut.asksApple(account: account, signedInWith: stored) == needs)
+                #expect(PrivacyWayOut.asksApple(account: account, signedInWith: stored)
+                    == SettingsHubV0Page(account: account, open: { _ in }, signedInWith: stored, back: {}).deleteAsksApple)
+            }
+        }
+    }
+
+    @Test("the words of the two ways out are the settings page's, lowercase, with no long dash")
+    @MainActor
+    func wayOutWords() {
+        #expect(AccountSettingsPage.signOutTitle == "sign out")
+        #expect(AccountSettingsPage.deleteRowTitle == "delete account…")
+        #expect(AccountSettingsPage.deleteQuestion == "delete your account?")
+        #expect(AccountSettingsPage.deleteConfirmTitle == "delete account")
+        let words = [
+            AccountSettingsPage.signOutTitle, AccountSettingsPage.deleteRowTitle, AccountSettingsPage.deleteQuestion,
+            AccountSettingsPage.deleteConfirmTitle, AccountSettingsPage.deleteLine(asksApple: true), AccountSettingsPage.deleteLine(asksApple: false),
+        ]
+        #expect(words.allSatisfy { !$0.contains("\u{2014}") && $0 == $0.lowercased() })
     }
 }

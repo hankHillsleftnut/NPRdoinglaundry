@@ -436,13 +436,36 @@ struct LiveFirstRunHost: View {
 }
 
 /// A fresh model for each visit, kept until the privacy page leaves. The root shows it too (`NewAppRoot.Screen.agreement`).
+/// App Review 5.1.1(v): the visit also makes the two ways out the page offers after "not now", the way the settings
+/// page makes them (`LiveSettingsHub`): the same live sign-out flow and the same protected deletion, never a second path.
 struct LivePrivacyVisit: View {
     let onAdvance: () -> Void
+    @Environment(Platform.AppEnvironment.self) private var platform
+    @Environment(\.accountLeaving) private var accountLeaving
     @State private var model: PrivacyModel?
+    @State private var flow: LiveSignOutFlow?
+    @State private var deletion: AccountDeletionModel?
+    @State private var storedProvider: Session.Provider = .unknown
+
+    /// The account's own word once it has loaded, else the session's (as the settings page reads it).
+    private var signedInWith: Backend.Account.SignedInWith {
+        if let known = platform.person?.accountData.state.account?.signedInWith, known != .unknown {
+            return known
+        }
+        return Backend.Account.SignedInWith(rawValue: storedProvider.rawValue) ?? .unknown
+    }
+
+    private var wayOut: PrivacyWayOut {
+        PrivacyWayOut(
+            signOut: flow, provider: AccountSettingsPage.provider(for: signedInWith), deletion: deletion,
+            deleteAsksApple: PrivacyWayOut.asksApple(account: platform.person?.accountData.state.account, signedInWith: signedInWith)
+        )
+    }
 
     var body: some View {
         if let model {
-            PrivacyPage(model: model, progress: PrivacyModel.progress)
+            PrivacyPage(model: model, progress: PrivacyModel.progress, wayOut: wayOut)
+                .task(id: platform.person.map(ObjectIdentifier.init)) { await makeWayOut() }
         } else {
             RColor.backgroundCanvas
                 .ignoresSafeArea()
@@ -453,6 +476,30 @@ struct LivePrivacyVisit: View {
                     )
                 }
         }
+    }
+
+    /// Both flows for the person signed in now, in the settings page's order: the deletion first (its dialog names the
+    /// provider), then the sign-out flow, which reads how many entries haven't sent. A deletion on its way keeps its model
+    /// through the erase, which takes the person away before the goodbye.
+    private func makeWayOut() async {
+        if platform.person == nil, deletion?.state == .deleting || deletion?.state == .goodbye {
+            return
+        }
+        flow = nil
+        deletion = nil
+        storedProvider = .unknown
+        guard let person = platform.person else { return }
+        let credentials = await platform.session.signedInCredentials
+        guard !Task.isCancelled, platform.person === person else { return }
+        storedProvider = credentials?.provider ?? .unknown
+        let made = AccountDeletionModel.make(platform: platform)
+        deletion = made
+        // the root stays when the erase takes this page away: it shows the goodbye from the model
+        accountLeaving(made)
+        let signOut = await LiveSignOutFlow.make(platform: platform)
+        guard !Task.isCancelled, platform.person === person else { return }
+        flow = signOut
+        await person.accountData.load()
     }
 }
 

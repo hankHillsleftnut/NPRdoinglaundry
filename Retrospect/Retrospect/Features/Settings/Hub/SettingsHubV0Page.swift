@@ -75,9 +75,9 @@ struct SettingsHubV0Page: View {
             }
             .rDialog(isPresented: dialogShown) {
                 RDialog(
-                    title: "delete your account?",
+                    title: AccountSettingsPage.deleteQuestion,
                     line: AccountSettingsPage.deleteLine(asksApple: deleteAsksApple),
-                    confirmTitle: "delete account",
+                    confirmTitle: AccountSettingsPage.deleteConfirmTitle,
                     status: AccountSettingsPage.deleteStatus(deletion?.state ?? .idle)
                 ) {
                     deletion?.confirm()
@@ -114,7 +114,7 @@ struct SettingsHubV0Page: View {
         case .delete:
             RSettingsGroup {
                 RSettingsRow(
-                    title: "delete account…",
+                    title: AccountSettingsPage.deleteRowTitle,
                     subline: "your entries, episodes and everything retro knows",
                     symbol: "exclamationmark.circle",
                     trailing: .none,
@@ -219,7 +219,7 @@ struct SettingsHubV0Page: View {
                 signOut?.refresh()
                 signingOut = true
             } label: {
-                Text("sign out")
+                Text(AccountSettingsPage.signOutTitle)
                     .rText(.buttonLabel)
                     .foregroundStyle(RColor.textInverse)
                     .frame(maxWidth: .infinity, minHeight: RDimension.sizeControlHero)

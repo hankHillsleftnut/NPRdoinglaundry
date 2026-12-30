@@ -76,6 +76,13 @@ struct AccountSettingsPage: View {
         self.back = back
     }
 
+    /// The words of the two ways out, said the same wherever they are offered: the settings page, this page, and the
+    /// privacy page once "not now" was pressed (`PrivacyWayOut`).
+    static let signOutTitle = "sign out"
+    static let deleteRowTitle = "delete account…"
+    static let deleteQuestion = "delete your account?"
+    static let deleteConfirmTitle = "delete account"
+
     static func showsPlan(account: Flows.Account?) -> Bool {
         account?.plan != nil
     }
@@ -164,7 +171,7 @@ struct AccountSettingsPage: View {
             } danger: {
                 if !signOutInHub, Self.showsDelete(deletion: deletion) {
                     RSettingsRow(
-                        title: "delete account…",
+                        title: Self.deleteRowTitle,
                         subline: "your entries, episodes and everything retro knows",
                         symbol: "exclamationmark.circle",
                         trailing: .none,
@@ -185,9 +192,9 @@ struct AccountSettingsPage: View {
             }
             .rDialog(isPresented: dialogShown) {
                 RDialog(
-                    title: "delete your account?",
+                    title: Self.deleteQuestion,
                     line: Self.deleteLine(asksApple: deleteAsksApple),
-                    confirmTitle: "delete account",
+                    confirmTitle: Self.deleteConfirmTitle,
                     status: Self.deleteStatus(deletion?.state ?? .idle)
                 ) {
                     deletion?.confirm()
@@ -211,7 +218,7 @@ struct AccountSettingsPage: View {
             } label: {
                 HStack(spacing: RDimension.space2) {
                     RSymbol(name: "rectangle.portrait.and.arrow.right", tint: RColor.iconDefault, act: signOutTaps)
-                    Text("sign out")
+                    Text(Self.signOutTitle)
                         .rText(.signOutLabel)
                         .foregroundStyle(RColor.textPrimary)
                 }
