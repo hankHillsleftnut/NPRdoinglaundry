@@ -172,8 +172,8 @@ struct ContractFixtureTests {
         "diagnostics.request.minimal": request(Platform.Diagnostics.Report.self, required: reportFields),
         // §5b: the report's own events, a few at a time.
         "events.request": request(Backend.Endpoints.SendEvents.Batch.self, required: ["sessionId", "events"]),
-        // §5c: the note to us; the app's endpoint comes with its sheet.
-        "feedback.request": request(FeedbackNote.self, required: ["id", "words"], optional: ["about", "screen"]),
+        // §5c: the note to us.
+        "feedback.request": request(Backend.Endpoints.SendFeedback.Body.self, required: ["id", "words"], optional: ["about", "screen"]),
         // The closed id lists the report may carry, shared with the backend (DG.1, DG.4).
         "diagnostics.ids": request(DiagnosticsIds.self, required: ["routes", "screens", "sheets", "controls", "failures"]),
         // Every mounted `/v2` route, method and template (BE.doorlist); the backend holds it equal to its router.

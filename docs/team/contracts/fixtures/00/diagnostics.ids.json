@@ -90,7 +90,8 @@
     "player",
     "message_menu",
     "send_report",
-    "share_invite"
+    "share_invite",
+    "say_something"
   ],
   "controls": [
     "sign_in.apple",
@@ -123,7 +124,9 @@
     "state.try_again",
     "first_run.send",
     "first_episode.play",
-    "first_episode.continue"
+    "first_episode.continue",
+    "feedback.open",
+    "feedback.send"
   ],
   "failures": [
     "network",

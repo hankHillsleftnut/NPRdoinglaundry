@@ -13,6 +13,8 @@ extension Backend {
         case diagnostics = "/v2/diagnostics"
         /// Contract 00 §5b: what the app did, a few events at a time, at most once.
         case events = "/v2/events"
+        /// Contract 00 §5c: a line to us, "what's going on?".
+        case feedback = "/v2/feedback"
         case entries = "/v2/entries"
         case entriesToday = "/v2/entries/today"
         case briefsLatest = "/v2/briefs/latest"

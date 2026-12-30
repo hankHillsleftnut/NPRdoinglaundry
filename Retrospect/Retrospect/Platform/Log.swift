@@ -268,7 +268,7 @@ extension Platform.Log {
             case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(sentYou: path, status: status, ms: ms)
             case .meta: logger.info("request /v2/meta: status \(status), \(ms) ms")
-            case .diagnostics, .events: record(sentDiagnostics: path, status: status, ms: ms)
+            case .diagnostics, .events, .feedback: record(sentDiagnostics: path, status: status, ms: ms)
             case .entries: logger.info("request /v2/entries: status \(status), \(ms) ms")
             case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
                  .journalMessages, .threads, .threadByID, .threadReply:
@@ -351,7 +351,7 @@ extension Platform.Log {
             case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(unknownCodeFromYou: path)
             case .meta: logger.error("unknown error code from /v2/meta")
-            case .diagnostics, .events: record(unknownCodeFromDiagnostics: path)
+            case .diagnostics, .events, .feedback: record(unknownCodeFromDiagnostics: path)
             case .entries: logger.error("unknown error code from /v2/entries")
             case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
                  .journalMessages, .threads, .threadByID, .threadReply: record(unknownCodeFromJournal: path)
@@ -415,7 +415,7 @@ extension Platform.Log {
             case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:
                 record(replayedYou: path)
             case .meta: logger.info("401 on /v2/meta: refreshed and replayed once")
-            case .diagnostics, .events: record(replayedDiagnostics: path)
+            case .diagnostics, .events, .feedback: record(replayedDiagnostics: path)
             case .entries: logger.info("401 on /v2/entries: refreshed and replayed once")
             case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
                  .journalMessages, .threads, .threadByID, .threadReply: record(replayedJournal: path)
@@ -442,8 +442,8 @@ extension Platform.Log {
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
                  .goalsRead: record(replayedFirstRun: path)
             case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
-            case .meta, .diagnostics, .events, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
-                 .journalMessages, .threads, .threadByID, .threadReply,
+            case .meta, .diagnostics, .events, .feedback, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses,
+                 .entryByID, .journalMessages, .threads, .threadByID, .threadReply,
                  .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
                  .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources: break
             }
@@ -620,12 +620,13 @@ extension Platform.Log.SystemSink {
     }
 }
 
-/// The fixed log lines of the doors that tell us how the app is doing: a report, and the events (contract 00 §5a, §5b).
+/// The fixed log lines of the doors that tell us how the app is doing: a report, the events and a note (contract 00 §5a to §5c).
 extension Platform.Log.SystemSink {
     private func record(sentDiagnostics path: Backend.PathTemplate, status: Int, ms: Int) {
         switch path {
         case .diagnostics: logger.info("request /v2/diagnostics: status \(status), \(ms) ms")
         case .events: logger.info("request /v2/events: status \(status), \(ms) ms")
+        case .feedback: logger.info("request /v2/feedback: status \(status), \(ms) ms")
         default: break
         }
     }
@@ -634,6 +635,7 @@ extension Platform.Log.SystemSink {
         switch path {
         case .diagnostics: logger.error("unknown error code from /v2/diagnostics")
         case .events: logger.error("unknown error code from /v2/events")
+        case .feedback: logger.error("unknown error code from /v2/feedback")
         default: break
         }
     }
@@ -642,6 +644,7 @@ extension Platform.Log.SystemSink {
         switch path {
         case .diagnostics: logger.info("401 on /v2/diagnostics: refreshed and replayed once")
         case .events: logger.info("401 on /v2/events: refreshed and replayed once")
+        case .feedback: logger.info("401 on /v2/feedback: refreshed and replayed once")
         default: break
         }
     }

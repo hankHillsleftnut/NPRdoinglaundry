@@ -155,14 +155,6 @@ extension ContractFixtureTests {
         let website: String
     }
 
-    /// Contract 00 §5c's body, until the app has an endpoint for it.
-    struct FeedbackNote: Decodable {
-        let id: String
-        let words: String
-        let about: String?
-        let screen: Platform.Diagnostics.Screen?
-    }
-
     struct RedeemRequest: Decodable {
         let code: String
     }

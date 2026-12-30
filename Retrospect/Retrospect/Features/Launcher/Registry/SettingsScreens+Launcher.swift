@@ -81,6 +81,7 @@ struct SourcePageLaunch: View {
 struct SettingsHubLaunch: View {
     @State private var deletion = AccountDeletionModel.sample()
     @State private var sender = SampleReportSender(scenario: .online)
+    @State private var notes = SampleNoteSender(scenario: .online)
     @State private var flow = SampleSignOutFlow(unsent: 0)
 
     var body: some View {
@@ -90,6 +91,7 @@ struct SettingsHubLaunch: View {
                 signedInWith: .apple, deletion: deletion, back: {}
             )
             .environment(\.reportSender, sender)
+            .environment(\.noteSender, notes)
         }
         // film strips (`-AppearanceAutoplay`): auto, then dark, then light, then auto again, as a finger would pick
         .task {

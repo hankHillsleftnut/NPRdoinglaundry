@@ -31,6 +31,7 @@ export const DIAGNOSTIC_SHEETS = [
   'message_menu',
   'send_report',
   'share_invite',
+  'say_something',
 ] as const;
 
 /** Named controls, never their label text. */
@@ -66,6 +67,8 @@ export const DIAGNOSTIC_CONTROLS = [
   'first_run.send',
   'first_episode.play',
   'first_episode.continue',
+  'feedback.open',
+  'feedback.send',
 ] as const;
 
 /** `Flows.Failure.Kind` in the app (Platform/Flows/FlowTypes.swift), snake_case. */

@@ -32,6 +32,7 @@ extension Platform.Diagnostics {
         case messageMenu = "message_menu"
         case sendReport = "send_report"
         case shareInvite = "share_invite"
+        case saySomething = "say_something"
     }
 
     /// A named control: its id, never its text.
@@ -67,6 +68,8 @@ extension Platform.Diagnostics {
         case firstRunSend = "first_run.send"
         case firstEpisodePlay = "first_episode.play"
         case firstEpisodeContinue = "first_episode.continue"
+        case feedbackOpen = "feedback.open"
+        case feedbackSend = "feedback.send"
     }
 
     /// Every `/v2` route a report may name, as templates: the backend's closed
