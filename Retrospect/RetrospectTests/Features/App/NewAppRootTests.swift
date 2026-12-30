@@ -18,11 +18,11 @@ struct NewAppRootTests {
     private func screen(
         _ state: Session.State?, code: Bool? = false, held: Bool = false, failed: Bool = false, seen: Bool? = true,
         flags: Store.PersonFlags.FirstRun? = Flags(started: true, done: true), flagsPending: Bool = false, flagsRead: Bool = false,
-        updateRequired: Bool = false
+        updateRequired: Bool = false, agreed: Bool? = nil
     ) -> NewAppRoot.Screen {
         NewAppRoot.screen(
             for: state, pendingCode: code, gateHeld: held, storeOpenFailed: failed, youreInSeen: seen, firstRun: flags, flagsPending: flagsPending,
-            flagsRead: flagsRead, updateRequired: updateRequired
+            flagsRead: flagsRead, updateRequired: updateRequired, agreed: agreed
         )
     }
 
@@ -216,6 +216,22 @@ struct NewAppRootTests {
         await flags.close()
         #expect(await NewAppRoot.finishFirstRun(on: flags, started: nil, isCurrent: { true }, retry: { retried += 1 }) == .landed(done))
         #expect(retried == 1, "the page has nothing left to press: the root moves on and the store is asked for")
+    }
+
+    @Test("App Review 5.1.2(i): someone already in who has not agreed is asked once before the journal; nobody else is")
+    func agreementBeforeTheJournal() {
+        for access in [Session.AccessState.member, .staff, .approved] {
+            #expect(screen(signedIn(access), flagsRead: true, agreed: false) == .agreement)
+            #expect(screen(signedIn(access), flagsRead: true, agreed: true) == .journal)
+            #expect(screen(signedIn(access), flagsRead: true, agreed: nil) == .journal, "not known is never a question")
+        }
+        // the first run asks for itself, and every page that is not the journal is left alone
+        #expect(screen(signedIn(.approved), flags: Flags(started: true, done: false), flagsRead: true, agreed: false) == .firstRun)
+        #expect(screen(signedIn(.waitlisted), agreed: false) == .inviteGate)
+        #expect(screen(signedIn(.suspended), agreed: false) == .paused)
+        #expect(screen(signedIn(.member), failed: true, agreed: false) == .storeFailed)
+        #expect(screen(signedIn(.member), updateRequired: true, agreed: false) == .updateRequired)
+        #expect(NewAppRoot.mounts(.agreement) == "agreement")
     }
 
     @Test("a store that cannot be opened is its own page with a retry, only where the journal would show")

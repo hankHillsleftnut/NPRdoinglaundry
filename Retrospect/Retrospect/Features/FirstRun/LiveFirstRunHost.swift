@@ -435,8 +435,8 @@ struct LiveFirstRunHost: View {
     }
 }
 
-/// A fresh model for each visit, kept until the privacy page leaves.
-private struct LivePrivacyVisit: View {
+/// A fresh model for each visit, kept until the privacy page leaves. The root shows it too (`NewAppRoot.Screen.agreement`).
+struct LivePrivacyVisit: View {
     let onAdvance: () -> Void
     @State private var model: PrivacyModel?
 
