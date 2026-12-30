@@ -107,7 +107,7 @@ export async function startHarness(opts: {
   goals?: AppDeps['goals'];
   shares?: AppDeps['shares'];
   devices?: AppDeps['devices'];
-  entitlement?: AppDeps['entitlement']; verifyTransaction?: AppDeps['verifyTransaction']; paywallRequired?: AppDeps['paywallRequired'];
+  entitlement?: AppDeps['entitlement']; verifyTransaction?: AppDeps['verifyTransaction']; paywallRequired?: AppDeps['paywallRequired']; readAppleMessage?: AppDeps['readAppleMessage'];
   notificationPreferences?: AppDeps['notificationPreferences'];
   imports?: AppDeps['imports'];
   /** A real user lookup (e.g. over PGlite) instead of the in-memory table; `asUser` then only signs. */
@@ -184,6 +184,7 @@ export async function startHarness(opts: {
     sources: opts.sources ?? notConfigured<NonNullable<AppDeps['sources']>>('sources'),
     oauthStates: opts.oauthStates ?? notConfigured<NonNullable<AppDeps['oauthStates']>>('oauthStates'),
     entitlement: opts.entitlement ?? notConfigured<NonNullable<AppDeps['entitlement']>>('entitlement'),
+    ...(opts.readAppleMessage ? { readAppleMessage: opts.readAppleMessage } : {}),
     verifyTransaction: opts.verifyTransaction ?? (async () => ({ ok: false, reason: 'invalid' })),
     ...(opts.paywallRequired !== undefined ? { paywallRequired: opts.paywallRequired } : {}),
     devices: opts.devices ?? notConfigured<NonNullable<AppDeps['devices']>>('devices'),

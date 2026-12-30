@@ -64,6 +64,7 @@ extension Platform.Diagnostics {
         case updateRequired = "update_required"
         case rateLimited = "rate_limited"
         case spendLimited = "spend_limited"
+        case subscriptionRequired = "subscription_required"
         case upstreamTimeout = "upstream_timeout"
         case upstreamUnavailable = "upstream_unavailable"
         case `internal`
@@ -340,6 +341,9 @@ extension Flows.Failure.Kind {
         case .rateLimited: .rateLimited
         case .spendLimited: .spendLimited
         case .updateRequired: .updateRequired
+        // the report's closed list of failure kinds has no word for it yet (backend ids.ts); the request's own
+        // record carries the code
+        case .subscriptionRequired: .unknown
         case .signedOut: .signedOut
         case .inviteRequired: .inviteRequired
         case .suspended: .suspended
@@ -370,6 +374,7 @@ extension Backend.Failure.Kind {
         case .updateRequired: .updateRequired
         case .rateLimited: .rateLimited
         case .spendLimited: .spendLimited
+        case .subscriptionRequired: .subscriptionRequired
         case .upstreamTimeout: .upstreamTimeout
         case .upstreamUnavailable: .upstreamUnavailable
         case .internal: .internal

@@ -31,6 +31,9 @@ extension Flows {
             case rateLimited(retryAfterSeconds: Int?)
             /// The day's model spend is used up (contract 00: spend_limited).
             case spendLimited(retryAfterSeconds: Int?)
+            /// The paywall is on and this person has no plan (contract 01 §8: subscription_required). Only retro's
+            /// replies and asking You answer it; what the person wrote is kept and stays theirs.
+            case subscriptionRequired
             /// This version of the app is too old (contract 00: update_required).
             case updateRequired
             /// Signed out, or the session ended (contract 00: session_revoked).
@@ -71,8 +74,8 @@ extension Flows {
             switch kind {
             case .network, .unreachable, .server, .rateLimited, .unknown:
                 true
-            case .notFound, .spendLimited, .updateRequired, .signedOut, .inviteRequired, .suspended, .invalid, .invalidCredentials,
-                 .inviteInvalid, .inviteUsed, .inviteExpired, .tooLong:
+            case .notFound, .spendLimited, .subscriptionRequired, .updateRequired, .signedOut, .inviteRequired, .suspended, .invalid,
+                 .invalidCredentials, .inviteInvalid, .inviteUsed, .inviteExpired, .tooLong:
                 false
             }
         }
@@ -103,6 +106,7 @@ extension Flows {
         static let server = Self(.server)
         static let notFound = Self(.notFound)
         static let updateRequired = Self(.updateRequired)
+        static let subscriptionRequired = Self(.subscriptionRequired)
         static let signedOut = Self(.signedOut)
         static let inviteRequired = Self(.inviteRequired)
         static let suspended = Self(.suspended)

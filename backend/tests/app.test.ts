@@ -9,7 +9,7 @@ import { routeList } from './support/route-list.js';
 // the refactor (no ADMIN_SECRET), read from the built server, plus what later
 // bytes add on purpose: /v2/auth (BE0.4b), the diagnostics report's own
 // 2 MB body parser ahead of the general one (DG.1), and the public invite
-// routes (/public/waitlist, /i/:code, the app-link file; BE0.12). Security sweep 15 Nov (V1): the old paid
+// routes (/public/waitlist, /i/:code, the app-link file; BE0.12). The third is Apple's own subscription messages (29 Dec). Security sweep 15 Nov (V1): the old paid
 // routes (/pipeline, /podcasts, /claude, /speech) are retired and answer 410. Absent public
 // auth doors return 404 before the signed-in middleware (M1). The site pages router (/, /privacy, /terms
 // for Google's consent screen) sits right after /health.
@@ -25,6 +25,7 @@ test('the route list is unchanged by the refactor', async () => {
     'use * jsonParser',
     'use * <anonymous>',
     'GET /health',
+    'use * router',
     'use * router',
     'use * router',
     'use /auth router',
