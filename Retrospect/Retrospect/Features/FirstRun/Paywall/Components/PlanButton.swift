@@ -5,8 +5,10 @@
 //  and c:button/lit/plan-yearly 22MH-0 (the glow.primary gradient, depth.boxShadow.paywall.planYearly,
 //  halo kept on this screen: founder 26 Oct night, PW-Q4 A) with c:badge/save 22MI-0 straddling its top
 //  edge. Label: the price (font-text text-md medium) then the period (text-md regular; text.secondary
-//  on the monthly, the lit foreground at opacity.pending on the yearly), spacing-1 apart. The buttons
-//  are dummies (no purchase): the model hands the choice on. The yearly one can nudge (see `rNudge`).
+//  on the monthly, the lit foreground at opacity.pending on the yearly), spacing-1 apart. A tap buys
+//  the plan (PW.purchase): the model hands the choice to the store. The price is always the store's own,
+//  for one period, and it is the largest pricing on the page (App Review 3.1.2). The yearly one can nudge
+//  (see `rNudge`).
 //
 import SwiftUI
 
@@ -42,6 +44,7 @@ struct PlanButton: View {
         }
         .rPress(haptic: RHaptic.press)
         .accessibilityLabel(Self.spoken(plan: plan, saving: lit ? saving : nil))
+        .accessibilityIdentifier("paywall.plan.\(plan.period.rawValue)")
     }
 
     @ViewBuilder private var surface: some View {
@@ -60,10 +63,11 @@ struct PlanButton: View {
         }
     }
 
-    /// "$239.99 per year, save 20%".
+    /// "$239.99 per year, save 20%"; with a trial this person can have, ", after one month free".
     static func spoken(plan: Flows.Plan, saving: String?) -> String {
         let price = "\(plan.displayPrice) per \(plan.period.rawValue)"
-        return saving.map { "\(price), \($0)" } ?? price
+        let saved = saving.map { "\(price), \($0)" } ?? price
+        return plan.offeredTrial.map { "\(saved), after \(PaywallWords.trialWords($0)) free" } ?? saved
     }
 }
 

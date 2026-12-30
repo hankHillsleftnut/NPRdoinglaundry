@@ -355,13 +355,13 @@ struct FlowHostTests {
             await page.load()
             #expect(page.offer != nil)
             await page.choose(choice)
-            #expect(page.phase == .left(choice))
+            #expect(page.phase == .left(.subscribed(choice)))
             #expect(model.step == .firstHome)
             #expect(model.arrivedHome)
             #expect(model.endedAt == nil)
             // a second tap after leaving does nothing
             await page.choose(.yearly)
-            #expect(page.phase == .left(choice))
+            #expect(page.phase == .left(.subscribed(choice)))
         }
     }
 
