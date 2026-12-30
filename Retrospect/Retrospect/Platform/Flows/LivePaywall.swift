@@ -145,6 +145,11 @@ final class LivePaywall: Flows.Paywall {
         }
     }
 
+    /// Settings' "manage subscription": Apple's own sheet, in the app; false when it couldn't be shown.
+    func manageSubscriptions() async -> Bool {
+        await purchasing.manageSubscriptions()
+    }
+
     // MARK: - First run's switch
 
     /// Starts reading the server's switch ahead of the question, so the answer is there when the tease ends.

@@ -31,6 +31,16 @@ struct PersonStackTests {
         await other.close()
     }
 
+    @Test func paywallBelongsToThePurchasesGroupAndSellsNothingWithoutAStore() async throws {
+        let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
+        let (stack, _) = Self.open(on: database)
+        #expect(stack.paywall === stack.group(Platform.PersonStack.Purchases.self).paywall)
+        // tests and previews have no store: no plans load, so no paywall can be drawn and nothing is sold
+        #expect(await stack.paywall.offer() == .failure(Flows.Failure(.notFound)))
+        #expect(await stack.paywall.manageSubscriptions() == false)
+        await stack.close()
+    }
+
     @Test func goalsGroupOpensAndClosesWithThePerson() async throws {
         let database = try Store.LocalDatabase.inMemory(ownerUserID: "user-a")
         let (stack, _) = Self.open(on: database)

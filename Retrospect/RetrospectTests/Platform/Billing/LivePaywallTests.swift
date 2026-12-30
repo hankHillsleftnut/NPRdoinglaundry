@@ -242,6 +242,15 @@ struct LivePaywallTests {
         #expect(backend.sent(Link.self).count == 4)
     }
 
+    @Test("manage subscription asks Apple's store for its sheet and says whether it showed")
+    func manage() async {
+        let (paywall, store, _) = make()
+        #expect(await paywall.manageSubscriptions())
+        store.setManages(false)
+        #expect(await paywall.manageSubscriptions() == false)
+        #expect(store.manageAsks == 2)
+    }
+
     // MARK: - The entitlement and first run's switch
 
     @Test("the entitlement is the server's required and active")
@@ -302,9 +311,9 @@ struct LivePaywallTests {
 
     @Test("a signed purchase never prints its words, and the door's log lines carry no content")
     func neverPrinted() {
-        let signed = Platform.Billing.SignedTransaction(jws: "eyJhbGciOiJFUzI1NiJ9.secret.words") {}
+        let signed = Platform.Billing.SignedTransaction(jws: "apple-signed.secret.words") {}
         #expect(!"\(signed)".contains("secret") && !String(reflecting: signed).contains("secret"))
-        let body = Backend.SignedTransactionBody(signedTransaction: "eyJhbGciOiJFUzI1NiJ9.secret.words")
+        let body = Backend.SignedTransactionBody(signedTransaction: "apple-signed.secret.words")
         #expect(!"\(body)".contains("secret") && !String(reflecting: body).contains("secret"))
         let sink = Platform.Log.SystemSink()
         sink.record(.requestSent(path: .entitlement, status: 200, ms: 40))
@@ -313,17 +322,23 @@ struct LivePaywallTests {
         #expect(Platform.Diagnostics.Route(.entitlement) == .entitlement)
     }
 
-    @Test("source fence: StoreKit is named in one file, and nowhere is a purchase unlocked without the server")
+    @Test("source fence: StoreKit is named in one file, and the sample paywall is never built outside DEBUG")
     func fence() throws {
         let app = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Retrospect")
         let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
         var importers: [String] = []
+        var sampleBuilders: [String] = []
         for case let file as URL in files where file.pathExtension == "swift" {
             let text = try String(contentsOf: file, encoding: .utf8)
             if text.contains("import StoreKit") {
                 importers.append(file.lastPathComponent)
+            }
+            // the sample (dummy) paywall never reaches a release build
+            let live = text.components(separatedBy: "#if DEBUG").first ?? text
+            if live.contains("SamplePaywall("), !["SamplePaywall.swift", "FirstRunScreens+Launcher.swift"].contains(file.lastPathComponent) {
+                sampleBuilders.append(file.lastPathComponent)
             }
             let words = ["Product.products", "AppStore.sync", "Transaction.updates", "Transaction.currentEntitlements", ".jwsRepresentation"]
             if file.lastPathComponent != "SystemPurchasing.swift", words.contains(where: text.contains) {
@@ -335,6 +350,7 @@ struct LivePaywallTests {
             }
         }
         #expect(importers == ["SystemPurchasing.swift"])
+        #expect(sampleBuilders.isEmpty, "the sample paywall is built outside DEBUG in \(sampleBuilders)")
         let system = try String(contentsOf: app.appendingPathComponent("Platform/Billing/SystemPurchasing.swift"), encoding: .utf8)
         #expect(!system.contains("logger") && !system.contains("print(") && !system.contains("log.record"))
     }

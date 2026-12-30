@@ -63,22 +63,42 @@ struct LiveFirstRunHostTests {
         #expect(LiveFirstRunHost.next(after: .paywall) == nil)
     }
 
-    @Test("audit H1: no paywall is shown in the first run until real purchases land (the paywall step ends the run)")
-    func noPaywallUntilPurchases() {
-        #expect(!Flows.paywallInFirstRun, "a page with prices that charge nothing must not reach testers")
-        // after the tease the run reaches the paywall step, and that step ends it
+    @Test("the paywall step shows the paywall only when the server says it is due; otherwise it ends the run")
+    func paywallBySwitch() {
+        // after the tease the run reaches the paywall step
         #expect(LiveFirstRunHost.Step.next(after: .tease) == .paywall)
-        #expect(LiveFirstRunHost.endsRun(at: .paywall))
+        // not due (no plan required, already paid, or the server couldn't say in time): the step ends the run
+        #expect(LiveFirstRunHost.endsRun(at: .paywall, paywallShown: false))
+        #expect(LiveFirstRunHost.PaywallStep.choose(due: false) == .ends)
         // a relaunch after the tease resumes on the paywall step, which ends it too
-        #expect(LiveFirstRunHost.endsRun(at: LiveFirstRunHost.Step.afterTease(connected: true)))
-        #expect(LiveFirstRunHost.endsRun(at: LiveFirstRunHost.Step.resumeStep(
-            kept: "paywall", derived: .questionsRest, teaseHeard: true, connected: nil
-        )))
-        // no other step ends the run, and with real purchases the paywall shows
-        for step in LiveFirstRunHost.Step.allCases where step != .paywall {
-            #expect(!LiveFirstRunHost.endsRun(at: step), "\(step)")
-        }
+        #expect(LiveFirstRunHost.endsRun(at: LiveFirstRunHost.Step.afterTease(connected: true), paywallShown: false))
+        #expect(LiveFirstRunHost.endsRun(
+            at: LiveFirstRunHost.Step.resumeStep(kept: "paywall", derived: .questionsRest, teaseHeard: true, connected: nil),
+            paywallShown: false
+        ))
+        // due: the paywall shows and the run goes on from it
         #expect(!LiveFirstRunHost.endsRun(at: .paywall, paywallShown: true))
+        #expect(LiveFirstRunHost.PaywallStep.choose(due: true) == .page)
+        // not asked yet (a relaunch that resumed here): the server is asked first, nothing is shown or ended meanwhile
+        #expect(LiveFirstRunHost.PaywallStep.choose(due: nil) == .asking)
+        // no other step ends the run, whatever the switch says
+        for step in LiveFirstRunHost.Step.allCases where step != .paywall {
+            #expect(!LiveFirstRunHost.endsRun(at: step, paywallShown: false), "\(step)")
+            #expect(!LiveFirstRunHost.endsRun(at: step, paywallShown: true), "\(step)")
+        }
+    }
+
+    @Test("source: the host's paywall is the person's live one, and nothing in the app decides the paywall at build time")
+    func paywallIsLive() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Retrospect")
+        let host = try String(contentsOf: app.appendingPathComponent("Features/FirstRun/LiveFirstRunHost.swift"), encoding: .utf8)
+        #expect(host.contains("platform.person?.paywall"))
+        #expect(host.contains(".paywallDue()"))
+        #expect(!host.contains("FixedPricePaywall") && !host.contains("SamplePaywall"))
+        let seam = try String(contentsOf: app.appendingPathComponent("Platform/Flows/Paywall.swift"), encoding: .utf8)
+        #expect(!seam.contains("paywallInFirstRun"))
     }
 
     @Test("the paywall's mini-player line: the ready episode's title and length, else plain words with a 10-second progress")

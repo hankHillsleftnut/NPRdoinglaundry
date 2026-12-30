@@ -24,6 +24,8 @@ extension RTextStyle {
 struct AccountSettingsPage: View {
     let account: Flows.Account?
     let plan: Flows.Settings.Plan?
+    /// The live subscription rows (manage, restore); nil on sample pages, where the two rows stay inert.
+    let subscription: SubscriptionSettingsModel?
     let deletion: AccountDeletionModel?
     /// Nil on the live page reached from settings, which holds the one sign out (change 25).
     let flow: (any SignOutFlowing)?
@@ -38,7 +40,9 @@ struct AccountSettingsPage: View {
     /// Taps on sign out, for the ink icon's tap motion (the arrow leaves through the door).
     @State private var signOutTaps = 0
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.reportSender) private var reportSender
+    @Environment(\.openURL) private var openURL
 
     init(
         account: Flows.Account?,
@@ -46,9 +50,11 @@ struct AccountSettingsPage: View {
         flow: (any SignOutFlowing)?,
         deletion: AccountDeletionModel? = nil,
         signOutInHub: Bool = false,
+        subscription: SubscriptionSettingsModel? = nil,
         back: @escaping () -> Void
     ) {
         self.signOutInHub = signOutInHub
+        self.subscription = subscription
         self.account = account
         plan = account?.plan
         let knownProvider = (account?.signedInWith).flatMap { $0 == .unknown ? nil : $0 }
@@ -69,6 +75,7 @@ struct AccountSettingsPage: View {
     ) {
         account = nil
         self.plan = plan
+        subscription = nil
         provider = Self.provider(for: signedInWith)
         self.signedInWith = signedInWith
         self.flow = flow
@@ -78,6 +85,12 @@ struct AccountSettingsPage: View {
 
     static func showsPlan(account: Flows.Account?) -> Bool {
         account?.plan != nil
+    }
+
+    /// "your plan" is shown when there is a plan to name, or live rows to manage and restore one (App Review:
+    /// restore and manage must be reachable whether or not a plan is known).
+    static func showsPlanGroup(plan: Flows.Settings.Plan?, subscription: SubscriptionSettingsModel?) -> Bool {
+        plan != nil || subscription != nil
     }
 
     static func showsDelete(deletion: AccountDeletionModel?) -> Bool {
@@ -134,16 +147,44 @@ struct AccountSettingsPage: View {
     var body: some View {
         RSheetHost {
             SettingsPageFrame(title: "account", back: back) {
-                if let plan {
+                if Self.showsPlanGroup(plan: plan, subscription: subscription) {
                     SettingsLabelledGroup(label: "your plan") {
                         RSettingsGroup {
-                            SettingsControlFrame(title: plan.name, subline: Self.renewal(plan)) { EmptyView() }
-                            SettingsInertRow(title: "manage subscription", subline: "in apple settings", leavesApp: true)
+                            if let plan {
+                                SettingsControlFrame(title: plan.name, subline: Self.renewal(plan)) { EmptyView() }
+                            }
+                            if let subscription {
+                                RSettingsRow(title: "manage subscription", subline: "in apple settings", trailing: .external) {
+                                    Task { await subscription.manage { openURL($0) } }
+                                }
                                 .accessibilityIdentifier("account.manage")
-                            SettingsInertRow(title: "restore purchases")
+                                RSettingsRow(
+                                    title: "restore purchases",
+                                    subline: subscription.restoreLine,
+                                    trailing: .none,
+                                    error: subscription.restoreFailed,
+                                    // busy, not gone: the line under it says "restoring"
+                                    disabled: subscription.isRestoring
+                                ) {
+                                    Task { await subscription.restore() }
+                                }
                                 .accessibilityIdentifier("account.restore")
+                            } else {
+                                SettingsInertRow(title: "manage subscription", subline: "in apple settings", leavesApp: true)
+                                    .accessibilityIdentifier("account.manage")
+                                SettingsInertRow(title: "restore purchases")
+                                    .accessibilityIdentifier("account.restore")
+                            }
                         }
                     }
+                    // VoiceOver hears what restore came to; one buzz when it fails
+                    .onChange(of: subscription?.restoreState) {
+                        if let line = subscription?.restoreLine {
+                            AccessibilityNotification.Announcement(line).post()
+                        }
+                    }
+                    .rErrorHaptic(isFailing: subscription?.restoreFailed ?? false)
+                    .animation(reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy, value: subscription?.restoreState)
                 }
                 if signOutInHub {
                     if let date = account?.memberSince {
