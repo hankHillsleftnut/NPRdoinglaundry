@@ -241,6 +241,8 @@ private struct LiveJournalMount: View {
         // the delete went through (M10): the success haptic, not the warning one (the dialog already warned)
         .sensoryFeedback(RHaptic.confirm, trigger: model.deletes)
         .task(id: model.isDrawerOpen) { await model.reloadDrawer() }
+        // the entries drawer and an entry, by id; the journal itself is the shell's tab (RecordsScreen.swift)
+        .recordsPage(model.path.isEmpty ? (model.isDrawerOpen ? .entries : nil) : .entry)
     }
 }
 

@@ -82,6 +82,8 @@ final class LiveJournalData: Flows.JournalData {
     /// Entries a delete has looked up on the server (by the id it was asked under): a retry after a lost answer reuses the
     /// verified identity, so the server's `not_found` then reads as gone instead of as an unknown id.
     @ObservationIgnored var verifiedDeleteTargets: [String: DeleteTarget] = [:]
+    /// Where "an entry was sent" is recorded, by id only (set by the person's stack; nil records nothing).
+    @ObservationIgnored var taps: Platform.Diagnostics.Recorder?
 
     init(
         repository: Platform.Repositories.Journal,
@@ -430,6 +432,7 @@ final class LiveJournalData: Flows.JournalData {
         guard text.utf16.count <= Self.longestEntry,
               let draft = Store.EntryDraft(kind: kind, text: text, createdAt: now(), mediaPath: mediaPath)
         else { return .failed(Flows.Failure(.unknown)) }
+        await taps?.tapped(.composerSend, fallback: .journal)
         // The row lands in the store; the observation shows it as waiting. Nothing is appended here.
         do {
             let id = try await outbox.enqueueEntry(draft)

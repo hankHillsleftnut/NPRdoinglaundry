@@ -43,6 +43,7 @@ struct InviteGateHost: View {
                 RColor.backgroundCanvas.ignoresSafeArea()
             }
         }
+        .recordsPage(model?.reported) // the gate, the waitlist or "you're in", by id (RecordsScreen.swift)
         .task {
             guard model == nil else { return }
             let made = Self.makeModel(platform: platform)

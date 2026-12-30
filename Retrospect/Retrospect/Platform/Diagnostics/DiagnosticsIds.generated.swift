@@ -24,6 +24,16 @@ extension Platform.Diagnostics {
         case legacySettings = "legacy.settings"
         case firstRun = "first_run"
         case firstEpisode = "first_episode"
+        case podcasts
+        case goals
+        case you
+        case firstRunQuestions = "first_run.questions"
+        case firstRunPrivacy = "first_run.privacy"
+        case firstRunConnect = "first_run.connect"
+        case firstRunQuestionsRest = "first_run.questions_rest"
+        case firstRunGettingReady = "first_run.getting_ready"
+        case firstRunTease = "first_run.tease"
+        case firstRunPaywall = "first_run.paywall"
     }
 
     /// A sheet the report may name.
@@ -70,6 +80,8 @@ extension Platform.Diagnostics {
         case firstEpisodeContinue = "first_episode.continue"
         case feedbackOpen = "feedback.open"
         case feedbackSend = "feedback.send"
+        case signInGoogle = "sign_in.google"
+        case sourceConnect = "source.connect"
     }
 
     /// Every `/v2` route a report may name, as templates: the backend's closed

@@ -176,5 +176,9 @@ enum SaySomethingCopy {
         .signIn: "sign in", .inviteGate: "the invite page", .waitlist: "the waitlist", .youreIn: "you're in",
         .updateRequired: "the update page", .journal: "the journal", .brief: "the brief", .entries: "your entries",
         .entry: "an entry", .settings: "settings", .firstRun: "getting started", .firstEpisode: "your first episode",
+        .podcasts: "podcasts", .goals: "goals", .you: "you",
+        .firstRunQuestions: "the first questions", .firstRunPrivacy: "the privacy page", .firstRunConnect: "connecting your accounts",
+        .firstRunQuestionsRest: "the rest of the questions", .firstRunGettingReady: "getting ready",
+        .firstRunTease: "your first episode's preview", .firstRunPaywall: "the plans page",
     ]
 }

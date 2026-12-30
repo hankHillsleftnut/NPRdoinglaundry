@@ -172,6 +172,12 @@ extension Platform.Diagnostics {
             shown.last { $0 != page }
         }
 
+        /// A control that matters was used (an entry sent, a source connected, a sign-in begun): recorded on the
+        /// page showing now, or on `fallback` when no page has been seen. The id only, never what was typed.
+        func tapped(_ control: Control, fallback: Screen) {
+            record(.event(.controlTapped(control, on: shown.last ?? fallback)))
+        }
+
         /// Waits for a flush the delay scheduled, if one is scheduled. For tests.
         func waitForScheduledFlush() async {
             await scheduledFlush?.value

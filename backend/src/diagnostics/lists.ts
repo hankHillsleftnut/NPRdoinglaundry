@@ -24,6 +24,17 @@ export const DIAGNOSTIC_SCREENS = [
   'legacy.settings',
   'first_run',
   'first_episode',
+  // 29 Dec: the tabs, and which step of the first run is up (one `first_run` id hid where people give up).
+  'podcasts',
+  'goals',
+  'you',
+  'first_run.questions',
+  'first_run.privacy',
+  'first_run.connect',
+  'first_run.questions_rest',
+  'first_run.getting_ready',
+  'first_run.tease',
+  'first_run.paywall',
 ] as const;
 
 export const DIAGNOSTIC_SHEETS = [
@@ -69,6 +80,8 @@ export const DIAGNOSTIC_CONTROLS = [
   'first_episode.continue',
   'feedback.open',
   'feedback.send',
+  'sign_in.google',
+  'source.connect',
 ] as const;
 
 /** `Flows.Failure.Kind` in the app (Platform/Flows/FlowTypes.swift), snake_case. */

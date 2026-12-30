@@ -153,7 +153,7 @@ extension Platform {
             }
             signIn = Session.SignInCoordinator(
                 apple: Session.AppleSignIn(client: client, installer: session, log: log, keeper: firstAuthorization, wake: serverWake),
-                log: log, google: google
+                log: log, google: google, taps: diagnostics
             )
             self.backgroundTasks = backgroundTasks
             self.openDatabase = openDatabase
@@ -471,7 +471,7 @@ extension Platform {
         private func openJournal(on database: Store.LocalDatabase, for userID: String) {
             let person = PersonStack.open(
                 database: database, userID: userID,
-                using: PersonStack.Dependencies(client: client, session: session, reachability: reachability, log: log),
+                using: PersonStack.Dependencies(client: client, session: session, reachability: reachability, log: log, diagnostics: diagnostics),
                 sender: outboxSender
             )
             self.person = person
