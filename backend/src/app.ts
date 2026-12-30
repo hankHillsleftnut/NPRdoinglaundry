@@ -68,6 +68,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { providerReflectModel, type ReflectModel } from './onboarding/reflect.js';
 import { elevenLabsLineVoice, MemoryLineCache, type LineVoice } from './voice/lines.js';
+import { supabaseUsageReader } from './usage/admin.js';
 import type { UsageDoorDeps } from './usage/doors.js';
 import { lineSpeaker, type VoiceDoorDeps } from './voice/doors.js';
 
@@ -250,6 +251,7 @@ export function createApp(deps: AppDeps): express.Express {
     publicDir,
     diagnostics,
     invites: { invites: deps.invites, now: deps.now, codeKey: config.invites.codeKey, baseUrl: config.invites.baseUrl, codeLength: inviteCodeLength },
+    usage: { reader: supabaseUsageReader(supabaseAdmin), now: deps.now },
   });
 
   // Auth routes (no auth middleware)
