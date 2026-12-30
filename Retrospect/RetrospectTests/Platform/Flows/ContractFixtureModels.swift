@@ -173,7 +173,7 @@ extension ContractFixtureTests {
     }
 
     /// `POST /v2/feedback`: the app's note comes in its own PR.
-    struct FeedbackRequest: Decodable {
+    struct NoteToUsRequest: Decodable {
         let id: String
         let words: String
         let about: String?
