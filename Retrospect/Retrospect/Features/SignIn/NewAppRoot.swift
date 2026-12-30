@@ -266,6 +266,8 @@ struct NewAppRoot: View {
                 AccessibilityNotification.ScreenChanged().post()
             }
         }
+        // which page the root shows, by id, for where people start and stop (RecordsScreen.swift)
+        .onChange(of: screen, initial: true) { old, new in platform.pageChanged(from: old == new ? nil : old.reported, to: new.reported) }
         .task { await platform.pendingInvite.refresh() }
         #if DEBUG
         // B.test-signin: a debug launch that asks for it (`-TestSignIn`) signs in a test account; otherwise nothing.

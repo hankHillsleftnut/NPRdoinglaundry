@@ -38,6 +38,7 @@ struct LiveSettingsRoot: View {
                 }
         }
         .environment(\.rSheetHostAbove, false)
+        .recordsScreen(.settings)
         .environment(\.accountGoodbye, $goodbye)
         .overlay {
             // account deleted: the goodbye covers the stack until the session ends and the root swaps to the splash
