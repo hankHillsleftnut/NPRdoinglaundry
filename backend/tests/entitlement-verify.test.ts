@@ -5,11 +5,12 @@ import test from 'node:test';
 import { VerificationException, VerificationStatus } from '@apple/app-store-server-library';
 import jwt from 'jsonwebtoken';
 import { APPLE_ROOT_CA_G3 } from '../src/entitlement/apple-root.js';
+import { paywallRequired } from '../src/utils/config.js';
 import { createAppStoreReader, toSubscription, transactionVerifier } from '../src/entitlement/verify.js';
 
 const settings = { bundleId: 'com.example.app', appAppleId: 123, productIds: ['retro.monthly', 'retro.yearly'], sandbox: true };
 const EXPIRES = Date.parse('2027-01-28T00:00:00Z'), SIGNED = Date.parse('2026-12-29T00:00:00Z');
-const payload = { originalTransactionId: '2000001', productId: 'retro.yearly', expiresDate: EXPIRES, signedDate: SIGNED, bundleId: 'com.example.app', environment: 'Production' };
+const payload = { originalTransactionId: '2000001', productId: 'retro.yearly', purchaseDate: SIGNED, expiresDate: EXPIRES, signedDate: SIGNED, bundleId: 'com.example.app', environment: 'Production' };
 
 test('the certificate we trust is Apple\'s root, by its published fingerprint', () => {
   const cert = new X509Certificate(APPLE_ROOT_CA_G3);
@@ -41,7 +42,18 @@ test('only our own subscriptions count, and an account id that is not one is dro
   assert.equal(read({ appAccountToken: 'ABCDEF00-1111-4111-8111-111111111111' })?.accountToken, 'abcdef00-1111-4111-8111-111111111111');
   assert.equal(read({ appAccountToken: 'someone' })?.accountToken, null);
   assert.equal(read({ revocationDate: SIGNED })?.revokedAt?.getTime(), SIGNED);
-  for (const missing of [{ productId: 'someone.elses' }, { expiresDate: undefined }, { signedDate: undefined }, { originalTransactionId: undefined }]) assert.equal(read(missing), null);
+  assert.equal(read({ isUpgraded: true })?.revokedAt?.getTime(), SIGNED, 'replaced by a newer purchase');
+  for (const missing of [{ purchaseDate: undefined }, { productId: 'someone.elses' }, { expiresDate: undefined }, { signedDate: undefined }, { originalTransactionId: undefined }]) assert.equal(read(missing), null);
+});
+
+test('the paywall stays off when real purchases could not be checked', () => {
+  const warned: string[] = [];
+  const on = (env: Record<string, string>) => paywallRequired(env, (l) => warned.push(l));
+  assert.equal(on({}), false);
+  assert.equal(on({ PAYWALL_ENABLED: 'true', INVITE_APP_STORE_ID: '6400000000' }), true);
+  assert.equal(warned.length, 0);
+  assert.equal(on({ PAYWALL_ENABLED: 'true' }), false);
+  assert.equal(warned.length, 1);
 });
 
 test('the right environment answers; Apple being unreachable is not "invalid"', async () => {

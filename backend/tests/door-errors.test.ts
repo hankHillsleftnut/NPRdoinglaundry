@@ -6,7 +6,7 @@ test('the error codes are exactly contract 00\'s closed list plus the invite cod
   assert.deepEqual([...DOOR_ERROR_CODES].sort(), [
     'account_deleted', 'apple_confirmation_required',
     'idempotency_mismatch', 'internal', 'invalid_credentials', 'invalid_request', 'invite_expired', 'invite_invalid',
-    'invite_required', 'invite_used', 'not_found', 'rate_limited', 'session_revoked', 'spend_limited', 'suspended',
+    'invite_required', 'invite_used', 'not_found', 'rate_limited', 'session_revoked', 'spend_limited', 'subscription_required', 'suspended',
     'unauthenticated', 'update_required', 'upstream_timeout', 'upstream_unavailable',
   ]);
   assert.equal(DOOR_ERRORS.update_required.status, 426);

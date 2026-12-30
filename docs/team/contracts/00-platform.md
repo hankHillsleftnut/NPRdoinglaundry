@@ -40,6 +40,7 @@ Failure:
 | `idempotency_mismatch` (409) | a key reused with a different body | a bug state |
 | `update_required` (426) | `X-App-Version` below the minimum | the force-update screen |
 | `rate_limited` (429) | per-user or per-IP limit | "give it a minute" |
+| `subscription_required` (402) | the paywall is on and they have no live subscription (contract 01 §8) | the paywall |
 | `spend_limited` (429) | the user's daily model spend is used up | "i've done all i can today; this comes back tomorrow" (founder copy to confirm) |
 | `upstream_timeout` (504) | the brain took too long | the screen's error state, with retry |
 | `upstream_unavailable` (502) | the brain or a provider failed | the screen's error state, with retry |
@@ -127,4 +128,4 @@ Sharing is the system share sheet with the link and one line of text (founder co
 
 ## 6. Fixtures
 
-`fixtures/00/`: `auth-apple.request.json`, `auth.response.json`, `auth.response.waitlisted.json`, `refresh.request.json`, `error.invalid_credentials.json`, `error.session_revoked.json`, `error.account_deleted.json`, `error.invite_required.json`, `error.rate_limited.json`, `error.spend_limited.json`, `error.update_required.json`, `access.waitlisted.json`, `access.member.json`, `redeem.request.json`, `redeem.response.json`, `redeem.response.minimal.json`, `redeem.response.alreadyin.json`, `error.invite_used.json`, `invites-mine.json`, `meta.json`, `doors.json` (every mounted `/v2` route, method and template, BE.doorlist: a backend test holds it equal to the router, so a door added or renamed is a contract change here first); diagnostics (§5a): `diagnostics.request.json`, `diagnostics.request.minimal.json`, `diagnostics.response.json`, `diagnostics.ids.json`. Written with the contract; reviewed with it.
+`fixtures/00/`: `auth-apple.request.json`, `auth.response.json`, `auth.response.waitlisted.json`, `refresh.request.json`, `error.invalid_credentials.json`, `error.session_revoked.json`, `error.account_deleted.json`, `error.invite_required.json`, `error.rate_limited.json`, `error.spend_limited.json`, `error.subscription_required.json`, `error.update_required.json`, `access.waitlisted.json`, `access.member.json`, `redeem.request.json`, `redeem.response.json`, `redeem.response.minimal.json`, `redeem.response.alreadyin.json`, `error.invite_used.json`, `invites-mine.json`, `meta.json`, `doors.json` (every mounted `/v2` route, method and template, BE.doorlist: a backend test holds it equal to the router, so a door added or renamed is a contract change here first); diagnostics (§5a): `diagnostics.request.json`, `diagnostics.request.minimal.json`, `diagnostics.response.json`, `diagnostics.ids.json`. Written with the contract; reviewed with it.

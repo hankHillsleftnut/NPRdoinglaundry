@@ -1,0 +1,7 @@
+{
+  "success": false,
+  "error": {
+    "code": "subscription_required",
+    "message": "this part needs a subscription. everything you wrote is still here."
+  }
+}

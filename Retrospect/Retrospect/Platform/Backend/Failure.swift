@@ -20,6 +20,9 @@ extension Backend {
             case updateRequired
             case rateLimited(retryAfter: Duration?)
             case spendLimited(retryAfter: Duration?)
+            /// The paywall is on and this person has no live subscription (contract 01 §8): only retro's replies,
+            /// asking You and corrections answer it. Never sent again by itself; a plan is what changes the answer.
+            case subscriptionRequired
             case upstreamTimeout
             case upstreamUnavailable
             case `internal`
@@ -87,7 +90,8 @@ extension Backend {
             case .rateLimited, .upstreamTimeout, .upstreamUnavailable, .internal, .offline, .timedOut, .transport:
                 true
             case .invalidRequest, .invalidCredentials, .unauthenticated, .sessionRevoked, .inviteRequired, .suspended, .notFound,
-                 .idempotencyMismatch, .updateRequired, .spendLimited, .inviteInvalid, .inviteUsed, .inviteExpired, .decoding, .unknown:
+                 .idempotencyMismatch, .updateRequired, .spendLimited, .subscriptionRequired, .inviteInvalid, .inviteUsed, .inviteExpired,
+                 .decoding, .unknown:
                 false
             }
         }
@@ -104,6 +108,7 @@ extension Backend {
             case let .rateLimited(retryAfter): Flows.Failure(.rateLimited(retryAfterSeconds: retryAfter?.wholeSeconds), message: message)
             case let .spendLimited(retryAfter): Flows.Failure(.spendLimited(retryAfterSeconds: retryAfter?.wholeSeconds), message: message)
             case .updateRequired: Flows.Failure(.updateRequired, message: message)
+            case .subscriptionRequired: Flows.Failure(.subscriptionRequired, message: message)
             case .unauthenticated, .sessionRevoked: Flows.Failure(.signedOut, message: message)
             case .inviteRequired: Flows.Failure(.inviteRequired, message: message)
             case .suspended: Flows.Failure(.suspended, message: message)
@@ -136,6 +141,7 @@ extension Backend {
             "not_found": .notFound,
             "idempotency_mismatch": .idempotencyMismatch,
             "update_required": .updateRequired,
+            "subscription_required": .subscriptionRequired,
             "upstream_timeout": .upstreamTimeout,
             "upstream_unavailable": .upstreamUnavailable,
             "internal": .internal,
@@ -174,7 +180,8 @@ extension Backend.Failure.Kind {
         .invalidRequest: .invalidRequest, .invalidCredentials: .invalidCredentials, .unauthenticated: .unauthenticated,
         .sessionRevoked: .sessionRevoked, .inviteRequired: .inviteRequired, .suspended: .suspended, .notFound: .notFound,
         .idempotencyMismatch: .idempotencyMismatch, .updateRequired: .updateRequired, .rateLimited: .rateLimited(retryAfter: nil),
-        .spendLimited: .spendLimited(retryAfter: nil), .upstreamTimeout: .upstreamTimeout, .upstreamUnavailable: .upstreamUnavailable,
+        .spendLimited: .spendLimited(retryAfter: nil), .subscriptionRequired: .subscriptionRequired,
+        .upstreamTimeout: .upstreamTimeout, .upstreamUnavailable: .upstreamUnavailable,
         .internal: .internal, .inviteInvalid: .inviteInvalid, .inviteUsed: .inviteUsed, .inviteExpired: .inviteExpired,
         .offline: .offline, .timedOut: .timedOut, .decoding: .decoding, .transport: .transport, .unknown: .unknown(code: "unknown"),
     ]

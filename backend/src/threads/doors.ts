@@ -366,6 +366,7 @@ export function mountThreadDoors(router: Router, door: DoorFactory, deps: Thread
   router.post('/threads/:id/messages/:mid/reply', door({
     name: 'threads.reply',
     bucket: 'expensive',
+    needsSubscription: true,
     request: ReplyParams,
     call: async (ctx, params): Promise<StoredMessage | null> => {
       const threadId = params.id.toLowerCase(), messageId = params.mid.toLowerCase();
