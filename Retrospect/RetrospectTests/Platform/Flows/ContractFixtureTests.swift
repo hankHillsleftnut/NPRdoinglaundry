@@ -432,7 +432,8 @@ struct ContractFixtureTests {
                 #expect(mapped.flowFailure.message == body.message)
                 let knownCodes: Set = [
                     "invalid_request", "invalid_credentials", "unauthenticated", "session_revoked", "invite_required", "suspended",
-                    "not_found", "idempotency_mismatch", "update_required", "rate_limited", "spend_limited", "upstream_timeout",
+                    "not_found", "idempotency_mismatch", "update_required", "rate_limited", "spend_limited", "subscription_required",
+                    "upstream_timeout",
                     "upstream_unavailable", "internal", "invite_invalid", "invite_used", "invite_expired",
                 ]
                 if !knownCodes.contains(body.code) {
