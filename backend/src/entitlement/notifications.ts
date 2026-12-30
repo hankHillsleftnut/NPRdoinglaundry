@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { AutoRenewStatus, type SignedDataVerifier } from '@apple/app-store-server-library';
 import type { EntitlementStore } from './store.js';
 import { toSubscription, type AppStoreReader, type SignedSubscription, type Verified } from './verify.js';
@@ -33,11 +34,14 @@ export function appleMessageReader(read: AppStoreReader, productIds: readonly st
   });
 }
 
+/** Per address. Far above what Apple sends us; a stranger's forged ones each cost a signature check, so there is an end to it. */
+export const MESSAGES_A_MINUTE = 600;
 const NAME = /^[A-Z_]{1,40}$/;
 
 export function createAppStoreNotificationsRouter(deps: { read: MessageReader; store: EntitlementStore; reportBug: (err: unknown, where: string) => void }): Router {
   const router = Router();
-  router.post('/public/app-store/notifications', async (req: Request, res: Response) => {
+  const limit = rateLimit({ windowMs: 60_000, max: MESSAGES_A_MINUTE, message: { received: false } });
+  router.post('/public/app-store/notifications', limit, async (req: Request, res: Response) => {
     const signedPayload = (req.body as { signedPayload?: unknown } | undefined)?.signedPayload;
     if (typeof signedPayload !== 'string' || signedPayload.length < 20 || signedPayload.length > 100_000) {
       res.status(400).json({ received: false });
