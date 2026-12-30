@@ -175,6 +175,7 @@ export function mountCorrectionDoors(router: Router, door: DoorFactory, deps: Co
   router.post('/corrections', door({
     name: 'corrections.create',
     bucket: 'expensive',
+    needsSubscription: true,
     request: CorrectionBody,
     // A tapped claim must be the caller's and still believed; anything else is `not_found` before the brain.
     owns: async (ctx, req) => req.about === undefined || (await deps.store.claim(ctx.userId, req.about))?.live === true,

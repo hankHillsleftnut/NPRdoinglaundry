@@ -17,6 +17,8 @@ export const DOOR_ERRORS = {
   session_revoked: { status: 401, message: "please sign in again." },
   // Contract 00 §3 (1P review M2): the refresh of an account under deletion, proof the delete landed.
   account_deleted: { status: 401, message: "this account has been deleted." },
+  // Contract 01 §8: the paywall is on and this person has no live subscription.
+  subscription_required: { status: 402, message: "this part needs a subscription. everything you wrote is still here." },
   invite_required: { status: 403, message: "you'll need an invite to get in." },
   suspended: { status: 403, message: "your account is paused." },
   not_found: { status: 404, message: "that isn't here any more." },
