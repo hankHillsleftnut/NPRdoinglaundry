@@ -184,6 +184,41 @@ test('Apple\'s message can arrive before the phone\'s: it goes to the account na
   assert.equal((await live(user))?.active, true);
 });
 
+test('one Apple Account, two Retrospect accounts: the newest purchase unlocks the account it was made from', async () => {
+  for (const first of ['the phone', 'Apple'] as const) {
+    const [a, c] = [await insertUser(db), await insertUser(db)];
+    const old = signed({ accountToken: a });
+    await store.apply(a, old, null);
+    const again = { ...old, accountToken: c, purchasedAt: day(40), signedAt: day(40), expiresAt: day(70) };
+    assert.equal(await store.apply(first === 'Apple' ? null : c, again, null), 'applied', first);
+    assert.equal(await store.apply(first === 'Apple' ? c : null, again, null), 'applied');
+    assert.equal((await live(c, day(41)))?.active, true);
+    assert.equal(await live(a, day(41)), null, 'nothing left on the first');
+    assert.equal(await store.apply(a, old, null), 'other_account', 'the old copy takes nothing back');
+    assert.equal((await live(c, day(41)))?.active, true);
+  }
+});
+
+test('Apple\'s late message about grace or a cancellation still counts after the phone\'s newer copy', async () => {
+  const user = await insertUser(db);
+  const sub = signed();
+  await store.apply(user, sub, null);
+  await store.apply(user, { ...sub, signedAt: day(30.02) }, null);
+  assert.equal(await store.apply(null, { ...sub, signedAt: day(30.01) }, { willRenew: true, graceUntil: day(46) }), 'applied');
+  assert.equal((await live(user, day(35)))?.active, true);
+  assert.equal(await store.apply(null, { ...sub, signedAt: day(29) }, { willRenew: false, graceUntil: null }), 'stale', 'an older message does not undo it');
+  await store.apply(user, { ...sub, signedAt: day(31) }, null);
+  assert.equal((await live(user, day(35)))?.active, true, 'nor does the phone, which knows nothing of grace');
+});
+
+test('the same id in the sandbox and for real are two subscriptions', async () => {
+  const user = await insertUser(db);
+  const test = signed({ environment: 'sandbox' });
+  await store.apply(user, test, null);
+  await store.apply(user, { ...test, environment: 'production', signedAt: day(1), purchasedAt: day(1) }, null);
+  assert.equal((await live(user, day(2), false))?.active, true);
+});
+
 test('before 050 is applied nobody is asked to pay and nothing breaks; applying it twice is fine', async () => {
   const old = await freshDatabase({ before: '050' });
   assert.equal(await serviceStore(old).current(USER, day(0), true), null);
