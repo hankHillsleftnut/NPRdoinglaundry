@@ -42,7 +42,7 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>so retro can notice what you listen to, like a song on repeat in a hard week.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>so retro can learn from your photos, like where you were and when. you can share all of them or only a few.</string>
+	<string>so retro can notice the days you take photos, like a trip. it reads when you took them and how many.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>so retro can recognise the people you write about.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
