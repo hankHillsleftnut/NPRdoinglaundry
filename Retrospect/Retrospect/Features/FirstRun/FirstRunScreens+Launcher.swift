@@ -6,7 +6,9 @@
 //  on a silent ~8 s sample read-aloud, after which the page moves on; `-State connect|connect-3of6`
 //  opens ON-6 on the sample sources (calendar connected, or all three); `-State getting-ready|
 //  getting-ready-still` opens ON-10 on the sample listening and episode; `-State paywall|paywall-still|
-//  paywall-nudge` opens ON-12 on the sample (dummy) plans; `-State first-home|
+//  paywall-nudge` opens ON-12 on the sample (dummy) plans, and `paywall-loading|paywall-load-failed|
+//  paywall-no-trial|paywall-pending|paywall-other-account|paywall-unconfirmed|paywall-failed|
+//  paywall-nothing-to-restore` hold one frame each of the states a real purchase adds; `-State first-home|
 //  first-home-still` opens ON-13 (the journal's first day) on the day-one sample and Paper's recap. Nothing is mounted in the
 //  app yet (FR.root): when a page is left it says so in a quiet line.
 //
@@ -160,12 +162,12 @@ struct ConnectLaunch: View {
 /// `paywall-nudge`: the still, with the mini-player's play pressed for the nudge film (once, then three quick).
 struct PaywallLaunch: View {
     let scenario: PaywallScenario
-    @State private var left: PaywallModel.Choice?
+    @State private var left: PaywallModel.Exit?
     @State private var model: PaywallModel?
 
     var body: some View {
         if let left {
-            Text("paywall done · \(left == .yearly ? "yearly" : "monthly")")
+            Text("paywall done · \(Self.word(for: left))")
                 .rText(.textMd)
                 .foregroundStyle(RColor.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -181,16 +183,36 @@ struct PaywallLaunch: View {
                         model.nudge()
                     }
                 }
+                .task {
+                    // the states a real purchase adds: the tap that leads to each is made here, once the plans are up
+                    await model.load()
+                    while model.phase == .loading, !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    if scenario.tapsYearly {
+                        await model.choose(.yearly)
+                    } else if scenario == .nothingToRestore {
+                        await model.restore()
+                    }
+                }
         } else {
             RColor.backgroundCanvas
                 .ignoresSafeArea()
                 .onAppear {
                     // the held states answer "cancelled", so a stray tap keeps the plans on screen
-                    let paywall = SamplePaywall(answer: scenario == .paywall ? .subscribed : .cancelled)
-                    model = PaywallModel(paywall: paywall) { choice in
-                        left = choice
+                    let paywall = SamplePaywall(answer: scenario.answer, plans: scenario.plans)
+                    model = PaywallModel(paywall: paywall) { exit in
+                        left = exit
                     }
                 }
+        }
+    }
+
+    private static func word(for exit: PaywallModel.Exit) -> String {
+        switch exit {
+        case let .subscribed(choice): choice.map { $0 == .yearly ? "yearly" : "monthly" } ?? "subscribed"
+        case .restored: "restored"
+        case .plansUnavailable: "carried on without a plan"
         }
     }
 }

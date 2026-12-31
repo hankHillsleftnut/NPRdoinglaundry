@@ -5,8 +5,16 @@
 //  "hear the rest, and one every week." Middle (22MR-0): six benefits that scroll when they don't fit
 //  (22Q9-0 "benefits · scroll"). Thumb zone (22M5-0): a 64 fade to the canvas, the two plan buttons and
 //  restore · privacy · terms. Founder, 26 Oct night: no "not now" (22ME-0) and no "yearly works out to…"
-//  line (22MP-0): both removed, PAPER-UPDATE; restore/privacy/terms do nothing yet; the mini-player's
-//  play nudges the lit plan instead of replaying. The thumb zone sits on the bottom safe area (§10).
+//  line (22MP-0): both removed, PAPER-UPDATE; the mini-player's play nudges the lit plan instead of
+//  replaying. The thumb zone sits on the bottom safe area (§10).
+//  PW.purchase (29 Dec): the plans are real. The look and layout are the founder's; added only what a real
+//  purchase needs. Under the plans: one line of what just happened (a purchase in progress, a failure, waiting
+//  for approval, another account's plan, restore's answer); then, only for a person who can still have it, the
+//  trial in full ("one month free, then $199.99 a year. cancel anytime in settings.") and that plans renew.
+//  Every amount is the store's, and the price on a plan button is larger and heavier than the trial line (App
+//  Review 3.1.2). While the plans load, two quiet pills hold their place; when they can't be loaded the page
+//  says so with "try again" and a way on, so nobody is held at a page that can't sell anything. Restore asks
+//  Apple on its tap; privacy and terms open the legal site's pages (`LegalLinks`).
 //  F330 (founder, 16 Nov: "the paywall should be better than this, and it should have an animation that loads up
 //  into the top area"): the page builds up behind the first episode as it lands in the mini player. The headline
 //  rides up with the player as one piece (on the simulator film a headline building by itself crossed the landing
@@ -114,7 +122,31 @@ struct PaywallPage: View {
         .background(RColor.backgroundCanvas.ignoresSafeArea())
         .task { await model.load() }
         .task { await build() }
+        // one buzz when the plans fail to load, and one for each thing that went wrong after
+        .rErrorHaptic(isFailing: Self.loadFailure(model.phase) != nil)
+        .sensoryFeedback(trigger: model.notices) { _, _ in model.notice?.isError == true ? RHaptic.error : nil }
+        // VoiceOver hears what the page is doing and what came of it
+        .onChange(of: model.notices) {
+            if let notice = model.notice {
+                AccessibilityNotification.Announcement(notice.line).post()
+            }
+        }
+        .onChange(of: model.busy) { _, busy in
+            if let busy {
+                AccessibilityNotification.Announcement(PaywallWords.busyLine(busy)).post()
+            }
+        }
+        .onChange(of: model.phase) { _, phase in
+            if let failure = Self.loadFailure(phase) {
+                AccessibilityNotification.Announcement(PaywallWords.loadFailedLine(failure)).post()
+            }
+        }
         .accessibilityIdentifier("paywall")
+    }
+
+    /// The plans and the lines under them swap on the snappy spring; Reduce Motion: one short fade.
+    private var swap: Animation {
+        reduceMotion ? RMotion.standard(RNumber.motionDurationFast) : RMotion.snappy
     }
 
     /// F330: the parts rise one after another, then each benefit's drawing comes alive as its row lands.
@@ -194,23 +226,22 @@ struct PaywallPage: View {
 
     private var decision: some View {
         VStack(spacing: RDimension.space3) {
-            if let offer = model.offer {
-                // side by side as Paper draws them; stacked at accessibility text sizes, so no price is cut
-                // (the badge keeps its room above the lit plan either way)
-                let pair = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: RDimension.space8))
-                    : AnyLayout(HStackLayout(spacing: RDimension.space3))
-                pair {
-                    PlanButton(plan: offer.monthly, lit: false) { choose(.monthly) }
-                    PlanButton(plan: offer.yearly, lit: true, saving: offer.saving) { choose(.yearly) }
-                        .rNudge(trigger: model.nudges)
-                }
-                .padding(.top, RDimension.space2)
-                .modifier(PaywallBuildPart(part: PaywallBuild.plans(benefits: Benefit.paper.count), built: built))
+            // the plans and the line about them are siblings in one group
+            VStack(spacing: RSpace.item) {
+                plans
+                status
             }
-            links
-                .modifier(PaywallBuildPart(part: PaywallBuild.links(benefits: Benefit.paper.count), built: built))
+            .modifier(PaywallBuildPart(part: PaywallBuild.plans(benefits: Benefit.paper.count), built: built))
+            // no gap of its own: the links' 44 touch height already holds them off the terms
+            VStack(spacing: RDimension.space0) {
+                terms
+                links
+            }
+            .modifier(PaywallBuildPart(part: PaywallBuild.links(benefits: Benefit.paper.count), built: built))
         }
+        .animation(swap, value: model.phase)
+        .animation(swap, value: model.busy)
+        .animation(swap, value: model.notices)
         .padding(.horizontal, RDimension.spaceScreenMargin)
         .padding(.top, RDimension.space4)
         .background(RColor.backgroundCanvas)
@@ -224,7 +255,108 @@ struct PaywallPage: View {
         }
     }
 
-    /// restore · privacy · terms (22MB-0, 22M9-0, 22M7-0): drawn, inert (DECISIONS 7; PW-Q5 A).
+    /// The two plan buttons; while they load, two quiet pills in their place; when they can't be loaded, why,
+    /// "try again" and a way on.
+    @ViewBuilder private var plans: some View {
+        // side by side as Paper draws them; stacked at accessibility text sizes, so no price is cut
+        // (the badge keeps its room above the lit plan either way)
+        let pair = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: RDimension.space8))
+            : AnyLayout(HStackLayout(spacing: RDimension.space3))
+        if let offer = model.offer {
+            pair {
+                PlanButton(plan: offer.monthly, lit: false) { choose(.monthly) }
+                PlanButton(plan: offer.yearly, lit: true, saving: offer.saving) { choose(.yearly) }
+                    .rNudge(trigger: model.nudges)
+            }
+            .padding(.top, RDimension.space2)
+            // one thing at a time: no second purchase while one is being made, confirmed or restored
+            .disabled(model.busy != nil)
+        } else if let failure = Self.loadFailure(model.phase) {
+            VStack(alignment: .leading, spacing: RDimension.space0) {
+                RErrorState(message: PaywallWords.loadFailedLine(failure)) {
+                    Task { await model.retry() }
+                }
+                Button { model.carryOn() } label: {
+                    Text(PaywallWords.carryOn)
+                        .rText(.metaLine)
+                        .foregroundStyle(RColor.textLabel)
+                        .frame(minHeight: RDimension.sizeTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .rPress(kind: .dim)
+                .accessibilityIdentifier("paywall.carryOn")
+            }
+            .accessibilityIdentifier("paywall.loadFailed")
+        } else {
+            pair {
+                ForEach(Self.planSlots, id: \.self) { _ in
+                    RShape.pill
+                        .fill(RColor.surfaceSkeleton)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: RDimension.sizePlanButton)
+                }
+            }
+            .padding(.top, RDimension.space2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(PaywallWords.loadingPlans)
+            .accessibilityIdentifier("paywall.loading")
+        }
+    }
+
+    /// One line under the plans: what the page is doing, or what just happened.
+    @ViewBuilder private var status: some View {
+        if let busy = model.busy {
+            HStack(spacing: RSpace.inside) {
+                RSpinner(diameter: RDimension.sizeIconSmall - 2 * RDimension.sizeBorderRing)
+                    .accessibilityHidden(true)
+                Text(PaywallWords.busyLine(busy))
+                    .rText(.metaLine)
+                    .foregroundStyle(RColor.textLabel)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .rBlurReplace()
+            .accessibilityIdentifier("paywall.busy")
+        } else if let notice = model.notice {
+            VStack(spacing: RSpace.pair) {
+                Text(notice.line)
+                    .rText(.metaLine)
+                    .foregroundStyle(notice.isError ? RColor.statusDangerText : RColor.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let action = notice.action {
+                    RPill(title: action, style: .raised) {
+                        Task { await model.confirm() }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .rBlurReplace()
+            .accessibilityIdentifier("paywall.notice")
+        }
+    }
+
+    /// What is charged and when: the trial in full for a person who can have it, and that plans renew.
+    @ViewBuilder private var terms: some View {
+        if let offer = model.offer {
+            VStack(spacing: RDimension.space0) {
+                ForEach(PaywallWords.terms(for: offer), id: \.self) { line in
+                    Text(line)
+                        .rText(.metaLine)
+                        .foregroundStyle(RColor.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("paywall.terms")
+        }
+    }
+
+    /// restore · privacy · terms (22MB-0, 22M9-0, 22M7-0). Restore asks Apple on its tap; privacy and terms
+    /// open the legal site's pages.
     private var links: some View {
         // one row as drawn; stacked at accessibility text sizes so no word is cut
         let row = dynamicTypeSize.isAccessibilitySize
@@ -246,12 +378,22 @@ struct PaywallPage: View {
             .fixedSize()
             .padding(.horizontal, RDimension.space2)
             .frame(minHeight: RDimension.sizeTouchTarget)
-        if let url = Self.url(for: word, in: legal) {
+            .contentShape(Rectangle())
+        if word == Self.restore {
+            Button {
+                Task { await model.restore() }
+            } label: { label }
+                .rPress(kind: .dim)
+                .disabled(model.busy != nil)
+                .accessibilityLabel(Self.spokenLabel(for: word))
+                .accessibilityIdentifier("paywall.restore")
+        } else if let url = Self.url(for: word, in: legal) {
             Button { openURL(url) } label: { label }
-                .buttonStyle(.plain)
+                .rPress(kind: .dim)
                 .accessibilityLabel(Self.spokenLabel(for: word))
                 .accessibilityAddTraits(.isLink)
         } else {
+            // the legal site isn't set in this build: the word stays, plainly not a link
             label
                 .accessibilityLabel(word)
                 .accessibilityValue(Self.notYet)
@@ -269,10 +411,19 @@ struct PaywallPage: View {
     /// The little player's play gives ONE haptic per tap: the nudge's selection haptic at its peak.
     /// So the well's own press haptic is off here (nil), or a tap would give two.
     static let playTapPressHaptic: SensoryFeedback? = nil
-    static let links = ["restore", "privacy", "terms"]
-    /// The words that stay inert (restore); privacy and terms open their URL when the plist has one.
-    static let inertLinks = ["restore"]
+    static let restore = "restore"
+    static let links = [restore, "privacy", "terms"]
     static let notYet = "not available yet"
+    /// The two pills that hold the plans' place while they load.
+    static let planSlots = [PaywallModel.Choice.monthly, .yearly]
+
+    /// The failure when the plans didn't load; nil in every other phase.
+    static func loadFailure(_ phase: PaywallModel.Phase) -> Flows.Failure? {
+        if case let .loadFailed(failure) = phase {
+            return failure
+        }
+        return nil
+    }
 
     static func url(for word: String, in legal: LegalLinks) -> URL? {
         switch word {
@@ -284,6 +435,7 @@ struct PaywallPage: View {
 
     static func spokenLabel(for word: String) -> String {
         switch word {
+        case restore: "restore purchases"
         case "privacy": "privacy policy"
         case "terms": "terms of use"
         default: word
