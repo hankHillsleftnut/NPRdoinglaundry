@@ -3,7 +3,8 @@
 //  V2.settings: a row Paper draws whose destination isn't built yet ("manage subscription ↗",
 //  "restore purchases" on ST-9). Inert rule: it looks exactly as drawn (no dimming), has no press
 //  feedback, is not announced as a button, and VoiceOver reads its value as "not available yet".
-//  Same frame as RSettingsRow (A2's SettingsControlFrame). The W4 wiring PR turns each into a real row.
+//  Same frame as RSettingsRow (A2's SettingsControlFrame). On the live account page both are real rows now
+//  (`SubscriptionSettingsModel`); the sample and launcher pages, which have no store, keep these.
 //
 import SwiftUI
 

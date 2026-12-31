@@ -27,7 +27,8 @@ struct LiveFirstRunHost: View {
         case gettingReady
         /// ON-11.
         case tease
-        /// ON-12: fixed prices that charge nothing (FR.b6.paywall). Ends the run.
+        /// ON-12: the paywall, when the server requires a plan and the person has none (contract 01 §8); otherwise
+        /// the step ends the run at once. Ends the run either way.
         case paywall
 
         static func next(after step: Step) -> Step? {
@@ -139,11 +140,35 @@ struct LiveFirstRunHost: View {
         Step.next(after: step)
     }
 
-    /// Audit H1: whether landing on `step` ends the run at once: the paywall step while no paywall is shown, whether the
+    /// Whether landing on `step` ends the run at once: the paywall step while no paywall is shown, whether the
     /// run reached it after the tease or a relaunch resumed there.
-    static func endsRun(at step: Step, paywallShown: Bool = Flows.paywallInFirstRun) -> Bool {
+    static func endsRun(at step: Step, paywallShown: Bool) -> Bool {
         step == .paywall && !paywallShown
     }
+
+    /// What the paywall step shows, from what is known of the server's switch (pure, so the branches are tested).
+    enum PaywallStep: Equatable {
+        /// Not known yet (a relaunch that resumed here): the server is being asked; the canvas meanwhile.
+        case asking
+        /// The server requires a plan and the person has none: the paywall.
+        case page
+        /// No plan is required, the person has one, or the server couldn't say in time: the run ends.
+        case ends
+
+        static func choose(due: Bool?) -> PaywallStep {
+            switch due {
+            case nil: .asking
+            case true?: .page
+            case false?: .ends
+            }
+        }
+    }
+
+    /// PW.purchase: whether the paywall is due, as the server says (`required` and not `active`); nil until asked.
+    /// It replaces the build-time switch that kept the paywall out of every first run (audit H1). False whenever
+    /// the server's word isn't known within a few seconds, so the run never hangs and never shows a paywall the
+    /// server didn't ask for.
+    @State private var paywallDue: Bool?
 
     /// Change 49 (F276, 49-D): the tease's sheet is collapsing into the paywall's mini player.
     @State private var handingOver = false
@@ -236,17 +261,7 @@ struct LiveFirstRunHost: View {
                     // there is lost when the sheet rises
                     gettingReady(seam: seam)
                 case .paywall:
-                    if !Self.endsRun(at: .paywall) {
-                        // change 49 (F223): pulled up behind the collapsing sheet
-                        LivePaywallVisit(tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
-                            .transition(reduceMotion ? .opacity : .identity)
-                    } else {
-                        // audit H1: no paywall until real purchases land; the run ends here (a relaunch after the tease
-                        // lands here too, so it ends at once)
-                        RColor.backgroundCanvas
-                            .ignoresSafeArea()
-                            .task { onDone() }
-                    }
+                    paywallStep
                 }
             } else {
                 RColor.backgroundCanvas.ignoresSafeArea()
@@ -261,6 +276,31 @@ struct LiveFirstRunHost: View {
         case .storeFailed:
             StoreFailedView { platform.retryOpeningStore() }
         }
+    }
+
+    /// ON-12, by the server's switch: the paywall, the canvas while the server is asked, or the end of the run.
+    @ViewBuilder
+    private var paywallStep: some View {
+        if PaywallStep.choose(due: paywallDue) == .page, let paywall = platform.person?.paywall {
+            // change 49 (F223): pulled up behind the collapsing sheet
+            LivePaywallVisit(paywall: paywall, tease: Self.paywallTease(for: platform.person?.firstEpisode.state), onDone: onDone)
+                .transition(reduceMotion ? .opacity : .identity)
+        } else if PaywallStep.choose(due: paywallDue) == .asking {
+            // a relaunch after the tease resumes here: the server is asked (a few seconds at most), then the step is drawn
+            RColor.backgroundCanvas
+                .ignoresSafeArea()
+                .task { paywallDue = await isPaywallDue() }
+        } else {
+            // no paywall this time: the run ends here
+            RColor.backgroundCanvas
+                .ignoresSafeArea()
+                .task { onDone() }
+        }
+    }
+
+    /// The server's word on the paywall; false with no person, or when it isn't known in time.
+    private func isPaywallDue() async -> Bool {
+        await platform.person?.paywall.paywallDue() ?? false
     }
 
     @ViewBuilder
@@ -303,6 +343,8 @@ struct LiveFirstRunHost: View {
             return
         }
         step = .tease
+        // the server's word on the paywall is asked for now, so it is there when the tease ends
+        platform.person?.paywall.prepareGate()
         let model = TeaseModel(
             episodeID: item.id, title: title, podcasts: podcasts, playback: playback, onEnded: { teaseFinished() }
         )
@@ -315,9 +357,12 @@ struct LiveFirstRunHost: View {
         let flags = platform.personFlags
         Task {
             _ = await flags?.markTeaseHeard()
+            // asked for when the tease began, so this is normally there already; a few seconds at most, else no paywall
+            let due = await isPaywallDue()
+            paywallDue = due
             step = .tease
-            // with no paywall (audit H1) there is no mini player to collapse into: the run fades on
-            if reduceMotion || tease?.sheet == nil || Self.endsRun(at: .paywall) {
+            // with no paywall there is no mini player to collapse into: the run fades on
+            if reduceMotion || tease?.sheet == nil || Self.endsRun(at: .paywall, paywallShown: due) {
                 withAnimation(RMotion.standard(RNumber.motionDurationFast)) { advance() }
             } else {
                 // change 49 (F276, 49-D): the page changes under the held sheet with no animation of its own; the
@@ -400,8 +445,9 @@ private struct LivePrivacyVisit: View {
     }
 }
 
-/// The paywall: fixed prices that charge nothing; either button moves on, no back.
+/// The paywall on the person's live provider (StoreKit and the server): a confirmed plan moves on; no back.
 private struct LivePaywallVisit: View {
+    let paywall: any Flows.Paywall
     let tease: PaywallModel.Tease
     let onDone: () -> Void
     @State private var model: PaywallModel?
@@ -413,7 +459,7 @@ private struct LivePaywallVisit: View {
             RColor.backgroundCanvas
                 .ignoresSafeArea()
                 .task {
-                    model = PaywallModel(paywall: FixedPricePaywall(), tease: tease, onDone: { _ in onDone() })
+                    model = PaywallModel(paywall: paywall, tease: tease, onDone: { _ in onDone() })
                 }
         }
     }
