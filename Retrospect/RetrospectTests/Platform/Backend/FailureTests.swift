@@ -17,6 +17,7 @@ struct FailureTests {
         "update_required": .updateRequired,
         "rate_limited": .rateLimited(retryAfter: .seconds(60)),
         "spend_limited": .spendLimited(retryAfter: nil),
+        "subscription_required": .subscriptionRequired,
         "upstream_timeout": .upstreamTimeout,
         "upstream_unavailable": .upstreamUnavailable,
         "internal": .internal,
