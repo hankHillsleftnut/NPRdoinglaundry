@@ -2,7 +2,7 @@ import type { Router } from 'express';
 import { z } from 'zod';
 import type { DoorFactory } from '../doors/door.js';
 import { DoorError } from '../doors/errors.js';
-import type { CurrentSubscription, EntitlementStore } from './store.js';
+import { PurchasesNotReady, type CurrentSubscription, type EntitlementStore } from './store.js';
 import type { TransactionVerifier } from './verify.js';
 
 /**
@@ -49,7 +49,11 @@ export function mountEntitlementDoors(router: Router, door: DoorFactory, deps: E
     name: 'entitlement.get',
     bucket: 'read',
     request: None,
-    call: (ctx) => current(ctx.userId, ctx.now),
+    // Before migration 050 there is no paywall, whatever the switch says: a purchase could not be kept.
+    call: (ctx) => current(ctx.userId, ctx.now).catch((err: unknown) => {
+      if (err instanceof PurchasesNotReady) return { active: false as const, required: false };
+      throw err;
+    }),
     map: (r) => r,
   }));
 

@@ -254,6 +254,7 @@ export function createApp(deps: AppDeps): express.Express {
   const appStore: AppStoreSettings = { ...config.appStore, bundleId: config.apple.clientId };
   const appStoreReader = createAppStoreReader(appStore);
   const entitlements = deps.entitlement ?? supabaseEntitlementStore(supabaseAdmin as unknown as AccessRpcClient);
+  const paywallRequired = deps.paywallRequired ?? config.appStore.paywallRequired;
   app.use(createAppStoreNotificationsRouter({
     read: deps.readAppleMessage ?? appleMessageReader(appStoreReader, appStore.productIds),
     store: entitlements,
@@ -298,6 +299,7 @@ export function createApp(deps: AppDeps): express.Express {
     limiter,
     log: deps.log ?? log,
     now: deps.now,
+    ...(paywallRequired ? { subscribed: async (userId: string, now: number) => (await entitlements.current(userId, new Date(now), config.appStore.sandbox))?.active === true } : {}),
     reportBug: (err, name) => captureException(err, { door: name }),
     versions,
   });
@@ -430,7 +432,7 @@ export function createApp(deps: AppDeps): express.Express {
     entitlement: {
       store: entitlements,
       verify: deps.verifyTransaction ?? transactionVerifier(appStore, appStoreReader),
-      required: deps.paywallRequired ?? config.appStore.paywallRequired,
+      required: paywallRequired,
       sandbox: config.appStore.sandbox,
     },
     devices: { store: deps.devices ?? supabaseDeviceStore(supabaseAdmin as unknown as AccessRpcClient) },

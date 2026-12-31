@@ -173,8 +173,9 @@ extension Store.Outbox {
         case .offline, .unauthenticated, .sessionRevoked, .updateRequired: .pause
         case .spendLimited: .wait
         case .rateLimited, .upstreamTimeout, .upstreamUnavailable, .internal, .timedOut, .transport: .retry
+        // a paid door (contract 01 §8): sending it again changes nothing until the person has a plan
         case .invalidRequest, .invalidCredentials, .inviteRequired, .suspended, .notFound, .idempotencyMismatch,
-             .inviteInvalid, .inviteUsed, .inviteExpired, .decoding, .unknown: .dead
+             .subscriptionRequired, .inviteInvalid, .inviteUsed, .inviteExpired, .decoding, .unknown: .dead
         }
     }
 }

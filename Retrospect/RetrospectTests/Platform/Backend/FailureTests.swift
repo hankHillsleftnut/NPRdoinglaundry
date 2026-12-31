@@ -17,6 +17,7 @@ struct FailureTests {
         "update_required": .updateRequired,
         "rate_limited": .rateLimited(retryAfter: .seconds(60)),
         "spend_limited": .spendLimited(retryAfter: nil),
+        "subscription_required": .subscriptionRequired,
         "upstream_timeout": .upstreamTimeout,
         "upstream_unavailable": .upstreamUnavailable,
         "internal": .internal,
@@ -95,8 +96,8 @@ struct FailureTests {
         ]
         let final: [Backend.Failure.Kind] = [
             .invalidRequest, .invalidCredentials, .unauthenticated, .sessionRevoked, .inviteRequired, .suspended, .notFound,
-            .idempotencyMismatch, .updateRequired, .spendLimited(retryAfter: nil), .inviteInvalid, .inviteUsed, .inviteExpired,
-            .decoding, .unknown(code: "x"),
+            .idempotencyMismatch, .updateRequired, .spendLimited(retryAfter: nil), .subscriptionRequired, .inviteInvalid, .inviteUsed,
+            .inviteExpired, .decoding, .unknown(code: "x"),
         ]
         #expect(retryable.allSatisfy { Backend.Failure($0).isRetryable })
         #expect(final.allSatisfy { !Backend.Failure($0).isRetryable })
@@ -119,6 +120,7 @@ struct FailureTests {
         (.invalidRequest, .invalid),
         (.idempotencyMismatch, .invalid),
         (.spendLimited(retryAfter: .seconds(5)), .spendLimited(retryAfterSeconds: 5)),
+        (.subscriptionRequired, .subscriptionRequired),
         (.invalidCredentials, .invalidCredentials),
         (.inviteInvalid, .inviteInvalid),
         (.inviteUsed, .inviteUsed),

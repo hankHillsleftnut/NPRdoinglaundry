@@ -77,6 +77,11 @@ export interface DoorSpec<Req, AgentRes, Res> {
   logCounts?: (result: AgentRes) => DoorLogCounts;
   /** A waitlisted person may use this door (contract 00 §4's own doors, and diagnostics). */
   openToWaitlisted?: boolean;
+  /**
+   * Paid (contract 01 §8): with the paywall on, only someone with a live subscription. For the doors that talk to
+   * a model after first run. Never on reading, exporting or deleting: what a person wrote stays theirs.
+   */
+  needsSubscription?: boolean;
   /** A suspended (staff-paused) person may use this door: account deletion only (App Review 5.1.1(v)). */
   openToSuspended?: boolean;
 }
@@ -88,6 +93,8 @@ export interface DoorKitDeps {
   versions: Pick<AppVersions, 'minVersion' | 'requireVersion'>;
   log: { door(line: DoorLogLine): void };
   now: () => number;
+  /** Has this person paid. Absent when the paywall is off: every door is open. */
+  subscribed?: (userId: string, now: number) => Promise<boolean>;
   /**
    * Where our own bugs go (Sentry in production): an unexpected throw, or an
    * agent 400 (the door sent something the agent refused). Never the client.
@@ -186,6 +193,11 @@ export function createDoorKit(deps: DoorKitDeps) {
 
         const taken = deps.limiter.take(userId, spec.bucket, started);
         if (!taken.ok) throw new DoorError('rate_limited', { retryAfterSeconds: taken.retryAfterSeconds });
+        if (spec.needsSubscription && deps.subscribed) {
+          // Our own failure to look must not lock out someone who pays: let them through, and say so to us.
+          const paid = await deps.subscribed(userId, started).catch((err: unknown) => { report(err); return true; });
+          if (!paid) throw new DoorError('subscription_required');
+        }
         if (SPEND_CAPPED.has(spec.bucket)) {
           const spend = checkSpendCap(deps.limiter, userId, started);
           if (spend.over) throw new DoorError('spend_limited', { retryAfterSeconds: spend.retryAfterSeconds });
