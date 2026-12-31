@@ -223,10 +223,10 @@ struct NewAppRoot: View {
             // which page the root shows, by id, for where people start and stop (RecordsScreen.swift)
             .onChange(of: screen, initial: true) { old, new in platform.pageChanged(from: old == new ? nil : old.reported, to: new.reported) }
             .task { await platform.pendingInvite.refresh() }
-        #if DEBUG
+            #if DEBUG
             // B.test-signin: a debug launch that asks for it (`-TestSignIn`) signs in a test account; otherwise nothing.
             .task { _ = await Session.TestSignIn.runIfAsked(on: platform) }
-        #endif
+            #endif
             .task(id: flagsIdentity) {
                 let identity = flagsIdentity
                 // a different store (or none): the last person's values go first, so nobody is routed on them; then both
