@@ -213,95 +213,99 @@ struct NewAppRoot: View {
 
     var body: some View {
         let screen = Self.screen(on: platform, gateHeld: gateHeld, youreInSeen: youreInSeen, firstRun: firstRun, flagsRead: flagsRead, door: door)
-        Group {
-            switch screen {
-            case .updateRequired:
-                // replaces the page outright, so the journal's own covers (the account page) go with it
-                ForceUpdateScreen(model: ForceUpdateModel(open: { openURL($0) }))
-            case let .signIn(returning, endedByServer):
-                // the splash or welcome back; the session's new state moves the app on, the page needs no hand-off
-                // through one of the gate's doors, the page keeps "have an invite code?", which leads back to the gate
-                SignInHost(returning: returning || endedByServer, backToGate: door == nil ? nil : { door = nil })
-            case .inviteGate:
-                InviteGateHost(
-                    signIn: { asked in
-                        // the gate is leaving for the sign-in page: nothing is held under it
-                        gateHeld = false
-                        door = asked
-                    },
-                    cameForWaitlist: {
-                        defer { door = nil }
-                        return door == .waitlist
-                    },
-                    finished: { begin() }
-                )
-                .onAppear { gateHeld = true }
-            case .paused:
-                PausedView()
-            case .storeFailed:
-                StoreFailedView { platform.retryOpeningStore() }
-            case .firstRun:
-                LiveFirstRunHost { finishFirstRun() }
-                    .accessibilityIdentifier("newapp.firstrun")
-            case .journal:
-                // FR.b7b.shell: the journal screen is the tab shell (`mounts(.journal) == "shell"`), its journal tab the live journal
-                LiveShellRoot(celebrate: celebrate)
-                    .accessibilityIdentifier("newapp.signedin")
-            case .locked:
-                Text("retrospect can't read your sign-in yet. unlock your phone and open it again.")
-                    .rText(.bodyReading)
-                    .foregroundStyle(RColor.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, RDimension.spaceScreenMargin)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(RColor.backgroundCanvas.ignoresSafeArea())
-                    .accessibilityIdentifier("newapp.locked")
-            case .blank:
-                RColor.backgroundCanvas.ignoresSafeArea()
+        page(screen)
+            .animation(RMotion.snappy, value: screen)
+            .onChange(of: screen) { old, new in
+                if Self.updatePageArrived(from: old, to: new, stopAudio: { platform.playback?.unload() }) {
+                    AccessibilityNotification.ScreenChanged().post()
+                }
             }
-        }
-        .animation(RMotion.snappy, value: screen)
-        .onChange(of: screen) { old, new in
-            if Self.updatePageArrived(from: old, to: new, stopAudio: { platform.playback?.unload() }) {
-                AccessibilityNotification.ScreenChanged().post()
-            }
-        }
-        // which page the root shows, by id, for where people start and stop (RecordsScreen.swift)
-        .onChange(of: screen, initial: true) { old, new in platform.pageChanged(from: old == new ? nil : old.reported, to: new.reported) }
-        .task { await platform.pendingInvite.refresh() }
+            // which page the root shows, by id, for where people start and stop (RecordsScreen.swift)
+            .onChange(of: screen, initial: true) { old, new in platform.pageChanged(from: old == new ? nil : old.reported, to: new.reported) }
+            .task { await platform.pendingInvite.refresh() }
         #if DEBUG
-        // B.test-signin: a debug launch that asks for it (`-TestSignIn`) signs in a test account; otherwise nothing.
-        .task { _ = await Session.TestSignIn.runIfAsked(on: platform) }
+            // B.test-signin: a debug launch that asks for it (`-TestSignIn`) signs in a test account; otherwise nothing.
+            .task { _ = await Session.TestSignIn.runIfAsked(on: platform) }
         #endif
-        .task(id: flagsIdentity) {
-            let identity = flagsIdentity
-            // a different store (or none): the last person's values go first, so nobody is routed on them; then both
-            // flags are read and set together (never a moment with one known and the other not). A read for a store
-            // that has since changed hands is dropped (this task was cancelled), so an older read never overwrites a newer one.
-            (youreInSeen, firstRun, flagsRead) = (nil, nil, false)
-            celebrate = false
-            var (seen, flags) = await readFlags()
-            if identity != nil, seen == nil || flags == nil {
-                // one automatic re-read before a nil is routed on (cancelled with the task)
-                try? await ContinuousClock().sleep(for: .milliseconds(500))
+            .task(id: flagsIdentity) {
+                let identity = flagsIdentity
+                // a different store (or none): the last person's values go first, so nobody is routed on them; then both
+                // flags are read and set together (never a moment with one known and the other not). A read for a store
+                // that has since changed hands is dropped (this task was cancelled), so an older read never overwrites a newer one.
+                (youreInSeen, firstRun, flagsRead) = (nil, nil, false)
+                celebrate = false
+                var (seen, flags) = await readFlags()
+                if identity != nil, seen == nil || flags == nil {
+                    // one automatic re-read before a nil is routed on (cancelled with the task)
+                    try? await ContinuousClock().sleep(for: .milliseconds(500))
+                    guard !Task.isCancelled else { return }
+                    (seen, flags) = await readFlags()
+                }
                 guard !Task.isCancelled else { return }
-                (seen, flags) = await readFlags()
+                (youreInSeen, firstRun, flagsRead) = (seen, flags, Self.readCounts(forStore: identity))
             }
-            guard !Task.isCancelled else { return }
-            (youreInSeen, firstRun, flagsRead) = (seen, flags, Self.readCounts(forStore: identity))
-        }
-        // the waiting code is read again whenever something that can change it happens
-        .onChange(of: platform.sessionState) { _, state in
-            if case .signedOut? = state {
-                gateHeld = false // a person who left mid-tear leaves nothing held for the next
-                door = nil // and a door one person took is never the next person's
+            // the waiting code is read again whenever something that can change it happens
+            .onChange(of: platform.sessionState) { _, state in
+                if case .signedOut? = state {
+                    gateHeld = false // a person who left mid-tear leaves nothing held for the next
+                    door = nil // and a door one person took is never the next person's
+                }
+                Task { await platform.pendingInvite.refresh() }
             }
-            Task { await platform.pendingInvite.refresh() }
+            .onChange(of: platform.invites.ticket) { Task { await platform.pendingInvite.refresh() } }
+            .onChange(of: platform.invites.previewFace) { Task { await platform.pendingInvite.refresh() } }
+            // a code kept for the signed-in check ("sign in to check it", f190): the gate stays, whatever door was taken
+            .onChange(of: platform.invites.hasPendingCode) { Task { await platform.pendingInvite.refresh() } }
+    }
+
+    /// The page for `screen`. Apart from `body`, whose long list of listeners the compiler gives up on with this inside it.
+    @ViewBuilder
+    private func page(_ screen: Screen) -> some View {
+        switch screen {
+        case .updateRequired:
+            // replaces the page outright, so the journal's own covers (the account page) go with it
+            ForceUpdateScreen(model: ForceUpdateModel(open: { openURL($0) }))
+        case let .signIn(returning, endedByServer):
+            // the splash or welcome back; the session's new state moves the app on, the page needs no hand-off
+            // through one of the gate's doors, the page keeps "have an invite code?", which leads back to the gate
+            SignInHost(returning: returning || endedByServer, backToGate: door == nil ? nil : { door = nil })
+        case .inviteGate:
+            InviteGateHost(
+                signIn: { asked in
+                    // the gate is leaving for the sign-in page: nothing is held under it
+                    gateHeld = false
+                    door = asked
+                },
+                cameForWaitlist: {
+                    defer { door = nil }
+                    return door == .waitlist
+                },
+                finished: { begin() }
+            )
+            .onAppear { gateHeld = true }
+        case .paused:
+            PausedView()
+        case .storeFailed:
+            StoreFailedView { platform.retryOpeningStore() }
+        case .firstRun:
+            LiveFirstRunHost { finishFirstRun() }
+                .accessibilityIdentifier("newapp.firstrun")
+        case .journal:
+            // FR.b7b.shell: the journal screen is the tab shell (`mounts(.journal) == "shell"`), its journal tab the live journal
+            LiveShellRoot(celebrate: celebrate)
+                .accessibilityIdentifier("newapp.signedin")
+        case .locked:
+            Text("retrospect can't read your sign-in yet. unlock your phone and open it again.")
+                .rText(.bodyReading)
+                .foregroundStyle(RColor.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, RDimension.spaceScreenMargin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RColor.backgroundCanvas.ignoresSafeArea())
+                .accessibilityIdentifier("newapp.locked")
+        case .blank:
+            RColor.backgroundCanvas.ignoresSafeArea()
         }
-        .onChange(of: platform.invites.ticket) { Task { await platform.pendingInvite.refresh() } }
-        .onChange(of: platform.invites.previewFace) { Task { await platform.pendingInvite.refresh() } }
-        // a code kept for the signed-in check ("sign in to check it", f190): the gate stays, whatever door was taken
-        .onChange(of: platform.invites.hasPendingCode) { Task { await platform.pendingInvite.refresh() } }
     }
 
     private func readFlags() async -> (Bool?, Store.PersonFlags.FirstRun?) {
