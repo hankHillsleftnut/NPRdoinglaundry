@@ -46,6 +46,7 @@ struct RLabPage: Identifiable {
         RLabPage("patterns") { RInteractionLab() },
         RLabPage("report") { SendReportGallery() },
         RLabPage("retro") { RRetroLineGallery() },
+        RLabPage("say") { SaySomethingGallery() },
         RLabPage("scrubber") { RScrubberGallery() },
         RLabPage("sheet") { RSheetHostGallery() },
         RLabPage("skeleton") { RSkeletonGallery() },

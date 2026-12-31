@@ -80,7 +80,9 @@ private struct SendReportPresenter: ViewModifier {
 extension View {
     /// The "send a report" sheet, its toast and the shake trigger, for the tab this view roots.
     /// `bottomInset` is the toast's distance above the bottom edge (12 above the tab bar).
+    /// "what's going on?" rides with it (`SaySomethingPresenter.swift`): the two ways to reach us share their pages.
     func sendReport(bottomInset: CGFloat) -> some View {
         modifier(SendReportPresenter(bottomInset: bottomInset))
+            .saySomething(bottomInset: bottomInset)
     }
 }

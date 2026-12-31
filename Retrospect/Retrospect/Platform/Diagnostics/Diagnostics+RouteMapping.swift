@@ -8,7 +8,7 @@ extension Platform.Diagnostics.Route {
         case .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID,
              .sources: Self.you(path)
         case .meta: .meta
-        case .diagnostics, .events: path == .events ? .events : .diagnostics
+        case .diagnostics, .events, .feedback: Self.aboutTheApp(path)
         case .entries: .entries
         case .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
              .journalMessages, .threads, .threadByID, .threadReply: Self.journal(path)
@@ -20,6 +20,15 @@ extension Platform.Diagnostics.Route {
              .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
              .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
             Self.gate(path)
+        }
+    }
+
+    /// The doors that tell us how the app is doing (contract 00 §5a to §5c), kept apart so each switch stays small.
+    private static func aboutTheApp(_ path: Backend.PathTemplate) -> Self {
+        switch path {
+        case .events: .events
+        case .feedback: .feedback
+        default: .diagnostics
         }
     }
 
@@ -107,7 +116,7 @@ extension Platform.Diagnostics.Route {
         case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
              .goalsRead: firstRun(path)
         case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: sourcesDoor(path)
-        case .meta, .diagnostics, .events, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
+        case .meta, .diagnostics, .events, .feedback, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
              .journalMessages, .threads, .threadByID, .threadReply,
              .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,
              .youPortrait, .youUnderstanding, .youNodeByKindByID, .youClaimVerdict, .youSearch, .youSearchSources, .youSourceByKindByID, .sources:

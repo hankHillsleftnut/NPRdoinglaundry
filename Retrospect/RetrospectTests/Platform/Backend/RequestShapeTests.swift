@@ -43,6 +43,7 @@ struct RequestShapeTests {
             row("00/events.request", E.SendEvents.Batch.self, path: "/v2/events") {
                 try E.SendEvents(sessionID: #require(UUID(uuidString: $0.sessionId)), events: $0.events)
             },
+            row("00/feedback.request", E.SendFeedback.Body.self, path: "/v2/feedback") { E.SendFeedback(content: $0) },
             row("01/answer.create.request", E.OnboardingAnswer.Body.self, path: "/v2/onboarding/answers", keyField: "clientEntryId") {
                 E.OnboardingAnswer(body: $0)
             },
@@ -76,7 +77,6 @@ struct RequestShapeTests {
     private static let notYetAnEndpoint: [String: String] = [
         "00/auth-google.request": "PL1.4 (Google sign-in)",
         "00/public-waitlist.request": "PL1.7 (public waitlist)",
-        "00/feedback.request": "app/say-something (the note to us)",
         "01/device.register.request": "PL5.1 (push registration)",
         "01/source.connect.ondevice.request": "PL3.7b2 (source connection)",
         "01/job.create.request": "CT.03-first (jobs door deferred)",

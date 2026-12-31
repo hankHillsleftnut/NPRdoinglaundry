@@ -17,6 +17,7 @@ extension Platform.Diagnostics {
         /// 7 days: the report's window (docs/team/flows/diagnostics.md).
         static let retention: TimeInterval = 7 * 24 * 60 * 60
         static let batchSize = 50
+        static let shownKept = 4
         static let flushAfter: Duration = .seconds(2)
         /// The most records kept in memory while no database is attached:
         /// each ring's cap, so the first flush can fill every ring and no
@@ -30,6 +31,9 @@ extension Platform.Diagnostics {
         var unsent: [Stamped<Event>] = []
         /// False while "help improve retro" is off: nothing waits to be sent.
         var keepsUnsent: Bool
+        /// The pages shown lately, newest last, at most `Self.shownKept`: where "what's going on?" was opened from.
+        /// In memory only, and emptied at sign-out.
+        private(set) var shown: [Screen] = []
         /// Called each time another `gatherSize` events are waiting.
         var gathered: (@Sendable () -> Void)?
         private var scheduledFlush: Task<Void, Never>?
@@ -73,6 +77,9 @@ extension Platform.Diagnostics {
             pending = Self.bounded(pending)
             if case let .event(event) = record {
                 keepUnsent(event, at: at)
+                if case let .screenShown(screen) = event, shown.last != screen {
+                    shown = Array((shown + [screen]).suffix(Self.shownKept))
+                }
             }
             if database == nil {
                 return
@@ -114,6 +121,7 @@ extension Platform.Diagnostics {
             flush()
             pending = []
             unsent = [] // the person leaving takes their unsent events with them: never sent as the next person
+            shown = []
             database = nil
             if erasingDatabase {
                 do {
@@ -157,6 +165,11 @@ extension Platform.Diagnostics {
             guard let database else { return [] }
             let cutoff = cutoff
             return try database.writer.read { try Store.DiagnosticRow.inRing(ring, since: cutoff).fetchAll($0) }
+        }
+
+        /// The page shown most lately that is not `page`: where the person was before they opened `page`.
+        func lastShown(otherThan page: Screen) -> Screen? {
+            shown.last { $0 != page }
         }
 
         /// Waits for a flush the delay scheduled, if one is scheduled. For tests.
