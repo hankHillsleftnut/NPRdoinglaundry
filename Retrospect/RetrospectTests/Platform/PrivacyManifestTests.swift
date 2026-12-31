@@ -169,14 +169,17 @@ struct PrivacyManifestTests {
         #expect(try declared(in: Self.appRoot)["NSPrivacyAccessedAPICategoryUserDefaults"]?.contains("CA92.1") == true)
     }
 
-    @Test("the collected data is exactly what the new backend receives, each linked, not tracking, for app functionality")
+    @Test("the collected data is exactly what the new backend receives, each linked, not tracking, for app functionality (and analytics for taps)")
     func collectedData() throws {
         let collected = try #require(try manifest(in: Self.appRoot)["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
         #expect(Set(collected.compactMap { $0["NSPrivacyCollectedDataType"] as? String }) == Self.expectedData)
         for entry in collected {
             #expect(entry["NSPrivacyCollectedDataTypeLinked"] as? Bool == true)
             #expect(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool == false)
-            #expect(entry["NSPrivacyCollectedDataTypePurposes"] as? [String] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])
+            // Which pages and buttons (contract 00 §5b) is also how we learn where people stop: analytics, said so.
+            let interaction = entry["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeProductInteraction"
+            let purposes = ["NSPrivacyCollectedDataTypePurposeAppFunctionality"] + (interaction ? ["NSPrivacyCollectedDataTypePurposeAnalytics"] : [])
+            #expect(entry["NSPrivacyCollectedDataTypePurposes"] as? [String] == purposes)
         }
     }
 

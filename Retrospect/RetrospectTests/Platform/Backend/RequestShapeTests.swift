@@ -40,6 +40,9 @@ struct RequestShapeTests {
             row("00/redeem.request", Backend.InviteCodeBody.self, path: "/v2/invites/redeem", externalKey: true) { E.InviteRedeem(code: $0.code, key: key) },
             row("00/diagnostics.request", Platform.Diagnostics.Report.self, path: "/v2/diagnostics", keyField: "reportId") { E.SendReport(report: $0) },
             row("00/diagnostics.request.minimal", Platform.Diagnostics.Report.self, path: "/v2/diagnostics", keyField: "reportId") { E.SendReport(report: $0) },
+            row("00/events.request", E.SendEvents.Batch.self, path: "/v2/events") {
+                try E.SendEvents(sessionID: #require(UUID(uuidString: $0.sessionId)), events: $0.events)
+            },
             row("01/answer.create.request", E.OnboardingAnswer.Body.self, path: "/v2/onboarding/answers", keyField: "clientEntryId") {
                 E.OnboardingAnswer(body: $0)
             },
@@ -72,9 +75,8 @@ struct RequestShapeTests {
     /// These fixtures have no Backend.Endpoints type on main. Replace each entry with a row as its seam lands.
     private static let notYetAnEndpoint: [String: String] = [
         "00/auth-google.request": "PL1.4 (Google sign-in)",
-        "00/events.request": "the app's events sender",
-        "00/feedback.request": "the app's note to us",
         "00/public-waitlist.request": "PL1.7 (public waitlist)",
+        "00/feedback.request": "app/say-something (the note to us)",
         "01/device.register.request": "PL5.1 (push registration)",
         "01/source.connect.ondevice.request": "PL3.7b2 (source connection)",
         "01/job.create.request": "CT.03-first (jobs door deferred)",

@@ -155,29 +155,12 @@ extension ContractFixtureTests {
         let website: String
     }
 
-    /// `POST /v2/events`: the app's sender comes in its own PR.
-    struct EventsRequest: Decodable {
-        struct Event: Decodable {
-            let t: String
-            let kind: String
-            let screen: String?
-            let control: String?
-        }
-
-        let sessionId: String
-        let events: [Event]
-    }
-
-    struct EventsAnswer: Decodable {
-        let keeping: Bool
-    }
-
-    /// `POST /v2/feedback`: the app's note comes in its own PR.
-    struct NoteToUsRequest: Decodable {
+    /// Contract 00 §5c's body, until the app has an endpoint for it.
+    struct FeedbackNote: Decodable {
         let id: String
         let words: String
         let about: String?
-        let screen: String?
+        let screen: Platform.Diagnostics.Screen?
     }
 
     struct RedeemRequest: Decodable {
