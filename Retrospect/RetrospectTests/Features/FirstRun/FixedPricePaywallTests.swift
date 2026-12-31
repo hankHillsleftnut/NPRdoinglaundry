@@ -30,7 +30,7 @@ struct FixedPricePaywallTests {
         }
     }
 
-    @Test("source fence: no DEBUG, no StoreKit, no store calls or sample paywall in non-DEBUG app source")
+    @Test("source fence: the fixed-price provider knows no StoreKit, and no sample paywall is built in non-DEBUG app source")
     func fence() throws {
         let app = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -41,9 +41,6 @@ struct FixedPricePaywallTests {
         let files = try #require(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
         for case let file as URL in files where file.pathExtension == "swift" {
             let text = try String(contentsOf: file, encoding: .utf8)
-            for word in ["Product.products", "AppStore.sync"] {
-                #expect(!text.contains(word), "\(file.lastPathComponent) names \(word)")
-            }
             if file.lastPathComponent != "SamplePaywall.swift", file.lastPathComponent != "FirstRunScreens+Launcher.swift", file.lastPathComponent != "Paywall.swift", file.lastPathComponent != "PaywallPage.swift" {
                 let live = text.components(separatedBy: "#if DEBUG").first ?? text
                 #expect(!live.contains("SamplePaywall("), "\(file.lastPathComponent) builds the sample paywall outside DEBUG")

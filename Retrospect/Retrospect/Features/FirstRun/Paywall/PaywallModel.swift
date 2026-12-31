@@ -80,8 +80,8 @@ final class PaywallModel {
         case .subscribed:
             phase = .left(choice)
             onDone(choice)
-        case .cancelled, .failed:
-            // not reachable on the sample (dummy buttons); the plans stay and nothing is lost
+        case .cancelled, .pending, .otherAccount, .unconfirmed, .failed:
+            // nothing unlocked: the plans stay and nothing is lost (the page's words for each come with the page)
             phase = .offer(offer)
         }
     }

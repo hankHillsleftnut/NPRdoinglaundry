@@ -25,7 +25,7 @@ final class SamplePaywall: Flows.Paywall {
     static let offer = Flows.Offer(
         monthly: Flows.Plan(id: "sample.monthly", displayPrice: "$24.99", period: .month),
         yearly: Flows.Plan(id: "sample.yearly", displayPrice: "$239.99", period: .year),
-        saving: "save 20%"
+        savingPercent: 20
     )
 
     /// How many plans were chosen (tests only read it; nothing is kept between launches).
@@ -45,6 +45,19 @@ final class SamplePaywall: Flows.Paywall {
     func choose(_: Flows.Plan) async -> Flows.Purchase {
         choices += 1
         return answer
+    }
+
+    func confirm() async -> Flows.Purchase {
+        answer
+    }
+
+    /// The sample has nothing to restore and asks nobody.
+    func restore() async -> Flows.Restore {
+        .nothing
+    }
+
+    func entitlement() async -> Result<Flows.Entitlement, Flows.Failure> {
+        .success(Flows.Entitlement(required: true, active: false))
     }
 }
 #endif

@@ -197,15 +197,6 @@ extension ContractFixtureTests {
         let appVersion: String
     }
 
-    struct Entitlement: Decodable {
-        let active: Bool
-        let productId: String?
-        let inTrial: Bool?
-        let expiresAt: Date?
-        let willRenew: Bool?
-        let environment: String?
-    }
-
     struct GoalCandidates: Decodable {
         struct Goal: Decodable {
             let title: String

@@ -279,7 +279,7 @@ extension Platform.Log {
             case .guessByID: logger.info("request /v2/guesses/:id: status \(status), \(ms) ms")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
                  .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
-                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
+                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead, .entitlement:
                 record(sentInvite: path, status: status, ms: ms)
             }
         }
@@ -341,7 +341,7 @@ extension Platform.Log {
                     status: status,
                     ms: ms
                 )
-            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(sentSources: path, status: status, ms: ms)
+            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .entitlement: record(sentSources: path, status: status, ms: ms)
             default: break
             }
         }
@@ -361,7 +361,7 @@ extension Platform.Log {
             case .guessByID: logger.error("unknown error code from /v2/guesses/:id")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
                  .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
-                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
+                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead, .entitlement:
                 record(unknownCodeFromInvite: path)
             }
         }
@@ -377,7 +377,7 @@ extension Platform.Log {
             case .account: logger.error("unknown error code from /v2/account")
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
                  .goalsRead: record(unknownCodeFromFirstRun: path)
-            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(unknownCodeFromSources: path)
+            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .entitlement: record(unknownCodeFromSources: path)
             default: break
             }
         }
@@ -425,7 +425,7 @@ extension Platform.Log {
             case .guessByID: logger.info("401 on /v2/guesses/:id: refreshed and replayed once")
             case .access, .waitlist, .invitesCheck, .invitesRedeem, .invitesMine, .invitePreview, .account, .podcasts, .episodeByID,
                  .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
-                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead:
+                 .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .goalsRead, .entitlement:
                 record(replayedInvite: path)
             }
         }
@@ -441,7 +441,7 @@ extension Platform.Log {
             case .account: logger.info("401 on /v2/account: refreshed and replayed once")
             case .podcasts, .episodeByID, .episodeFeedback, .onboardingAnswers, .onboardingComplete, .onboardingReflect, .voiceSpeak, .onboardingDreaming,
                  .goalsRead: record(replayedFirstRun: path)
-            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches: record(replayedSources: path)
+            case .sourceConnect, .knowsYou, .sourceConnected, .sourceBatches, .entitlement: record(replayedSources: path)
             case .meta, .diagnostics, .entries, .entriesToday, .briefsLatest, .briefsEnabled, .briefByID, .conversation, .guesses, .entryByID,
                  .journalMessages, .threads, .threadByID, .threadReply,
                  .authApple, .authGoogle, .authRefresh, .authSignout, .guessByID,

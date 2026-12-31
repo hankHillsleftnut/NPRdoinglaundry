@@ -45,6 +45,8 @@ extension Platform {
         private let openDatabase: @Sendable (String) throws -> Store.LocalDatabase
         /// The tests' seam for the person's outbox (`PersonStack.open(sender:)`); nil in the app, which sends through the client.
         private let outboxSender: (any Store.OutboxSending)?
+        /// Apple's store for the person's paywall (`PersonStack.open(purchasing:)`); nil in previews and tests, where nothing is sold.
+        private let purchasing: (any Platform.Billing.Purchasing)?
         /// Diagnostics work runs one piece after another on this chain, so
         /// foreground and background land in the order the scene changed.
         private var diagnosticsWork: Task<Void, Never>?
@@ -120,7 +122,7 @@ extension Platform {
             backgroundTasks: Platform.BackgroundTasks = .uiKit,
             openDatabase: @escaping @Sendable (String) throws -> Store.LocalDatabase = { try Store.LocalDatabase.inMemory(ownerUserID: $0) },
             unsentSource: Box<Store.Outbox?> = Box(nil),
-            outboxSender: (any Store.OutboxSending)? = nil,
+            outboxSender: (any Store.OutboxSending)? = nil, purchasing: (any Platform.Billing.Purchasing)? = nil,
             firstAuthorization: any Session.FirstAuthorizationKeeping = Session.MemoryFirstAuthorization(),
             pendingInviteCode: @escaping @Sendable () async -> String? = { nil },
             diagnostics: Platform.Diagnostics.Recorder? = nil,
@@ -157,6 +159,7 @@ extension Platform {
             self.backgroundTasks = backgroundTasks
             self.openDatabase = openDatabase
             self.outboxSender = outboxSender
+            self.purchasing = purchasing
             // The client's recorder when the caller built one (`live`, `preview`), so requests and the rest share one.
             self.diagnostics = diagnostics ?? Platform.Diagnostics.Recorder(log: log)
             crashReporter = Platform.Diagnostics.CrashReporter(sink: self.diagnostics)
@@ -208,7 +211,7 @@ extension Platform {
                 launch: launch, configuration: configuration, log: log, session: session, client: client, reachability: reachability,
                 invites: invites, floor: floor,
                 openDatabase: { try Store.LocalDatabase.onDisk(ownerUserID: $0) },
-                unsentSource: unsentSource,
+                unsentSource: unsentSource, purchasing: Platform.Billing.SystemPurchasing(),
                 firstAuthorization: store,
                 pendingInviteCode: { try? await store.pendingInviteCode() },
                 diagnostics: diagnostics,
@@ -470,7 +473,7 @@ extension Platform {
             let person = PersonStack.open(
                 database: database, userID: userID,
                 using: PersonStack.Dependencies(client: client, session: session, reachability: reachability, log: log),
-                sender: outboxSender
+                sender: outboxSender, purchasing: purchasing
             )
             self.person = person
             unsentSource.value = person.outbox
