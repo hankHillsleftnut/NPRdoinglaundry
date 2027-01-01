@@ -267,14 +267,22 @@ struct PaywallPage: View {
         .padding(.top, RDimension.space4)
     }
 
+    /// The sheet holds its own margin, so the list runs out into it: a scroll view cuts at its edge, and the
+    /// tilted tiles and their shadows reach a little past the column.
+    private var bleed: CGFloat {
+        style == .firstRun ? RDimension.space0 : RDimension.space4
+    }
+
     private var benefits: some View {
         ScrollView {
             benefitList
                 // room for the fade, so the last row can scroll clear of it
                 .padding(.bottom, RDimension.space16)
+                .padding(.horizontal, bleed)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
+        .padding(.horizontal, -bleed)
         .frame(maxHeight: .infinity)
     }
 
