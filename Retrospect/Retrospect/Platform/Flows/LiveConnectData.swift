@@ -43,6 +43,8 @@ final class LiveConnectData: Flows.Connect {
     @ObservationIgnored private let reachability: any Backend.Reachability
     @ObservationIgnored private let connectors: [String: any OnDeviceConnector]
     @ObservationIgnored private var stopped = false
+    /// Where "a source was connected from here" is recorded, by id only (set by the person's stack; nil records nothing).
+    @ObservationIgnored var taps: Platform.Diagnostics.Recorder?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var accountDoors: [String: String] = [:]
     @ObservationIgnored private var runningAccount: String?
@@ -162,6 +164,7 @@ final class LiveConnectData: Flows.Connect {
 
     func connect(_ id: Flows.ConnectSource.ID) async -> Flows.ConnectOutcome {
         guard !stopped else { return .notConnected }
+        await taps?.tapped(.sourceConnect, fallback: .settings)
         if let existing = running[id] {
             return await existing.value
         }

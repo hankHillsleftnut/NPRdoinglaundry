@@ -46,8 +46,11 @@ extension Session {
         @ObservationIgnored private let apple: any AppleSigningIn
         @ObservationIgnored private let log: any Platform.LogSink
         @ObservationIgnored private let google: GoogleSignIn?
+        /// Where "sign in with apple / google" is recorded, by id only; nil records nothing.
+        @ObservationIgnored private let taps: Platform.Diagnostics.Recorder?
 
-        init(apple: any AppleSigningIn, log: any Platform.LogSink, google: GoogleSignIn? = nil) {
+        init(apple: any AppleSigningIn, log: any Platform.LogSink, google: GoogleSignIn? = nil, taps: Platform.Diagnostics.Recorder? = nil) {
+            self.taps = taps
             self.apple = apple
             self.log = log
             self.google = google
@@ -62,6 +65,7 @@ extension Session {
             guard phase != .signingIn else { return alreadyRunning(.google) }
             phase = .signingIn
             outcome = nil
+            await taps?.tapped(.signInGoogle, fallback: .signIn)
             do {
                 let signedIn = try await google.run()
                 outcome = signedIn
@@ -87,6 +91,7 @@ extension Session {
                 phase = .idle
             }
             apple.prepare(request)
+            Task { [taps] in await taps?.tapped(.signInApple, fallback: .signIn) }
         }
 
         /// The button's `onCompletion`. Starts the sign-in; read `phase` for the result.

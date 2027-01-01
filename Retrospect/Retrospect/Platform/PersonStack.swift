@@ -80,6 +80,8 @@ extension Platform {
             let session: Session.Manager
             let reachability: any Backend.Reachability
             let log: any Platform.LogSink
+            /// Where the controls that matter are recorded (an entry sent, a source connected); nil records nothing.
+            var diagnostics: Platform.Diagnostics.Recorder?
         }
 
         /// Whether the reflect door takes the `voice` field. A server from before F371 refuses it; that is remembered
@@ -146,6 +148,7 @@ extension Platform {
                 repository: repository, outbox: outbox, reachability: reachability, conversation: client,
                 threads: LiveThreads(client: client, ledger: ledger)
             )
+            journalData.taps = app.diagnostics
             let ear = LiveListening(recognizer: Platform.Speech.Recognizer(conversation: true))
             let voice = Platform.Speech.ServerVoice.live(client: client)
             let voiceField = ReflectVoiceField()
@@ -177,7 +180,9 @@ extension Platform {
             stack.register(podcasts)
             stack.register(You.open(client: client, outbox: outbox))
             stack.register(Goals.open(client: client))
-            stack.register(Connect.open(client: client, reachability: reachability, outbox: outbox))
+            let connect = Connect.open(client: client, reachability: reachability, outbox: outbox)
+            connect.data.taps = app.diagnostics
+            stack.register(connect)
             return stack
         }
 

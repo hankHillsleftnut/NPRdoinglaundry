@@ -26,16 +26,57 @@ struct UsageSharingTests {
 struct RecordsScreenTests {
     typealias Screen = NewAppRoot.Screen
 
-    @Test("the root's pages are reported by their closed-list ids; pages with nothing to count are not")
+    @Test("the root reports its own pages; the gate, the first run and the shell say what they show themselves")
     func rootPages() {
         #expect(Screen.signIn(returning: false, endedByServer: false).reported == .signIn)
         #expect(Screen.signIn(returning: true, endedByServer: true).reported == .signIn)
-        #expect(Screen.inviteGate.reported == .inviteGate)
-        #expect(Screen.firstRun.reported == .firstRun)
-        #expect(Screen.journal.reported == .journal)
         #expect(Screen.updateRequired.reported == .updateRequired)
-        for quiet in [Screen.blank, .locked, .paused, .storeFailed] {
-            #expect(quiet.reported == nil)
+        for elsewhere in [Screen.inviteGate, .firstRun, .journal, .blank, .locked, .paused, .storeFailed] {
+            #expect(elsewhere.reported == nil)
+        }
+    }
+
+    @Test("every step of the first run has an id of its own, so we can see which page people give up on")
+    func firstRunSteps() {
+        let steps = LiveFirstRunHost.Step.allCases
+        let ids = steps.map(\.reported)
+        #expect(!ids.contains(.firstRun), "no step falls back to the one id that hides where")
+        #expect(Set(ids).count == steps.count)
+        #expect(ids.allSatisfy { $0.rawValue.hasPrefix("first_run.") })
+        #expect(LiveFirstRunHost.Step.questionsRest.reported == .firstRunQuestionsRest)
+        #expect(LiveFirstRunHost.Step.gettingReady.reported == .firstRunGettingReady)
+        #expect(LiveFirstRunHost.Step.paywall.reported == .firstRunPaywall)
+        #expect(LiveFirstRunHost.Step.snakeCase("questionsRest") == "questions_rest")
+    }
+
+    @Test("every tab has its id, the brief is a page and the player is a sheet")
+    func shellPages() {
+        #expect(RTab.allCases.map(\.reported) == [.journal, .podcasts, .goals, .you])
+        #expect(AppSheet.brief(id: nil).reportedPage == .brief && AppSheet.brief(id: nil).reportedSheet == nil)
+        #expect(AppSheet.episode(id: "e1").reportedSheet == .player && AppSheet.episode(id: "e1").reportedPage == nil)
+        #expect(AppSheet.share.reportedPage == nil && AppSheet.share.reportedSheet == nil)
+    }
+
+    @Test("a control that matters is recorded on the page showing now, by id")
+    func tapped() async throws {
+        let database = try Store.LocalDatabase.inMemory()
+        let recorder = Platform.Diagnostics.Recorder(database: database, log: Platform.Log.Recorder())
+        await recorder.tapped(.signInGoogle, fallback: .signIn)
+        await recorder.record(.event(.screenShown(.firstRunConnect)))
+        await recorder.tapped(.sourceConnect, fallback: .settings)
+
+        let rows = try await recorder.rows(in: .events).map(\.payload)
+        #expect(try rows == [
+            Platform.Diagnostics.Recorder.encode(.event(.controlTapped(.signInGoogle, on: .signIn))),
+            Platform.Diagnostics.Recorder.encode(.event(.screenShown(.firstRunConnect))),
+            Platform.Diagnostics.Recorder.encode(.event(.controlTapped(.sourceConnect, on: .firstRunConnect))),
+        ])
+    }
+
+    @Test("every page has a plain name for the note's line, and none is the catch-all except the old screens")
+    func plainNames() {
+        for page in Platform.Diagnostics.Screen.allCases where !page.rawValue.hasPrefix("legacy.") {
+            #expect(SaySomethingCopy.name(of: page) != "the app", "\(page.rawValue)")
         }
     }
 

@@ -152,6 +152,7 @@ struct LiveFirstRunHost: View {
         content
             // behind the keyboard and the home indicator too: the keyboard's rounded corners would show the window's white (F48)
             .background(RColor.backgroundCanvas.ignoresSafeArea(.all, edges: .all))
+            .recordsPage(step?.reported) // which step is up, by id (RecordsScreen.swift)
             // change 49 (F276, 49-D): one continuous move, the sheet into the paywall's mini player, the paywall
             // pulled up behind it
             .firstEpisodeCollapse(active: handingOver) {

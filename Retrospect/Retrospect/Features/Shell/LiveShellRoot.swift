@@ -67,6 +67,8 @@ struct LiveShellRoot: View {
         // the person's library and the one player, for the episode sheet and the mini-player (PC.live.tab, PC.live.mini)
         .environment(\.podcastsData, platform.person?.podcastsData)
         .environment(\.playback, platform.playback)
+        // which tab is up, and the brief or the player over it, by id; a leaf, so this body still never reads the sheet
+        .background { ShellPageProbe(model: model) }
         // F382: the cue as an episode's session starts (the player opens, or it plays from a tap) and as it leaves the
         // player. A leaf of its own: this body never reads the sheet, so a sheet rising does not rebuild the shell
         .background { SessionSoundsProbe(model: model, playback: platform.playback) }

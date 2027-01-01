@@ -84,7 +84,17 @@
     "legacy.you",
     "legacy.settings",
     "first_run",
-    "first_episode"
+    "first_episode",
+    "podcasts",
+    "goals",
+    "you",
+    "first_run.questions",
+    "first_run.privacy",
+    "first_run.connect",
+    "first_run.questions_rest",
+    "first_run.getting_ready",
+    "first_run.tease",
+    "first_run.paywall"
   ],
   "sheets": [
     "player",
@@ -126,7 +136,9 @@
     "first_episode.play",
     "first_episode.continue",
     "feedback.open",
-    "feedback.send"
+    "feedback.send",
+    "sign_in.google",
+    "source.connect"
   ],
   "failures": [
     "network",
