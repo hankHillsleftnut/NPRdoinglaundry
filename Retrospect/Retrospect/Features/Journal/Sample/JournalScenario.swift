@@ -61,6 +61,9 @@ enum JournalScenario: String, CaseIterable, Sendable {
     case editing
     /// 24b: `full`'s day, and a send gets Retro's real reply: the thinking dots while it writes, then its words.
     case threadReply
+    /// PW.everyone: `full`'s day, and a send's reply needs a plan: the quiet line that opens the plans stands
+    /// where the reply would be (no plans rise on a sample page).
+    case threadNeedsPlan
 
     /// The drawer search the launcher types in for this scenario.
     var presetQuery: String? {

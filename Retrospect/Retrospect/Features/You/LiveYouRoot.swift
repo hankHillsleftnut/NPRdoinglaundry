@@ -36,6 +36,8 @@ private struct LiveYouContent: View {
     @State private var model: YouModel
     @State private var navigator = YouNavigator()
     @Environment(\.shellTab) private var shellTab
+    /// PW.everyone: where "show the plans" is said.
+    @Environment(\.planGate) private var planGate
     /// A7: coming back to the tab reads again at most once a minute.
     @State private var looks = LookThrottle()
 
@@ -47,6 +49,16 @@ private struct LiveYouContent: View {
     var body: some View {
         YouStack(data: data, navigator: navigator, joinsApp: true, opensBeliefs: true) {
             YouPage(model: model, navigator: navigator, loadsOnAppear: false)
+        }
+        // PW.everyone: a question the person just asked needs a plan, so the plans rise over the page (their question
+        // stays in the field); once a plan is confirmed it is asked again as typed
+        .onChange(of: model.needsPlan) { _, needs in
+            if needs {
+                planGate?.raise(.asking)
+            }
+        }
+        .onChange(of: planGate?.unlocks) {
+            Task { await model.askAgainAfterPlan() }
         }
         .task(id: shellTab.isShown) {
             guard shellTab.isShown, looks.begin(for: data) else { return }

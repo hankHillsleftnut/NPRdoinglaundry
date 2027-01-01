@@ -144,10 +144,13 @@ extension Platform {
             let personFlags = Store.PersonFlags(database: database)
             let briefShapes = Store.BriefShapes(database: database)
             let repository = Platform.Repositories.Journal(database: database, client: client)
+            // PW.everyone: one gate for the person; the journal's two reply doors say when a reply needed a plan
+            let planGate = Flows.PlanGate()
             let journalData = LiveJournalData(
                 repository: repository, outbox: outbox, reachability: reachability, conversation: client,
                 threads: LiveThreads(client: client, ledger: ledger)
             )
+            planGate.follow(journalData)
             let ear = LiveListening(recognizer: Platform.Speech.Recognizer(conversation: true))
             let voice = Platform.Speech.ServerVoice.live(client: client)
             let voiceField = ReflectVoiceField()
@@ -180,7 +183,7 @@ extension Platform {
             stack.register(You.open(client: client, outbox: outbox))
             stack.register(Goals.open(client: client))
             stack.register(Connect.open(client: client, reachability: reachability, outbox: outbox))
-            stack.register(Purchases.open(client: client, userID: userID, purchasing: purchasing))
+            stack.register(Purchases.open(client: client, userID: userID, purchasing: purchasing, planGate: planGate))
             return stack
         }
 

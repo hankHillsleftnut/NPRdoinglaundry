@@ -294,6 +294,20 @@ final class YouModel {
         search = nil
     }
 
+    /// PW.everyone: the question just asked was refused for want of a plan (contract 01 §8).
+    var needsPlan: Bool {
+        if case let .failed(failure, _) = phase {
+            return failure.kind == .subscriptionRequired
+        }
+        return false
+    }
+
+    /// PW.everyone: a plan was confirmed, so the question that was refused is asked again, as it was typed.
+    func askAgainAfterPlan() async {
+        guard needsPlan, let question = submittedQuestion else { return }
+        await submit(question, at: now())
+    }
+
     func retry() async {
         guard case let .failed(failure, _) = phase, failure.canRetrySearch,
               let question = submittedQuestion else { return }

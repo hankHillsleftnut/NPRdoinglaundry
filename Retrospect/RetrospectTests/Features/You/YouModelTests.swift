@@ -113,7 +113,7 @@ struct YouModelTests {
     @Test("YO-1 and YO-2 are registered with their states")
     func registered() {
         #expect(ScreenRegistry.screen("YO-1")?.states == ["rest", "live"])
-        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing", "offline", "spent", "cited", "empty", "searching", "sources", "live", "failed"])
+        #expect(ScreenRegistry.screen("YO-2")?.states == ["found", "nothing", "offline", "spent", "cited", "empty", "searching", "sources", "live", "failed", "needsPlan"])
     }
 
     @Test("a named orb opens priya's sheet (the one person drawn); still true keeps it and closes")
@@ -190,6 +190,33 @@ extension YouModelTests {
         await model.retry()
         #expect(data.calls == 2)
         #expect(model.phase == .failed(.spent(retryAfter: 3600), previous: nil))
+    }
+
+    @Test("PW.everyone: a question refused for want of a plan is kept, never retried by itself, and asked again as typed once a plan is confirmed")
+    func askedAgainAfterAPlan() async {
+        let data = SteppedYou()
+        let model = YouModel(data: data)
+        model.query = "when do i sleep best"
+        #expect(!model.needsPlan)
+        let first = Task { await model.ask() }
+        await data.waitForPending(1)
+        data.fail(at: 0, .subscriptionRequired)
+        await first.value
+        #expect(model.needsPlan)
+        #expect(model.phase == .failed(.subscriptionRequired, previous: nil))
+        #expect(model.query == "when do i sleep best", "their question stays in the field")
+        // try again is not offered and does nothing: a plan is what changes the answer
+        await model.retry()
+        #expect(data.calls == 1)
+        let again = Task { await model.askAgainAfterPlan() }
+        await data.waitForPending(2)
+        #expect(data.questions == ["when do i sleep best", "when do i sleep best"])
+        data.fail(at: 1, .offline)
+        await again.value
+        #expect(!model.needsPlan)
+        // with nothing refused, a confirmed plan asks nothing
+        await model.askAgainAfterPlan()
+        #expect(data.calls == 2)
     }
 
     @Test func clearCancelsAndDropsALateAnswer() async {

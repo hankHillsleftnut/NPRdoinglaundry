@@ -97,6 +97,8 @@
       "paywall-unconfirmed",
       "paywall-failed",
       "paywall-nothing-to-restore",
+      "paywall-over-reply",
+      "paywall-over-asking",
       "first-home",
       "first-home-still",
       "first-home-long"
@@ -138,6 +140,7 @@
       "deleteDialog",
       "editing",
       "threadReply",
+      "threadNeedsPlan",
       "briefMini"
     ]
   },
@@ -177,6 +180,7 @@
       "deleteDialog",
       "editing",
       "threadReply",
+      "threadNeedsPlan",
       "briefMini"
     ]
   },
@@ -331,7 +335,8 @@
       "searching",
       "sources",
       "live",
-      "failed"
+      "failed",
+      "needsPlan"
     ]
   },
   {

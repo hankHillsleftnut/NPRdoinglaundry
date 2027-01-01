@@ -11,6 +11,8 @@ import Foundation
 final class SampleYou: YouData {
     enum Scenario {
         case content, offline, failed, spent
+        /// PW.everyone: the page loads, and asking needs a plan.
+        case needsPlan
         /// Y.live-steps: the answer never comes (for filming the wait), with or without the fast list.
         case held(found: Bool)
         /// The fast list after about a second, the answer after about five: a search at a real pace.
@@ -25,7 +27,7 @@ final class SampleYou: YouData {
 
     private func state<T>(_ value: T) -> Flows.YouState<T> {
         switch scenario {
-        case .content, .held, .paced, .liveRest: .content(value)
+        case .content, .held, .paced, .liveRest, .needsPlan: .content(value)
         case .offline: .offline(nil)
         case .failed: .failed(.server)
         case .spent: .failed(.spent(retryAfter: 3600))
@@ -52,6 +54,7 @@ final class SampleYou: YouData {
         case .offline: return .failure(.offline)
         case .failed: return .failure(.server)
         case .spent: return .failure(.spent(retryAfter: 3600))
+        case .needsPlan: return .failure(.subscriptionRequired)
         case .held:
             try? await Task.sleep(for: .seconds(3600))
             return .failure(.signedOut)
@@ -72,7 +75,7 @@ final class SampleYou: YouData {
         case .paced:
             try? await Task.sleep(for: .milliseconds(900))
             return Task.isCancelled ? nil : (Self.asksMove(question) ? Self.moveFound : [])
-        case .content, .offline, .failed, .spent, .held, .liveRest: return nil
+        case .content, .offline, .failed, .spent, .needsPlan, .held, .liveRest: return nil
         }
     }
 

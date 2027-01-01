@@ -163,6 +163,8 @@ struct ConnectLaunch: View {
 struct PaywallLaunch: View {
     let scenario: PaywallScenario
     @State private var left: PaywallModel.Exit?
+    /// The two "over a page" states: the sheet is up until it is closed or pulled down.
+    @State private var overShown = true
     @State private var model: PaywallModel?
 
     var body: some View {
@@ -173,6 +175,18 @@ struct PaywallLaunch: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RColor.backgroundCanvas)
                 .accessibilityIdentifier("paywall.left")
+        } else if let model, let reason = scenario.over {
+            // PW.everyone: the plans as they rise over a page: a sheet at the full detent, closable
+            RSheetHost {
+                Text("the page they were on")
+                    .rText(.textMd)
+                    .foregroundStyle(RColor.textSecondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(RColor.backgroundCanvas)
+                    .rSheet(isPresented: $overShown, detent: .full) {
+                        PaywallPage(model: model, still: true, style: .over(reason), close: { overShown = false })
+                    }
+            }
         } else if let model {
             // the still and the nudge film hold everything in place; `paywall` plays the build-up (F330)
             PaywallPage(model: model, still: scenario != .paywall)

@@ -361,7 +361,9 @@ struct PaywallModelTests {
         #expect(PaywallScenario.allCases.map(\.rawValue) == [
             "paywall", "paywall-still", "paywall-nudge", "paywall-loading", "paywall-load-failed", "paywall-no-trial",
             "paywall-pending", "paywall-other-account", "paywall-unconfirmed", "paywall-failed", "paywall-nothing-to-restore",
+            "paywall-over-reply", "paywall-over-asking",
         ])
+        #expect(PaywallScenario.allCases.compactMap(\.over) == [.reply, .asking])
         // only the flow's own state leaves the page; every held state keeps its frame
         #expect(PaywallScenario.allCases.filter { $0.answer == .subscribed } == [.paywall])
     }

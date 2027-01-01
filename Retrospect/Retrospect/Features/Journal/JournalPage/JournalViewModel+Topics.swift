@@ -50,7 +50,8 @@ extension JournalViewModel {
         newest: String? = nil,
         opensTopic: Set<String> = [],
         showsReplies: Bool = false,
-        thinking: (String) -> Bool = { _ in false }
+        thinking: (String) -> Bool = { _ in false },
+        needsPlan: (String) -> Bool = { _ in false }
     ) -> [Item] {
         var items: [Item] = []
         var lastAcknowledged: Int?
@@ -65,6 +66,12 @@ extension JournalViewModel {
             // 5b (24b): while Retro is still writing, its thinking dots stand where the reply will appear
             if showsReplies, thinking(id) {
                 items.append(.thinking(after: entry.id))
+                continue
+            }
+            // PW.everyone: the reply needs a plan: one quiet line that opens the plans, in place of silence (and of
+            // the fixed line, which would read as an answer)
+            if showsReplies, needsPlan(id) {
+                items.append(.needsPlan(after: entry.id))
                 continue
             }
             guard let words = acknowledgement(id) else { continue }
@@ -95,6 +102,13 @@ extension JournalViewModel {
         let source = threadSource ?? Flows.EntriesThreadSource(data: data)
         let byKey = Self.byKey(entries)
         return { key in byKey[key].map(source.retroThinking(for:)) ?? false }
+    }
+
+    /// PW.everyone: whether Retro's reply to a message was refused for want of a plan, by its outbox key.
+    func retroNeedsPlan(in entries: [Journal.Entry]) -> (String) -> Bool {
+        let source = threadSource ?? Flows.EntriesThreadSource(data: data)
+        let byKey = Self.byKey(entries)
+        return { key in byKey[key].map(source.needsPlan(for:)) ?? false }
     }
 
     private static func byKey(_ entries: [Journal.Entry]) -> [String: Journal.Entry] {

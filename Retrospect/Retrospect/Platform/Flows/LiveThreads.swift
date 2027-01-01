@@ -25,6 +25,9 @@ final class LiveThreads {
         case said(String)
         /// Retro chose to say nothing, or what it said is gone: nothing at all.
         case silent
+        /// PW.everyone: the server refused the reply for want of a plan (contract 01 §8): a quiet line that opens
+        /// the plans stands where the reply would be. The message itself is sent and kept.
+        case needsPlan
     }
 
     /// Whether the server has threads: nil until asked, false before 041 (the journal then works as before).
@@ -43,6 +46,8 @@ final class LiveThreads {
     @ObservationIgnored let client: any Backend.Sending
     @ObservationIgnored let ledger: Store.ThreadLedger
     @ObservationIgnored private let clock: any Clock<Duration>
+    /// PW.everyone: where "show the plans" is said; set by the person's stack, nil in tests that don't need it.
+    @ObservationIgnored var planGate: Flows.PlanGate?
 
     /// While Retro is still writing (the door's `upstream_timeout`), how long to wait before asking again, and how
     /// many asks in all; past that the fixed line shows until the next look.
@@ -96,7 +101,8 @@ final class LiveThreads {
         let key = messageID.lowercased()
         available = true
         place(key, thread: landing.threadID, divider: landing.startsThread && landing.drawsDivider)
-        ask(key)
+        // the person just sent this: if the reply needs a plan, the plans rise for it
+        ask(key, own: true)
         return true
     }
 
@@ -241,16 +247,30 @@ final class LiveThreads {
 
     /// Asks for Retro's reply to one message, once at a time. The door answers once per message whatever the key,
     /// so asking again (a retry, another look, another launch) never makes a second reply.
-    private func ask(_ key: String) {
+    /// `own` is true only for a message the person sent just now (PW.everyone): a refusal for want of a plan then
+    /// raises the plans. A look at the threads asks with `own` false, so background work never raises anything.
+    private func ask(_ key: String, own: Bool = false) {
         guard !stopped, asking[key] == nil, let thread = threadOf[key], let id = UUID(uuidString: key),
               ledger.claimAsk(key, via: .threadDoor)
         else { return }
         switch replies[key] {
         case .said?, .silent?: return
+        // asked again quietly on a later look: the line about plans stays until the door answers otherwise
+        case .needsPlan?: break
         case .thinking?, nil: replies[key] = .thinking
         }
         asking[key] = Task { [weak self] in
-            await self?.fetchReply(thread: thread, message: id, key: key)
+            await self?.fetchReply(thread: thread, message: id, key: key, own: own)
+        }
+    }
+
+    /// PW.everyone: a plan was confirmed. Every reply that was refused for want of one is asked for again; the
+    /// thinking dots stand where the quiet line was.
+    func askAgainAfterPlan() {
+        guard !stopped else { return }
+        for (key, reply) in replies where reply == .needsPlan {
+            replies[key] = nil
+            ask(key)
         }
     }
 
@@ -258,7 +278,7 @@ final class LiveThreads {
         asking.removeValue(forKey: key)?.cancel()
     }
 
-    private func fetchReply(thread: String, message: UUID, key: String) async {
+    private func fetchReply(thread: String, message: UUID, key: String, own: Bool) async {
         defer {
             if !Task.isCancelled {
                 asking[key] = nil
@@ -279,10 +299,8 @@ final class LiveThreads {
                 guard Self.stillWriting(failure),
                       let wait = Flows.ReplyPacing.wait(after: failure, asked: asks, waited: waited, budget: Self.replyBudget)
                 else {
-                    // refused (the spend limit, a deleted message) or gave up: the fixed line, as before threads
-                    if replies[key] == .thinking {
-                        replies[key] = nil
-                    }
+                    // refused (the spend limit, a deleted message, no plan) or gave up
+                    gaveUp(key, after: failure, own: own)
                     return
                 }
                 waited += wait
@@ -290,6 +308,20 @@ final class LiveThreads {
             } catch {
                 return
             }
+        }
+    }
+
+    /// The asking ended without a reply. For want of a plan (PW.everyone; never asked again by itself): the quiet
+    /// line stands where the reply would be, and only the person's own send raises the plans. Anything else: the
+    /// fixed line, as before threads.
+    private func gaveUp(_ key: String, after failure: Backend.Failure, own: Bool) {
+        if failure.kind == .subscriptionRequired {
+            replies[key] = .needsPlan
+            if own {
+                planGate?.raise(.reply)
+            }
+        } else if replies[key] == .thinking {
+            replies[key] = nil
         }
     }
 
@@ -328,9 +360,14 @@ extension Flows {
             switch threads.reply(for: entry) {
             case let .said(words)?: return words
             case .silent?: return ""
-            case .thinking?: return nil
+            case .thinking?, .needsPlan?: return nil
             case nil: return fallback.retroWords(for: entry)
             }
+        }
+
+        func needsPlan(for entry: Journal.Entry) -> Bool {
+            guard entry.delivery == .sent else { return false }
+            return threads.reply(for: entry) == .needsPlan || fallback.needsPlan(for: entry)
         }
 
         func retroThinking(for entry: Journal.Entry) -> Bool {

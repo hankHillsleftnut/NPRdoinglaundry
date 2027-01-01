@@ -48,12 +48,15 @@ enum YouSearchState: String, CaseIterable {
     /// Y.live-steps: `empty` (nothing asked), `searching` (the first second, held), `sources` (the sources
     /// found so far, held), `live` (a whole search at a real pace: the film), `failed`.
     case empty, searching, sources, live, failed
+    /// PW.everyone: the answer needs a plan: the line says so (no plans rise on a sample page).
+    case needsPlan
 
     var scenario: SampleYou.Scenario {
         switch self {
         case .offline: .offline
         case .spent: .spent
         case .failed: .failed
+        case .needsPlan: .needsPlan
         case .searching: .held(found: false)
         case .sources: .held(found: true)
         case .live: .paced
@@ -64,7 +67,7 @@ enum YouSearchState: String, CaseIterable {
     var question: String {
         switch self {
         case .nothing: SampleYou.unansweredQuestion
-        case .found, .offline, .spent, .failed: SampleYou.sleepQuestion
+        case .found, .offline, .spent, .failed, .needsPlan: SampleYou.sleepQuestion
         case .cited, .searching, .sources, .live, .empty: SampleYou.moveQuestion
         }
     }
