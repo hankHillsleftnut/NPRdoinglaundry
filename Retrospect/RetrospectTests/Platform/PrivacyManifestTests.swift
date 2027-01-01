@@ -19,6 +19,8 @@ struct PrivacyManifestTests {
         "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeCrashData",
         "NSPrivacyCollectedDataTypePerformanceData", "NSPrivacyCollectedDataTypeOtherDiagnosticData",
         "NSPrivacyCollectedDataTypeProductInteraction",
+        // The signed App Store purchase the server keeps (contract 01 §8).
+        "NSPrivacyCollectedDataTypePurchaseHistory",
         // TestFlight audit M5: the Health connector posts health and fitness summaries (steps, energy, heart, sleep, workouts)
         "NSPrivacyCollectedDataTypeHealth", "NSPrivacyCollectedDataTypeFitness",
     ]
