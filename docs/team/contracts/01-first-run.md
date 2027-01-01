@@ -195,6 +195,19 @@ The app decides the first screen from what it already has (PL1.9); one door help
 ```
 → 200 `{ "reflection": "london. a good place to start from.", "placeholder": false }`. `question` 1–500 units, `answer` 1–8,000 after trimming. The reflection is one lowercase sentence under 20 words that ends with a full stop, is never a question, never says "thank you for sharing", and repeats at most 4 of the answer's words in a row. When there is no model, the call is slow or fails, or the rules refuse its line, the answer is one of the fixed neutral lines (`placeholder: true`): "got it. thank you.", "okay. i'll keep that in mind.", "noted. that helps me know you.", "thank you. i'll remember that."; "i don't know" and fillers alone get "that's okay. not knowing is an answer too." without a model call. No line is ever built from pieces of the transcript (F340: "so, you're struggling with is it could be. thank you for sharing that."). With `"voice": true` in the body (F371) the answer also carries `"audio"`: the line as base64 MP3 in Retro's voice, or `null` when it could not be voiced, so a turn is one round trip (its estimated voice cost is added to the log line's cost). Without the field the answer has no `audio` key. The line and its voice share one budget of 3.4 s on the server, under the app's 4 s wait (review PR #417 M1): the voice gets what the model left and its provider call is aborted when that runs out; with under 0.7 s left the text goes back alone (`audio: null`) and the app's voice asks the voice door itself. The app may ask ahead of the answer being accepted (F365: when the words pause and look finished, at most twice a question, plus once for the accepted words if they differ), so a line may be written for words the person then goes on from; nothing is stored either way. The app waits 4 s and says its own "got it. thank you." on any failure.
 
+`POST /v2/onboarding/next-turn` — bucket `voice` (shared with reflect and voice/speak; spend cap), stores nothing here, logs no words. The conversation so far goes in; the one next thing Retro says comes out, chosen by the brain. Off unless the server's `ONBOARDING_NEXT_TURN_USERS` lists the person or `ONBOARDING_NEXT_TURN` is `true`, and the brain's own switch is on. On any error the app asks its built-in questions.
+```json
+{
+  "turnId": "turn-3",
+  "turns": [
+    { "role": "retro", "text": "What's taking up most of your head these days?", "questionId": "base:now" },
+    { "role": "person", "text": "A big launch at work.", "outcome": "answered", "via": "voice" }
+  ],
+  "connected": ["google_calendar"]
+}
+```
+→ 200 `{ "turnId": "turn-3", "questionId": "q:1f0c", "move": "ask", "say": "…", "basis": [{ "kind": "calendar", "quote": "Woodworking class" }], "stage": "specific" }`. `turnId` is one per answer: the brain keeps an answer once however often it is sent. `turns` is at most 80, each `text` at most 8,000 units and 120,000 together; an empty list asks for the first question. Retro's turns carry the `questionId` they came with. A person's turn may carry `outcome` (`answered`, `skipped`, `declined`; declined closes the subject), `via` (`voice`, `typed`) and `unclear: true` when the words may have been misheard. `move`: `ask`; `offer_connect` (its `questionId` is `connect`); `check`, Retro reads the words back, and the next request sends the person's answer without `unclear`; `done`, nothing more is asked. `basis` is why the question is asked and can be empty. `stage`: `baseline`, `specific`, `deeper`. The door waits 12 s and never retries.
+
 `POST /v2/voice/speak` — bucket `voice` (its own: 30 a minute, 200 an hour; spend cap; estimated cost on the log line), stores nothing, logs no words (F338). Retro's real voice for short lines: ElevenLabs, key and voice from the server's environment only. The app never uses the phone's own voice; a line with no audio is shown silently.
 ```json
 { "lines": ["first, where are you based?", "take your time."], "fixed": true }
@@ -331,6 +344,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | `POST /v2/onboarding/complete` | `invite_required`, `unauthenticated` |
 | `POST /v2/onboarding/answers` | `invalid_request`, `idempotency_mismatch`, `invite_required`, `rate_limited` |
 | `POST /v2/onboarding/reflect` | `invalid_request`, `invite_required`, `rate_limited`, `spend_limited` |
+| `POST /v2/onboarding/next-turn` | `not_found` (switched off here or in the brain), `invalid_request`, `invite_required`, `rate_limited`, `spend_limited`, `upstream_timeout`, `upstream_unavailable` |
 | `POST /v2/voice/speak` | `invalid_request`, `invite_required`, `rate_limited`, `spend_limited`, `upstream_unavailable` |
 | `GET /v2/onboarding/dreaming` | `invite_required`, `upstream_timeout`, `upstream_unavailable`, `rate_limited` |
 | `GET /v2/onboarding/answers` | `invite_required` |
@@ -356,6 +370,7 @@ Product ids (`retro.monthly`, `retro.yearly`) are the founder's App Store Connec
 | onboarding/complete | write | by state | no | no |
 | answers (POST) | write | `clientEntryId` | no | no (ingest handed off) |
 | onboarding/reflect | voice | yes (stores nothing) | yes | yes (one small model call; a neutral line without it) |
+| onboarding/next-turn | voice | by `turnId` (the brain keeps an answer once) | yes | yes (one model call, counted by the brain) |
 | voice/speak | voice (own bucket) | yes (stores nothing; fixed lines kept in memory) | yes (estimated per character) | no (ElevenLabs text to speech) |
 | answers (GET), knows-you, sources (GET), podcasts (GET, `upcoming`), episode (GET), entitlement (GET) | read | read | no | readiness / summary only |
 | goals | expensive | no (saves nothing) | yes | yes (one model call) |

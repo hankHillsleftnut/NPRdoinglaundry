@@ -76,6 +76,7 @@ struct RequestShapeTests {
         "01/device.register.request": "PL5.1 (push registration)",
         "01/source.connect.ondevice.request": "PL3.7b2 (source connection)",
         "01/job.create.request": "CT.03-first (jobs door deferred)",
+        "01/onboarding.next-turn.request": "onboarding chat, piece 4 (the app asks the brain for its next question)",
         "02/entry.edit.request": "PL3.1e (journal edit door)",
         "02/correction.request": "PL3.1e (journal correction door)",
         "02/correction.request.minimal": "PL3.1e (journal correction door)",

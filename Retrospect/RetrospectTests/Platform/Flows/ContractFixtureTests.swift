@@ -186,6 +186,8 @@ struct ContractFixtureTests {
         "answer.create.request.skipped": request(FirstRunAnswer.Body.self, required: ["questionKey", "text", "given", "clientEntryId", "createdAt"]),
         "answer.create.response": decodes(FirstRunAnswer.Saved.self),
         "onboarding.complete.response": decodes(Backend.Endpoints.OnboardingComplete.Completed.self),
+        "onboarding.next-turn.request": request(NextTurnSend.self, required: ["turnId", "turns", "connected"]),
+        "onboarding.next-turn.response": decodes(NextTurn.self),
         "episode.first": decodes(Backend.Endpoints.EpisodeByID.Found.self),
         "episode.first.minimal": decodes(Backend.Endpoints.EpisodeByID.Found.self),
         "answers.list": decodes(AnswersList.self),

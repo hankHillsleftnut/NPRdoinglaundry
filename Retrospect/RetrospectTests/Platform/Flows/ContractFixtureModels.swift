@@ -242,6 +242,37 @@ extension ContractFixtureTests {
         let job: Job?
     }
 
+    /// Contract 01's next question in the onboarding chat: what the app sends. The app has no such call yet.
+    struct NextTurnSend: Decodable {
+        struct Turn: Decodable {
+            let role: String
+            let text: String
+            let questionId: String?
+            let outcome: String?
+            let via: String?
+            let unclear: Bool?
+        }
+
+        let turnId: String
+        let turns: [Turn]
+        let connected: [String]
+    }
+
+    /// The one next thing Retro says, and what it rests on.
+    struct NextTurn: Decodable {
+        struct Basis: Decodable {
+            let kind: String
+            let quote: String
+        }
+
+        let turnId: String
+        let questionId: String
+        let move: String
+        let say: String
+        let basis: [Basis]
+        let stage: String
+    }
+
     struct KnowsYou: Decodable {
         let level: String
         let connectedSources: Int

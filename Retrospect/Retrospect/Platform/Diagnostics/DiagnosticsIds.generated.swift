@@ -117,6 +117,7 @@ extension Platform.Diagnostics {
         case onboardingComplete = "/v2/onboarding/complete"
         case onboardingDreaming = "/v2/onboarding/dreaming"
         case onboardingGoals = "/v2/onboarding/goals"
+        case onboardingNextTurn = "/v2/onboarding/next-turn"
         case onboardingReflect = "/v2/onboarding/reflect"
         case podcasts = "/v2/podcasts"
         case shares = "/v2/shares"

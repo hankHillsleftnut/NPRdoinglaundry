@@ -103,6 +103,14 @@ export interface ProfileAnswer {
   arrivedAt?: string;
 }
 
+/** An answer given in the onboarding chat to a question the brain chose: the question comes with it, not from QUESTION_LINES. */
+export interface ChatAnswer {
+  id: string;
+  question: string;
+  text: string;
+  arrivedAt: string;
+}
+
 /**
  * The most of the profile the brain's episode prompt reads (agent
  * src/pipelines/podcast.ts formatOnboardingFoundation: `content.slice(0, 8000)`,
@@ -150,26 +158,29 @@ function fairCap(lengths: readonly number[], room: number): number {
  * `newestArrival` is the latest arrival among them: the profile row is stamped
  * with it, so of two profiles composed at once the one that saw more answers
  * reads as newest, and skipping an answer makes a new, newer row that
- * supersedes the one still carrying the skipped words.
+ * supersedes the one still carrying the skipped words. `chat` (the latest answer
+ * per question from the onboarding chat) comes after the keys, oldest first.
  */
-export function composeProfile(latest: readonly ProfileAnswer[]): { text: string; answerIds: string[]; seenIds: string[]; newestArrival: string | null } {
+export function composeProfile(latest: readonly ProfileAnswer[], chat: readonly ChatAnswer[] = []): { text: string; answerIds: string[]; seenIds: string[]; newestArrival: string | null } {
   const byKey = new Map(latest.map((a) => [a.questionKey, a]));
-  const used: { key: QuestionKey; text: string; a: ProfileAnswer }[] = [];
+  const used: { line: string; text: string; id: string }[] = [];
   for (const key of ACCEPTED_QUESTION_KEYS) {
     const a = byKey.get(key);
     if (!a || a.given === 'skipped' || a.text.trim() === '') continue;
-    used.push({ key, text: a.text.trim(), a });
+    used.push({ line: QUESTION_LINES[key], text: a.text.trim(), id: a.id });
   }
+  const spoken = [...chat].sort((a, b) => (a.arrivedAt < b.arrivedAt ? -1 : a.arrivedAt > b.arrivedAt ? 1 : 0));
+  for (const c of spoken) used.push({ line: c.question, text: c.text.trim(), id: c.id });
   // Fixed cost: each question line, its newline, and the blank line between blocks.
-  const fixed = used.reduce((s, u) => s + QUESTION_LINES[u.key].length + 1, 0) + Math.max(0, used.length - 1) * 2;
+  const fixed = used.reduce((s, u) => s + u.line.length + 1, 0) + Math.max(0, used.length - 1) * 2;
   const cap = fairCap(used.map((u) => u.text.length), PROFILE_BUDGET_UNITS - fixed);
   const blocks = used.map((u) => {
     const text = u.text.length <= cap ? u.text : `${clipUnits(u.text, Math.max(0, cap - CLIPPED.length))}${CLIPPED}`;
-    return `${QUESTION_LINES[u.key]}\n${text}`;
+    return `${u.line}\n${text}`;
   });
   const seen = ACCEPTED_QUESTION_KEYS.flatMap((key) => { const a = byKey.get(key); return a ? [a] : []; });
-  const arrivals = seen.map((a) => a.arrivedAt).filter((t): t is string => typeof t === 'string').sort();
-  return { text: blocks.join('\n\n'), answerIds: used.map((u) => u.a.id), seenIds: seen.map((a) => a.id), newestArrival: arrivals[arrivals.length - 1] ?? null };
+  const arrivals = [...seen, ...spoken].map((a) => a.arrivedAt).filter((t): t is string => typeof t === 'string').sort();
+  return { text: blocks.join('\n\n'), answerIds: used.map((u) => u.id), seenIds: [...seen, ...spoken].map((a) => a.id), newestArrival: arrivals[arrivals.length - 1] ?? null };
 }
 
 /**

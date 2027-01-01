@@ -1,7 +1,7 @@
 import { insertRawContent, type InsertClient, type InsertOutcome } from '../services/content-insert.js';
 import type { DedupInput } from '../services/dedup-key.js';
 import { ACCESS_STATES, type AccessState } from '../access/store.js';
-import { ACCEPTED_QUESTION_KEYS, GIVEN, answerFingerprint, type Given, type ProfileAnswer, type QuestionKey } from './profile.js';
+import { ACCEPTED_QUESTION_KEYS, GIVEN, answerFingerprint, type ChatAnswer, type Given, type ProfileAnswer, type QuestionKey } from './profile.js';
 
 /**
  * First run's answers and the onboarding-complete step in the shared database
@@ -30,6 +30,8 @@ import { ACCEPTED_QUESTION_KEYS, GIVEN, answerFingerprint, type Given, type Prof
  */
 
 export const ANSWER_TYPE = 'onboarding_answer';
+/** What the brain marks its rows with when it keeps an answer from the onboarding chat (agent src/story/next-question.ts keepAnswer). */
+export const CHAT_SOURCE = 'onboarding_chat';
 export const PROFILE_TYPE = 'onboarding_profile';
 /** How many of a person's answer rows the profile reads (newest first); 13 keys answered a few times each fit well under it. */
 export const ANSWER_READ_LIMIT = 500;
@@ -50,6 +52,12 @@ export interface OnboardingStore {
   }): Promise<SaveAnswerOutcome>;
   /** The caller's latest answer per key (by their moment, then arrival), in no particular order. */
   latestAnswers(userId: string): Promise<StoredAnswer[]>;
+  /**
+   * The caller's latest answer per question from the onboarding chat, where the brain chose the question
+   * (next-turn.ts) and stored the answer itself. The profile needs them too: `complete` hands the newest profile
+   * to the brain's first read, and one built from the fixed questions alone would leave the whole chat out.
+   */
+  chatAnswers(userId: string): Promise<ChatAnswer[]>;
   /**
    * Stores one composed profile once per key; `created` false when it was already there.
    * `createdAtIso` stamps the row (the newest arrival among its answers), so the
@@ -116,6 +124,16 @@ function toAnswer(raw: Record<string, unknown>): { answer: StoredAnswer; arrived
   };
 }
 
+/** A row the brain kept from the onboarding chat, or null when it isn't one. The question is one line in the profile. */
+function toChatAnswer(raw: Record<string, unknown>): { key: string; answer: ChatAnswer } | null {
+  const meta = record(raw.metadata);
+  if (meta.source !== CHAT_SOURCE || typeof meta.questionKey !== 'string' || isKey(meta.questionKey)) return null;
+  if (typeof meta.question !== 'string' || typeof raw.content !== 'string' || raw.content.trim() === '') return null;
+  const question = meta.question.replace(/\s+/g, ' ').trim();
+  if (question === '') return null;
+  return { key: meta.questionKey, answer: { id: String(raw.id), question, text: raw.content, arrivedAt: iso(raw.created_at) } };
+}
+
 /** insertRawContent, with any error's words left behind (a Postgres message can quote the row). */
 async function insertOnce(db: OnboardingDbClient, what: string, row: Record<string, unknown> & { user_id: string }, dedup: DedupInput): Promise<InsertOutcome> {
   try {
@@ -165,6 +183,19 @@ export function supabaseOnboardingStore(db: OnboardingDbClient): OnboardingStore
         if (newer) latest.set(a.answer.questionKey, a);
       }
       return [...latest.values()].map((a) => ({ ...a.answer, arrivedAt: a.arrivedAt }));
+    },
+
+    async chatAnswers(userId) {
+      const r = await db.from(TABLE).select(ANSWER_COLUMNS).eq('user_id', userId).eq('content_type', ANSWER_TYPE)
+        .order('created_at', { ascending: false }).limit(ANSWER_READ_LIMIT);
+      if (r.error) failed('onboarding chat answers', r);
+      const latest = new Map<string, ChatAnswer>();
+      for (const raw of (Array.isArray(r.data) ? r.data : []) as Record<string, unknown>[]) {
+        const a = toChatAnswer(raw);
+        // newest first, so the first one seen for a question is the latest
+        if (a && !latest.has(a.key)) latest.set(a.key, a.answer);
+      }
+      return [...latest.values()];
     },
 
     async saveProfile({ userId, text, key, answers, createdAtIso, nowIso }) {
